@@ -51,6 +51,35 @@ enum CommandArg {
     Stats,
     /// Clear all unpinned history items
     Clear,
+    /// Manage reusable snippets (supports JSON and Clipy XML import)
+    Snippet {
+        #[command(subcommand)]
+        action: SnippetAction,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum SnippetAction {
+    /// List snippets (optionally filtered by query, supports Romaji)
+    List {
+        #[arg(default_value = "")]
+        query: String,
+    },
+    /// Add a new snippet
+    Add {
+        #[arg(long)]
+        title: String,
+        #[arg(long)]
+        body: String,
+        #[arg(long)]
+        folder: Option<String>,
+        #[arg(long)]
+        keyword: Option<String>,
+    },
+    /// Delete a snippet by ULID
+    Delete { id: String },
+    /// Import snippets from a JSON or Clipy XML file
+    Import { path: std::path::PathBuf },
 }
 
 fn main() -> Result<()> {
@@ -176,6 +205,77 @@ fn main() -> Result<()> {
                 println!("kopipe: cleared {count} unpinned items (offline store)");
             }
         },
+        CommandArg::Snippet { action } => handle_snippet_cli(&sock, action)?,
+    }
+    Ok(())
+}
+
+fn handle_snippet_cli(sock: &std::path::Path, action: SnippetAction) -> Result<()> {
+    match action {
+        SnippetAction::List { query } => {
+            let bundle = match send_request(sock, &IpcRequest::ListSnippets { query: query.clone() })
+            {
+                Ok(IpcResponse::SnippetList { bundle }) => bundle,
+                _ => kopipe_store::Store::open_default()?.list_snippets(&query)?,
+            };
+            let folder_map: std::collections::HashMap<_, _> = bundle
+                .folders
+                .iter()
+                .map(|f| (f.id, f.name.as_str()))
+                .collect();
+            for (idx, snip) in bundle.snippets.iter().enumerate() {
+                let folder = snip
+                    .folder_id
+                    .and_then(|id| folder_map.get(&id).copied())
+                    .unwrap_or("General");
+                println!(
+                    "{:>2}. [{}] {} ({}) — id={}",
+                    idx + 1,
+                    folder,
+                    snip.title,
+                    snip.body.replace('\n', " ").chars().take(48).collect::<String>(),
+                    snip.id
+                );
+            }
+        }
+        SnippetAction::Add {
+            title,
+            body,
+            folder,
+            keyword,
+        } => {
+            let req = IpcRequest::UpsertSnippet {
+                id: None,
+                folder_name: folder.clone(),
+                title: title.clone(),
+                body: body.clone(),
+                shortcut_keyword: keyword.clone(),
+            };
+            let saved = match send_request(sock, &req) {
+                Ok(IpcResponse::SnippetSaved { snippet }) => snippet,
+                _ => kopipe_store::Store::open_default()?.upsert_snippet(
+                    None,
+                    folder.as_deref(),
+                    title,
+                    body,
+                    keyword,
+                )?,
+            };
+            println!("Saved snippet '{}' (id={})", saved.title, saved.id);
+        }
+        SnippetAction::Delete { id } => {
+            let ulid = ulid::Ulid::from_string(&id)?;
+            if send_request(sock, &IpcRequest::DeleteSnippet { id: ulid }).is_err() {
+                kopipe_store::Store::open_default()?.delete_snippet(ulid)?;
+            }
+            println!("Deleted snippet {ulid}");
+        }
+        SnippetAction::Import { path } => {
+            let raw = fs::read_to_string(&path)?;
+            let parsed = kopipe_core::parse_snippet_import(&raw)?;
+            let count = kopipe_store::Store::open_default()?.import_snippets(&parsed)?;
+            println!("Imported {count} snippets from {}", path.display());
+        }
     }
     Ok(())
 }

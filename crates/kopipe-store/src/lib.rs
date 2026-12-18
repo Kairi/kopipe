@@ -4,7 +4,8 @@ pub use blob::BlobStore;
 
 use anyhow::{Context, Result};
 use kopipe_core::{
-    ContentKind, HistoryItem, HistoryQuery, KopipeMatcher, NewHistoryEntry, StatsSummary, SyncTag,
+    ContentKind, HistoryItem, HistoryQuery, KopipeMatcher, NewHistoryEntry, Snippet, SnippetBundle,
+    SnippetFolder, SnippetImportItem, StatsSummary, SyncTag, classify_text, matches_snippet,
 };
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
@@ -26,6 +27,14 @@ enum HistoryMutationRecord {
     SetPinned { id: Ulid, pinned: bool, updated_at_ms: i64 },
     MarkUsed { id: Ulid, use_count: u64, last_used_at_ms: i64 },
     Delete { id: Ulid, deleted_at_ms: i64 },
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(tag = "op", rename_all = "snake_case")]
+enum SnippetMutationRecord {
+    UpsertFolder { folder: SnippetFolder },
+    UpsertSnippet { snippet: Snippet },
+    DeleteSnippet { id: Ulid, deleted_at_ms: i64 },
 }
 
 pub struct Store {
@@ -402,6 +411,259 @@ impl Store {
         }
     }
 
+    pub fn update_history_text(&self, id: Ulid, new_text: String) -> Result<Option<HistoryItem>> {
+        let Some(mut item) = self.get_history_item(id)? else {
+            return Ok(None);
+        };
+        let now = now_ms();
+        let new_hash = blake3::hash(new_text.as_bytes()).to_hex().to_string();
+        item.kind = classify_text(&new_text);
+        item.byte_size = new_text.len() as u64;
+        item.text_content = Some(new_text);
+        item.content_hash = new_hash;
+        item.updated_at_ms = now;
+        item.last_used_at_ms = now;
+
+        self.conn.execute(
+            r#"
+            UPDATE history_items
+            SET kind = ?1, text_content = ?2, byte_size = ?3, content_hash = ?4,
+                updated_at_ms = ?5, last_used_at_ms = ?6
+            WHERE id = ?7
+            "#,
+            params![
+                item.kind.as_str(),
+                item.text_content,
+                item.byte_size as i64,
+                item.content_hash,
+                item.updated_at_ms,
+                item.last_used_at_ms,
+                id.to_string(),
+            ],
+        )?;
+        self.append_sync_record(
+            SyncTag::History,
+            now,
+            &HistoryMutationRecord::Upsert { item: item.clone() },
+        )?;
+        Ok(Some(item))
+    }
+
+    pub fn ensure_snippet_folder(&self, name: &str) -> Result<SnippetFolder> {
+        let trimmed = name.trim();
+        let target_name = if trimmed.is_empty() { "General" } else { trimmed };
+        if let Some(existing) = self
+            .conn
+            .query_row(
+                r#"
+                SELECT id, name, sort_order, updated_at_ms, deleted_at_ms
+                FROM snippet_folders
+                WHERE deleted_at_ms IS NULL AND LOWER(name) = LOWER(?1)
+                LIMIT 1
+                "#,
+                params![target_name],
+                row_to_snippet_folder,
+            )
+            .optional()?
+        {
+            return Ok(existing);
+        }
+
+        let now = now_ms();
+        let next_order: i64 = self.conn.query_row(
+            "SELECT COALESCE(MAX(sort_order) + 1, 0) FROM snippet_folders WHERE deleted_at_ms IS NULL",
+            [],
+            |row| row.get(0),
+        )?;
+        let folder = SnippetFolder {
+            id: Ulid::new(),
+            name: target_name.to_string(),
+            sort_order: next_order as i32,
+            updated_at_ms: now,
+            deleted_at_ms: None,
+        };
+        self.conn.execute(
+            r#"
+            INSERT INTO snippet_folders (id, name, sort_order, updated_at_ms, deleted_at_ms)
+            VALUES (?1, ?2, ?3, ?4, NULL)
+            "#,
+            params![
+                folder.id.to_string(),
+                folder.name,
+                folder.sort_order,
+                folder.updated_at_ms,
+            ],
+        )?;
+        self.append_sync_record(
+            SyncTag::Folder,
+            now,
+            &SnippetMutationRecord::UpsertFolder {
+                folder: folder.clone(),
+            },
+        )?;
+        Ok(folder)
+    }
+
+    pub fn list_snippet_folders(&self) -> Result<Vec<SnippetFolder>> {
+        let mut stmt = self.conn.prepare(
+            r#"
+            SELECT id, name, sort_order, updated_at_ms, deleted_at_ms
+            FROM snippet_folders
+            WHERE deleted_at_ms IS NULL
+            ORDER BY sort_order ASC, name ASC
+            "#,
+        )?;
+        let rows = stmt.query_map([], row_to_snippet_folder)?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row?);
+        }
+        Ok(out)
+    }
+
+    pub fn upsert_snippet(
+        &self,
+        id: Option<Ulid>,
+        folder_name: Option<&str>,
+        title: String,
+        body: String,
+        shortcut_keyword: Option<String>,
+    ) -> Result<Snippet> {
+        let folder_id = match folder_name {
+            Some(name) if !name.trim().is_empty() => Some(self.ensure_snippet_folder(name)?.id),
+            _ => None,
+        };
+        let now = now_ms();
+        let snip_id = id.unwrap_or_else(Ulid::new);
+
+        let existing_use_count: u64 = self
+            .conn
+            .query_row(
+                "SELECT use_count FROM snippets WHERE id = ?1",
+                params![snip_id.to_string()],
+                |row| row.get::<_, i64>(0),
+            )
+            .optional()?
+            .unwrap_or(0) as u64;
+
+        let snippet = Snippet {
+            id: snip_id,
+            folder_id,
+            title,
+            body,
+            shortcut_keyword,
+            use_count: existing_use_count,
+            updated_at_ms: now,
+            deleted_at_ms: None,
+        };
+
+        self.conn.execute(
+            r#"
+            INSERT INTO snippets (id, folder_id, title, body, shortcut_keyword, use_count, updated_at_ms, deleted_at_ms)
+            VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, NULL)
+            ON CONFLICT(id) DO UPDATE SET
+                folder_id = excluded.folder_id,
+                title = excluded.title,
+                body = excluded.body,
+                shortcut_keyword = excluded.shortcut_keyword,
+                updated_at_ms = excluded.updated_at_ms,
+                deleted_at_ms = NULL
+            "#,
+            params![
+                snippet.id.to_string(),
+                snippet.folder_id.map(|f| f.to_string()),
+                snippet.title,
+                snippet.body,
+                snippet.shortcut_keyword,
+                snippet.use_count as i64,
+                snippet.updated_at_ms,
+            ],
+        )?;
+        self.append_sync_record(
+            SyncTag::Snippet,
+            now,
+            &SnippetMutationRecord::UpsertSnippet {
+                snippet: snippet.clone(),
+            },
+        )?;
+        Ok(snippet)
+    }
+
+    pub fn list_snippets(&self, query: &str) -> Result<SnippetBundle> {
+        let folders = self.list_snippet_folders()?;
+        let folder_names: std::collections::HashMap<Ulid, &str> =
+            folders.iter().map(|f| (f.id, f.name.as_str())).collect();
+
+        let mut stmt = self.conn.prepare(
+            r#"
+            SELECT id, folder_id, title, body, shortcut_keyword, use_count, updated_at_ms, deleted_at_ms
+            FROM snippets
+            WHERE deleted_at_ms IS NULL
+            ORDER BY use_count DESC, updated_at_ms DESC
+            "#,
+        )?;
+        let rows = stmt.query_map([], row_to_snippet)?;
+        let mut snippets = Vec::new();
+        for row in rows {
+            snippets.push(row?);
+        }
+
+        let matcher = KopipeMatcher::new(query);
+        if !matcher.is_empty() {
+            snippets.retain(|s| {
+                let folder = s.folder_id.and_then(|id| folder_names.get(&id).copied());
+                matches_snippet(&matcher, s, folder)
+            });
+        }
+
+        Ok(SnippetBundle { folders, snippets })
+    }
+
+    pub fn delete_snippet(&self, id: Ulid) -> Result<bool> {
+        let now = now_ms();
+        let affected = self.conn.execute(
+            "UPDATE snippets SET deleted_at_ms = ?1, updated_at_ms = ?1 WHERE id = ?2 AND deleted_at_ms IS NULL",
+            params![now, id.to_string()],
+        )?;
+        if affected > 0 {
+            self.append_sync_record(
+                SyncTag::Snippet,
+                now,
+                &SnippetMutationRecord::DeleteSnippet {
+                    id,
+                    deleted_at_ms: now,
+                },
+            )?;
+            Ok(true)
+        } else {
+            Ok(false)
+        }
+    }
+
+    pub fn mark_snippet_used(&self, id: Ulid) -> Result<bool> {
+        let now = now_ms();
+        let affected = self.conn.execute(
+            "UPDATE snippets SET use_count = use_count + 1, updated_at_ms = ?1 WHERE id = ?2 AND deleted_at_ms IS NULL",
+            params![now, id.to_string()],
+        )?;
+        Ok(affected > 0)
+    }
+
+    pub fn import_snippets(&self, items: &[SnippetImportItem]) -> Result<usize> {
+        let mut count = 0usize;
+        for item in items {
+            self.upsert_snippet(
+                None,
+                Some(&item.folder),
+                item.title.clone(),
+                item.body.clone(),
+                item.shortcut_keyword.clone(),
+            )?;
+            count += 1;
+        }
+        Ok(count)
+    }
+
     pub fn clear_unpinned(&self) -> Result<usize> {
         let mut stmt = self.conn.prepare(
             "SELECT id FROM history_items WHERE deleted_at_ms IS NULL AND pinned = 0",
@@ -619,6 +881,48 @@ fn row_to_history_item(row: &rusqlite::Row<'_>) -> rusqlite::Result<HistoryItem>
     })
 }
 
+fn row_to_snippet_folder(row: &rusqlite::Row<'_>) -> rusqlite::Result<SnippetFolder> {
+    let id_str: String = row.get(0)?;
+    let id = Ulid::from_string(&id_str).map_err(|err| {
+        rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, Box::new(err))
+    })?;
+    Ok(SnippetFolder {
+        id,
+        name: row.get(1)?,
+        sort_order: row.get::<_, i64>(2)? as i32,
+        updated_at_ms: row.get(3)?,
+        deleted_at_ms: row.get(4)?,
+    })
+}
+
+fn row_to_snippet(row: &rusqlite::Row<'_>) -> rusqlite::Result<Snippet> {
+    let id_str: String = row.get(0)?;
+    let id = Ulid::from_string(&id_str).map_err(|err| {
+        rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, Box::new(err))
+    })?;
+    let folder_id_str: Option<String> = row.get(1)?;
+    let folder_id = match folder_id_str {
+        Some(raw) => Some(Ulid::from_string(&raw).map_err(|err| {
+            rusqlite::Error::FromSqlConversionFailure(
+                1,
+                rusqlite::types::Type::Text,
+                Box::new(err),
+            )
+        })?),
+        None => None,
+    };
+    Ok(Snippet {
+        id,
+        folder_id,
+        title: row.get(2)?,
+        body: row.get(3)?,
+        shortcut_keyword: row.get(4)?,
+        use_count: row.get::<_, i64>(5)? as u64,
+        updated_at_ms: row.get(6)?,
+        deleted_at_ms: row.get(7)?,
+    })
+}
+
 fn load_or_create_host_id(path: &PathBuf) -> Result<String> {
     if path.exists() {
         let raw = fs::read_to_string(path).context("read host_id")?;
@@ -721,5 +1025,37 @@ mod tests {
         assert_eq!(store.history_count().unwrap(), 1);
         assert!(store.get_history_item(item2.id).unwrap().is_some());
         assert!(store.get_history_item(item1.id).unwrap().is_none());
+    }
+
+    #[test]
+    fn manages_snippets_inline_edit_and_romaji_snippet_search() {
+        let store = Store::open_in_memory().expect("open store");
+
+        let item = store
+            .record_history(make_text_entry("original text", "ghostty"))
+            .expect("insert");
+        let updated = store
+            .update_history_text(item.id, "https://kopipe.dev".to_string())
+            .expect("edit")
+            .expect("exists");
+        assert_eq!(updated.kind, ContentKind::Url);
+        assert_eq!(updated.text_content.as_deref(), Some("https://kopipe.dev"));
+
+        let s = store
+            .upsert_snippet(
+                None,
+                Some("Work"),
+                "お礼メール定型文".to_string(),
+                "お疲れ様です、{{name}}です。".to_string(),
+                Some("orei".to_string()),
+            )
+            .expect("upsert snippet");
+        let bundle = store.list_snippets("orei").expect("search snippet");
+        assert_eq!(bundle.folders.len(), 1);
+        assert_eq!(bundle.snippets.len(), 1);
+        assert_eq!(bundle.snippets[0].id, s.id);
+
+        assert!(store.delete_snippet(s.id).expect("delete snippet"));
+        assert_eq!(store.list_snippets("").expect("list after delete").snippets.len(), 0);
     }
 }

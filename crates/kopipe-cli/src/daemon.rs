@@ -206,7 +206,113 @@ fn dispatch_request(state: &DaemonState, req: IpcRequest) -> IpcResponse {
             strategy,
             target,
         } => handle_paste_item(state, id, strategy, target),
+        IpcRequest::PasteText {
+            text,
+            strategy,
+            target,
+        } => handle_paste_text(state, text, strategy, target),
+        IpcRequest::UpdateHistoryText { id, text } => {
+            let Ok(store) = state.store.lock() else {
+                return IpcResponse::Error {
+                    message: "store lock poisoned".to_string(),
+                };
+            };
+            match store.update_history_text(id, text) {
+                Ok(Some(item)) => IpcResponse::HistoryUpdated { item },
+                Ok(None) => IpcResponse::Error {
+                    message: "item not found".to_string(),
+                },
+                Err(err) => IpcResponse::Error {
+                    message: err.to_string(),
+                },
+            }
+        }
+        IpcRequest::ListSnippets { query } => {
+            let Ok(store) = state.store.lock() else {
+                return IpcResponse::Error {
+                    message: "store lock poisoned".to_string(),
+                };
+            };
+            match store.list_snippets(&query) {
+                Ok(bundle) => IpcResponse::SnippetList { bundle },
+                Err(err) => IpcResponse::Error {
+                    message: err.to_string(),
+                },
+            }
+        }
+        IpcRequest::UpsertSnippet {
+            id,
+            folder_name,
+            title,
+            body,
+            shortcut_keyword,
+        } => {
+            let Ok(store) = state.store.lock() else {
+                return IpcResponse::Error {
+                    message: "store lock poisoned".to_string(),
+                };
+            };
+            match store.upsert_snippet(id, folder_name.as_deref(), title, body, shortcut_keyword) {
+                Ok(snippet) => IpcResponse::SnippetSaved { snippet },
+                Err(err) => IpcResponse::Error {
+                    message: err.to_string(),
+                },
+            }
+        }
+        IpcRequest::DeleteSnippet { id } => {
+            let Ok(store) = state.store.lock() else {
+                return IpcResponse::Error {
+                    message: "store lock poisoned".to_string(),
+                };
+            };
+            match store.delete_snippet(id) {
+                Ok(_) => IpcResponse::Ok,
+                Err(err) => IpcResponse::Error {
+                    message: err.to_string(),
+                },
+            }
+        }
+        IpcRequest::MarkSnippetUsed { id } => {
+            let Ok(store) = state.store.lock() else {
+                return IpcResponse::Error {
+                    message: "store lock poisoned".to_string(),
+                };
+            };
+            match store.mark_snippet_used(id) {
+                Ok(_) => IpcResponse::Ok,
+                Err(err) => IpcResponse::Error {
+                    message: err.to_string(),
+                },
+            }
+        }
     }
+}
+
+fn handle_paste_text(
+    state: &DaemonState,
+    text: String,
+    strategy: PasteStrategy,
+    target: Option<WindowContext>,
+) -> IpcResponse {
+    let payload = ClipboardPayload::text(&text);
+    let text_hash = blake3::hash(text.as_bytes()).to_hex().to_string();
+    if let Ok(mut guard) = state.ignore_hash.lock() {
+        *guard = Some(text_hash);
+    }
+    if let Err(err) = state.clipboard.set_content(&payload) {
+        return IpcResponse::Error {
+            message: format!("failed to set clipboard: {err}"),
+        };
+    }
+    if strategy != PasteStrategy::CopyOnly {
+        let hypr = state.hyprland.clone();
+        thread::spawn(move || {
+            if let Err(err) = hypr.paste_into(target.as_ref(), strategy) {
+                tracing::warn!("auto-paste failed: {err:#}");
+            }
+        });
+    }
+    IpcResponse::Ok
 }
 
 fn handle_paste_item(

@@ -9,4 +9,5 @@ anyhow.workspace = true
 blake3.workspace = true
 ib-matcher.workspace = true
 serde.workspace = true
+serde_json.workspace = true
 ulid.workspace = true

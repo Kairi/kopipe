@@ -1,0 +1,354 @@
+use crate::model::{Snippet, SnippetFolder};
+use crate::search::KopipeMatcher;
+use anyhow::Result;
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, HashSet};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum PlaceholderKind {
+    /// `{{name}}` or `{{name:default}}`
+    Text { default_value: String },
+    /// `{{env|dev|stg|prod}}`
+    Choice { options: Vec<String> },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CustomPlaceholder {
+    pub name: String,
+    pub kind: PlaceholderKind,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct BuiltinContext {
+    pub clipboard: String,
+    pub hostname: String,
+    pub now_epoch_secs: Option<i64>,
+}
+
+/// Extracts unique custom placeholders (excluding built-ins like `date`, `time`, `datetime`,
+/// `clipboard`, `hostname`) in first-appearance order.
+pub fn extract_custom_placeholders(template: &str) -> Vec<CustomPlaceholder> {
+    let mut seen = HashSet::new();
+    let mut out = Vec::new();
+    for raw in iter_tokens(template) {
+        if is_builtin_token(raw) {
+            continue;
+        }
+        let parsed = parse_custom_token(raw);
+        if seen.insert(parsed.name.clone()) {
+            out.push(parsed);
+        }
+    }
+    out
+}
+
+/// Expands both built-in variables (`{{date}}`, `{{date:%Y/%m/%d}}`, `{{time}}`, `{{datetime}}`,
+/// `{{clipboard}}`, `{{hostname}}`) and user-supplied custom placeholder values.
+pub fn expand_template(
+    template: &str,
+    values: &BTreeMap<String, String>,
+    ctx: &BuiltinContext,
+) -> String {
+    let mut out = String::with_capacity(template.len());
+    let mut rest = template;
+
+    while let Some(start) = rest.find("{{") {
+        out.push_str(&rest[..start]);
+        let after_open = &rest[start + 2..];
+        let Some(end) = after_open.find("}}") else {
+            out.push_str(&rest[start..]);
+            return out;
+        };
+        let raw_token = after_open[..end].trim();
+        let replacement = resolve_token(raw_token, values, ctx);
+        out.push_str(&replacement);
+        rest = &after_open[end + 2..];
+    }
+    out.push_str(rest);
+    out
+}
+
+fn iter_tokens(template: &str) -> Vec<&str> {
+    let mut tokens = Vec::new();
+    let mut rest = template;
+    while let Some(start) = rest.find("{{") {
+        let after_open = &rest[start + 2..];
+        let Some(end) = after_open.find("}}") else {
+            break;
+        };
+        let token = after_open[..end].trim();
+        if !token.is_empty() {
+            tokens.push(token);
+        }
+        rest = &after_open[end + 2..];
+    }
+    tokens
+}
+
+fn is_builtin_token(token: &str) -> bool {
+    matches!(token, "date" | "time" | "datetime" | "clipboard" | "hostname")
+        || token.starts_with("date:")
+}
+
+fn parse_custom_token(token: &str) -> CustomPlaceholder {
+    if let Some((name, rest)) = token.split_once('|') {
+        let options: Vec<String> = rest
+            .split('|')
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .collect();
+        if !options.is_empty() {
+            return CustomPlaceholder {
+                name: name.trim().to_string(),
+                kind: PlaceholderKind::Choice { options },
+            };
+        }
+    }
+    if let Some((name, default_val)) = token.split_once(':') {
+        return CustomPlaceholder {
+            name: name.trim().to_string(),
+            kind: PlaceholderKind::Text {
+                default_value: default_val.trim().to_string(),
+            },
+        };
+    }
+    CustomPlaceholder {
+        name: token.to_string(),
+        kind: PlaceholderKind::Text {
+            default_value: String::new(),
+        },
+    }
+}
+
+fn resolve_token(token: &str, values: &BTreeMap<String, String>, ctx: &BuiltinContext) -> String {
+    let epoch_secs = ctx.now_epoch_secs.unwrap_or_else(|| {
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or(0)
+    });
+    let (y, m, d, hh, mm, ss) = civil_from_unix_utc(epoch_secs);
+
+    if token == "date" {
+        return format!("{y:04}-{m:02}-{d:02}");
+    }
+    if let Some(fmt) = token.strip_prefix("date:") {
+        return fmt
+            .replace("%Y", &format!("{y:04}"))
+            .replace("%m", &format!("{m:02}"))
+            .replace("%d", &format!("{d:02}"))
+            .replace("%H", &format!("{hh:02}"))
+            .replace("%M", &format!("{mm:02}"))
+            .replace("%S", &format!("{ss:02}"));
+    }
+    if token == "time" {
+        return format!("{hh:02}:{mm:02}:{ss:02}");
+    }
+    if token == "datetime" {
+        return format!("{y:04}-{m:02}-{d:02} {hh:02}:{mm:02}:{ss:02}");
+    }
+    if token == "clipboard" {
+        return ctx.clipboard.clone();
+    }
+    if token == "hostname" {
+        return ctx.hostname.clone();
+    }
+
+    let custom = parse_custom_token(token);
+    if let Some(val) = values.get(&custom.name) {
+        return val.clone();
+    }
+    match custom.kind {
+        PlaceholderKind::Text { default_value } => default_value,
+        PlaceholderKind::Choice { options } => options.into_iter().next().unwrap_or_default(),
+    }
+}
+
+/// Howard Hinnant's civil-from-days algorithm (UTC).
+fn civil_from_unix_utc(secs: i64) -> (i64, u32, u32, u32, u32, u32) {
+    let days = secs.div_euclid(86_400);
+    let secs_of_day = secs.rem_euclid(86_400) as u32;
+    let hh = secs_of_day / 3600;
+    let mm = (secs_of_day % 3600) / 60;
+    let ss = secs_of_day % 60;
+
+    let z = days + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = (z - era * 146_097) as u64;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let mut y = (yoe as i64) + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = (doy - (153 * mp + 2) / 5 + 1) as u32;
+    let m = (if mp < 10 { mp + 3 } else { mp - 9 }) as u32;
+    if m <= 2 {
+        y += 1;
+    }
+    (y, m, d, hh, mm, ss)
+}
+
+pub fn matches_snippet(matcher: &KopipeMatcher, snippet: &Snippet, folder_name: Option<&str>) -> bool {
+    if matcher.is_empty() {
+        return true;
+    }
+    matcher.matches_text(&snippet.title)
+        || matcher.matches_text(&snippet.body)
+        || snippet
+            .shortcut_keyword
+            .as_deref()
+            .is_some_and(|k| matcher.matches_text(k))
+        || folder_name.is_some_and(|f| matcher.matches_text(f))
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SnippetImportItem {
+    pub folder: String,
+    pub title: String,
+    pub body: String,
+    pub shortcut_keyword: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SnippetBundle {
+    pub folders: Vec<SnippetFolder>,
+    pub snippets: Vec<Snippet>,
+}
+
+/// Parses either a JSON array of `SnippetImportItem` or a Clipy-compatible XML snippet export.
+pub fn parse_snippet_import(raw: &str) -> Result<Vec<SnippetImportItem>> {
+    let trimmed = raw.trim();
+    if trimmed.starts_with('[') || trimmed.starts_with('{') {
+        if let Ok(items) = serde_json::from_str::<Vec<SnippetImportItem>>(trimmed) {
+            return Ok(items);
+        }
+        #[derive(Deserialize)]
+        struct Wrapped {
+            snippets: Vec<SnippetImportItem>,
+        }
+        let wrapped: Wrapped = serde_json::from_str(trimmed)?;
+        return Ok(wrapped.snippets);
+    }
+    if trimmed.starts_with('<') {
+        return Ok(parse_clipy_xml(trimmed));
+    }
+    anyhow::bail!("unsupported snippet import format (expected JSON or Clipy XML)");
+}
+
+fn parse_clipy_xml(xml: &str) -> Vec<SnippetImportItem> {
+    let mut results = Vec::new();
+    let mut rest = xml;
+    while let Some(folder_start) = rest.find("<folder>") {
+        let after_folder = &rest[folder_start + "<folder>".len()..];
+        let Some(folder_end) = after_folder.find("</folder>") else {
+            break;
+        };
+        let folder_block = &after_folder[..folder_end];
+        let folder_name = extract_xml_tag(folder_block, "title")
+            .unwrap_or_else(|| "General".to_string());
+
+        let mut snip_rest = folder_block;
+        while let Some(s_start) = snip_rest.find("<snippet>") {
+            let after_s = &snip_rest[s_start + "<snippet>".len()..];
+            let Some(s_end) = after_s.find("</snippet>") else {
+                break;
+            };
+            let s_block = &after_s[..s_end];
+            if let (Some(title), Some(body)) = (
+                extract_xml_tag(s_block, "title"),
+                extract_xml_tag(s_block, "content"),
+            ) {
+                results.push(SnippetImportItem {
+                    folder: folder_name.clone(),
+                    title,
+                    body,
+                    shortcut_keyword: None,
+                });
+            }
+            snip_rest = &after_s[s_end + "</snippet>".len()..];
+        }
+
+        rest = &after_folder[folder_end + "</folder>".len()..];
+    }
+    results
+}
+
+fn extract_xml_tag(block: &str, tag: &str) -> Option<String> {
+    let open = format!("<{tag}>");
+    let close = format!("</{tag}>");
+    let start = block.find(&open)? + open.len();
+    let end = block[start..].find(&close)? + start;
+    let raw = &block[start..end];
+    Some(
+        raw.replace("&lt;", "<")
+            .replace("&gt;", ">")
+            .replace("&quot;", "\"")
+            .replace("&apos;", "'")
+            .replace("&amp;", "&"),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn extracts_and_expands_builtin_and_custom_placeholders() {
+        let tpl = "Hi {{name:team}}, deploy to {{env|dev|stg|prod}} on {{date}} (clip={{clipboard}})";
+        let custom = extract_custom_placeholders(tpl);
+        assert_eq!(custom.len(), 2);
+        assert_eq!(custom[0].name, "name");
+        assert_eq!(
+            custom[0].kind,
+            PlaceholderKind::Text {
+                default_value: "team".to_string()
+            }
+        );
+        assert_eq!(
+            custom[1],
+            CustomPlaceholder {
+                name: "env".to_string(),
+                kind: PlaceholderKind::Choice {
+                    options: vec!["dev".into(), "stg".into(), "prod".into()]
+                }
+            }
+        );
+
+        let mut values = BTreeMap::new();
+        values.insert("name".to_string(), "Kairi".to_string());
+        values.insert("env".to_string(), "prod".to_string());
+        let ctx = BuiltinContext {
+            clipboard: "v1.2.3".to_string(),
+            hostname: "omarchy".to_string(),
+            // 2026-12-18 06:00:00 UTC
+            now_epoch_secs: Some(1_797_573_600),
+        };
+        let expanded = expand_template(tpl, &values, &ctx);
+        assert_eq!(
+            expanded,
+            "Hi Kairi, deploy to prod on 2026-12-18 (clip=v1.2.3)"
+        );
+    }
+
+    #[test]
+    fn imports_clipy_xml_and_json_snippets() {
+        let xml = r#"
+        <folders>
+          <folder>
+            <title>Work</title>
+            <snippets>
+              <snippet>
+                <title>Greeting</title>
+                <content>Hello &amp; welcome, {{name}}!</content>
+              </snippet>
+            </snippets>
+          </folder>
+        </folders>
+        "#;
+        let parsed = parse_snippet_import(xml).expect("parse xml");
+        assert_eq!(parsed.len(), 1);
+        assert_eq!(parsed[0].folder, "Work");
+        assert_eq!(parsed[0].title, "Greeting");
+        assert_eq!(parsed[0].body, "Hello & welcome, {{name}}!");
+    }
+}

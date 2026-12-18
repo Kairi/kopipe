@@ -1,5 +1,7 @@
 use anyhow::{Context, Result};
-use kopipe_core::{HistoryItem, HistoryQuery, PasteStrategy, StatsSummary, WindowContext};
+use kopipe_core::{
+    HistoryItem, HistoryQuery, PasteStrategy, Snippet, SnippetBundle, StatsSummary, WindowContext,
+};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::io::{BufRead, BufReader, Write};
@@ -33,6 +35,31 @@ pub enum IpcRequest {
         strategy: PasteStrategy,
         target: Option<WindowContext>,
     },
+    PasteText {
+        text: String,
+        strategy: PasteStrategy,
+        target: Option<WindowContext>,
+    },
+    UpdateHistoryText {
+        id: Ulid,
+        text: String,
+    },
+    ListSnippets {
+        query: String,
+    },
+    UpsertSnippet {
+        id: Option<Ulid>,
+        folder_name: Option<String>,
+        title: String,
+        body: String,
+        shortcut_keyword: Option<String>,
+    },
+    DeleteSnippet {
+        id: Ulid,
+    },
+    MarkSnippetUsed {
+        id: Ulid,
+    },
     Stats,
 }
 
@@ -50,6 +77,15 @@ pub enum IpcResponse {
     },
     HistoryList {
         items: Vec<HistoryItem>,
+    },
+    HistoryUpdated {
+        item: HistoryItem,
+    },
+    SnippetList {
+        bundle: SnippetBundle,
+    },
+    SnippetSaved {
+        snippet: Snippet,
     },
     PinState {
         pinned: bool,
