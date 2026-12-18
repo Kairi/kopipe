@@ -5,7 +5,8 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+anyhow.workspace = true
+kopipe-core = { path = "../kopipe-core" }
 serde.workspace = true
-
-[dev-dependencies]
 serde_json.workspace = true
+ulid.workspace = true

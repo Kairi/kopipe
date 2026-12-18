@@ -1,25 +1,99 @@
-use anyhow::Result;
-use rusqlite::Connection;
-use std::path::Path;
+pub mod blob;
+
+pub use blob::BlobStore;
+
+use anyhow::{Context, Result};
+use kopipe_core::{
+    ContentKind, HistoryItem, HistoryQuery, KopipeMatcher, NewHistoryEntry, StatsSummary, SyncTag,
+};
+use rusqlite::{Connection, OptionalExtension, params};
+use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
+use ulid::Ulid;
+
+#[cfg(unix)]
+use std::os::unix::fs::PermissionsExt;
+
+const SYNC_SCHEMA_VERSION: &str = "v1";
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(tag = "op", rename_all = "snake_case")]
+enum HistoryMutationRecord {
+    Upsert { item: HistoryItem },
+    SetPinned { id: Ulid, pinned: bool, updated_at_ms: i64 },
+    MarkUsed { id: Ulid, use_count: u64, last_used_at_ms: i64 },
+    Delete { id: Ulid, deleted_at_ms: i64 },
+}
 
 pub struct Store {
     conn: Connection,
+    blobs: BlobStore,
+    host_id: String,
+    hostname: String,
 }
 
 impl Store {
-    pub fn open_in_memory() -> Result<Self> {
-        let conn = Connection::open_in_memory()?;
-        let store = Self { conn };
+    pub fn open_default() -> Result<Self> {
+        let dir = kopipe_core::default_data_dir();
+        Self::open_in_dir(dir)
+    }
+
+    pub fn open_in_dir(dir: impl AsRef<Path>) -> Result<Self> {
+        let dir = dir.as_ref();
+        fs::create_dir_all(dir)?;
+        #[cfg(unix)]
+        fs::set_permissions(dir, fs::Permissions::from_mode(0o700))?;
+
+        let db_path = dir.join("kopipe.db");
+        let conn = Connection::open(&db_path)?;
+        #[cfg(unix)]
+        if db_path.exists() {
+            fs::set_permissions(&db_path, fs::Permissions::from_mode(0o600))?;
+        }
+        conn.pragma_update(None, "journal_mode", "WAL")?;
+        conn.pragma_update(None, "synchronous", "NORMAL")?;
+
+        let blobs = BlobStore::open(dir.join("blobs"))?;
+        let host_id = load_or_create_host_id(&dir.join("host_id"))?;
+        let hostname = detect_hostname();
+
+        let store = Self {
+            conn,
+            blobs,
+            host_id,
+            hostname,
+        };
         store.migrate()?;
         Ok(store)
     }
 
-    pub fn open(path: impl AsRef<Path>) -> Result<Self> {
-        let conn = Connection::open(path)?;
-        conn.pragma_update(None, "journal_mode", "WAL")?;
-        let store = Self { conn };
+    pub fn open_in_memory() -> Result<Self> {
+        let tmp_blobs = std::env::temp_dir().join(format!("kopipe-mem-blobs-{}", Ulid::new()));
+        let conn = Connection::open_in_memory()?;
+        let blobs = BlobStore::open(tmp_blobs)?;
+        let store = Self {
+            conn,
+            blobs,
+            host_id: Ulid::new().to_string(),
+            hostname: detect_hostname(),
+        };
         store.migrate()?;
         Ok(store)
+    }
+
+    pub fn host_id(&self) -> &str {
+        &self.host_id
+    }
+
+    pub fn hostname(&self) -> &str {
+        &self.hostname
+    }
+
+    pub fn blobs(&self) -> &BlobStore {
+        &self.blobs
     }
 
     fn migrate(&self) -> Result<()> {
@@ -46,6 +120,11 @@ impl Store {
                 updated_at_ms INTEGER NOT NULL,
                 deleted_at_ms INTEGER
             );
+
+            CREATE INDEX IF NOT EXISTS idx_history_active_last_used
+                ON history_items(deleted_at_ms, pinned DESC, last_used_at_ms DESC);
+            CREATE INDEX IF NOT EXISTS idx_history_content_hash
+                ON history_items(content_hash, deleted_at_ms);
 
             CREATE TABLE IF NOT EXISTS snippet_folders (
                 id TEXT PRIMARY KEY,
@@ -82,23 +161,565 @@ impl Store {
         Ok(())
     }
 
-    pub fn history_count(&self) -> Result<i64> {
+    pub fn record_history(&self, entry: NewHistoryEntry) -> Result<HistoryItem> {
+        let now = now_ms();
+
+        // Deduplicate: if an active item with the exact same content_hash exists, bump it.
+        if let Some(mut existing) = self.find_active_by_content_hash(&entry.content_hash)? {
+            existing.last_used_at_ms = now;
+            existing.updated_at_ms = now;
+            if let Some(src) = entry.source {
+                existing.source_app = Some(src.app_class);
+                existing.source_title = Some(src.title);
+            }
+            self.conn.execute(
+                r#"
+                UPDATE history_items
+                SET source_app = ?1, source_title = ?2, last_used_at_ms = ?3, updated_at_ms = ?4
+                WHERE id = ?5
+                "#,
+                params![
+                    existing.source_app,
+                    existing.source_title,
+                    existing.last_used_at_ms,
+                    existing.updated_at_ms,
+                    existing.id.to_string(),
+                ],
+            )?;
+            self.append_sync_record(
+                SyncTag::History,
+                now,
+                &HistoryMutationRecord::Upsert {
+                    item: existing.clone(),
+                },
+            )?;
+            return Ok(existing);
+        }
+
+        let blob_hash = match entry.blob_bytes.as_deref() {
+            Some(bytes) => Some(self.blobs.put(bytes)?),
+            None => None,
+        };
+
+        let item = HistoryItem {
+            id: Ulid::new(),
+            host_id: self.host_id.clone(),
+            hostname: self.hostname.clone(),
+            source_app: entry.source.as_ref().map(|s| s.app_class.clone()),
+            source_title: entry.source.as_ref().map(|s| s.title.clone()),
+            kind: entry.kind,
+            mime_types: entry.mime_types,
+            text_content: entry.text_content,
+            blob_hash,
+            byte_size: entry.byte_size,
+            image_width: entry.image_width,
+            image_height: entry.image_height,
+            content_hash: entry.content_hash,
+            pinned: false,
+            use_count: 0,
+            created_at_ms: now,
+            last_used_at_ms: now,
+            updated_at_ms: now,
+            deleted_at_ms: None,
+        };
+
+        let mime_json = serde_json::to_string(&item.mime_types)?;
+        self.conn.execute(
+            r#"
+            INSERT INTO history_items (
+                id, host_id, hostname, source_app, source_title, kind, mime_types,
+                text_content, blob_hash, byte_size, image_width, image_height,
+                content_hash, pinned, use_count, created_at_ms, last_used_at_ms,
+                updated_at_ms, deleted_at_ms
+            ) VALUES (
+                ?1, ?2, ?3, ?4, ?5, ?6, ?7,
+                ?8, ?9, ?10, ?11, ?12,
+                ?13, ?14, ?15, ?16, ?17,
+                ?18, NULL
+            )
+            "#,
+            params![
+                item.id.to_string(),
+                item.host_id,
+                item.hostname,
+                item.source_app,
+                item.source_title,
+                item.kind.as_str(),
+                mime_json,
+                item.text_content,
+                item.blob_hash,
+                item.byte_size as i64,
+                item.image_width.map(|v| v as i64),
+                item.image_height.map(|v| v as i64),
+                item.content_hash,
+                if item.pinned { 1i64 } else { 0i64 },
+                item.use_count as i64,
+                item.created_at_ms,
+                item.last_used_at_ms,
+                item.updated_at_ms,
+            ],
+        )?;
+
+        self.append_sync_record(
+            SyncTag::History,
+            now,
+            &HistoryMutationRecord::Upsert { item: item.clone() },
+        )?;
+
+        Ok(item)
+    }
+
+    pub fn get_history_item(&self, id: Ulid) -> Result<Option<HistoryItem>> {
+        self.conn
+            .query_row(
+                r#"
+                SELECT id, host_id, hostname, source_app, source_title, kind, mime_types,
+                       text_content, blob_hash, byte_size, image_width, image_height,
+                       content_hash, pinned, use_count, created_at_ms, last_used_at_ms,
+                       updated_at_ms, deleted_at_ms
+                FROM history_items
+                WHERE id = ?1 AND deleted_at_ms IS NULL
+                "#,
+                params![id.to_string()],
+                row_to_history_item,
+            )
+            .optional()
+            .map_err(Into::into)
+    }
+
+    pub fn search_history(&self, query: &HistoryQuery) -> Result<Vec<HistoryItem>> {
+        let mut sql = String::from(
+            r#"
+            SELECT id, host_id, hostname, source_app, source_title, kind, mime_types,
+                   text_content, blob_hash, byte_size, image_width, image_height,
+                   content_hash, pinned, use_count, created_at_ms, last_used_at_ms,
+                   updated_at_ms, deleted_at_ms
+            FROM history_items
+            WHERE deleted_at_ms IS NULL
+            "#,
+        );
+        let mut bind_values: Vec<rusqlite::types::Value> = Vec::new();
+
+        if query.pinned_only {
+            sql.push_str(" AND pinned = 1");
+        }
+        if let Some(kind) = query.kind {
+            sql.push_str(" AND kind = ?");
+            bind_values.push(kind.as_str().to_string().into());
+        }
+        if let Some(app) = &query.source_app {
+            sql.push_str(" AND LOWER(source_app) = LOWER(?)");
+            bind_values.push(app.clone().into());
+        }
+        if let Some(host_id) = &query.host_id {
+            sql.push_str(" AND host_id = ?");
+            bind_values.push(host_id.clone().into());
+        }
+        sql.push_str(" ORDER BY pinned DESC, last_used_at_ms DESC");
+
+        let mut stmt = self.conn.prepare(&sql)?;
+        let rows = stmt.query_map(rusqlite::params_from_iter(bind_values), row_to_history_item)?;
+        let mut items = Vec::new();
+        for row in rows {
+            items.push(row?);
+        }
+
+        let matcher = KopipeMatcher::new(&query.query);
+        if !matcher.is_empty() {
+            items.retain(|item| matcher.matches_item(item));
+            items.sort_by_key(|item| std::cmp::Reverse(matcher.score_item(item)));
+        }
+
+        let limit = if query.limit == 0 { 200 } else { query.limit };
+        items.truncate(limit);
+        Ok(items)
+    }
+
+    pub fn toggle_pin(&self, id: Ulid) -> Result<Option<bool>> {
+        let Some(item) = self.get_history_item(id)? else {
+            return Ok(None);
+        };
+        let new_pinned = !item.pinned;
+        let now = now_ms();
+        self.conn.execute(
+            "UPDATE history_items SET pinned = ?1, updated_at_ms = ?2 WHERE id = ?3",
+            params![if new_pinned { 1i64 } else { 0i64 }, now, id.to_string()],
+        )?;
+        self.append_sync_record(
+            SyncTag::History,
+            now,
+            &HistoryMutationRecord::SetPinned {
+                id,
+                pinned: new_pinned,
+                updated_at_ms: now,
+            },
+        )?;
+        Ok(Some(new_pinned))
+    }
+
+    pub fn mark_used(&self, id: Ulid) -> Result<Option<HistoryItem>> {
+        let Some(mut item) = self.get_history_item(id)? else {
+            return Ok(None);
+        };
+        let now = now_ms();
+        item.use_count += 1;
+        item.last_used_at_ms = now;
+        item.updated_at_ms = now;
+        self.conn.execute(
+            "UPDATE history_items SET use_count = ?1, last_used_at_ms = ?2, updated_at_ms = ?3 WHERE id = ?4",
+            params![item.use_count as i64, now, now, id.to_string()],
+        )?;
+        self.append_sync_record(
+            SyncTag::History,
+            now,
+            &HistoryMutationRecord::MarkUsed {
+                id,
+                use_count: item.use_count,
+                last_used_at_ms: now,
+            },
+        )?;
+        Ok(Some(item))
+    }
+
+    pub fn soft_delete(&self, id: Ulid) -> Result<bool> {
+        let now = now_ms();
+        let affected = self.conn.execute(
+            "UPDATE history_items SET deleted_at_ms = ?1, updated_at_ms = ?1 WHERE id = ?2 AND deleted_at_ms IS NULL",
+            params![now, id.to_string()],
+        )?;
+        if affected > 0 {
+            self.append_sync_record(
+                SyncTag::History,
+                now,
+                &HistoryMutationRecord::Delete {
+                    id,
+                    deleted_at_ms: now,
+                },
+            )?;
+            Ok(true)
+        } else {
+            Ok(false)
+        }
+    }
+
+    pub fn clear_unpinned(&self) -> Result<usize> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id FROM history_items WHERE deleted_at_ms IS NULL AND pinned = 0",
+        )?;
+        let ids: Vec<String> = stmt
+            .query_map([], |row| row.get(0))?
+            .collect::<std::result::Result<_, _>>()?;
+        let mut count = 0usize;
+        for id_str in ids {
+            if let Ok(id) = Ulid::from_string(&id_str)
+                && self.soft_delete(id)?
+            {
+                count += 1;
+            }
+        }
+        self.gc_blobs()?;
+        Ok(count)
+    }
+
+    pub fn enforce_retention(&self, max_items: usize, retention_days: u64) -> Result<usize> {
+        let now = now_ms();
+        let cutoff = now - (retention_days as i64) * 24 * 60 * 60 * 1000;
+        let mut removed = 0usize;
+
+        // 1) Delete unpinned items older than retention cutoff.
+        {
+            let mut stmt = self.conn.prepare(
+                "SELECT id FROM history_items WHERE deleted_at_ms IS NULL AND pinned = 0 AND last_used_at_ms < ?1",
+            )?;
+            let old_ids: Vec<String> = stmt
+                .query_map(params![cutoff], |row| row.get(0))?
+                .collect::<std::result::Result<_, _>>()?;
+            for id_str in old_ids {
+                if let Ok(id) = Ulid::from_string(&id_str)
+                    && self.soft_delete(id)?
+                {
+                    removed += 1;
+                }
+            }
+        }
+
+        // 2) Delete oldest unpinned items beyond max_items.
+        {
+            let mut stmt = self.conn.prepare(
+                r#"
+                SELECT id FROM history_items
+                WHERE deleted_at_ms IS NULL AND pinned = 0
+                ORDER BY last_used_at_ms DESC
+                LIMIT -1 OFFSET ?1
+                "#,
+            )?;
+            let overflow_ids: Vec<String> = stmt
+                .query_map(params![max_items as i64], |row| row.get(0))?
+                .collect::<std::result::Result<_, _>>()?;
+            for id_str in overflow_ids {
+                if let Ok(id) = Ulid::from_string(&id_str)
+                    && self.soft_delete(id)?
+                {
+                    removed += 1;
+                }
+            }
+        }
+
+        if removed > 0 {
+            self.gc_blobs()?;
+        }
+        Ok(removed)
+    }
+
+    pub fn gc_blobs(&self) -> Result<usize> {
+        let mut stmt = self.conn.prepare(
+            "SELECT DISTINCT blob_hash FROM history_items WHERE deleted_at_ms IS NULL AND blob_hash IS NOT NULL",
+        )?;
+        let hashes: HashSet<String> = stmt
+            .query_map([], |row| row.get(0))?
+            .collect::<std::result::Result<_, _>>()?;
+        self.blobs.gc_unreferenced(&hashes)
+    }
+
+    pub fn history_count(&self) -> Result<u64> {
         let count: i64 = self.conn.query_row(
             "SELECT COUNT(*) FROM history_items WHERE deleted_at_ms IS NULL",
             [],
             |row| row.get(0),
         )?;
-        Ok(count)
+        Ok(count as u64)
     }
+
+    pub fn sync_record_count(&self) -> Result<u64> {
+        let count: i64 =
+            self.conn
+                .query_row("SELECT COUNT(*) FROM sync_records", [], |row| row.get(0))?;
+        Ok(count as u64)
+    }
+
+    pub fn stats(&self) -> Result<StatsSummary> {
+        let total_items = self.history_count()?;
+        let pinned_items: i64 = self.conn.query_row(
+            "SELECT COUNT(*) FROM history_items WHERE deleted_at_ms IS NULL AND pinned = 1",
+            [],
+            |row| row.get(0),
+        )?;
+        let total_blob_bytes: i64 = self.conn.query_row(
+            "SELECT COALESCE(SUM(byte_size), 0) FROM history_items WHERE deleted_at_ms IS NULL",
+            [],
+            |row| row.get(0),
+        )?;
+        let sync_record_count = self.sync_record_count()?;
+
+        let mut stmt = self.conn.prepare(
+            r#"
+            SELECT COALESCE(source_app, 'unknown') AS app, COUNT(*) AS cnt
+            FROM history_items
+            WHERE deleted_at_ms IS NULL
+            GROUP BY app
+            ORDER BY cnt DESC
+            LIMIT 8
+            "#,
+        )?;
+        let top_apps: Vec<(String, u64)> = stmt
+            .query_map([], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)? as u64))
+            })?
+            .collect::<std::result::Result<_, _>>()?;
+
+        Ok(StatsSummary {
+            total_items,
+            pinned_items: pinned_items as u64,
+            total_blob_bytes: total_blob_bytes as u64,
+            sync_record_count,
+            top_apps,
+        })
+    }
+
+    fn find_active_by_content_hash(&self, hash: &str) -> Result<Option<HistoryItem>> {
+        self.conn
+            .query_row(
+                r#"
+                SELECT id, host_id, hostname, source_app, source_title, kind, mime_types,
+                       text_content, blob_hash, byte_size, image_width, image_height,
+                       content_hash, pinned, use_count, created_at_ms, last_used_at_ms,
+                       updated_at_ms, deleted_at_ms
+                FROM history_items
+                WHERE content_hash = ?1 AND deleted_at_ms IS NULL
+                LIMIT 1
+                "#,
+                params![hash],
+                row_to_history_item,
+            )
+            .optional()
+            .map_err(Into::into)
+    }
+
+    fn append_sync_record<T: Serialize>(
+        &self,
+        tag: SyncTag,
+        timestamp_ms: i64,
+        record: &T,
+    ) -> Result<()> {
+        let tag_str = serde_json::to_string(&tag)?.trim_matches('"').to_string();
+        let next_idx: i64 = self.conn.query_row(
+            "SELECT COALESCE(MAX(idx) + 1, 0) FROM sync_records WHERE host_id = ?1 AND tag = ?2",
+            params![self.host_id, tag_str],
+            |row| row.get(0),
+        )?;
+        let payload = serde_json::to_vec(record)?;
+        self.conn.execute(
+            r#"
+            INSERT INTO sync_records (id, host_id, tag, idx, version, timestamp_ms, payload, synced_at_ms)
+            VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, NULL)
+            "#,
+            params![
+                Ulid::new().to_string(),
+                self.host_id,
+                tag_str,
+                next_idx,
+                SYNC_SCHEMA_VERSION,
+                timestamp_ms,
+                payload,
+            ],
+        )?;
+        Ok(())
+    }
+}
+
+fn row_to_history_item(row: &rusqlite::Row<'_>) -> rusqlite::Result<HistoryItem> {
+    let id_str: String = row.get(0)?;
+    let id = Ulid::from_string(&id_str).map_err(|err| {
+        rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, Box::new(err))
+    })?;
+    let kind_str: String = row.get(5)?;
+    let mime_json: String = row.get(6)?;
+    let mime_types: Vec<String> = serde_json::from_str(&mime_json).unwrap_or_default();
+
+    Ok(HistoryItem {
+        id,
+        host_id: row.get(1)?,
+        hostname: row.get(2)?,
+        source_app: row.get(3)?,
+        source_title: row.get(4)?,
+        kind: ContentKind::parse(&kind_str),
+        mime_types,
+        text_content: row.get(7)?,
+        blob_hash: row.get(8)?,
+        byte_size: row.get::<_, i64>(9)? as u64,
+        image_width: row.get::<_, Option<i64>>(10)?.map(|v| v as u32),
+        image_height: row.get::<_, Option<i64>>(11)?.map(|v| v as u32),
+        content_hash: row.get(12)?,
+        pinned: row.get::<_, i64>(13)? != 0,
+        use_count: row.get::<_, i64>(14)? as u64,
+        created_at_ms: row.get(15)?,
+        last_used_at_ms: row.get(16)?,
+        updated_at_ms: row.get(17)?,
+        deleted_at_ms: row.get(18)?,
+    })
+}
+
+fn load_or_create_host_id(path: &PathBuf) -> Result<String> {
+    if path.exists() {
+        let raw = fs::read_to_string(path).context("read host_id")?;
+        let trimmed = raw.trim();
+        if !trimmed.is_empty() {
+            return Ok(trimmed.to_string());
+        }
+    }
+    let id = Ulid::new().to_string();
+    fs::write(path, &id)?;
+    #[cfg(unix)]
+    fs::set_permissions(path, fs::Permissions::from_mode(0o600))?;
+    Ok(id)
+}
+
+fn detect_hostname() -> String {
+    if let Ok(raw) = fs::read_to_string("/etc/hostname") {
+        let trimmed = raw.trim();
+        if !trimmed.is_empty() {
+            return trimmed.to_string();
+        }
+    }
+    std::env::var("HOSTNAME").unwrap_or_else(|_| "localhost".to_string())
+}
+
+pub fn now_ms() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use kopipe_core::{ClipboardPayload, WindowContext, classify_text};
+
+    fn make_text_entry(text: &str, app: &str) -> NewHistoryEntry {
+        let payload = ClipboardPayload::text(text);
+        NewHistoryEntry {
+            source: Some(WindowContext {
+                address: None,
+                app_class: app.to_string(),
+                title: "test window".to_string(),
+            }),
+            kind: classify_text(text),
+            mime_types: vec!["text/plain;charset=utf-8".to_string()],
+            text_content: Some(text.to_string()),
+            blob_bytes: None,
+            image_width: None,
+            image_height: None,
+            content_hash: payload.content_hash(),
+            byte_size: text.len() as u64,
+        }
+    }
 
     #[test]
-    fn schema_migrates_cleanly() {
-        let store = Store::open_in_memory().expect("open in-memory store");
-        assert_eq!(store.history_count().expect("history_count"), 0);
+    fn records_deduplicates_searches_with_romaji_and_logs_sync_records() {
+        let store = Store::open_in_memory().expect("open store");
+
+        let item1 = store
+            .record_history(make_text_entry("日本語の検索テスト", "ghostty"))
+            .expect("insert 1");
+        let item2 = store
+            .record_history(make_text_entry("https://atuin.sh/", "firefox"))
+            .expect("insert 2");
+        // Duplicate copy of item1 should reuse the same ID rather than creating a second row.
+        let item1_dup = store
+            .record_history(make_text_entry("日本語の検索テスト", "Alacritty"))
+            .expect("insert dup");
+
+        assert_eq!(item1.id, item1_dup.id);
+        assert_eq!(store.history_count().unwrap(), 2);
+        assert_eq!(store.sync_record_count().unwrap(), 3);
+
+        // Romaji query "kensaku" matches Kanji "検索"
+        let hits = store
+            .search_history(&HistoryQuery {
+                query: "kensaku".to_string(),
+                ..Default::default()
+            })
+            .expect("romaji search");
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].id, item1.id);
+
+        // Pin item2 and verify pinned filter
+        assert_eq!(store.toggle_pin(item2.id).unwrap(), Some(true));
+        let pinned = store
+            .search_history(&HistoryQuery {
+                pinned_only: true,
+                ..Default::default()
+            })
+            .expect("pinned search");
+        assert_eq!(pinned.len(), 1);
+        assert_eq!(pinned[0].id, item2.id);
+
+        // Retention max_items=0 keeps pinned item2 and prunes unpinned item1
+        let pruned = store.enforce_retention(0, 30).expect("retention");
+        assert_eq!(pruned, 1);
+        assert_eq!(store.history_count().unwrap(), 1);
+        assert!(store.get_history_item(item2.id).unwrap().is_some());
+        assert!(store.get_history_item(item1.id).unwrap().is_none());
     }
 }

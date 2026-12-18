@@ -1,0 +1,305 @@
+use anyhow::{Context, Result};
+use kopipe_core::{
+    ClipboardBackend, ClipboardPayload, ContentKind, HistoryItem, KopipeConfig, PasteBackend,
+    PasteStrategy, WindowContext,
+};
+use kopipe_ipc::{IpcRequest, IpcResponse, bind_listener, default_socket_path, handle_connection};
+use kopipe_platform_linux::{
+    HyprlandBackend, WaylandClipboardBackend, run_wayland_clipboard_watcher,
+};
+use kopipe_store::Store;
+use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, mpsc};
+use std::thread;
+
+struct DaemonState {
+    store: Mutex<Store>,
+    config: KopipeConfig,
+    paused: Arc<AtomicBool>,
+    ignore_hash: Mutex<Option<String>>,
+    clipboard: WaylandClipboardBackend,
+    hyprland: HyprlandBackend,
+}
+
+pub fn run_daemon() -> Result<()> {
+    let config = KopipeConfig::default();
+    let store = Store::open_default().context("open kopipe store")?;
+    let socket_path = default_socket_path();
+    let listener = bind_listener(&socket_path)?;
+
+    // Warm the embedded Japanese Romaji dictionary in the background so first search is instant.
+    thread::spawn(kopipe_core::warm_romaji_dictionary);
+
+    let paused = Arc::new(AtomicBool::new(false));
+    let state = Arc::new(DaemonState {
+        store: Mutex::new(store),
+        config: config.clone(),
+        paused: paused.clone(),
+        ignore_hash: Mutex::new(None),
+        clipboard: WaylandClipboardBackend,
+        hyprland: HyprlandBackend::new(config.clone()),
+    });
+
+    // Spawn native Wayland clipboard watcher thread.
+    let (tx, rx) = mpsc::channel();
+    let watcher_config = config.clone();
+    let watcher_paused = paused.clone();
+    thread::spawn(move || {
+        if let Err(err) = run_wayland_clipboard_watcher(watcher_config, watcher_paused, tx) {
+            tracing::error!("Wayland clipboard watcher exited: {err:#}");
+        }
+    });
+
+    // Spawn store-ingestion thread for observed clipboard entries.
+    let ingest_state = state.clone();
+    thread::spawn(move || {
+        while let Ok(entry) = rx.recv() {
+            // Avoid recording our own paste write back into history as a new copy event.
+            if let Ok(mut guard) = ingest_state.ignore_hash.lock()
+                && guard.as_deref() == Some(entry.content_hash.as_str())
+            {
+                *guard = None;
+                continue;
+            }
+            if let Ok(store) = ingest_state.store.lock() {
+                match store.record_history(entry) {
+                    Ok(item) => {
+                        tracing::debug!(
+                            id = %item.id,
+                            kind = item.kind.as_str(),
+                            app = item.source_app.as_deref().unwrap_or("unknown"),
+                            "recorded clipboard item"
+                        );
+                        let _ = store.enforce_retention(
+                            ingest_state.config.max_history_items,
+                            ingest_state.config.retention_days,
+                        );
+                    }
+                    Err(err) => tracing::warn!("failed to store clipboard entry: {err:#}"),
+                }
+            }
+        }
+    });
+
+    tracing::info!("kopipe daemon listening on {}", socket_path.display());
+    for incoming in listener.incoming() {
+        match incoming {
+            Ok(stream) => {
+                let st = state.clone();
+                thread::spawn(move || {
+                    if let Err(err) = handle_connection(stream, |req| dispatch_request(&st, req)) {
+                        tracing::debug!("IPC connection error: {err}");
+                    }
+                });
+            }
+            Err(err) => {
+                tracing::warn!("IPC accept error: {err}");
+            }
+        }
+    }
+
+    Ok(())
+}
+
+fn dispatch_request(state: &DaemonState, req: IpcRequest) -> IpcResponse {
+    match req {
+        IpcRequest::Ping => IpcResponse::Pong,
+        IpcRequest::Pause => {
+            state.paused.store(true, Ordering::Relaxed);
+            IpcResponse::Ok
+        }
+        IpcRequest::Resume => {
+            state.paused.store(false, Ordering::Relaxed);
+            IpcResponse::Ok
+        }
+        IpcRequest::Status => {
+            let Ok(store) = state.store.lock() else {
+                return IpcResponse::Error {
+                    message: "store lock poisoned".to_string(),
+                };
+            };
+            match store.stats() {
+                Ok(stats) => IpcResponse::Status {
+                    paused: state.paused.load(Ordering::Relaxed),
+                    history_count: stats.total_items,
+                    pinned_count: stats.pinned_items,
+                    sync_record_count: stats.sync_record_count,
+                    host_id: store.host_id().to_string(),
+                    hostname: store.hostname().to_string(),
+                },
+                Err(err) => IpcResponse::Error {
+                    message: err.to_string(),
+                },
+            }
+        }
+        IpcRequest::Search { query } => {
+            let Ok(store) = state.store.lock() else {
+                return IpcResponse::Error {
+                    message: "store lock poisoned".to_string(),
+                };
+            };
+            match store.search_history(&query) {
+                Ok(items) => IpcResponse::HistoryList { items },
+                Err(err) => IpcResponse::Error {
+                    message: err.to_string(),
+                },
+            }
+        }
+        IpcRequest::TogglePin { id } => {
+            let Ok(store) = state.store.lock() else {
+                return IpcResponse::Error {
+                    message: "store lock poisoned".to_string(),
+                };
+            };
+            match store.toggle_pin(id) {
+                Ok(Some(pinned)) => IpcResponse::PinState { pinned },
+                Ok(None) => IpcResponse::Error {
+                    message: "item not found".to_string(),
+                },
+                Err(err) => IpcResponse::Error {
+                    message: err.to_string(),
+                },
+            }
+        }
+        IpcRequest::Delete { id } => {
+            let Ok(store) = state.store.lock() else {
+                return IpcResponse::Error {
+                    message: "store lock poisoned".to_string(),
+                };
+            };
+            match store.soft_delete(id) {
+                Ok(_) => IpcResponse::Ok,
+                Err(err) => IpcResponse::Error {
+                    message: err.to_string(),
+                },
+            }
+        }
+        IpcRequest::ClearUnpinned => {
+            let Ok(store) = state.store.lock() else {
+                return IpcResponse::Error {
+                    message: "store lock poisoned".to_string(),
+                };
+            };
+            match store.clear_unpinned() {
+                Ok(count) => IpcResponse::Cleared { count },
+                Err(err) => IpcResponse::Error {
+                    message: err.to_string(),
+                },
+            }
+        }
+        IpcRequest::Stats => {
+            let Ok(store) = state.store.lock() else {
+                return IpcResponse::Error {
+                    message: "store lock poisoned".to_string(),
+                };
+            };
+            match store.stats() {
+                Ok(summary) => IpcResponse::Stats { summary },
+                Err(err) => IpcResponse::Error {
+                    message: err.to_string(),
+                },
+            }
+        }
+        IpcRequest::PasteItem {
+            id,
+            strategy,
+            target,
+        } => handle_paste_item(state, id, strategy, target),
+    }
+}
+
+fn handle_paste_item(
+    state: &DaemonState,
+    id: ulid::Ulid,
+    strategy: PasteStrategy,
+    target: Option<WindowContext>,
+) -> IpcResponse {
+    let (item, blob_bytes) = {
+        let Ok(store) = state.store.lock() else {
+            return IpcResponse::Error {
+                message: "store lock poisoned".to_string(),
+            };
+        };
+        let item = match store.mark_used(id) {
+            Ok(Some(it)) => it,
+            Ok(None) => {
+                return IpcResponse::Error {
+                    message: "item not found".to_string(),
+                };
+            }
+            Err(err) => {
+                return IpcResponse::Error {
+                    message: err.to_string(),
+                };
+            }
+        };
+        let blob_bytes = if let Some(hash) = item.blob_hash.as_deref() {
+            match store.blobs().get(hash) {
+                Ok(b) => b,
+                Err(err) => {
+                    return IpcResponse::Error {
+                        message: format!("failed to load blob: {err}"),
+                    };
+                }
+            }
+        } else {
+            None
+        };
+        (item, blob_bytes)
+    };
+
+    let Some(payload) = item_to_clipboard_payload(&item, blob_bytes) else {
+        return IpcResponse::Error {
+            message: "item has no clipboard payload".to_string(),
+        };
+    };
+
+    if let Ok(mut guard) = state.ignore_hash.lock() {
+        *guard = Some(item.content_hash.clone());
+    }
+    if let Err(err) = state.clipboard.set_content(&payload) {
+        return IpcResponse::Error {
+            message: format!("failed to set clipboard: {err}"),
+        };
+    }
+
+    if strategy != PasteStrategy::CopyOnly {
+        let hypr = state.hyprland.clone();
+        thread::spawn(move || {
+            if let Err(err) = hypr.paste_into(target.as_ref(), strategy) {
+                tracing::warn!("auto-paste failed: {err:#}");
+            }
+        });
+    }
+
+    IpcResponse::Ok
+}
+
+fn item_to_clipboard_payload(item: &HistoryItem, blob: Option<Vec<u8>>) -> Option<ClipboardPayload> {
+    let mut entries = BTreeMap::new();
+    match item.kind {
+        ContentKind::Image => {
+            let bytes = blob?;
+            let mime = item
+                .mime_types
+                .iter()
+                .find(|m| m.starts_with("image/"))
+                .cloned()
+                .unwrap_or_else(|| "image/png".to_string());
+            entries.insert(mime, bytes);
+        }
+        ContentKind::File => {
+            let text = item.text_content.as_deref()?;
+            entries.insert("text/uri-list".to_string(), text.as_bytes().to_vec());
+        }
+        _ => {
+            let text = item.text_content.as_deref()?;
+            entries.insert(
+                "text/plain;charset=utf-8".to_string(),
+                text.as_bytes().to_vec(),
+            );
+        }
+    }
+    Some(ClipboardPayload { entries })
+}

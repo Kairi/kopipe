@@ -1,5 +1,15 @@
+use anyhow::{Context, Result};
+use kopipe_core::{HistoryItem, HistoryQuery, PasteStrategy, StatsSummary, WindowContext};
 use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
+use std::fs;
+use std::io::{BufRead, BufReader, Write};
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+use ulid::Ulid;
+
+#[cfg(unix)]
+use std::os::unix::fs::PermissionsExt;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -8,8 +18,22 @@ pub enum IpcRequest {
     Status,
     Pause,
     Resume,
-    ToggleUi,
-    PickColor,
+    Search {
+        query: HistoryQuery,
+    },
+    TogglePin {
+        id: Ulid,
+    },
+    Delete {
+        id: Ulid,
+    },
+    ClearUnpinned,
+    PasteItem {
+        id: Ulid,
+        strategy: PasteStrategy,
+        target: Option<WindowContext>,
+    },
+    Stats,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -19,6 +43,22 @@ pub enum IpcResponse {
     Status {
         paused: bool,
         history_count: u64,
+        pinned_count: u64,
+        sync_record_count: u64,
+        host_id: String,
+        hostname: String,
+    },
+    HistoryList {
+        items: Vec<HistoryItem>,
+    },
+    PinState {
+        pinned: bool,
+    },
+    Cleared {
+        count: usize,
+    },
+    Stats {
+        summary: StatsSummary,
     },
     Ok,
     Error {
@@ -27,22 +67,111 @@ pub enum IpcResponse {
 }
 
 pub fn default_socket_path() -> PathBuf {
-    if let Ok(runtime_dir) = std::env::var("XDG_RUNTIME_DIR") {
-        PathBuf::from(runtime_dir).join("kopipe.sock")
-    } else {
-        PathBuf::from("/tmp/kopipe.sock")
+    if let Ok(runtime_dir) = std::env::var("XDG_RUNTIME_DIR")
+        && !runtime_dir.is_empty()
+    {
+        return PathBuf::from(runtime_dir).join("kopipe.sock");
     }
+    PathBuf::from("/tmp/kopipe.sock")
+}
+
+pub fn default_ui_pid_path() -> PathBuf {
+    if let Ok(runtime_dir) = std::env::var("XDG_RUNTIME_DIR")
+        && !runtime_dir.is_empty()
+    {
+        return PathBuf::from(runtime_dir).join("kopipe-ui.pid");
+    }
+    PathBuf::from("/tmp/kopipe-ui.pid")
+}
+
+pub fn bind_listener(socket_path: &Path) -> Result<UnixListener> {
+    if let Some(parent) = socket_path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    if socket_path.exists() {
+        // Remove stale socket only if no live daemon responds.
+        if send_request(socket_path, &IpcRequest::Ping).is_ok() {
+            anyhow::bail!("kopipe daemon is already running at {}", socket_path.display());
+        }
+        let _ = fs::remove_file(socket_path);
+    }
+    let listener = UnixListener::bind(socket_path)
+        .with_context(|| format!("bind unix socket at {}", socket_path.display()))?;
+    #[cfg(unix)]
+    fs::set_permissions(socket_path, fs::Permissions::from_mode(0o600))?;
+    Ok(listener)
+}
+
+pub fn send_request(socket_path: &Path, req: &IpcRequest) -> Result<IpcResponse> {
+    let mut stream = UnixStream::connect(socket_path)
+        .with_context(|| format!("connect to kopipe daemon at {}", socket_path.display()))?;
+    stream.set_read_timeout(Some(Duration::from_secs(5)))?;
+    stream.set_write_timeout(Some(Duration::from_secs(5)))?;
+
+    let mut line = serde_json::to_string(req)?;
+    line.push('\n');
+    stream.write_all(line.as_bytes())?;
+    stream.flush()?;
+
+    let mut reader = BufReader::new(stream);
+    let mut resp_line = String::new();
+    reader.read_line(&mut resp_line)?;
+    let resp: IpcResponse =
+        serde_json::from_str(resp_line.trim()).context("decode IPC response")?;
+    Ok(resp)
+}
+
+pub fn handle_connection<F>(mut stream: UnixStream, handler: F) -> Result<()>
+where
+    F: FnOnce(IpcRequest) -> IpcResponse,
+{
+    let mut reader = BufReader::new(stream.try_clone()?);
+    let mut line = String::new();
+    let n = reader.read_line(&mut line)?;
+    if n == 0 {
+        return Ok(());
+    }
+    let response = match serde_json::from_str::<IpcRequest>(line.trim()) {
+        Ok(req) => handler(req),
+        Err(err) => IpcResponse::Error {
+            message: format!("invalid IPC request: {err}"),
+        },
+    };
+    let mut out = serde_json::to_string(&response)?;
+    out.push('\n');
+    stream.write_all(out.as_bytes())?;
+    stream.flush()?;
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::thread;
 
     #[test]
-    fn ipc_roundtrip_serialization() {
-        let req = IpcRequest::Status;
-        let json = serde_json::to_string(&req).expect("serialize");
-        let parsed: IpcRequest = serde_json::from_str(&json).expect("deserialize");
-        assert_eq!(req, parsed);
+    fn ipc_roundtrip_over_unix_socket_with_0600_permissions() {
+        let sock = std::env::temp_dir().join(format!("kopipe-ipc-test-{}.sock", Ulid::new()));
+        let listener = bind_listener(&sock).expect("bind socket");
+
+        #[cfg(unix)]
+        {
+            let mode = fs::metadata(&sock).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode, 0o600);
+        }
+
+        let server = thread::spawn(move || {
+            let (stream, _) = listener.accept().expect("accept");
+            handle_connection(stream, |req| match req {
+                IpcRequest::Ping => IpcResponse::Pong,
+                _ => IpcResponse::Ok,
+            })
+            .expect("handle");
+        });
+
+        let resp = send_request(&sock, &IpcRequest::Ping).expect("send ping");
+        assert_eq!(resp, IpcResponse::Pong);
+        server.join().expect("join server");
+        let _ = fs::remove_file(&sock);
     }
 }

@@ -14,6 +14,28 @@ pub enum ContentKind {
 }
 
 impl ContentKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Text => "text",
+            Self::Url => "url",
+            Self::Code => "code",
+            Self::Image => "image",
+            Self::File => "file",
+            Self::Color => "color",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Self {
+        match raw {
+            "url" => Self::Url,
+            "code" => Self::Code,
+            "image" => Self::Image,
+            "file" => Self::File,
+            "color" => Self::Color,
+            _ => Self::Text,
+        }
+    }
+
     pub fn label(self) -> &'static str {
         match self {
             Self::Text => "Text",
@@ -24,6 +46,38 @@ impl ContentKind {
             Self::Color => "Color",
         }
     }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HistoryQuery {
+    pub query: String,
+    pub pinned_only: bool,
+    pub kind: Option<ContentKind>,
+    pub source_app: Option<String>,
+    pub host_id: Option<String>,
+    pub limit: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NewHistoryEntry {
+    pub source: Option<WindowContext>,
+    pub kind: ContentKind,
+    pub mime_types: Vec<String>,
+    pub text_content: Option<String>,
+    pub blob_bytes: Option<Vec<u8>>,
+    pub image_width: Option<u32>,
+    pub image_height: Option<u32>,
+    pub content_hash: String,
+    pub byte_size: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StatsSummary {
+    pub total_items: u64,
+    pub pinned_items: u64,
+    pub total_blob_bytes: u64,
+    pub sync_record_count: u64,
+    pub top_apps: Vec<(String, u64)>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
