@@ -3987,6 +3987,7 @@ dependencies = [
  "kopipe-platform-linux",
  "kopipe-store",
  "kopipe-ui",
+ "serde_json",
  "tracing",
  "tracing-subscriber",
  "ulid",

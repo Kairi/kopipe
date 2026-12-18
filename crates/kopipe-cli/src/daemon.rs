@@ -146,6 +146,33 @@ fn dispatch_request(state: &DaemonState, req: IpcRequest) -> IpcResponse {
                 },
             }
         }
+        IpcRequest::GetItem { id } => {
+            let Ok(store) = state.store.lock() else {
+                return IpcResponse::Error {
+                    message: "store lock poisoned".to_string(),
+                };
+            };
+            let res = match id {
+                Some(ulid) => store.get_history_item(ulid),
+                None => store
+                    .search_history(&kopipe_core::HistoryQuery {
+                        limit: 1,
+                        ..Default::default()
+                    })
+                    .map(|mut list| list.pop()),
+            };
+            match res {
+                Ok(item) => IpcResponse::HistoryItemDetail { item },
+                Err(err) => IpcResponse::Error {
+                    message: err.to_string(),
+                },
+            }
+        }
+        IpcRequest::WriteClipboard {
+            text,
+            record,
+            source_app,
+        } => handle_write_clipboard(state, text, record, source_app),
         IpcRequest::TogglePin { id } => {
             let Ok(store) = state.store.lock() else {
                 return IpcResponse::Error {
@@ -298,6 +325,48 @@ fn dispatch_request(state: &DaemonState, req: IpcRequest) -> IpcResponse {
             }
         }
     }
+}
+
+fn handle_write_clipboard(
+    state: &DaemonState,
+    text: String,
+    record: bool,
+    source_app: Option<String>,
+) -> IpcResponse {
+    let payload = ClipboardPayload::text(&text);
+    let text_hash = blake3::hash(text.as_bytes()).to_hex().to_string();
+
+    if record {
+        let app = source_app.unwrap_or_else(|| "mcp-agent".to_string());
+        let entry = kopipe_core::NewHistoryEntry {
+            source: Some(WindowContext {
+                address: None,
+                app_class: app,
+                title: "MCP Write".to_string(),
+            }),
+            kind: kopipe_core::classify_text(&text),
+            mime_types: vec!["text/plain;charset=utf-8".to_string()],
+            byte_size: text.len() as u64,
+            content_hash: text_hash.clone(),
+            text_content: Some(text.clone()),
+            blob_bytes: None,
+            image_width: None,
+            image_height: None,
+        };
+        if let Ok(store) = state.store.lock() {
+            let _ = store.record_history(entry);
+        }
+    }
+
+    if let Ok(mut guard) = state.ignore_hash.lock() {
+        *guard = Some(text_hash);
+    }
+    if let Err(err) = state.clipboard.set_content(&payload) {
+        return IpcResponse::Error {
+            message: format!("failed to set clipboard: {err}"),
+        };
+    }
+    IpcResponse::Ok
 }
 
 fn handle_paste_text(

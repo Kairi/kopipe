@@ -18,6 +18,7 @@ kopipe-ipc = { path = "../kopipe-ipc" }
 kopipe-platform-linux = { path = "../kopipe-platform-linux" }
 kopipe-store = { path = "../kopipe-store" }
 kopipe-ui = { path = "../kopipe-ui" }
+serde_json.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 ulid.workspace = true

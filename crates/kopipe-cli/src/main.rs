@@ -1,4 +1,5 @@
 mod daemon;
+mod mcp;
 
 use anyhow::Result;
 use clap::{Parser, Subcommand, ValueEnum};
@@ -119,6 +120,20 @@ enum CommandArg {
         #[command(subcommand)]
         action: SnippetAction,
     },
+    /// Run a stdio MCP server (Atuin-inspired) so AI agents can read & write clipboard history
+    Mcp {
+        /// Restrict MCP server to read-only tools (disable clipboard_write and snippet_save)
+        #[arg(long)]
+        read_only: bool,
+        #[command(subcommand)]
+        action: Option<McpAction>,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum McpAction {
+    /// Print ready-to-paste MCP client configuration JSON
+    PrintConfig,
 }
 
 #[derive(Debug, Subcommand)]
@@ -146,15 +161,18 @@ enum SnippetAction {
 }
 
 fn main() -> Result<()> {
+    let cli = Cli::parse();
+
+    // MCP uses stdout exclusively for JSON-RPC 2.0 frames, so route logs to stderr.
     let default_filter = "kopipe=info,kopipe_core=info,kopipe_platform_linux=info,kopipe_store=info,kopipe_ui=info,gpui=error,gpui_component=error,gpui_renderer_wgpu=error,gpui_platform_linux=error";
     tracing_subscriber::fmt()
+        .with_writer(std::io::stderr)
         .with_env_filter(
             EnvFilter::try_from_default_env()
                 .unwrap_or_else(|_| EnvFilter::new(default_filter)),
         )
         .init();
 
-    let cli = Cli::parse();
     let sock = default_socket_path();
 
     match cli.command {
@@ -274,6 +292,13 @@ fn main() -> Result<()> {
             }
         },
         CommandArg::Snippet { action } => handle_snippet_cli(&sock, action)?,
+        CommandArg::Mcp { read_only, action } => match action {
+            Some(McpAction::PrintConfig) => mcp::print_mcp_config(read_only)?,
+            None => {
+                let server = mcp::McpServer::new(mcp::LiveMcpBackend::default_live(), read_only);
+                server.serve_stdio()?;
+            }
+        },
     }
     Ok(())
 }

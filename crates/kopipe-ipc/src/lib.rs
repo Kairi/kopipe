@@ -23,6 +23,14 @@ pub enum IpcRequest {
     Search {
         query: HistoryQuery,
     },
+    GetItem {
+        id: Option<Ulid>,
+    },
+    WriteClipboard {
+        text: String,
+        record: bool,
+        source_app: Option<String>,
+    },
     TogglePin {
         id: Ulid,
     },
@@ -91,6 +99,9 @@ pub enum IpcResponse {
     },
     HistoryList {
         items: Vec<HistoryItem>,
+    },
+    HistoryItemDetail {
+        item: Option<HistoryItem>,
     },
     HistoryUpdated {
         item: HistoryItem,

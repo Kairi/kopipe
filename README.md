@@ -47,7 +47,24 @@ kopipe search <query>                       # Search history (supports Romaji ->
 kopipe stats                                # Atuin-style history statistics
 kopipe pick-color --format oklch            # Sample screen color via hyprpicker
 kopipe snippet list | add | delete | import # Manage or import (JSON / Clipy XML) snippets
+kopipe mcp [--read-only]                    # Run stdio MCP server for AI coding agents
+kopipe mcp print-config [--read-only]       # Print MCP JSON config snippet
 ```
+
+## AI / MCP Integration (`kopipe mcp`)
+
+Inspired by [Atuin MCP](https://docs.atuin.sh/latest/ai/mcp/), `kopipe` ships a built-in stdio Model Context Protocol server so AI coding agents (Antigravity, Claude Code, Codex, Cursor, etc.) can read, search (including Romaji → Kanji), and write your clipboard history & snippets:
+
+```bash
+kopipe mcp print-config
+```
+
+Available MCP tools:
+- `clipboard_search`: Search clipboard history (supports Romaji → Kanji, `kind`, `pinned_only`, `source_app`)
+- `clipboard_get`: Read full text or base64 PNG image content block for a specific item or the latest copy
+- `clipboard_write`: Write text to the live Wayland clipboard (disabled with `--read-only`)
+- `snippet_list` / `snippet_save`: Search or create reusable snippet templates
+- `clipboard_stats`: Atuin-style clipboard usage statistics
 
 ## Omarchy Installation
 
