@@ -3981,6 +3981,7 @@ dependencies = [
  "anyhow",
  "blake3",
  "clap",
+ "imagesize",
  "kopipe-core",
  "kopipe-ipc",
  "kopipe-platform-linux",
@@ -3998,6 +3999,7 @@ dependencies = [
  "anyhow",
  "blake3",
  "ib-matcher",
+ "image",
  "serde",
  "serde_json",
  "ulid",
@@ -4048,6 +4050,7 @@ dependencies = [
 name = "kopipe-ui"
 version = "0.1.0"
 dependencies = [
+ "anyhow",
  "gpui-kit",
  "kopipe-core",
  "kopipe-ipc",

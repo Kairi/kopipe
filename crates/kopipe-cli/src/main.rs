@@ -146,9 +146,11 @@ enum SnippetAction {
 }
 
 fn main() -> Result<()> {
+    let default_filter = "kopipe=info,kopipe_core=info,kopipe_platform_linux=info,kopipe_store=info,kopipe_ui=info,gpui=error,gpui_component=error,gpui_renderer_wgpu=error,gpui_platform_linux=error";
     tracing_subscriber::fmt()
         .with_env_filter(
-            EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")),
+            EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| EnvFilter::new(default_filter)),
         )
         .init();
 

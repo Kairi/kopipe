@@ -216,6 +216,12 @@ fn dispatch_request(state: &DaemonState, req: IpcRequest) -> IpcResponse {
             strategy,
             target,
         } => handle_paste_file_uri(state, file_uri, strategy, target),
+        IpcRequest::PasteImageFile {
+            png_path,
+            strategy,
+            target,
+            save_to_history,
+        } => handle_paste_image_file(state, png_path, strategy, target, save_to_history),
         IpcRequest::RecordColor { hex } => handle_record_color(state, hex),
         IpcRequest::UpdateHistoryText { id, text } => {
             let Ok(store) = state.store.lock() else {
@@ -344,6 +350,78 @@ fn handle_paste_file_uri(
         thread::spawn(move || {
             if let Err(err) = hypr.paste_into(target.as_ref(), strategy) {
                 tracing::warn!("auto-paste file failed: {err:#}");
+            }
+        });
+    }
+    IpcResponse::Ok
+}
+
+fn handle_paste_image_file(
+    state: &DaemonState,
+    png_path: String,
+    strategy: PasteStrategy,
+    target: Option<WindowContext>,
+    save_to_history: bool,
+) -> IpcResponse {
+    let bytes = match std::fs::read(&png_path) {
+        Ok(b) if !b.is_empty() => b,
+        Ok(_) => {
+            return IpcResponse::Error {
+                message: "edited image file is empty".to_string(),
+            };
+        }
+        Err(err) => {
+            return IpcResponse::Error {
+                message: format!("failed to read edited image: {err}"),
+            };
+        }
+    };
+
+    let hash = blake3::hash(&bytes).to_hex().to_string();
+    if save_to_history
+        && let Ok(store) = state.store.lock()
+    {
+        let (width, height) = imagesize::blob_size(&bytes)
+            .map(|sz| (Some(sz.width as u32), Some(sz.height as u32)))
+            .unwrap_or((None, None));
+        let label = match (width, height) {
+            (Some(w), Some(h)) => format!("Edited Image {w}x{h} (image/png)"),
+            _ => "Edited Image (image/png)".to_string(),
+        };
+        let _ = store.record_history(kopipe_core::NewHistoryEntry {
+            source: Some(WindowContext {
+                address: None,
+                app_class: "kopipe".to_string(),
+                title: "Image Editor".to_string(),
+            }),
+            kind: ContentKind::Image,
+            mime_types: vec!["image/png".to_string()],
+            text_content: Some(label),
+            byte_size: bytes.len() as u64,
+            blob_bytes: Some(bytes.clone()),
+            image_width: width,
+            image_height: height,
+            content_hash: hash.clone(),
+        });
+    }
+
+    if let Ok(mut guard) = state.ignore_hash.lock() {
+        *guard = Some(hash);
+    }
+
+    let mut entries = BTreeMap::new();
+    entries.insert("image/png".to_string(), bytes);
+    if let Err(err) = state.clipboard.set_content(&ClipboardPayload { entries }) {
+        return IpcResponse::Error {
+            message: format!("failed to copy edited image: {err}"),
+        };
+    }
+
+    if strategy != PasteStrategy::CopyOnly {
+        let hypr = state.hyprland.clone();
+        thread::spawn(move || {
+            if let Err(err) = hypr.paste_into(target.as_ref(), strategy) {
+                tracing::warn!("auto-paste edited image failed: {err:#}");
             }
         });
     }

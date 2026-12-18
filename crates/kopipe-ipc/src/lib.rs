@@ -45,6 +45,12 @@ pub enum IpcRequest {
         strategy: PasteStrategy,
         target: Option<WindowContext>,
     },
+    PasteImageFile {
+        png_path: String,
+        strategy: PasteStrategy,
+        target: Option<WindowContext>,
+        save_to_history: bool,
+    },
     RecordColor {
         hex: String,
     },

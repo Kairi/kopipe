@@ -1,5 +1,6 @@
 pub mod color;
 pub mod config;
+pub mod image_edit;
 pub mod model;
 pub mod platform;
 pub mod search;
@@ -9,6 +10,7 @@ pub mod theme;
 
 pub use color::*;
 pub use config::*;
+pub use image_edit::*;
 pub use model::*;
 pub use platform::*;
 pub use search::*;

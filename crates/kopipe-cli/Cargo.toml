@@ -12,6 +12,7 @@ path = "src/main.rs"
 anyhow.workspace = true
 blake3.workspace = true
 clap.workspace = true
+imagesize.workspace = true
 kopipe-core = { path = "../kopipe-core" }
 kopipe-ipc = { path = "../kopipe-ipc" }
 kopipe-platform-linux = { path = "../kopipe-platform-linux" }

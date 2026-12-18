@@ -306,3 +306,33 @@ pub fn spawn_color_picker_and_reopen() {
             .spawn();
     }
 }
+
+pub fn paste_image_file(
+    png_path: String,
+    strategy: PasteStrategy,
+    target: Option<WindowContext>,
+    save_to_history: bool,
+) {
+    let sock = default_socket_path();
+    let req = IpcRequest::PasteImageFile {
+        png_path: png_path.clone(),
+        strategy,
+        target: target.clone(),
+        save_to_history,
+    };
+    if matches!(send_request(&sock, &req), Ok(IpcResponse::Ok)) {
+        return;
+    }
+
+    if let Ok(bytes) = std::fs::read(&png_path)
+        && !bytes.is_empty()
+    {
+        let mut entries = BTreeMap::new();
+        entries.insert("image/png".to_string(), bytes);
+        let _ = WaylandClipboardBackend.set_content(&ClipboardPayload { entries });
+        if strategy != PasteStrategy::CopyOnly {
+            let hypr = HyprlandBackend::new(KopipeConfig::default());
+            let _ = hypr.paste_into(target.as_ref(), strategy);
+        }
+    }
+}

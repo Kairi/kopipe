@@ -1,0 +1,154 @@
+use gpui_kit::*;
+use kopipe_core::{ImageEditOp, NormalizedRect, apply_image_edits};
+use std::cell::Cell;
+use std::path::PathBuf;
+use std::rc::Rc;
+use ulid::Ulid;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ImageEditTool {
+    Crop,
+    Highlight,
+    Mosaic,
+}
+
+impl ImageEditTool {
+    pub const ALL: [ImageEditTool; 3] = [Self::Crop, Self::Highlight, Self::Mosaic];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Crop => "Crop",
+            Self::Highlight => "Highlight",
+            Self::Mosaic => "Mosaic",
+        }
+    }
+}
+
+pub struct ImageEditorState {
+    pub session_id: Ulid,
+    pub original_bytes: Vec<u8>,
+    pub ops: Vec<ImageEditOp>,
+    pub tool: ImageEditTool,
+    pub width: u32,
+    pub height: u32,
+    pub rev: u64,
+    pub preview_path: PathBuf,
+    pub drag_start: Option<(f32, f32)>,
+    pub drag_current: Option<(f32, f32)>,
+    pub canvas_bounds: Rc<Cell<Bounds<Pixels>>>,
+}
+
+impl ImageEditorState {
+    pub fn from_bytes(bytes: Vec<u8>) -> anyhow::Result<Self> {
+        let session_id = Ulid::new();
+        let initial = apply_image_edits(&bytes, &[])?;
+        let preview_path = Self::path_for(session_id, 0);
+        std::fs::write(&preview_path, &initial.png_bytes)?;
+
+        Ok(Self {
+            session_id,
+            original_bytes: bytes,
+            ops: Vec::new(),
+            tool: ImageEditTool::Crop,
+            width: initial.width,
+            height: initial.height,
+            rev: 0,
+            preview_path,
+            drag_start: None,
+            drag_current: None,
+            canvas_bounds: Rc::new(Cell::new(Bounds::default())),
+        })
+    }
+
+    fn path_for(session_id: Ulid, rev: u64) -> PathBuf {
+        std::env::temp_dir().join(format!("kopipe-edit-{session_id}-{rev}.png"))
+    }
+
+    pub fn fitted_display_size(&self, max_w: f32, max_h: f32) -> (f32, f32) {
+        if self.width == 0 || self.height == 0 {
+            return (max_w, max_h);
+        }
+        // Allow gentle upscaling up to 2.0x for small screenshots while fitting large ones cleanly.
+        let scale = (max_w / self.width as f32)
+            .min(max_h / self.height as f32)
+            .min(2.0);
+        (
+            (self.width as f32 * scale).max(60.0),
+            (self.height as f32 * scale).max(60.0),
+        )
+    }
+
+    pub fn normalized_point(&self, pos: Point<Pixels>) -> Option<(f32, f32)> {
+        let b = self.canvas_bounds.get();
+        let w = f32::from(b.size.width);
+        let h = f32::from(b.size.height);
+        if w <= 1.0 || h <= 1.0 {
+            return None;
+        }
+        let nx = ((f32::from(pos.x) - f32::from(b.origin.x)) / w).clamp(0.0, 1.0);
+        let ny = ((f32::from(pos.y) - f32::from(b.origin.y)) / h).clamp(0.0, 1.0);
+        Some((nx, ny))
+    }
+
+    pub fn current_drag_rect(&self) -> Option<NormalizedRect> {
+        let (x0, y0) = self.drag_start?;
+        let (x1, y1) = self.drag_current?;
+        let rect = NormalizedRect::from_points(x0, y0, x1, y1);
+        (rect.w >= 0.01 && rect.h >= 0.01).then_some(rect)
+    }
+
+    pub fn push_op(&mut self, op: ImageEditOp) {
+        self.ops.push(op);
+        let _ = self.rebuild_preview();
+    }
+
+    pub fn undo(&mut self) {
+        if self.ops.pop().is_some() {
+            let _ = self.rebuild_preview();
+        }
+    }
+
+    pub fn reset(&mut self) {
+        if !self.ops.is_empty() {
+            self.ops.clear();
+            let _ = self.rebuild_preview();
+        }
+    }
+
+    pub fn commit_drag(&mut self, accent_rgb: u32) {
+        let rect = self.current_drag_rect();
+        self.drag_start = None;
+        self.drag_current = None;
+        let Some(rect) = rect else {
+            return;
+        };
+        let op = match self.tool {
+            ImageEditTool::Crop => ImageEditOp::Crop(rect),
+            ImageEditTool::Highlight => {
+                let stroke_px = (self.width.max(self.height) / 140).clamp(3, 12);
+                ImageEditOp::Highlight {
+                    rect,
+                    color_rgb: accent_rgb,
+                    stroke_px,
+                }
+            }
+            ImageEditTool::Mosaic => {
+                let block_size = (self.width.max(self.height) / 48).clamp(8, 28);
+                ImageEditOp::Mosaic { rect, block_size }
+            }
+        };
+        self.push_op(op);
+    }
+
+    fn rebuild_preview(&mut self) -> anyhow::Result<()> {
+        let edited = apply_image_edits(&self.original_bytes, &self.ops)?;
+        self.rev += 1;
+        let next_path = Self::path_for(self.session_id, self.rev);
+        std::fs::write(&next_path, &edited.png_bytes)?;
+        let _ = std::fs::remove_file(&self.preview_path);
+        self.preview_path = next_path;
+        self.width = edited.width;
+        self.height = edited.height;
+        Ok(())
+    }
+}

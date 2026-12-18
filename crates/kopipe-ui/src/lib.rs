@@ -1,4 +1,5 @@
 mod backend;
+mod image_editor;
 
 use backend::{DaemonStatus, load_initial_data};
 use gpui_kit::component::input::{
@@ -8,10 +9,11 @@ use gpui_kit::component::*;
 use gpui_kit::layer_shell::{Anchor, KeyboardInteractivity, Layer, LayerShellOptions};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use image_editor::{ImageEditTool, ImageEditorState};
 use kopipe_core::{
-    BuiltinContext, ColorFormat, ContentKind, CustomPlaceholder, HistoryItem, KopipeMatcher,
-    PasteStrategy, PlaceholderKind, Snippet, SnippetBundle, ThemePalette, WindowContext,
-    expand_template, extract_custom_placeholders, matches_snippet, parse_color,
+    BuiltinContext, ColorFormat, ContentKind, CustomPlaceholder, HistoryItem, ImageEditOp,
+    KopipeMatcher, PasteStrategy, PlaceholderKind, Snippet, SnippetBundle, ThemePalette,
+    WindowContext, expand_template, extract_custom_placeholders, matches_snippet, parse_color,
 };
 use kopipe_platform_linux::RecentFile;
 use kopipe_store::now_ms;
@@ -152,6 +154,7 @@ enum RightPaneMode {
         item_id: Ulid,
         editor: Entity<TextareaState>,
     },
+    InlineImageEdit(ImageEditorState),
     SnippetVariableForm {
         snippet: Snippet,
         placeholders: Vec<CustomPlaceholder>,
@@ -463,6 +466,23 @@ impl KopipeWindow {
         if self.category == CategoryTab::Snippets {
             return;
         }
+        if self.category == CategoryTab::Files {
+            let visible = self.visible_recent_files();
+            let Some(file) = visible
+                .get(self.selected_idx.min(visible.len().saturating_sub(1)))
+                .copied()
+            else {
+                return;
+            };
+            if file.is_image
+                && let Ok(bytes) = std::fs::read(&file.path)
+                && let Ok(state) = ImageEditorState::from_bytes(bytes)
+            {
+                self.right_mode = RightPaneMode::InlineImageEdit(state);
+                cx.notify();
+            }
+            return;
+        }
         let visible = self.visible_history();
         let Some(item) = visible
             .get(self.selected_idx.min(visible.len().saturating_sub(1)))
@@ -471,6 +491,13 @@ impl KopipeWindow {
             return;
         };
         if item.kind == ContentKind::Image {
+            if let Some(hash) = item.blob_hash.as_deref()
+                && let Ok(bytes) = std::fs::read(self.blob_path_for(hash))
+                && let Ok(state) = ImageEditorState::from_bytes(bytes)
+            {
+                self.right_mode = RightPaneMode::InlineImageEdit(state);
+                cx.notify();
+            }
             return;
         }
         let initial = item.text_content.clone().unwrap_or_default();
@@ -609,6 +636,17 @@ impl KopipeWindow {
                 cx.quit();
                 return;
             }
+            RightPaneMode::InlineImageEdit(state) => {
+                let path = state.preview_path.to_string_lossy().to_string();
+                backend::paste_image_file(
+                    path,
+                    PasteStrategy::Auto,
+                    self.target_window.clone(),
+                    true,
+                );
+                cx.quit();
+                return;
+            }
             RightPaneMode::NewSnippetForm { .. } => {
                 self.save_new_snippet_form(window, cx);
                 return;
@@ -709,6 +747,16 @@ impl KopipeWindow {
             RightPaneMode::InlineTextEdit { editor, .. } => {
                 let text = editor.read(cx).value().to_string();
                 backend::paste_text(text, PasteStrategy::Auto, self.target_window.clone());
+                cx.quit();
+            }
+            RightPaneMode::InlineImageEdit(state) => {
+                let path = state.preview_path.to_string_lossy().to_string();
+                backend::paste_image_file(
+                    path,
+                    PasteStrategy::Auto,
+                    self.target_window.clone(),
+                    false,
+                );
                 cx.quit();
             }
             RightPaneMode::SnippetVariableForm { .. } => {
@@ -851,6 +899,253 @@ impl KopipeWindow {
                                         cx.quit();
                                     }),
                                 ),
+                            ),
+                    )
+                    .into_any_element()
+            }
+            RightPaneMode::InlineImageEdit(state) => {
+                let (disp_w, disp_h) = state.fitted_display_size(840.0, 440.0);
+                let bounds_cell = state.canvas_bounds.clone();
+                let preview_path = state.preview_path.clone();
+                let active_tool = state.tool;
+                let undo_count = state.ops.len();
+                let dims_label = format!("{}x{}", state.width, state.height);
+                let drag_rect = state.current_drag_rect();
+                let accent_u32 = palette.accent;
+                let preview_path_str = preview_path.to_string_lossy().to_string();
+                let preview_path_str_save = preview_path_str.clone();
+
+                div()
+                    .v_flex()
+                    .flex_1()
+                    .min_h_0()
+                    .gap_2()
+                    .child(
+                        div()
+                            .h_flex()
+                            .justify_between()
+                            .items_center()
+                            .gap_2()
+                            .text_xs()
+                            .child(
+                                div()
+                                    .h_flex()
+                                    .gap_1()
+                                    .children(ImageEditTool::ALL.iter().copied().enumerate().map(
+                                        |(ti, tool)| {
+                                            let is_active = tool == active_tool;
+                                            let (bg, fg) = if is_active {
+                                                (rgb(palette.accent), rgb(palette.background))
+                                            } else {
+                                                (rgb(palette.background), rgb(palette.foreground))
+                                            };
+                                            div()
+                                                .id(("img-tool", ti))
+                                                .px_2()
+                                                .py_1()
+                                                .rounded_sm()
+                                                .bg(bg)
+                                                .text_color(fg)
+                                                .cursor_pointer()
+                                                .on_click(cx.listener(move |this, _, _, cx| {
+                                                    if let RightPaneMode::InlineImageEdit(st) =
+                                                        &mut this.right_mode
+                                                    {
+                                                        st.tool = tool;
+                                                        cx.notify();
+                                                    }
+                                                }))
+                                                .child(tool.label())
+                                        },
+                                    )),
+                            )
+                            .child(
+                                div()
+                                    .h_flex()
+                                    .items_center()
+                                    .gap_1()
+                                    .child(
+                                        action_button("75%", false, palette, "img-resize-75")
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                if let RightPaneMode::InlineImageEdit(st) =
+                                                    &mut this.right_mode
+                                                {
+                                                    st.push_op(ImageEditOp::ResizePercent(75));
+                                                    cx.notify();
+                                                }
+                                            })),
+                                    )
+                                    .child(
+                                        action_button("50%", false, palette, "img-resize-50")
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                if let RightPaneMode::InlineImageEdit(st) =
+                                                    &mut this.right_mode
+                                                {
+                                                    st.push_op(ImageEditOp::ResizePercent(50));
+                                                    cx.notify();
+                                                }
+                                            })),
+                                    )
+                                    .child(
+                                        action_button(
+                                            &format!("Undo ({undo_count})"),
+                                            false,
+                                            palette,
+                                            "img-undo",
+                                        )
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            if let RightPaneMode::InlineImageEdit(st) =
+                                                &mut this.right_mode
+                                            {
+                                                st.undo();
+                                                cx.notify();
+                                            }
+                                        })),
+                                    )
+                                    .child(
+                                        action_button("Reset", false, palette, "img-reset")
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                if let RightPaneMode::InlineImageEdit(st) =
+                                                    &mut this.right_mode
+                                                {
+                                                    st.reset();
+                                                    cx.notify();
+                                                }
+                                            })),
+                                    ),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_h_0()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .rounded_md()
+                            .bg(rgb(palette.background))
+                            .overflow_hidden()
+                            .child(
+                                div()
+                                    .id("img-edit-surface")
+                                    .relative()
+                                    .w(px(disp_w))
+                                    .h(px(disp_h))
+                                    .cursor_crosshair()
+                                    .on_mouse_down(
+                                        MouseButton::Left,
+                                        cx.listener(|this, ev: &MouseDownEvent, _, cx| {
+                                            if let RightPaneMode::InlineImageEdit(st) =
+                                                &mut this.right_mode
+                                                && let Some(pt) = st.normalized_point(ev.position)
+                                            {
+                                                st.drag_start = Some(pt);
+                                                st.drag_current = Some(pt);
+                                                cx.notify();
+                                            }
+                                        }),
+                                    )
+                                    .on_mouse_move(cx.listener(|this, ev: &MouseMoveEvent, _, cx| {
+                                        if let RightPaneMode::InlineImageEdit(st) =
+                                            &mut this.right_mode
+                                            && st.drag_start.is_some()
+                                            && let Some(pt) = st.normalized_point(ev.position)
+                                        {
+                                            st.drag_current = Some(pt);
+                                            cx.notify();
+                                        }
+                                    }))
+                                    .on_mouse_up(
+                                        MouseButton::Left,
+                                        cx.listener(move |this, ev: &MouseUpEvent, _, cx| {
+                                            if let RightPaneMode::InlineImageEdit(st) =
+                                                &mut this.right_mode
+                                                && st.drag_start.is_some()
+                                            {
+                                                if let Some(pt) = st.normalized_point(ev.position) {
+                                                    st.drag_current = Some(pt);
+                                                }
+                                                st.commit_drag(accent_u32);
+                                                cx.notify();
+                                            }
+                                        }),
+                                    )
+                                    .child(img(preview_path).size_full())
+                                    .child(
+                                        canvas(
+                                            move |bounds, _, _| {
+                                                bounds_cell.set(bounds);
+                                            },
+                                            |_, _, _, _| {},
+                                        )
+                                        .absolute()
+                                        .inset_0(),
+                                    )
+                                    .children(drag_rect.map(|r| {
+                                        div()
+                                            .absolute()
+                                            .left(px(r.x * disp_w))
+                                            .top(px(r.y * disp_h))
+                                            .w(px(r.w * disp_w))
+                                            .h(px(r.h * disp_h))
+                                            .border_2()
+                                            .border_color(rgb(palette.accent))
+                                    })),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .h_flex()
+                            .justify_between()
+                            .items_center()
+                            .text_xs()
+                            .child(
+                                div()
+                                    .text_color(rgb(palette.muted))
+                                    .child(format!(
+                                        "Drag to apply {} · {dims_label}",
+                                        active_tool.label()
+                                    )),
+                            )
+                            .child(
+                                div()
+                                    .h_flex()
+                                    .gap_2()
+                                    .child(
+                                        action_button("Cancel", false, palette, "img-cancel")
+                                            .on_click(cx.listener(|this, _, window, cx| {
+                                                this.exit_right_mode(window, cx);
+                                            })),
+                                    )
+                                    .child(
+                                        action_button(
+                                            "Save & Paste",
+                                            false,
+                                            palette,
+                                            "img-save-paste",
+                                        )
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            backend::paste_image_file(
+                                                preview_path_str_save.clone(),
+                                                PasteStrategy::Auto,
+                                                this.target_window.clone(),
+                                                true,
+                                            );
+                                            cx.quit();
+                                        })),
+                                    )
+                                    .child(
+                                        action_button("Paste Edited", true, palette, "img-paste")
+                                            .on_click(cx.listener(move |this, _, _, cx| {
+                                                backend::paste_image_file(
+                                                    preview_path_str.clone(),
+                                                    PasteStrategy::Auto,
+                                                    this.target_window.clone(),
+                                                    false,
+                                                );
+                                                cx.quit();
+                                            })),
+                                    ),
                             ),
                     )
                     .into_any_element()
@@ -1395,18 +1690,39 @@ impl KopipeWindow {
                     }))
                     .children(img_path.map(|path| {
                         div()
+                            .v_flex()
                             .flex_1()
                             .min_h_0()
-                            .items_center()
-                            .justify_center()
-                            .p_2()
-                            .rounded_md()
-                            .bg(rgb(palette.background))
+                            .gap_2()
                             .child(
-                                img(path)
-                                    .max_w_full()
-                                    .max_h(px(320.0))
-                                    .object_fit(ObjectFit::Contain),
+                                div()
+                                    .flex_1()
+                                    .min_h_0()
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .p_2()
+                                    .rounded_md()
+                                    .bg(rgb(palette.background))
+                                    .child(
+                                        img(path)
+                                            .max_w_full()
+                                            .max_h(px(300.0))
+                                            .object_fit(ObjectFit::Contain),
+                                    ),
+                            )
+                            .child(
+                                div().h_flex().justify_end().text_xs().child(
+                                    action_button(
+                                        "Edit Image (Ctrl+E)",
+                                        false,
+                                        palette,
+                                        "open-img-edit",
+                                    )
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.open_inline_edit(window, cx);
+                                    })),
+                                ),
                             )
                     }))
                     .when(item.kind != ContentKind::Image && parsed_color.is_none(), |el| {
@@ -1902,44 +2218,48 @@ impl Render for KopipeWindow {
                             .child(tab.label())
                     })),
             )
-            // Main 2-pane area
+            // Main 2-pane area (full-width in inline image edit mode for comfortable editing)
             .child(
                 div()
                     .h_flex()
                     .flex_1()
                     .min_h_0()
                     .gap_3()
-                    // Left list pane
-                    .child(
-                        div()
-                            .v_flex()
-                            .w(px(350.0))
-                            .h_full()
-                            .rounded_md()
-                            .bg(rgb(palette.surface))
-                            .border_1()
-                            .border_color(rgb(palette.border))
-                            .p_1p5()
-                            .gap_1()
-                            .overflow_hidden()
-                            .when(visible_len == 0, |el| {
-                                let msg = if self.category == CategoryTab::Snippets {
-                                    "No snippets yet. Press Ctrl+A to add one."
-                                } else if self.items.is_empty()
-                                    && self.daemon_status == DaemonStatus::Offline
-                                {
-                                    "No items yet. Run `kopipe daemon` to record copies."
-                                } else {
-                                    "No matching items."
-                                };
-                                el.items_center().justify_center().child(
-                                    div()
-                                        .text_sm()
-                                        .text_color(rgb(palette.muted))
-                                        .child(msg),
-                                )
-                            })
-                            .children(left_rows),
+                    .when(
+                        !matches!(self.right_mode, RightPaneMode::InlineImageEdit(_)),
+                        |el| {
+                            el.child(
+                                div()
+                                    .v_flex()
+                                    .w(px(350.0))
+                                    .h_full()
+                                    .rounded_md()
+                                    .bg(rgb(palette.surface))
+                                    .border_1()
+                                    .border_color(rgb(palette.border))
+                                    .p_1p5()
+                                    .gap_1()
+                                    .overflow_hidden()
+                                    .when(visible_len == 0, |el| {
+                                        let msg = if self.category == CategoryTab::Snippets {
+                                            "No snippets yet. Press Ctrl+A to add one."
+                                        } else if self.items.is_empty()
+                                            && self.daemon_status == DaemonStatus::Offline
+                                        {
+                                            "No items yet. Run `kopipe daemon` to record copies."
+                                        } else {
+                                            "No matching items."
+                                        };
+                                        el.items_center().justify_center().child(
+                                            div()
+                                                .text_sm()
+                                                .text_color(rgb(palette.muted))
+                                                .child(msg),
+                                        )
+                                    })
+                                    .children(left_rows),
+                            )
+                        },
                     )
                     // Right preview / edit / variable pane
                     .child(
