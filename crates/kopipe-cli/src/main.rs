@@ -1,12 +1,16 @@
 mod daemon;
 
 use anyhow::Result;
-use clap::{Parser, Subcommand};
-use kopipe_core::{HistoryQuery, KopipeConfig, WindowContextBackend};
+use clap::{Parser, Subcommand, ValueEnum};
+use kopipe_core::{
+    ClipboardBackend, ClipboardPayload, ColorFormat, ColorPickerBackend, ContentKind, HistoryQuery,
+    KopipeConfig, NewHistoryEntry, WindowContext, WindowContextBackend,
+};
 use kopipe_ipc::{
     IpcRequest, IpcResponse, default_socket_path, default_ui_pid_path, send_request,
 };
-use kopipe_platform_linux::HyprlandBackend;
+use kopipe_platform_linux::{HyprlandBackend, HyprpickerBackend, WaylandClipboardBackend};
+use kopipe_ui::CategoryTab;
 use std::fs;
 use std::process::Command;
 use tracing_subscriber::EnvFilter;
@@ -21,10 +25,60 @@ struct Cli {
     command: CommandArg,
 }
 
+#[derive(Debug, Clone, Copy, ValueEnum)]
+enum CliColorFormat {
+    Hex,
+    Rgb,
+    Hsl,
+    Oklch,
+}
+
+impl From<CliColorFormat> for ColorFormat {
+    fn from(v: CliColorFormat) -> Self {
+        match v {
+            CliColorFormat::Hex => ColorFormat::Hex,
+            CliColorFormat::Rgb => ColorFormat::Rgb,
+            CliColorFormat::Hsl => ColorFormat::Hsl,
+            CliColorFormat::Oklch => ColorFormat::Oklch,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, ValueEnum)]
+enum CliInitialTab {
+    All,
+    Pinned,
+    Snippets,
+    Text,
+    Images,
+    Links,
+    Files,
+    Colors,
+}
+
+impl From<CliInitialTab> for CategoryTab {
+    fn from(v: CliInitialTab) -> Self {
+        match v {
+            CliInitialTab::All => CategoryTab::All,
+            CliInitialTab::Pinned => CategoryTab::Pinned,
+            CliInitialTab::Snippets => CategoryTab::Snippets,
+            CliInitialTab::Text => CategoryTab::Text,
+            CliInitialTab::Images => CategoryTab::Images,
+            CliInitialTab::Links => CategoryTab::Links,
+            CliInitialTab::Files => CategoryTab::Files,
+            CliInitialTab::Colors => CategoryTab::Colors,
+        }
+    }
+}
+
 #[derive(Debug, Subcommand)]
 enum CommandArg {
     /// Launch the GPUI overlay popup
-    Ui,
+    Ui {
+        /// Initial category tab to open
+        #[arg(long, value_enum, default_value_t = CliInitialTab::All)]
+        tab: CliInitialTab,
+    },
     /// Toggle the GPUI overlay popup (close if open, otherwise open)
     Toggle,
     /// Run the background Wayland clipboard watcher daemon
@@ -35,6 +89,15 @@ enum CommandArg {
     Resume,
     /// Print daemon and history status
     Status,
+    /// Pick a color from the screen via hyprpicker, convert format, and save to history
+    PickColor {
+        /// Output & clipboard format
+        #[arg(long, value_enum, default_value_t = CliColorFormat::Hex)]
+        format: CliColorFormat,
+        /// Reopen the kopipe UI on the Colors tab after picking
+        #[arg(long)]
+        reopen_ui: bool,
+    },
     /// Search clipboard history from the terminal (supports Romaji -> Japanese/Kanji)
     Search {
         /// Search query (supports English, Japanese, and Romaji)
@@ -93,12 +156,12 @@ fn main() -> Result<()> {
     let sock = default_socket_path();
 
     match cli.command {
-        CommandArg::Ui => {
+        CommandArg::Ui { tab } => {
             let hypr = HyprlandBackend::new(KopipeConfig::default());
             let target_window = hypr.active_window().ok().flatten();
             let pid_path = default_ui_pid_path();
             let _ = fs::write(&pid_path, std::process::id().to_string());
-            kopipe_ui::run_ui(target_window);
+            kopipe_ui::run_ui(target_window, tab.into());
             let _ = fs::remove_file(&pid_path);
         }
         CommandArg::Toggle => {
@@ -106,6 +169,9 @@ fn main() -> Result<()> {
         }
         CommandArg::Daemon => {
             daemon::run_daemon()?;
+        }
+        CommandArg::PickColor { format, reopen_ui } => {
+            handle_pick_color(&sock, format.into(), reopen_ui)?;
         }
         CommandArg::Pause => match send_request(&sock, &IpcRequest::Pause) {
             Ok(IpcResponse::Ok) => println!("kopipe: paused (incognito mode)"),
@@ -295,5 +361,42 @@ fn toggle_ui() -> Result<()> {
 
     let exe = std::env::current_exe()?;
     Command::new(exe).arg("ui").spawn()?;
+    Ok(())
+}
+
+fn handle_pick_color(sock: &std::path::Path, fmt: ColorFormat, reopen_ui: bool) -> Result<()> {
+    let picker = HyprpickerBackend;
+    let Some(color) = picker.pick_color()? else {
+        return Ok(());
+    };
+    let formatted = color.format_as(fmt);
+    let hex = color.to_hex();
+
+    if send_request(sock, &IpcRequest::RecordColor { hex: hex.clone() }).is_err() {
+        let store = kopipe_store::Store::open_default()?;
+        let _ = store.record_history(NewHistoryEntry {
+            source: Some(WindowContext {
+                address: None,
+                app_class: "hyprpicker".to_string(),
+                title: "Color Picker".to_string(),
+            }),
+            kind: ContentKind::Color,
+            mime_types: vec!["text/plain;charset=utf-8".to_string()],
+            byte_size: hex.len() as u64,
+            content_hash: blake3::hash(hex.as_bytes()).to_hex().to_string(),
+            text_content: Some(hex),
+            blob_bytes: None,
+            image_width: None,
+            image_height: None,
+        });
+    }
+
+    let _ = WaylandClipboardBackend.set_content(&ClipboardPayload::text(&formatted));
+    println!("{formatted}");
+
+    if reopen_ui {
+        let exe = std::env::current_exe()?;
+        let _ = Command::new(exe).args(["ui", "--tab", "colors"]).spawn();
+    }
     Ok(())
 }

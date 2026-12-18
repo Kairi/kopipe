@@ -13,6 +13,7 @@ pub struct KopipeConfig {
     pub excluded_apps: Vec<String>,
     pub terminal_apps: Vec<String>,
     pub app_paste_overrides: BTreeMap<String, PasteStrategy>,
+    pub recent_file_dirs: Vec<String>,
 }
 
 impl Default for KopipeConfig {
@@ -43,6 +44,12 @@ impl Default for KopipeConfig {
                 "gnome-terminal".to_string(),
             ],
             app_paste_overrides: BTreeMap::new(),
+            recent_file_dirs: vec![
+                "~/Downloads".to_string(),
+                "~/Desktop".to_string(),
+                "~/Pictures/Screenshots".to_string(),
+                "~/Pictures".to_string(),
+            ],
         }
     }
 }

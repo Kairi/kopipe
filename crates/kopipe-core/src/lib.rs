@@ -1,3 +1,4 @@
+pub mod color;
 pub mod config;
 pub mod model;
 pub mod platform;
@@ -6,6 +7,7 @@ pub mod snippet;
 pub mod sync;
 pub mod theme;
 
+pub use color::*;
 pub use config::*;
 pub use model::*;
 pub use platform::*;

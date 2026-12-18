@@ -211,6 +211,12 @@ fn dispatch_request(state: &DaemonState, req: IpcRequest) -> IpcResponse {
             strategy,
             target,
         } => handle_paste_text(state, text, strategy, target),
+        IpcRequest::PasteFileUri {
+            file_uri,
+            strategy,
+            target,
+        } => handle_paste_file_uri(state, file_uri, strategy, target),
+        IpcRequest::RecordColor { hex } => handle_record_color(state, hex),
         IpcRequest::UpdateHistoryText { id, text } => {
             let Ok(store) = state.store.lock() else {
                 return IpcResponse::Error {
@@ -313,6 +319,65 @@ fn handle_paste_text(
         });
     }
     IpcResponse::Ok
+}
+
+fn handle_paste_file_uri(
+    state: &DaemonState,
+    file_uri: String,
+    strategy: PasteStrategy,
+    target: Option<WindowContext>,
+) -> IpcResponse {
+    let mut entries = BTreeMap::new();
+    entries.insert("text/uri-list".to_string(), file_uri.as_bytes().to_vec());
+    let payload = ClipboardPayload { entries };
+    let uri_hash = blake3::hash(file_uri.as_bytes()).to_hex().to_string();
+    if let Ok(mut guard) = state.ignore_hash.lock() {
+        *guard = Some(uri_hash);
+    }
+    if let Err(err) = state.clipboard.set_content(&payload) {
+        return IpcResponse::Error {
+            message: format!("failed to set file clipboard: {err}"),
+        };
+    }
+    if strategy != PasteStrategy::CopyOnly {
+        let hypr = state.hyprland.clone();
+        thread::spawn(move || {
+            if let Err(err) = hypr.paste_into(target.as_ref(), strategy) {
+                tracing::warn!("auto-paste file failed: {err:#}");
+            }
+        });
+    }
+    IpcResponse::Ok
+}
+
+fn handle_record_color(state: &DaemonState, hex: String) -> IpcResponse {
+    let trimmed = hex.trim().to_string();
+    let entry = kopipe_core::NewHistoryEntry {
+        source: Some(WindowContext {
+            address: None,
+            app_class: "hyprpicker".to_string(),
+            title: "Color Picker".to_string(),
+        }),
+        kind: ContentKind::Color,
+        mime_types: vec!["text/plain;charset=utf-8".to_string()],
+        byte_size: trimmed.len() as u64,
+        content_hash: blake3::hash(trimmed.as_bytes()).to_hex().to_string(),
+        text_content: Some(trimmed),
+        blob_bytes: None,
+        image_width: None,
+        image_height: None,
+    };
+    let Ok(store) = state.store.lock() else {
+        return IpcResponse::Error {
+            message: "store lock poisoned".to_string(),
+        };
+    };
+    match store.record_history(entry) {
+        Ok(item) => IpcResponse::HistoryUpdated { item },
+        Err(err) => IpcResponse::Error {
+            message: err.to_string(),
+        },
+    }
 }
 
 fn handle_paste_item(

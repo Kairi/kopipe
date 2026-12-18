@@ -40,6 +40,14 @@ pub enum IpcRequest {
         strategy: PasteStrategy,
         target: Option<WindowContext>,
     },
+    PasteFileUri {
+        file_uri: String,
+        strategy: PasteStrategy,
+        target: Option<WindowContext>,
+    },
+    RecordColor {
+        hex: String,
+    },
     UpdateHistoryText {
         id: Ulid,
         text: String,

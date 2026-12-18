@@ -209,17 +209,10 @@ pub fn classify_text(text: &str) -> ContentKind {
             return ContentKind::Url;
         }
     }
-    if is_hex_color(trimmed) {
+    if crate::color::parse_color(trimmed).is_some() {
         return ContentKind::Color;
     }
     ContentKind::Text
-}
-
-fn is_hex_color(s: &str) -> bool {
-    let Some(hex) = s.strip_prefix('#') else {
-        return false;
-    };
-    matches!(hex.len(), 6 | 8) && hex.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
 #[cfg(test)]

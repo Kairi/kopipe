@@ -3,9 +3,12 @@ use kopipe_core::{
     PasteBackend, PasteStrategy, Snippet, SnippetBundle, WindowContext,
 };
 use kopipe_ipc::{IpcRequest, IpcResponse, default_socket_path, send_request};
-use kopipe_platform_linux::{HyprlandBackend, WaylandClipboardBackend};
+use kopipe_platform_linux::{
+    HyprlandBackend, RecentFile, WaylandClipboardBackend, scan_recent_files,
+};
 use kopipe_store::{BlobStore, Store};
 use std::collections::BTreeMap;
+use std::process::Command;
 use ulid::Ulid;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -31,6 +34,7 @@ pub struct InitialData {
     pub hostname: String,
     pub items: Vec<HistoryItem>,
     pub snippets: SnippetBundle,
+    pub recent_files: Vec<RecentFile>,
 }
 
 pub fn load_initial_data() -> InitialData {
@@ -100,12 +104,16 @@ pub fn load_initial_data() -> InitialData {
             })
     };
 
+    let config = KopipeConfig::default();
+    let recent_files = scan_recent_files(&config.recent_file_dirs, 80);
+
     InitialData {
         status,
         host_id,
         hostname,
         items,
         snippets,
+        recent_files,
     }
 }
 
@@ -268,5 +276,33 @@ pub fn paste_text(text: String, strategy: PasteStrategy, target: Option<WindowCo
     if strategy != PasteStrategy::CopyOnly {
         let hypr = HyprlandBackend::new(KopipeConfig::default());
         let _ = hypr.paste_into(target.as_ref(), strategy);
+    }
+}
+
+pub fn paste_file_uri(file_uri: String, strategy: PasteStrategy, target: Option<WindowContext>) {
+    let sock = default_socket_path();
+    let req = IpcRequest::PasteFileUri {
+        file_uri: file_uri.clone(),
+        strategy,
+        target: target.clone(),
+    };
+    if matches!(send_request(&sock, &req), Ok(IpcResponse::Ok)) {
+        return;
+    }
+
+    let mut entries = BTreeMap::new();
+    entries.insert("text/uri-list".to_string(), file_uri.as_bytes().to_vec());
+    let _ = WaylandClipboardBackend.set_content(&ClipboardPayload { entries });
+    if strategy != PasteStrategy::CopyOnly {
+        let hypr = HyprlandBackend::new(KopipeConfig::default());
+        let _ = hypr.paste_into(target.as_ref(), strategy);
+    }
+}
+
+pub fn spawn_color_picker_and_reopen() {
+    if let Ok(exe) = std::env::current_exe() {
+        let _ = Command::new(exe)
+            .args(["pick-color", "--reopen-ui"])
+            .spawn();
     }
 }
