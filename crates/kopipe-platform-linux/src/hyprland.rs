@@ -124,14 +124,14 @@ mod tests {
         let json = r#"{
             "address": "0x55a1bc",
             "class": "com.mitchellh.ghostty",
-            "title": "kairi@omarchy:~/pasco"
+            "title": "kairi@omarchy:~/kopipe"
         }"#;
         let ctx = parse_hyprctl_activewindow_json(json)
             .expect("parse json")
             .expect("window present");
         assert_eq!(ctx.address.as_deref(), Some("0x55a1bc"));
         assert_eq!(ctx.app_class, "com.mitchellh.ghostty");
-        assert_eq!(ctx.title, "kairi@omarchy:~/pasco");
+        assert_eq!(ctx.title, "kairi@omarchy:~/kopipe");
     }
 
     #[test]

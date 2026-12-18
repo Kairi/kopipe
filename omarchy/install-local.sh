@@ -27,7 +27,7 @@ install -m644 "${ROOT_DIR}/omarchy/plugin/BarWidget.qml" "${PLUGIN_DIR}/BarWidge
 if command -v omarchy >/dev/null 2>&1; then
   omarchy plugin validate "${PLUGIN_DIR}"
   echo "==> Plugin validated! Enable it on the Omarchy bar with:"
-  echo "    omarchy plugin enable kairi.kopipe"
+  echo "    omarchy plugin enable kairi.kopipe --section right"
 fi
 
 echo "==> Done! Check daemon status with: kopipe status"

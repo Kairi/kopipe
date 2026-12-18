@@ -1,4 +1,6 @@
-# kopipe
+# kopipe (v0 — Experimental)
+
+> **Status: v0.1.0 (Pre-release / WIP)** — Core Wayland clipboard manager, GPUI overlay, Romaji search, snippets, color tools, image editor, and Omarchy bar widget are working locally. MCP server (`kopipe mcp`) and cross-machine sync are next on the v0 → v1 roadmap.
 
 A fast, keyboard-first clipboard manager for **Linux (Wayland / Hyprland / Omarchy)** built with **Rust + GPUI** (`gpui-kit`), inspired by **Paco** (`paco.tools`) and **Atuin** (`atuin.sh`).
 
@@ -52,7 +54,7 @@ kopipe snippet list | add | delete | import # Manage or import (JSON / Clipy XML
 ```bash
 chmod +x omarchy/install-local.sh
 ./omarchy/install-local.sh
-omarchy plugin enable kairi.kopipe
+omarchy plugin enable kairi.kopipe --section right
 ```
 
 Bar widget mouse controls:

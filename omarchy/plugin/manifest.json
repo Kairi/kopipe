@@ -3,11 +3,34 @@
   "id": "kairi.kopipe",
   "name": "kopipe",
   "version": "0.1.0",
-  "description": "Fast Rust + GPUI clipboard manager bar widget for kopipe",
   "author": "kairi",
   "license": "MIT",
-  "kinds": ["bar"],
+  "description": "Fast Rust + GPUI clipboard manager bar widget for kopipe.",
+  "kinds": [
+    "bar-widget"
+  ],
   "entryPoints": {
-    "bar": "BarWidget.qml"
+    "barWidget": "BarWidget.qml"
+  },
+  "barWidget": {
+    "displayName": "kopipe",
+    "description": "Quick toggle, incognito pause, and color picker for kopipe.",
+    "category": "Status",
+    "allowMultiple": false,
+    "defaultSection": "right",
+    "defaults": {
+      "iconSize": 16
+    },
+    "schema": [
+      {
+        "key": "iconSize",
+        "type": "integer",
+        "label": "Icon size",
+        "min": 8,
+        "max": 24,
+        "step": 1,
+        "defaultValue": 16
+      }
+    ]
   }
 }

@@ -40,5 +40,12 @@
 - **Milestone 2**: スニペット＆カスタム変数・Atuin 風フィルタ・インラインテキスト編集
 - **Milestone 3**: 最近のファイルタブ・カラーピッカー＆形式変換（HEX/RGB/HSL/OKLCH）
 - **Milestone 4**: インライン画像編集（クロップ・リサイズ・矩形ハイライト／ぼかし）
-- **Milestone 5**: Omarchy QML バープラグイン・`systemd --user`・Hyprland 設定・配布パッケージ
-- **Future (v2+)**: Atuin 風 E2E 暗号化 Sync、ローカル OCR、モディファイア 2 回押し、macOS バックエンド
+- **Milestone 5 (v0.1)**: Omarchy QML バープラグイン（`bar-widget`）・`systemd --user`・Hyprland 設定・配布パッケージ
+- **Milestone 6 (v0.2 — AI / MCP 統合)**: Atuin (`docs.atuin.sh/latest/ai/mcp/`) に倣った組み込み **stdio MCP サーバー**（`kopipe mcp` / `kopipe mcp --read-only` / `kopipe mcp print-config`）
+  - 提供ツール案:
+    - `clipboard_search`: 履歴検索（ローマ字→日本語・漢字検索、種別・アプリ・ピンフィルタ対応）
+    - `clipboard_get`: 指定 ULID または最新アイテムの全文／画像（MCP `image` コンテンツブロック対応）取得
+    - `clipboard_write`: テキストをクリップボードへ書き込み（任意で `source_app = "mcp-agent"` として履歴記録）
+    - `snippet_list` / `snippet_save`: スニペット検索・作成
+    - `clipboard_stats`: Atuin 風統計情報取得
+- **Future (v1+)**: Atuin 風 E2E 暗号化 Sync、ローカル OCR、モディファイア 2 回押し、macOS バックエンド
