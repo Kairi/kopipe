@@ -74,6 +74,10 @@ chmod +x omarchy/install-local.sh
 omarchy plugin enable kairi.kopipe --section right
 ```
 
+`install-local.sh` also registers Hyprland keybindings automatically (in `~/.config/hypr/bindings.lua` on Omarchy Lua configs, or `~/.config/hypr/bindings.conf` otherwise) and reloads Hyprland:
+- **`Super+Ctrl+V`**: Toggle centered `kopipe` overlay (replaces Omarchy's default clipboard manager binding)
+- **`Super+Alt+C`**: Pick screen color and open `Colors` tab
+
 Bar widget mouse controls:
 - **Left-click**: Toggle `kopipe` overlay
 - **Right-click**: Pause / resume clipboard recording (incognito mode)
