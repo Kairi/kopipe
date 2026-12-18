@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "id": "kairi.kopipe",
+  "name": "kopipe",
+  "version": "0.1.0",
+  "description": "Fast Rust + GPUI clipboard manager bar widget for kopipe",
+  "author": "kairi",
+  "license": "MIT",
+  "kinds": ["bar"],
+  "entryPoints": {
+    "bar": "BarWidget.qml"
+  }
+}
