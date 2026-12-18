@@ -1,0 +1,207 @@
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use ulid::Ulid;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ContentKind {
+    Text,
+    Url,
+    Code,
+    Image,
+    File,
+    Color,
+}
+
+impl ContentKind {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Text => "Text",
+            Self::Url => "URL",
+            Self::Code => "Code",
+            Self::Image => "Image",
+            Self::File => "File",
+            Self::Color => "Color",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WindowContext {
+    pub address: Option<String>,
+    pub app_class: String,
+    pub title: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HistoryItem {
+    pub id: Ulid,
+    pub host_id: String,
+    pub hostname: String,
+    pub source_app: Option<String>,
+    pub source_title: Option<String>,
+    pub kind: ContentKind,
+    pub mime_types: Vec<String>,
+    pub text_content: Option<String>,
+    pub blob_hash: Option<String>,
+    pub byte_size: u64,
+    pub image_width: Option<u32>,
+    pub image_height: Option<u32>,
+    pub content_hash: String,
+    pub pinned: bool,
+    pub use_count: u64,
+    pub created_at_ms: i64,
+    pub last_used_at_ms: i64,
+    pub updated_at_ms: i64,
+    pub deleted_at_ms: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SnippetFolder {
+    pub id: Ulid,
+    pub name: String,
+    pub sort_order: i32,
+    pub updated_at_ms: i64,
+    pub deleted_at_ms: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Snippet {
+    pub id: Ulid,
+    pub folder_id: Option<Ulid>,
+    pub title: String,
+    pub body: String,
+    pub shortcut_keyword: Option<String>,
+    pub use_count: u64,
+    pub updated_at_ms: i64,
+    pub deleted_at_ms: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ClipboardOffer {
+    pub mime_types: Vec<String>,
+    pub source: Option<WindowContext>,
+    pub observed_at_ms: i64,
+}
+
+impl ClipboardOffer {
+    /// Returns true if the clipboard offer carries a standard password manager hint.
+    pub fn is_sensitive_hint(&self) -> bool {
+        self.mime_types.iter().any(|mime| {
+            mime == "x-kde-passwordManagerHint"
+                || mime.eq_ignore_ascii_case("application/x-password-manager-hint")
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ClipboardPayload {
+    pub entries: BTreeMap<String, Vec<u8>>,
+}
+
+impl ClipboardPayload {
+    pub fn text(text: impl Into<String>) -> Self {
+        let mut entries = BTreeMap::new();
+        entries.insert(
+            "text/plain;charset=utf-8".to_string(),
+            text.into().into_bytes(),
+        );
+        Self { entries }
+    }
+
+    pub fn content_hash(&self) -> String {
+        let mut hasher = blake3::Hasher::new();
+        for (mime, bytes) in &self.entries {
+            hasher.update(mime.as_bytes());
+            hasher.update(&[0]);
+            hasher.update(&(bytes.len() as u64).to_le_bytes());
+            hasher.update(bytes);
+        }
+        hasher.finalize().to_hex().to_string()
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PasteStrategy {
+    Auto,
+    CtrlV,
+    CtrlShiftV,
+    CopyOnly,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ColorValue {
+    pub r: u8,
+    pub g: u8,
+    pub b: u8,
+    pub a: u8,
+}
+
+impl ColorValue {
+    pub fn to_hex(&self) -> String {
+        if self.a == u8::MAX {
+            format!("#{:02X}{:02X}{:02X}", self.r, self.g, self.b)
+        } else {
+            format!("#{:02X}{:02X}{:02X}{:02X}", self.r, self.g, self.b, self.a)
+        }
+    }
+}
+
+pub fn classify_text(text: &str) -> ContentKind {
+    let trimmed = text.trim();
+    if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
+        if !trimmed.contains(char::is_whitespace) {
+            return ContentKind::Url;
+        }
+    }
+    if is_hex_color(trimmed) {
+        return ContentKind::Color;
+    }
+    ContentKind::Text
+}
+
+fn is_hex_color(s: &str) -> bool {
+    let Some(hex) = s.strip_prefix('#') else {
+        return false;
+    };
+    matches!(hex.len(), 6 | 8) && hex.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sensitive_hint_is_detected() {
+        let offer = ClipboardOffer {
+            mime_types: vec![
+                "text/plain".to_string(),
+                "x-kde-passwordManagerHint".to_string(),
+            ],
+            source: None,
+            observed_at_ms: 0,
+        };
+        assert!(offer.is_sensitive_hint());
+    }
+
+    #[test]
+    fn classify_url_and_color_and_text() {
+        assert_eq!(classify_text("https://atuin.sh/"), ContentKind::Url);
+        assert_eq!(classify_text("#1E1E2E"), ContentKind::Color);
+        assert_eq!(classify_text("hello world"), ContentKind::Text);
+        assert_eq!(
+            classify_text("https://example.com with notes"),
+            ContentKind::Text
+        );
+    }
+
+    #[test]
+    fn payload_hash_is_deterministic() {
+        let a = ClipboardPayload::text("kopipe");
+        let b = ClipboardPayload::text("kopipe");
+        let c = ClipboardPayload::text("other");
+        assert_eq!(a.content_hash(), b.content_hash());
+        assert_ne!(a.content_hash(), c.content_hash());
+    }
+}

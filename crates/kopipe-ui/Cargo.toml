@@ -1,0 +1,10 @@
+[package]
+name = "kopipe-ui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+gpui-kit.workspace = true
+kopipe-core = { path = "../kopipe-core" }
+kopipe-platform-linux = { path = "../kopipe-platform-linux" }

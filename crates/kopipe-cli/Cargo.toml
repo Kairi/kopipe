@@ -1,0 +1,18 @@
+[package]
+name = "kopipe-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "kopipe"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+clap.workspace = true
+kopipe-ipc = { path = "../kopipe-ipc" }
+kopipe-platform-linux = { path = "../kopipe-platform-linux" }
+kopipe-store = { path = "../kopipe-store" }
+kopipe-ui = { path = "../kopipe-ui" }
+tracing-subscriber.workspace = true
