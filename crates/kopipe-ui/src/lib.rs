@@ -75,6 +75,22 @@ gpui_kit::actions!(
         QuickPaste7,
         QuickPaste8,
         QuickPaste9,
+        SwitchTab1,
+        SwitchTab2,
+        SwitchTab3,
+        SwitchTab4,
+        SwitchTab5,
+        SwitchTab6,
+        SwitchTab7,
+        SwitchTab8,
+        SwitchTab9,
+        SaveToFile,
+        OpenExternalEditor,
+        ImageToolCrop,
+        ImageToolHighlight,
+        ImageToolMosaic,
+        ImageToolArrow,
+        ImageUndo,
     ]
 );
 
@@ -83,6 +99,7 @@ pub enum CategoryTab {
     All,
     Pinned,
     Snippets,
+    Prompts,
     Text,
     Images,
     Links,
@@ -93,10 +110,11 @@ pub enum CategoryTab {
 }
 
 impl CategoryTab {
-    pub const ALL: [CategoryTab; 10] = [
+    pub const ALL: [CategoryTab; 11] = [
         Self::All,
         Self::Pinned,
         Self::Snippets,
+        Self::Prompts,
         Self::Text,
         Self::Images,
         Self::Links,
@@ -111,6 +129,7 @@ impl CategoryTab {
             Self::All => "All",
             Self::Pinned => "Pinned",
             Self::Snippets => "Snippets",
+            Self::Prompts => "Prompts",
             Self::Text => "Text",
             Self::Images => "Images",
             Self::Links => "Links",
@@ -126,6 +145,7 @@ impl CategoryTab {
             Self::All => "all",
             Self::Pinned => "pinned",
             Self::Snippets => "snippets",
+            Self::Prompts => "prompts",
             Self::Text => "text",
             Self::Images => "images",
             Self::Links => "links",
@@ -140,6 +160,7 @@ impl CategoryTab {
         match s.to_ascii_lowercase().as_str() {
             "pinned" => Self::Pinned,
             "snippets" => Self::Snippets,
+            "prompts" => Self::Prompts,
             "text" => Self::Text,
             "images" => Self::Images,
             "links" => Self::Links,
@@ -159,6 +180,7 @@ impl CategoryTab {
                 "all" => Some(Self::All),
                 "pinned" => Some(Self::Pinned),
                 "snippets" => Some(Self::Snippets),
+                "prompts" => Some(Self::Prompts),
                 "text" => Some(Self::Text),
                 "images" => Some(Self::Images),
                 "links" => Some(Self::Links),
@@ -206,6 +228,7 @@ impl CategoryTab {
             Self::All => true,
             Self::Pinned => item.pinned,
             Self::Snippets | Self::Files | Self::Shell | Self::Secrets => false,
+            Self::Prompts => kopipe_core::is_agent_prompt_or_response(item.source_app.as_deref()),
             Self::Text => matches!(item.kind, ContentKind::Text | ContentKind::Code),
             Self::Images => item.kind == ContentKind::Image,
             Self::Links => item.kind == ContentKind::Url,
@@ -643,6 +666,11 @@ impl KopipeWindow {
             CategoryTab::All => self.items.len(),
             CategoryTab::Pinned => self.items.iter().filter(|i| i.pinned).count(),
             CategoryTab::Snippets => self.snippets.snippets.len(),
+            CategoryTab::Prompts => self
+                .items
+                .iter()
+                .filter(|i| kopipe_core::is_agent_prompt_or_response(i.source_app.as_deref()))
+                .count(),
             CategoryTab::Text => self
                 .items
                 .iter()
@@ -1000,11 +1028,228 @@ impl KopipeWindow {
             return;
         }
         let initial = item.text_content.clone().unwrap_or_default();
+        let last_line = initial.lines().count().saturating_sub(1) as u32;
+        let last_col = initial
+            .lines()
+            .last()
+            .map(|l| l.encode_utf16().count() as u32)
+            .unwrap_or(0);
         let item_id = item.id;
         let editor = cx.new(|cx| TextareaState::new(window, cx).default_value(initial));
-        window.focus(&editor.focus_handle(cx), cx);
+        editor.update(cx, |state, cx| {
+            state.set_cursor_position(
+                gpui_kit::component::input::Position {
+                    line: last_line,
+                    character: last_col,
+                },
+                window,
+                cx,
+            );
+        });
         self.right_mode = RightPaneMode::InlineTextEdit { item_id, editor };
         cx.notify();
+    }
+
+    fn switch_to_tab_index(&mut self, idx: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if self.settings_open {
+            return;
+        }
+        let tabs = self.visible_tabs();
+        if let Some(&tab) = tabs.get(idx) {
+            self.category = tab;
+            self.selected_idx = 0;
+            self.multi_selected.clear();
+            self.list_scroll.scroll_to_item(0);
+            if !matches!(self.right_mode, RightPaneMode::Preview) {
+                self.exit_right_mode(window, cx);
+            } else {
+                cx.notify();
+            }
+        }
+    }
+
+    fn save_current_to_file(&mut self, cx: &mut Context<Self>) {
+        let export_dir = self.config.ui.resolved_export_dir();
+        let res = match &self.right_mode {
+            RightPaneMode::InlineTextEdit { editor, .. } => {
+                let text = editor.read(cx).value().to_string();
+                kopipe_core::export_text_to_dir(&export_dir, &text)
+            }
+            RightPaneMode::InlineImageEdit(state) => {
+                let ext = state
+                    .preview_path
+                    .extension()
+                    .and_then(|e| e.to_str())
+                    .unwrap_or("png");
+                match std::fs::read(&state.preview_path) {
+                    Ok(bytes) => kopipe_core::export_bytes_to_dir(&export_dir, ext, &bytes),
+                    Err(err) => Err(err.into()),
+                }
+            }
+            _ => {
+                if self.category == CategoryTab::Snippets {
+                    let visible = self.visible_snippets();
+                    if let Some(snip) = visible
+                        .get(self.selected_idx.min(visible.len().saturating_sub(1)))
+                        .copied()
+                    {
+                        kopipe_core::export_text_to_dir(&export_dir, &snip.body)
+                    } else {
+                        return;
+                    }
+                } else if self.category == CategoryTab::Shell {
+                    let visible = self.visible_shell_history();
+                    if let Some(entry) = visible
+                        .get(self.selected_idx.min(visible.len().saturating_sub(1)))
+                        .copied()
+                    {
+                        kopipe_core::export_text_to_dir(&export_dir, &entry.command)
+                    } else {
+                        return;
+                    }
+                } else {
+                    let visible = self.visible_history();
+                    let Some(item) = visible
+                        .get(self.selected_idx.min(visible.len().saturating_sub(1)))
+                        .copied()
+                    else {
+                        return;
+                    };
+                    if let Some(hash) = item.blob_hash.as_deref() {
+                        let blob_path = self.blob_path_for(hash);
+                        let ext = if item.mime_types.iter().any(|m| m.contains("jpeg")) {
+                            "jpg"
+                        } else if item.mime_types.iter().any(|m| m.contains("webp")) {
+                            "webp"
+                        } else {
+                            "png"
+                        };
+                        match std::fs::read(&blob_path) {
+                            Ok(bytes) => kopipe_core::export_bytes_to_dir(&export_dir, ext, &bytes),
+                            Err(err) => Err(err.into()),
+                        }
+                    } else {
+                        let text = item.text_content.as_deref().unwrap_or("");
+                        kopipe_core::export_text_to_dir(&export_dir, text)
+                    }
+                }
+            }
+        };
+
+        match res {
+            Ok(path) => {
+                let display = path.display().to_string();
+                let short = if let Ok(home) = std::env::var("HOME")
+                    && let Some(rest) = display.strip_prefix(&home)
+                {
+                    format!("~{rest}")
+                } else {
+                    display
+                };
+                self.show_toast(format!("Saved to {short}"), cx);
+            }
+            Err(err) => {
+                self.show_toast(format!("Export failed: {err}"), cx);
+            }
+        }
+    }
+
+    fn open_in_external_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let (item_id, text) = match &self.right_mode {
+            RightPaneMode::InlineTextEdit { item_id, editor } => {
+                (Some(*item_id), editor.read(cx).value().to_string())
+            }
+            RightPaneMode::Preview => {
+                let visible = self.visible_history();
+                let Some(item) = visible
+                    .get(self.selected_idx.min(visible.len().saturating_sub(1)))
+                    .copied()
+                else {
+                    return;
+                };
+                if item.kind == ContentKind::Image {
+                    return;
+                }
+                (Some(item.id), item.text_content.clone().unwrap_or_default())
+            }
+            _ => return,
+        };
+
+        let ext = kopipe_core::infer_text_extension(&text);
+        let tmp_path = std::env::temp_dir().join(format!("kopipe-edit-{}.{ext}", Ulid::new()));
+        if let Err(err) = std::fs::write(&tmp_path, &text) {
+            self.show_toast(format!("Temp file error: {err}"), cx);
+            return;
+        }
+
+        let editor_cmd = std::env::var("VISUAL")
+            .ok()
+            .filter(|s| !s.trim().is_empty())
+            .or_else(|| std::env::var("EDITOR").ok().filter(|s| !s.trim().is_empty()))
+            .unwrap_or_else(|| "nvim".to_string());
+        let original = text;
+        let target_window = self.target_window.clone();
+
+        thread::spawn(move || {
+            let bin = editor_cmd
+                .split_whitespace()
+                .next()
+                .unwrap_or("nvim")
+                .to_ascii_lowercase();
+            let is_tui = matches!(
+                bin.rsplit('/').next().unwrap_or(bin.as_str()),
+                "nvim" | "vim" | "vi" | "nano" | "hx" | "helix" | "micro" | "emacs"
+            );
+
+            let status = if is_tui {
+                // Launch TUI editor inside an available Wayland/Linux terminal emulator.
+                let mut launched = None;
+                for (term, flag) in [
+                    ("ghostty", "-e"),
+                    ("alacritty", "-e"),
+                    ("kitty", "-e"),
+                    ("foot", "-e"),
+                    ("wezterm", "start"),
+                ] {
+                    let mut cmd = std::process::Command::new(term);
+                    cmd.arg(flag);
+                    for part in editor_cmd.split_whitespace() {
+                        cmd.arg(part);
+                    }
+                    cmd.arg(&tmp_path);
+                    if let Ok(st) = cmd.status() {
+                        launched = Some(st);
+                        break;
+                    }
+                }
+                launched
+            } else {
+                let mut parts = editor_cmd.split_whitespace();
+                let prog = parts.next().unwrap_or("code");
+                let mut cmd = std::process::Command::new(prog);
+                for arg in parts {
+                    cmd.arg(arg);
+                }
+                if prog.contains("code") || prog.contains("cursor") || prog.contains("zed") {
+                    cmd.arg("--wait");
+                }
+                cmd.arg(&tmp_path);
+                cmd.status().ok()
+            };
+
+            if status.is_some_and(|s| s.success())
+                && let Ok(edited) = std::fs::read_to_string(&tmp_path)
+                && edited != original
+            {
+                if let Some(id) = item_id {
+                    let _ = backend::update_history_text(id, edited.clone());
+                }
+                backend::paste_text(edited, PasteStrategy::CopyOnly, target_window);
+            }
+            let _ = std::fs::remove_file(&tmp_path);
+        });
+
+        self.close_popup(window, cx);
     }
 
     fn open_new_snippet_form(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -1449,13 +1694,22 @@ impl KopipeWindow {
         match &self.right_mode {
             RightPaneMode::InlineTextEdit { item_id, editor } => {
                 let id = *item_id;
+                let current_val = editor.read(cx).value().to_string();
+                let line_count = current_val.lines().count().max(1);
+                let char_count = current_val.chars().count();
                 let editor_for_paste = editor.clone();
                 let editor_for_save = editor.clone();
+                let ed_trim = editor.clone();
+                let ed_single = editor.clone();
+                let ed_json = editor.clone();
+                let ed_code = editor.clone();
+                let ed_quote = editor.clone();
                 div()
+                    .key_context("KopipeImageEdit")
                     .v_flex()
                     .flex_1()
                     .min_h_0()
-                    .gap_2p5()
+                    .gap_2()
                     .child(
                         div()
                             .h_flex()
@@ -1463,15 +1717,104 @@ impl KopipeWindow {
                             .items_center()
                             .child(
                                 div()
-                                    .text_sm()
-                                    .text_color(rgb(palette.accent))
-                                    .child("Inline Edit"),
+                                    .h_flex()
+                                    .items_center()
+                                    .gap_2()
+                                    .child(
+                                        div()
+                                            .text_sm()
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .text_color(rgb(palette.accent))
+                                            .child("Inline Edit"),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_xs()
+                                            .text_color(rgb(palette.muted))
+                                            .child(format!("{line_count} lines · {char_count} chars")),
+                                    ),
                             )
                             .child(
                                 div()
                                     .text_xs()
                                     .text_color(rgb(palette.muted))
-                                    .child("Ctrl+Enter Paste · Ctrl+S Save & Paste · Esc Cancel"),
+                                    .child("Ctrl+Enter Paste · Ctrl+S Save & Paste · Ctrl+Shift+S File · Esc Cancel"),
+                            ),
+                    )
+                    // One-click text transform toolbar + opt-in external editor
+                    .child(
+                        div()
+                            .h_flex()
+                            .justify_between()
+                            .items_center()
+                            .gap_1p5()
+                            .text_xs()
+                            .child(
+                                div()
+                                    .h_flex()
+                                    .gap_1p5()
+                                    .child(
+                                        action_button("Trim", false, palette, "edit-tf-trim")
+                                            .on_click(cx.listener(move |_, _, window, cx| {
+                                                let v = ed_trim.read(cx).value().trim().to_string();
+                                                ed_trim.update(cx, |s, cx| s.set_value(v, window, cx));
+                                            })),
+                                    )
+                                    .child(
+                                        action_button("Single-line", false, palette, "edit-tf-single")
+                                            .on_click(cx.listener(move |_, _, window, cx| {
+                                                let v = ed_single
+                                                    .read(cx)
+                                                    .value()
+                                                    .split_whitespace()
+                                                    .collect::<Vec<_>>()
+                                                    .join(" ");
+                                                ed_single.update(cx, |s, cx| s.set_value(v, window, cx));
+                                            })),
+                                    )
+                                    .child(
+                                        action_button("Format JSON", false, palette, "edit-tf-json")
+                                            .on_click(cx.listener(move |this, _, window, cx| {
+                                                let raw = ed_json.read(cx).value().to_string();
+                                                match kopipe_core::format_json_pretty(&raw) {
+                                                    Ok(pretty) => {
+                                                        ed_json.update(cx, |s, cx| s.set_value(pretty, window, cx));
+                                                    }
+                                                    Err(_) => this.show_toast("Not valid JSON", cx),
+                                                }
+                                            })),
+                                    )
+                                    .child(
+                                        action_button("Code Block", false, palette, "edit-tf-code")
+                                            .on_click(cx.listener(move |_, _, window, cx| {
+                                                let raw = ed_code.read(cx).value().to_string();
+                                                let wrapped = format!("```\n{}\n```", raw.trim_end());
+                                                ed_code.update(cx, |s, cx| s.set_value(wrapped, window, cx));
+                                            })),
+                                    )
+                                    .child(
+                                        action_button("Quote", false, palette, "edit-tf-quote")
+                                            .on_click(cx.listener(move |_, _, window, cx| {
+                                                let raw = ed_quote.read(cx).value().to_string();
+                                                let quoted = raw
+                                                    .lines()
+                                                    .map(|l| format!("> {l}"))
+                                                    .collect::<Vec<_>>()
+                                                    .join("\n");
+                                                ed_quote.update(cx, |s, cx| s.set_value(quoted, window, cx));
+                                            })),
+                                    ),
+                            )
+                            .child(
+                                action_button(
+                                    "Open in $EDITOR (Ctrl+Shift+E)",
+                                    false,
+                                    palette,
+                                    "edit-ext-editor",
+                                )
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.open_in_external_editor(window, cx);
+                                })),
                             ),
                     )
                     .child(
@@ -1483,45 +1826,57 @@ impl KopipeWindow {
                     .child(
                         div()
                             .h_flex()
-                            .justify_end()
+                            .justify_between()
+                            .items_center()
                             .gap_2()
                             .text_xs()
-                            .child(action_button("Cancel", false, palette, "edit-cancel").on_click(
-                                cx.listener(|this, _, window, cx| {
-                                    this.exit_right_mode(window, cx);
-                                }),
-                            ))
                             .child(
-                                action_button("Save & Paste", false, palette, "edit-save-paste")
-                                    .on_click(cx.listener(move |this, _, window, cx| {
-                                        let text = editor_for_save.read(cx).value().to_string();
-                                        if let Some(updated) =
-                                            backend::update_history_text(id, text.clone())
-                                            && let Some(e) =
-                                                this.items.iter_mut().find(|i| i.id == id)
-                                        {
-                                            *e = updated;
-                                        }
-                                        backend::paste_text(
-                                            text,
-                                            PasteStrategy::Auto,
-                                            this.target_window.clone(),
-                                        );
-                                        this.close_popup(window, cx);
+                                action_button("Save to File (Ctrl+Shift+S)", false, palette, "edit-save-file")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.save_current_to_file(cx);
                                     })),
                             )
                             .child(
-                                action_button("Paste Edited", true, palette, "edit-paste").on_click(
-                                    cx.listener(move |this, _, window, cx| {
-                                        let text = editor_for_paste.read(cx).value().to_string();
-                                        backend::paste_text(
-                                            text,
-                                            PasteStrategy::Auto,
-                                            this.target_window.clone(),
-                                        );
-                                        this.close_popup(window, cx);
-                                    }),
-                                ),
+                                div()
+                                    .h_flex()
+                                    .gap_2()
+                                    .child(
+                                        action_button("Cancel", false, palette, "edit-cancel")
+                                            .on_click(cx.listener(|this, _, window, cx| {
+                                                this.exit_right_mode(window, cx);
+                                            })),
+                                    )
+                                    .child(
+                                        action_button("Save & Paste", false, palette, "edit-save-paste")
+                                            .on_click(cx.listener(move |this, _, window, cx| {
+                                                let text = editor_for_save.read(cx).value().to_string();
+                                                if let Some(updated) =
+                                                    backend::update_history_text(id, text.clone())
+                                                    && let Some(e) =
+                                                        this.items.iter_mut().find(|i| i.id == id)
+                                                {
+                                                    *e = updated;
+                                                }
+                                                backend::paste_text(
+                                                    text,
+                                                    PasteStrategy::Auto,
+                                                    this.target_window.clone(),
+                                                );
+                                                this.close_popup(window, cx);
+                                            })),
+                                    )
+                                    .child(
+                                        action_button("Paste Edited", true, palette, "edit-paste")
+                                            .on_click(cx.listener(move |this, _, window, cx| {
+                                                let text = editor_for_paste.read(cx).value().to_string();
+                                                backend::paste_text(
+                                                    text,
+                                                    PasteStrategy::Auto,
+                                                    this.target_window.clone(),
+                                                );
+                                                this.close_popup(window, cx);
+                                            })),
+                                    ),
                             ),
                     )
                     .into_any_element()
@@ -1539,6 +1894,7 @@ impl KopipeWindow {
                 let preview_path_str_save = preview_path_str.clone();
 
                 div()
+                    .key_context("KopipeImageEdit")
                     .v_flex()
                     .flex_1()
                     .min_h_0()
@@ -1802,7 +2158,7 @@ impl KopipeWindow {
                                 div()
                                     .text_color(rgb(palette.muted))
                                     .child(format!(
-                                        "Drag to apply {} · {dims_label}",
+                                        "Drag to apply {} · {dims_label} · 1-4 Tools · Ctrl+Z Undo",
                                         active_tool.label()
                                     )),
                             )
@@ -1810,6 +2166,12 @@ impl KopipeWindow {
                                 div()
                                     .h_flex()
                                     .gap_2()
+                                    .child(
+                                        action_button("Save to File", false, palette, "img-save-file")
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.save_current_to_file(cx);
+                                            })),
+                                    )
                                     .child(
                                         action_button("Cancel", false, palette, "img-cancel")
                                             .on_click(cx.listener(|this, _, window, cx| {
@@ -2853,6 +3215,17 @@ impl KopipeWindow {
                                     )
                                     .child(
                                         action_button(
+                                            "Save to File",
+                                            false,
+                                            palette,
+                                            "preview-img-save-file",
+                                        )
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.save_current_to_file(cx);
+                                        })),
+                                    )
+                                    .child(
+                                        action_button(
                                             "Edit Image (Ctrl+E)",
                                             false,
                                             palette,
@@ -2963,6 +3336,17 @@ impl KopipeWindow {
                                                 })),
                                             )
                                         })
+                                        .child(
+                                            action_button(
+                                                "Save File",
+                                                false,
+                                                palette,
+                                                "quick-save-file",
+                                            )
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.save_current_to_file(cx);
+                                            })),
+                                        )
                                         .child(
                                             action_button(
                                                 "Copy Single-line",
@@ -3516,6 +3900,69 @@ impl Render for KopipeWindow {
                     this.activate_index(8, PasteStrategy::Auto, window, cx);
                 }
             }))
+            .on_action(cx.listener(|this, _: &SwitchTab1, window, cx| {
+                this.switch_to_tab_index(0, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &SwitchTab2, window, cx| {
+                this.switch_to_tab_index(1, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &SwitchTab3, window, cx| {
+                this.switch_to_tab_index(2, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &SwitchTab4, window, cx| {
+                this.switch_to_tab_index(3, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &SwitchTab5, window, cx| {
+                this.switch_to_tab_index(4, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &SwitchTab6, window, cx| {
+                this.switch_to_tab_index(5, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &SwitchTab7, window, cx| {
+                this.switch_to_tab_index(6, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &SwitchTab8, window, cx| {
+                this.switch_to_tab_index(7, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &SwitchTab9, window, cx| {
+                this.switch_to_tab_index(8, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &SaveToFile, _, cx| {
+                this.save_current_to_file(cx);
+            }))
+            .on_action(cx.listener(|this, _: &OpenExternalEditor, window, cx| {
+                this.open_in_external_editor(window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &ImageToolCrop, _, cx| {
+                if let RightPaneMode::InlineImageEdit(st) = &mut this.right_mode {
+                    st.tool = ImageEditTool::Crop;
+                    cx.notify();
+                }
+            }))
+            .on_action(cx.listener(|this, _: &ImageToolHighlight, _, cx| {
+                if let RightPaneMode::InlineImageEdit(st) = &mut this.right_mode {
+                    st.tool = ImageEditTool::Highlight;
+                    cx.notify();
+                }
+            }))
+            .on_action(cx.listener(|this, _: &ImageToolMosaic, _, cx| {
+                if let RightPaneMode::InlineImageEdit(st) = &mut this.right_mode {
+                    st.tool = ImageEditTool::Mosaic;
+                    cx.notify();
+                }
+            }))
+            .on_action(cx.listener(|this, _: &ImageToolArrow, _, cx| {
+                if let RightPaneMode::InlineImageEdit(st) = &mut this.right_mode {
+                    st.tool = ImageEditTool::Arrow;
+                    cx.notify();
+                }
+            }))
+            .on_action(cx.listener(|this, _: &ImageUndo, _, cx| {
+                if let RightPaneMode::InlineImageEdit(st) = &mut this.right_mode {
+                    st.undo();
+                    cx.notify();
+                }
+            }))
             .v_flex()
             .size_full()
             .font_family(self.ui_font.clone())
@@ -3855,7 +4302,7 @@ impl Render for KopipeWindow {
                         .overflow_x_scroll()
                         .gap_1p5()
                         .text_xs()
-                        .children(visible_tabs.into_iter().map(|tab| {
+                        .children(visible_tabs.into_iter().enumerate().map(|(tab_idx, tab)| {
                             let active = tab == self.category;
                             let count = self.tab_item_count(tab);
                             let (bg, fg) = if active {
@@ -3885,6 +4332,14 @@ impl Render for KopipeWindow {
                                         cx.notify();
                                     }
                                 }))
+                                .when(tab_idx < 9, |el| {
+                                    el.child(
+                                        div()
+                                            .text_xs()
+                                            .opacity(0.55)
+                                            .child(format!("{}", tab_idx + 1)),
+                                    )
+                                })
                                 .when(tab == CategoryTab::Pinned, |el| el.child(pin_icon(fg)))
                                 .child(tab.label())
                                 .when(count > 0, |el| {
@@ -3898,12 +4353,14 @@ impl Render for KopipeWindow {
                         })),
                 )
             })
-            // Main 2-pane (or Compact 1-pane / Expanded Preview) area
+            // Main 2-pane (or Compact 1-pane / Expanded Preview / Full-width Editor) area
             .when(!self.settings_open, |el| {
                 let hide_right =
                     self.compact_mode && matches!(self.right_mode, RightPaneMode::Preview);
-                let hide_left = matches!(self.right_mode, RightPaneMode::InlineImageEdit(_))
-                    || (self.expanded_preview && matches!(self.right_mode, RightPaneMode::Preview));
+                let hide_left = matches!(
+                    self.right_mode,
+                    RightPaneMode::InlineImageEdit(_) | RightPaneMode::InlineTextEdit { .. }
+                ) || (self.expanded_preview && matches!(self.right_mode, RightPaneMode::Preview));
                 el.when(self.multi_selected.len() > 1, |el| {
                     let n = self.multi_selected.len();
                     el.child(
@@ -4107,6 +4564,22 @@ fn bind_kopipe_keys(cx: &mut App) {
         KeyBinding::new("alt-7", QuickPaste7, Some("KopipePopup")),
         KeyBinding::new("alt-8", QuickPaste8, Some("KopipePopup")),
         KeyBinding::new("alt-9", QuickPaste9, Some("KopipePopup")),
+        KeyBinding::new("ctrl-1", SwitchTab1, Some("KopipePopup")),
+        KeyBinding::new("ctrl-2", SwitchTab2, Some("KopipePopup")),
+        KeyBinding::new("ctrl-3", SwitchTab3, Some("KopipePopup")),
+        KeyBinding::new("ctrl-4", SwitchTab4, Some("KopipePopup")),
+        KeyBinding::new("ctrl-5", SwitchTab5, Some("KopipePopup")),
+        KeyBinding::new("ctrl-6", SwitchTab6, Some("KopipePopup")),
+        KeyBinding::new("ctrl-7", SwitchTab7, Some("KopipePopup")),
+        KeyBinding::new("ctrl-8", SwitchTab8, Some("KopipePopup")),
+        KeyBinding::new("ctrl-9", SwitchTab9, Some("KopipePopup")),
+        KeyBinding::new("ctrl-shift-s", SaveToFile, Some("KopipePopup")),
+        KeyBinding::new("ctrl-shift-e", OpenExternalEditor, Some("KopipePopup")),
+        KeyBinding::new("1", ImageToolCrop, Some("KopipeImageEdit")),
+        KeyBinding::new("2", ImageToolHighlight, Some("KopipeImageEdit")),
+        KeyBinding::new("3", ImageToolMosaic, Some("KopipeImageEdit")),
+        KeyBinding::new("4", ImageToolArrow, Some("KopipeImageEdit")),
+        KeyBinding::new("ctrl-z", ImageUndo, Some("KopipeImageEdit")),
     ]);
 }
 

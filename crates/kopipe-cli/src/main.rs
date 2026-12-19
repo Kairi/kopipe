@@ -61,6 +61,7 @@ enum CliInitialTab {
     All,
     Pinned,
     Snippets,
+    Prompts,
     Text,
     Images,
     Links,
@@ -76,6 +77,7 @@ impl From<CliInitialTab> for CategoryTab {
             CliInitialTab::All => CategoryTab::All,
             CliInitialTab::Pinned => CategoryTab::Pinned,
             CliInitialTab::Snippets => CategoryTab::Snippets,
+            CliInitialTab::Prompts => CategoryTab::Prompts,
             CliInitialTab::Text => CategoryTab::Text,
             CliInitialTab::Images => CategoryTab::Images,
             CliInitialTab::Links => CategoryTab::Links,
@@ -142,6 +144,14 @@ enum CommandArg {
     Get {
         /// Optional ULID of the clipboard item (defaults to latest)
         id: Option<String>,
+    },
+    /// Export a clipboard item (text or image) directly to a file
+    Export {
+        /// Optional ULID or 1-based history index (defaults to latest item)
+        id: Option<String>,
+        /// Output file path (defaults to ui.export_dir/kopipe-<timestamp>.<ext>)
+        #[arg(short = 'o', long)]
+        output: Option<std::path::PathBuf>,
     },
     /// Write text to the live system clipboard and optionally record it in history
     Write {
@@ -537,6 +547,89 @@ fn main() -> Result<()> {
                         item.id
                     );
                 }
+            }
+        }
+        CommandArg::Export { id, output } => {
+            let store = kopipe_store::Store::open_default()?;
+            let item = match id {
+                None => store
+                    .search_history(&HistoryQuery {
+                        limit: 1,
+                        ..Default::default()
+                    })?
+                    .into_iter()
+                    .next(),
+                Some(ref raw) => {
+                    if let Ok(idx) = raw.parse::<usize>()
+                        && idx >= 1
+                    {
+                        store
+                            .search_history(&HistoryQuery {
+                                limit: idx,
+                                ..Default::default()
+                            })?
+                            .into_iter()
+                            .nth(idx - 1)
+                    } else {
+                        let ulid = ulid::Ulid::from_string(raw)?;
+                        store.get_history_item(ulid)?
+                    }
+                }
+            };
+            let Some(item) = item else {
+                anyhow::bail!("no matching clipboard item found");
+            };
+            let cfg = KopipeConfig::load_or_default();
+            let export_dir = cfg.ui.resolved_export_dir();
+
+            let (bytes, inferred_ext): (Vec<u8>, &'static str) =
+                if let Some(ref hash) = item.blob_hash {
+                    let prefix = hash.get(..2).unwrap_or("00");
+                    let blob_path = kopipe_core::default_data_dir()
+                        .join("blobs")
+                        .join(prefix)
+                        .join(hash);
+                    let blob = std::fs::read(&blob_path)
+                        .map_err(|_| anyhow::anyhow!("image blob missing on disk: {}", blob_path.display()))?;
+                    let ext = if item.mime_types.iter().any(|m| m.contains("jpeg")) {
+                        "jpg"
+                    } else if item.mime_types.iter().any(|m| m.contains("webp")) {
+                        "webp"
+                    } else {
+                        "png"
+                    };
+                    (blob, ext)
+                } else {
+                    let text = item.text_content.as_deref().unwrap_or("");
+                    (text.as_bytes().to_vec(), kopipe_core::infer_text_extension(text))
+                };
+
+            let saved_path = match output {
+                Some(path) => {
+                    if let Some(parent) = path.parent()
+                        && !parent.as_os_str().is_empty()
+                    {
+                        std::fs::create_dir_all(parent)?;
+                    }
+                    std::fs::write(&path, &bytes)?;
+                    path
+                }
+                None => kopipe_core::export_bytes_to_dir(&export_dir, inferred_ext, &bytes)?,
+            };
+
+            if as_json {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&json!({
+                        "ok": true,
+                        "id": item.id.to_string(),
+                        "kind": item.kind.as_str(),
+                        "bytes": bytes.len(),
+                        "path": saved_path.display().to_string(),
+                    }))?
+                );
+            } else {
+                println!("Exported {} bytes to {}", bytes.len(), saved_path.display());
             }
         }
         CommandArg::Get { id } => {

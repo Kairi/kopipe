@@ -66,6 +66,7 @@ fn tab_display_label(id: &str) -> &'static str {
         "all" => "All",
         "pinned" => "Pinned",
         "snippets" => "Snippets",
+        "prompts" => "Prompts",
         "text" => "Text",
         "images" => "Images",
         "links" => "Links",
@@ -82,6 +83,7 @@ fn tab_description(id: &str) -> &'static str {
         "all" => "Unified timeline of all non-secret clipboard items",
         "pinned" => "Favorite items that never expire",
         "snippets" => "Reusable templates with {{variables}}",
+        "prompts" => "Captured AI agent prompts & responses",
         "text" => "Plain text and code snippets",
         "images" => "Screenshots and copied images",
         "links" => "URLs and web links",
@@ -1386,6 +1388,25 @@ impl KopipeWindow {
                         this.settings_draft.history.retention_days,
                         &[7, 30, 90, 365],
                     );
+                    this.settings_status = None;
+                    cx.notify();
+                },
+                cx,
+            ))
+            .child(setting_choice_card(
+                "hist-export-dir",
+                "Default File Export Folder",
+                "Where Save to File (Ctrl+Shift+S) and kopipe export write files (custom path via: kopipe config set ui.export_dir <path>).",
+                draft.ui.export_dir.clone(),
+                surf,
+                palette,
+                |this, _, _, cx| {
+                    this.settings_draft.ui.export_dir = match this.settings_draft.ui.export_dir.as_str() {
+                        "~/Downloads" => "~/Desktop".to_string(),
+                        "~/Desktop" => "~/Documents".to_string(),
+                        "~/Documents" => "~/Pictures".to_string(),
+                        _ => "~/Downloads".to_string(),
+                    };
                     this.settings_status = None;
                     cx.notify();
                 },

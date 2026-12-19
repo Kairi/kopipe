@@ -8,8 +8,9 @@ use std::path::{Path, PathBuf};
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 
-pub const ALL_TAB_IDS: [&str; 10] = [
-    "all", "pinned", "snippets", "text", "images", "links", "files", "shell", "colors", "secrets",
+pub const ALL_TAB_IDS: [&str; 11] = [
+    "all", "pinned", "snippets", "prompts", "text", "images", "links", "files", "shell", "colors",
+    "secrets",
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -98,6 +99,8 @@ pub struct UiConfig {
     pub compact_mode: bool,
     /// Popup placement: "cursor" (text caret via AT-SPI2 with mouse fallback), "mouse", or "center".
     pub position: String,
+    /// Default directory for exporting clipboard items to files (supports `~`).
+    pub export_dir: String,
 }
 
 impl Default for UiConfig {
@@ -110,7 +113,26 @@ impl Default for UiConfig {
             default_scope: "global".to_string(),
             compact_mode: false,
             position: "cursor".to_string(),
+            export_dir: "~/Downloads".to_string(),
         }
+    }
+}
+
+impl UiConfig {
+    pub fn resolved_export_dir(&self) -> PathBuf {
+        let raw = self.export_dir.trim();
+        let effective = if raw.is_empty() { "~/Downloads" } else { raw };
+        if let Some(rest) = effective.strip_prefix("~/")
+            && let Ok(home) = std::env::var("HOME")
+        {
+            return PathBuf::from(home).join(rest);
+        }
+        if effective == "~"
+            && let Ok(home) = std::env::var("HOME")
+        {
+            return PathBuf::from(home);
+        }
+        PathBuf::from(effective)
     }
 }
 
@@ -575,6 +597,64 @@ pub fn default_config_path() -> PathBuf {
         return PathBuf::from(home).join(".config/kopipe/config.toml");
     }
     PathBuf::from("/tmp/kopipe-config.toml")
+}
+
+pub fn is_agent_prompt_or_response(source_app: Option<&str>) -> bool {
+    let Some(app) = source_app else {
+        return false;
+    };
+    let lower = app.to_ascii_lowercase();
+    lower.ends_with(":prompt") || lower.ends_with(":response")
+}
+
+/// Infer a clean file extension for exported clipboard text (`json`, `md`, or `txt`).
+pub fn infer_text_extension(text: &str) -> &'static str {
+    let trimmed = text.trim();
+    if ((trimmed.starts_with('{') && trimmed.ends_with('}'))
+        || (trimmed.starts_with('[') && trimmed.ends_with(']')))
+        && serde_json::from_str::<serde_json::Value>(trimmed).is_ok()
+    {
+        return "json";
+    }
+    if trimmed.lines().any(|l| {
+        l.starts_with("# ") || l.starts_with("## ") || l.starts_with("```")
+    }) {
+        return "md";
+    }
+    "txt"
+}
+
+/// Write raw bytes to `<dir>/kopipe-<timestamp>.<ext>` (creating `<dir>` if needed) and return the path.
+pub fn export_bytes_to_dir(dir: &Path, ext: &str, bytes: &[u8]) -> Result<PathBuf> {
+    fs::create_dir_all(dir)
+        .with_context(|| format!("create export directory {}", dir.display()))?;
+    let clean_ext = ext.trim_start_matches('.').to_ascii_lowercase();
+    let ext = if clean_ext.is_empty() { "bin" } else { clean_ext.as_str() };
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs();
+    let mut path = dir.join(format!("kopipe-{secs}.{ext}"));
+    let mut suffix = 1u32;
+    while path.exists() {
+        path = dir.join(format!("kopipe-{secs}-{suffix}.{ext}"));
+        suffix += 1;
+    }
+    fs::write(&path, bytes)
+        .with_context(|| format!("write exported file {}", path.display()))?;
+    Ok(path)
+}
+
+/// Pretty-print a JSON string (returns Err if input is not valid JSON).
+pub fn format_json_pretty(raw: &str) -> Result<String> {
+    let val: serde_json::Value = serde_json::from_str(raw.trim()).context("invalid JSON")?;
+    serde_json::to_string_pretty(&val).context("format JSON")
+}
+
+/// Write clipboard text to `<dir>/kopipe-<timestamp>.<json|md|txt>` and return the path.
+pub fn export_text_to_dir(dir: &Path, text: &str) -> Result<PathBuf> {
+    let ext = infer_text_extension(text);
+    export_bytes_to_dir(dir, ext, text.as_bytes())
 }
 
 #[cfg(test)]
