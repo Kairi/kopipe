@@ -1203,6 +1203,48 @@ impl KopipeWindow {
                 },
                 cx,
             ))
+            .child(setting_toggle_card(
+                "agent-cap-enabled",
+                "Auto-Capture Agent Prompts & Responses",
+                "Automatically record prompts and AI agent replies into kopipe history via `kopipe hook`.",
+                draft.agent_capture.enabled,
+                palette,
+                |this, _, _, cx| {
+                    this.settings_draft.agent_capture.enabled =
+                        !this.settings_draft.agent_capture.enabled;
+                    this.settings_status = None;
+                    cx.notify();
+                },
+                cx,
+            ))
+            .child(setting_toggle_card(
+                "agent-cap-copy-resp",
+                "Auto-Copy Agent Responses to Clipboard",
+                "Copy the agent's latest reply directly to the live OS clipboard so you can paste it immediately.",
+                draft.agent_capture.copy_response_to_clipboard,
+                palette,
+                |this, _, _, cx| {
+                    this.settings_draft.agent_capture.copy_response_to_clipboard =
+                        !this.settings_draft.agent_capture.copy_response_to_clipboard;
+                    this.settings_status = None;
+                    cx.notify();
+                },
+                cx,
+            ))
+            .child(setting_toggle_card(
+                "agent-cap-copy-prompt",
+                "Auto-Copy Prompts to Clipboard",
+                "Also copy your submitted prompts to the live OS clipboard (when off, prompts are still saved in kopipe history).",
+                draft.agent_capture.copy_prompt_to_clipboard,
+                palette,
+                |this, _, _, cx| {
+                    this.settings_draft.agent_capture.copy_prompt_to_clipboard =
+                        !this.settings_draft.agent_capture.copy_prompt_to_clipboard;
+                    this.settings_status = None;
+                    cx.notify();
+                },
+                cx,
+            ))
             .child(
                 div()
                     .flex_shrink_0()

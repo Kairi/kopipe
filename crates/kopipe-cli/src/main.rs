@@ -1,4 +1,5 @@
 mod daemon;
+mod hooks;
 mod mcp;
 mod setup;
 
@@ -189,6 +190,11 @@ enum CommandArg {
         #[command(subcommand)]
         action: SecretAction,
     },
+    /// Capture AI agent prompts & responses via lifecycle hooks (Claude Code, Antigravity, generic)
+    Hook {
+        #[command(subcommand)]
+        action: HookAction,
+    },
     /// View or edit kopipe configuration (~/.config/kopipe/config.toml)
     Config {
         #[command(subcommand)]
@@ -214,6 +220,40 @@ enum CommandArg {
         /// Target shell
         #[arg(value_enum)]
         shell: Shell,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum HookAction {
+    /// Capture a user prompt submitted to an agent (reads JSON/text from stdin or --text)
+    Prompt {
+        /// Agent identifier label (e.g. claude, agy, agent)
+        #[arg(long, default_value = "agent")]
+        agent: String,
+        /// Explicit prompt text (if omitted, reads stdin)
+        #[arg(long)]
+        text: Option<String>,
+        /// Also copy prompt to the live OS clipboard (overrides config)
+        #[arg(long)]
+        copy: bool,
+    },
+    /// Capture an AI agent's response (records in history and auto-copies to clipboard by default)
+    Response {
+        /// Agent identifier label (e.g. claude, agy, agent)
+        #[arg(long, default_value = "agent")]
+        agent: String,
+        /// Explicit response text (if omitted, reads stdin)
+        #[arg(long)]
+        text: Option<String>,
+        /// Record in kopipe history only without copying to the live OS clipboard
+        #[arg(long)]
+        no_copy: bool,
+    },
+    /// Install kopipe lifecycle hooks into Claude Code and/or Antigravity
+    Install {
+        /// Target agent (claude, antigravity, all)
+        #[arg(long, default_value = "all")]
+        target: String,
     },
 }
 
@@ -708,6 +748,27 @@ fn main() -> Result<()> {
             }
         }
         CommandArg::Secret { action } => handle_secret_cli(&sock, action, as_json)?,
+        CommandArg::Hook { action } => match action {
+            HookAction::Prompt { agent, text, copy } => hooks::handle_hook_event(
+                &sock,
+                hooks::HookKind::Prompt,
+                &agent,
+                text,
+                copy.then_some(true),
+            )?,
+            HookAction::Response {
+                agent,
+                text,
+                no_copy,
+            } => hooks::handle_hook_event(
+                &sock,
+                hooks::HookKind::Response,
+                &agent,
+                text,
+                no_copy.then_some(false),
+            )?,
+            HookAction::Install { target } => hooks::install_agent_hooks(&target)?,
+        },
         CommandArg::Config { action } => handle_config_cli(&sock, action, as_json)?,
         CommandArg::Setup {
             mcp,

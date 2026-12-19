@@ -275,6 +275,33 @@ impl Default for ThemeConfig {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AgentCaptureConfig {
+    /// Enable automatic capturing of agent prompts & responses via `kopipe hook`
+    pub enabled: bool,
+    /// Record user prompts sent to agents in kopipe history
+    pub capture_prompts: bool,
+    /// Record agent responses in kopipe history
+    pub capture_responses: bool,
+    /// Also copy the agent's latest response to the live OS clipboard
+    pub copy_response_to_clipboard: bool,
+    /// Also copy user prompts to the live OS clipboard (default false to avoid clobbering)
+    pub copy_prompt_to_clipboard: bool,
+}
+
+impl Default for AgentCaptureConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            capture_prompts: true,
+            capture_responses: true,
+            copy_response_to_clipboard: true,
+            copy_prompt_to_clipboard: false,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(default)]
 pub struct KopipeConfig {
@@ -285,6 +312,7 @@ pub struct KopipeConfig {
     pub privacy: PrivacyConfig,
     pub paste: PasteConfig,
     pub mcp: McpConfig,
+    pub agent_capture: AgentCaptureConfig,
     pub sources: SourcesConfig,
 }
 

@@ -107,9 +107,11 @@ kopipe config show | path | edit | reset | reload [--json]
 kopipe config get <key> [--json]            # e.g. kopipe config get ui.tabs
 kopipe config set <key> <value>             # e.g. kopipe config set features.auto_paste false
 
-# Secrets & Agentic MCP
+# Secrets, Hooks & Agentic MCP
 kopipe secret list | add | delete | get | audit [--json]
 kopipe secret exec --env KEY=<id> -- <cmd>  # Zero-knowledge secret env injection
+kopipe hook install [--target all|claude|antigravity]
+kopipe hook prompt | response [--agent claude|agy]
 kopipe mcp [--read-only]                    # Run stdio MCP server
 kopipe mcp install [--target all|claude|antigravity|cursor|codex]
 kopipe mcp print-config [--read-only]
