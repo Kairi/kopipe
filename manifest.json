@@ -1,0 +1,36 @@
+{
+  "schemaVersion": 1,
+  "id": "kairi.kopipe",
+  "name": "kopipe",
+  "version": "1.0.0",
+  "author": "kairi",
+  "license": "MIT",
+  "description": "Agentic clipboard manager for Wayland / Hyprland / Omarchy and macOS.",
+  "kinds": [
+    "bar-widget"
+  ],
+  "entryPoints": {
+    "barWidget": "omarchy/plugin/BarWidget.qml"
+  },
+  "barWidget": {
+    "displayName": "kopipe",
+    "description": "Quick toggle, incognito pause, color picker, and auto-bootstrap for kopipe.",
+    "category": "Status",
+    "allowMultiple": false,
+    "defaultSection": "right",
+    "defaults": {
+      "iconSize": 16
+    },
+    "schema": [
+      {
+        "key": "iconSize",
+        "type": "integer",
+        "label": "Icon size",
+        "min": 8,
+        "max": 24,
+        "step": 1,
+        "defaultValue": 16
+      }
+    ]
+  }
+}

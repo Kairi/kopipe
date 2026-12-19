@@ -1,28 +1,169 @@
 use crate::model::PasteStrategy;
+use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::fs;
+use std::path::{Path, PathBuf};
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg(unix)]
+use std::os::unix::fs::PermissionsExt;
+
+pub const ALL_TAB_IDS: [&str; 10] = [
+    "all", "pinned", "snippets", "text", "images", "links", "files", "shell", "colors", "secrets",
+];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum PasswordManagerPolicy {
+    #[default]
+    Skip,
+    Quarantine,
+}
+
+impl PasswordManagerPolicy {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Skip => "skip",
+            Self::Quarantine => "quarantine",
+        }
+    }
+
+    pub fn next(self) -> Self {
+        match self {
+            Self::Skip => Self::Quarantine,
+            Self::Quarantine => Self::Skip,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum DefaultPasteAction {
+    #[default]
+    Paste,
+    CopyOnly,
+}
+
+impl DefaultPasteAction {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Paste => "paste",
+            Self::CopyOnly => "copy_only",
+        }
+    }
+
+    pub fn next(self) -> Self {
+        match self {
+            Self::Paste => Self::CopyOnly,
+            Self::CopyOnly => Self::Paste,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum SecretAccessPolicy {
+    #[default]
+    Ask,
+    AllowSession,
+    Deny,
+}
+
+impl SecretAccessPolicy {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Ask => "ask",
+            Self::AllowSession => "allow_session",
+            Self::Deny => "deny",
+        }
+    }
+
+    pub fn next(self) -> Self {
+        match self {
+            Self::Ask => Self::AllowSession,
+            Self::AllowSession => Self::Deny,
+            Self::Deny => Self::Ask,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
-pub struct KopipeConfig {
+pub struct UiConfig {
+    pub tabs: Vec<String>,
+    pub default_tab: String,
+    pub width: f32,
+    pub height: f32,
+    pub default_scope: String,
+}
+
+impl Default for UiConfig {
+    fn default() -> Self {
+        Self {
+            tabs: ALL_TAB_IDS.iter().map(|s| (*s).to_string()).collect(),
+            default_tab: "all".to_string(),
+            width: 920.0,
+            height: 600.0,
+            default_scope: "global".to_string(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct FeaturesConfig {
+    pub romaji_search: bool,
+    pub auto_paste: bool,
+    pub shell_history: bool,
+    pub recent_files: bool,
+    pub color_picker: bool,
+    pub image_editor: bool,
+}
+
+impl Default for FeaturesConfig {
+    fn default() -> Self {
+        Self {
+            romaji_search: true,
+            auto_paste: true,
+            shell_history: true,
+            recent_files: true,
+            color_picker: true,
+            image_editor: true,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct HistoryConfig {
     pub max_history_items: usize,
     pub retention_days: u64,
     pub max_blob_bytes: usize,
-    pub auto_paste_delay_ms: u64,
-    pub excluded_apps: Vec<String>,
-    pub terminal_apps: Vec<String>,
-    pub app_paste_overrides: BTreeMap<String, PasteStrategy>,
-    pub recent_file_dirs: Vec<String>,
 }
 
-impl Default for KopipeConfig {
+impl Default for HistoryConfig {
     fn default() -> Self {
         Self {
             max_history_items: 1000,
             retention_days: 30,
             max_blob_bytes: 25 * 1024 * 1024,
-            auto_paste_delay_ms: 45,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PrivacyConfig {
+    pub excluded_apps: Vec<String>,
+    pub password_manager_policy: PasswordManagerPolicy,
+    pub secret_detection: bool,
+    pub secret_patterns: Vec<String>,
+    pub secret_ttl_hours: u64,
+}
+
+impl Default for PrivacyConfig {
+    fn default() -> Self {
+        Self {
             excluded_apps: vec![
                 "1password".to_string(),
                 "bitwarden".to_string(),
@@ -31,6 +172,28 @@ impl Default for KopipeConfig {
                 "gnome-keyring".to_string(),
                 "seahorse".to_string(),
             ],
+            password_manager_policy: PasswordManagerPolicy::Skip,
+            secret_detection: true,
+            secret_patterns: Vec::new(),
+            secret_ttl_hours: 24,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PasteConfig {
+    pub default_action: DefaultPasteAction,
+    pub auto_paste_delay_ms: u64,
+    pub terminal_apps: Vec<String>,
+    pub app_paste_overrides: BTreeMap<String, PasteStrategy>,
+}
+
+impl Default for PasteConfig {
+    fn default() -> Self {
+        Self {
+            default_action: DefaultPasteAction::Paste,
+            auto_paste_delay_ms: 45,
             terminal_apps: vec![
                 "Alacritty".to_string(),
                 "com.mitchellh.ghostty".to_string(),
@@ -42,22 +205,200 @@ impl Default for KopipeConfig {
                 "WezTerm".to_string(),
                 "konsole".to_string(),
                 "gnome-terminal".to_string(),
+                "com.apple.Terminal".to_string(),
+                "com.googlecode.iterm2".to_string(),
+                "dev.warp.Warp-Stable".to_string(),
             ],
             app_paste_overrides: BTreeMap::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct McpConfig {
+    pub default_read_only: bool,
+    pub secret_access_policy: SecretAccessPolicy,
+    pub secret_allow_rules: Vec<String>,
+    pub max_image_bytes: usize,
+}
+
+impl Default for McpConfig {
+    fn default() -> Self {
+        Self {
+            default_read_only: false,
+            secret_access_policy: SecretAccessPolicy::Ask,
+            secret_allow_rules: Vec::new(),
+            max_image_bytes: 4 * 1024 * 1024,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SourcesConfig {
+    pub recent_file_dirs: Vec<String>,
+    pub shell_history_limit: usize,
+}
+
+impl Default for SourcesConfig {
+    fn default() -> Self {
+        Self {
             recent_file_dirs: vec![
                 "~/Downloads".to_string(),
                 "~/Desktop".to_string(),
                 "~/Pictures/Screenshots".to_string(),
                 "~/Pictures".to_string(),
             ],
+            shell_history_limit: 500,
         }
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct KopipeConfig {
+    pub ui: UiConfig,
+    pub features: FeaturesConfig,
+    pub history: HistoryConfig,
+    pub privacy: PrivacyConfig,
+    pub paste: PasteConfig,
+    pub mcp: McpConfig,
+    pub sources: SourcesConfig,
+}
+
 impl KopipeConfig {
+    pub fn load() -> Result<Self> {
+        Self::load_from(&default_config_path())
+    }
+
+    pub fn load_or_default() -> Self {
+        Self::load().unwrap_or_default()
+    }
+
+    pub fn load_from(path: &Path) -> Result<Self> {
+        if !path.exists() {
+            return Ok(Self::default());
+        }
+        let raw = fs::read_to_string(path)
+            .with_context(|| format!("read kopipe config from {}", path.display()))?;
+        let cfg: Self = toml::from_str(&raw)
+            .with_context(|| format!("parse kopipe config TOML at {}", path.display()))?;
+        Ok(cfg)
+    }
+
+    pub fn save(&self) -> Result<()> {
+        self.save_to(&default_config_path())
+    }
+
+    pub fn save_to(&self, path: &Path) -> Result<()> {
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent)
+                .with_context(|| format!("create config directory {}", parent.display()))?;
+        }
+        let content = self.to_toml_string()?;
+        let tmp_name = format!(
+            ".{}.tmp.{}",
+            path.file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("config.toml"),
+            ulid::Ulid::new()
+        );
+        let tmp_path = path.with_file_name(tmp_name);
+        fs::write(&tmp_path, content.as_bytes())
+            .with_context(|| format!("write temporary config {}", tmp_path.display()))?;
+        #[cfg(unix)]
+        fs::set_permissions(&tmp_path, fs::Permissions::from_mode(0o600))?;
+        fs::rename(&tmp_path, path)
+            .with_context(|| format!("atomically replace config at {}", path.display()))?;
+        Ok(())
+    }
+
+    pub fn to_toml_string(&self) -> Result<String> {
+        toml::to_string_pretty(self).context("serialize kopipe config to TOML")
+    }
+
+    pub fn get_key(&self, key: &str) -> Result<String> {
+        let value = toml::Value::try_from(self).context("convert config to TOML value")?;
+        let mut current = &value;
+        for part in key.split('.') {
+            current = current
+                .get(part)
+                .with_context(|| format!("unknown config key: {key}"))?;
+        }
+        Ok(format_toml_value(current))
+    }
+
+    pub fn set_key(&mut self, key: &str, raw_value: &str) -> Result<()> {
+        let mut root = toml::Value::try_from(&*self).context("convert config to TOML value")?;
+        let parts: Vec<&str> = key.split('.').collect();
+        if parts.is_empty() || parts.iter().any(|p| p.is_empty()) {
+            bail!("invalid config key: {key}");
+        }
+
+        let mut cursor = &mut root;
+        for part in &parts[..parts.len() - 1] {
+            cursor = cursor
+                .get_mut(*part)
+                .with_context(|| format!("unknown config section in key: {key}"))?;
+        }
+
+        let leaf_key = *parts.last().unwrap();
+        let existing = cursor
+            .get(leaf_key)
+            .with_context(|| format!("unknown config key: {key}"))?
+            .clone();
+
+        let parsed = parse_value_matching_type(raw_value, &existing)
+            .with_context(|| format!("invalid value '{raw_value}' for key '{key}'"))?;
+
+        if let Some(table) = cursor.as_table_mut() {
+            table.insert(leaf_key.to_string(), parsed);
+        } else {
+            bail!("config path '{key}' does not point to a table");
+        }
+
+        let validated: Self = root
+            .try_into()
+            .with_context(|| format!("validation failed for '{key} = {raw_value}'"))?;
+        *self = validated;
+        Ok(())
+    }
+
+    pub fn normalized_tabs(&self) -> Vec<String> {
+        let mut out = Vec::new();
+        for tab in &self.ui.tabs {
+            let norm = tab.trim().to_ascii_lowercase();
+            if ALL_TAB_IDS.contains(&norm.as_str()) && !out.contains(&norm) {
+                if norm == "shell" && !self.features.shell_history {
+                    continue;
+                }
+                if norm == "files" && !self.features.recent_files {
+                    continue;
+                }
+                if norm == "colors" && !self.features.color_picker {
+                    continue;
+                }
+                out.push(norm);
+            }
+        }
+        if out.is_empty() {
+            out.push("all".to_string());
+        }
+        out
+    }
+
+    pub fn is_tab_enabled(&self, tab: &str) -> bool {
+        self.ui
+            .tabs
+            .iter()
+            .any(|t| t.eq_ignore_ascii_case(tab.trim()))
+    }
+
     pub fn is_app_excluded(&self, app_class: &str) -> bool {
         let lower = app_class.to_lowercase();
-        self.excluded_apps
+        self.privacy
+            .excluded_apps
             .iter()
             .any(|ex| lower == ex.to_lowercase() || lower.contains(&ex.to_lowercase()))
     }
@@ -67,12 +408,13 @@ impl KopipeConfig {
             return PasteStrategy::CtrlV;
         };
         let lower = class.to_lowercase();
-        for (k, v) in &self.app_paste_overrides {
+        for (k, v) in &self.paste.app_paste_overrides {
             if k.to_lowercase() == lower {
                 return *v;
             }
         }
         if self
+            .paste
             .terminal_apps
             .iter()
             .any(|t| t.to_lowercase() == lower || lower.contains(&t.to_lowercase()))
@@ -82,6 +424,77 @@ impl KopipeConfig {
             PasteStrategy::CtrlV
         }
     }
+
+    pub fn effective_paste_strategy(&self, app_class: Option<&str>) -> PasteStrategy {
+        if !self.features.auto_paste || self.paste.default_action == DefaultPasteAction::CopyOnly {
+            return PasteStrategy::CopyOnly;
+        }
+        self.resolve_paste_strategy(app_class)
+    }
+}
+
+fn format_toml_value(val: &toml::Value) -> String {
+    match val {
+        toml::Value::String(s) => s.clone(),
+        toml::Value::Integer(i) => i.to_string(),
+        toml::Value::Float(f) => f.to_string(),
+        toml::Value::Boolean(b) => b.to_string(),
+        toml::Value::Array(arr) => arr
+            .iter()
+            .map(format_toml_value)
+            .collect::<Vec<_>>()
+            .join(", "),
+        toml::Value::Table(_) => toml::to_string_pretty(val).unwrap_or_else(|_| val.to_string()),
+        toml::Value::Datetime(dt) => dt.to_string(),
+    }
+}
+
+fn parse_value_matching_type(raw: &str, existing: &toml::Value) -> Result<toml::Value> {
+    let trimmed = raw.trim();
+    match existing {
+        toml::Value::Boolean(_) => match trimmed.to_ascii_lowercase().as_str() {
+            "true" | "1" | "yes" | "on" => Ok(toml::Value::Boolean(true)),
+            "false" | "0" | "no" | "off" => Ok(toml::Value::Boolean(false)),
+            _ => bail!("expected boolean (true/false)"),
+        },
+        toml::Value::Integer(_) => {
+            let parsed: i64 = trimmed.parse().context("expected integer")?;
+            Ok(toml::Value::Integer(parsed))
+        }
+        toml::Value::Float(_) => {
+            let parsed: f64 = trimmed.parse().context("expected number")?;
+            Ok(toml::Value::Float(parsed))
+        }
+        toml::Value::String(_) => {
+            // Strip optional surrounding quotes if user passed TOML string literal.
+            let unquoted = trimmed
+                .strip_prefix('"')
+                .and_then(|s| s.strip_suffix('"'))
+                .unwrap_or(trimmed);
+            Ok(toml::Value::String(unquoted.to_string()))
+        }
+        toml::Value::Array(_) => {
+            // Accept either TOML array syntax (`["a","b"]`) or comma-separated (`a,b,c`).
+            if trimmed.starts_with('[') && trimmed.ends_with(']') {
+                let wrapped = format!("v = {trimmed}");
+                let table: toml::Table = toml::from_str(&wrapped).context("invalid TOML array")?;
+                return table
+                    .get("v")
+                    .cloned()
+                    .context("missing parsed array value");
+            }
+            if trimmed.is_empty() {
+                return Ok(toml::Value::Array(Vec::new()));
+            }
+            let items = trimmed
+                .split(',')
+                .map(|s| toml::Value::String(s.trim().to_string()))
+                .filter(|v| !v.as_str().unwrap_or("").is_empty())
+                .collect();
+            Ok(toml::Value::Array(items))
+        }
+        _ => bail!("direct CLI assignment for this table type is not supported; edit config.toml"),
+    }
 }
 
 pub fn default_data_dir() -> PathBuf {
@@ -89,6 +502,10 @@ pub fn default_data_dir() -> PathBuf {
         && !xdg.is_empty()
     {
         return PathBuf::from(xdg).join("kopipe");
+    }
+    #[cfg(target_os = "macos")]
+    if let Ok(home) = std::env::var("HOME") {
+        return PathBuf::from(home).join("Library/Application Support/kopipe");
     }
     if let Ok(home) = std::env::var("HOME") {
         return PathBuf::from(home).join(".local/share/kopipe");
@@ -135,5 +552,29 @@ mod tests {
         assert!(cfg.is_app_excluded("1Password"));
         assert!(cfg.is_app_excluded("org.keepassxc.KeePassXC"));
         assert!(!cfg.is_app_excluded("firefox"));
+    }
+
+    #[test]
+    fn config_roundtrip_save_load_and_key_get_set() {
+        let tmp = std::env::temp_dir().join(format!("kopipe-cfg-{}.toml", ulid::Ulid::new()));
+        let mut cfg = KopipeConfig::default();
+        cfg.set_key("features.auto_paste", "false").unwrap();
+        cfg.set_key("history.max_history_items", "2500").unwrap();
+        cfg.set_key("ui.tabs", "all,snippets,secrets").unwrap();
+        cfg.set_key("mcp.secret_access_policy", "deny").unwrap();
+        cfg.save_to(&tmp).unwrap();
+
+        let loaded = KopipeConfig::load_from(&tmp).unwrap();
+        assert!(!loaded.features.auto_paste);
+        assert_eq!(loaded.history.max_history_items, 2500);
+        assert_eq!(loaded.ui.tabs, vec!["all", "snippets", "secrets"]);
+        assert_eq!(loaded.mcp.secret_access_policy, SecretAccessPolicy::Deny);
+        assert_eq!(loaded.get_key("ui.tabs").unwrap(), "all, snippets, secrets");
+        assert_eq!(
+            loaded.effective_paste_strategy(Some("firefox")),
+            PasteStrategy::CopyOnly
+        );
+
+        let _ = fs::remove_file(&tmp);
     }
 }

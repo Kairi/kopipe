@@ -1,0 +1,61 @@
+pub mod files;
+pub mod shell_history;
+
+pub use files::{RecentFile, scan_recent_files};
+pub use shell_history::{ShellHistoryEntry, scan_shell_history};
+
+use anyhow::Result;
+use kopipe_core::{KopipeConfig, NewHistoryEntry, ThemePalette};
+use std::sync::atomic::AtomicBool;
+use std::sync::mpsc::Sender;
+use std::sync::{Arc, RwLock};
+
+#[cfg(target_os = "linux")]
+pub use kopipe_platform_linux::{
+    HyprlandBackend as PlatformWindowBackend, HyprpickerBackend as PlatformColorPickerBackend,
+    WaylandClipboardBackend as PlatformClipboardBackend,
+};
+
+#[cfg(target_os = "macos")]
+pub use kopipe_platform_macos::{
+    MacosClipboardBackend as PlatformClipboardBackend,
+    MacosColorPickerBackend as PlatformColorPickerBackend,
+    MacosWindowBackend as PlatformWindowBackend,
+};
+
+pub fn run_clipboard_watcher(
+    config: Arc<RwLock<KopipeConfig>>,
+    paused: Arc<AtomicBool>,
+    tx: Sender<NewHistoryEntry>,
+) -> Result<()> {
+    #[cfg(target_os = "linux")]
+    {
+        kopipe_platform_linux::run_wayland_clipboard_watcher(config, paused, tx)
+    }
+    #[cfg(target_os = "macos")]
+    {
+        kopipe_platform_macos::run_macos_clipboard_watcher(config, paused, tx)
+    }
+}
+
+pub fn load_platform_theme() -> ThemePalette {
+    #[cfg(target_os = "linux")]
+    {
+        kopipe_platform_linux::load_omarchy_theme()
+    }
+    #[cfg(target_os = "macos")]
+    {
+        kopipe_platform_macos::load_macos_theme()
+    }
+}
+
+pub fn is_gui_session_available() -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        std::env::var_os("WAYLAND_DISPLAY").is_some_and(|v| !v.is_empty())
+    }
+    #[cfg(target_os = "macos")]
+    {
+        true
+    }
+}

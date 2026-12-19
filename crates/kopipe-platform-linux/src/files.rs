@@ -51,8 +51,15 @@ pub fn is_image_path(path: &Path) -> bool {
 }
 
 pub fn scan_recent_files(dirs: &[String], limit: usize) -> Vec<RecentFile> {
-    let mut seen = HashSet::new();
-    let mut out = Vec::new();
+    struct Candidate {
+        path: PathBuf,
+        file_name: String,
+        folder_label: String,
+        byte_size: u64,
+        modified_ms: i64,
+    }
+
+    let mut candidates = Vec::new();
 
     for raw_dir in dirs {
         let dir = expand_tilde(raw_dir);
@@ -68,19 +75,14 @@ pub fn scan_recent_files(dirs: &[String], limit: usize) -> Vec<RecentFile> {
             continue;
         };
         for entry in entries.flatten() {
-            let path = entry.path();
-            let Ok(meta) = entry.metadata() else {
-                continue;
-            };
-            if !meta.is_file() {
-                continue;
-            }
             let file_name = entry.file_name().to_string_lossy().to_string();
             if file_name.starts_with('.') {
                 continue;
             }
-            let canonical = fs::canonicalize(&path).unwrap_or_else(|_| path.clone());
-            if !seen.insert(canonical.clone()) {
+            let Ok(meta) = entry.metadata() else {
+                continue;
+            };
+            if !meta.is_file() {
                 continue;
             }
             let modified_ms = meta
@@ -89,22 +91,41 @@ pub fn scan_recent_files(dirs: &[String], limit: usize) -> Vec<RecentFile> {
                 .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
                 .map(|d| d.as_millis() as i64)
                 .unwrap_or(0);
-            let file_uri = path_to_file_uri(&canonical);
-            let is_image = is_image_path(&canonical);
-            out.push(RecentFile {
-                path: canonical,
+            candidates.push(Candidate {
+                path: entry.path(),
                 file_name,
                 folder_label: folder_label.clone(),
                 byte_size: meta.len(),
                 modified_ms,
-                is_image,
-                file_uri,
             });
         }
     }
 
-    out.sort_by_key(|f| std::cmp::Reverse(f.modified_ms));
-    out.truncate(limit);
+    candidates.sort_by_key(|c| std::cmp::Reverse(c.modified_ms));
+
+    let mut seen = HashSet::with_capacity(limit);
+    let mut out = Vec::with_capacity(limit.min(candidates.len()));
+    for cand in candidates {
+        if out.len() >= limit {
+            break;
+        }
+        let canonical = fs::canonicalize(&cand.path).unwrap_or(cand.path);
+        if !seen.insert(canonical.clone()) {
+            continue;
+        }
+        let file_uri = path_to_file_uri(&canonical);
+        let is_image = is_image_path(&canonical);
+        out.push(RecentFile {
+            path: canonical,
+            file_name: cand.file_name,
+            folder_label: cand.folder_label,
+            byte_size: cand.byte_size,
+            modified_ms: cand.modified_ms,
+            is_image,
+            file_uri,
+        });
+    }
+
     out
 }
 

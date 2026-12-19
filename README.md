@@ -1,84 +1,131 @@
-# kopipe (v0 — Experimental)
+# kopipe
 
-> **Status: v0.1.0 (Pre-release / WIP)** — Core Wayland clipboard manager, GPUI overlay, Romaji search, snippets, color tools, image editor, and Omarchy bar widget are working locally. MCP server (`kopipe mcp`) and cross-machine sync are next on the v0 → v1 roadmap.
+**An Agentic Clipboard Manager for Linux (Wayland / Hyprland / Omarchy) & macOS.**
 
-A fast, keyboard-first clipboard manager for **Linux (Wayland / Hyprland / Omarchy)** built with **Rust + GPUI** (`gpui-kit`), inspired by **Paco** (`paco.tools`) and **Atuin** (`atuin.sh`).
+> **Why "kopipe"?** *kopipe* is the Romaji spelling of Japanese **コピペ** (*kopipe*), the everyday Japanese shorthand for **copy & paste**.
 
-## Features
+Built in **Rust + GPUI**, `kopipe` combines a fast, keyboard-first clipboard overlay with an Agent-First CLI (`--json` + `SKILL.md`), a native **Model Context Protocol (MCP)** server, and an isolated **Secret Vault** with Just-in-Time approval for AI coding agents.
 
-- **Non-intrusive Wayland LayerShell Overlay**: Opens centered above tiled/fullscreen windows (`zwlr_layer_shell_v1`) without disturbing your tiling layout.
-- **Native Wayland Clipboard Watcher**: Uses `ext-data-control-v1` / `zwlr-data-control-v1` directly (text, URLs, colors, images, file URIs).
-- **Romaji → Japanese/Kanji Search**: Type `kensaku` or `kennsaku` with IME off to match `検索`, `nihongo` / `nihonngo` / `nihonn` for `日本語`, powered by `ib-matcher` + embedded JMdict.
-- **Smart Auto-Paste**: Inspects the previously focused Hyprland window (`Ctrl+Shift+V` for terminals, `Ctrl+V` for GUI apps), plus `Shift+Enter` for copy-only.
-- **Privacy First**: Skips `x-kde-passwordManagerHint` offers *before* reading clipboard bytes, excludes password manager apps (`1password`, `bitwarden`, `keepassxc`, etc.), stores DB/blobs/socket with `0600` permissions, and supports Incognito/Pause mode.
-- **Snippets & Custom Variables**: Organize reusable templates in folders with built-ins (`{{date}}`, `{{time}}`, `{{clipboard}}`, `{{hostname}}`) and interactive variables (`{{name:default}}`, `{{env|dev|stg|prod}}`), plus JSON & Clipy XML import.
-- **Atuin-Inspired History & Sync-Ready Store**: Tracks source app, host, frequency, and records every mutation into an append-only `sync_records` log (`ULID` + `host_id` + tombstones) ready for future E2E encrypted cross-machine sync.
-- **Inline Text & Image Editing**: Press `Ctrl+E` to edit text inline or launch the full-width image editor (**Crop**, **Highlight**, **Mosaic** redaction, **75% / 50% Resize**, **Undo / Reset**).
-- **Recent Files & Color Tools**: Browse recent files from `~/Downloads`, `~/Desktop`, `~/Pictures` with image previews, and sample screen colors via `hyprpicker` with one-click **HEX / RGB / HSL / OKLCH** conversion.
-- **Omarchy Integration**: Live-reads `~/.config/omarchy/current/theme/colors.toml` and ships a validated Omarchy QML bar plugin (`omarchy/plugin/`).
+---
+
+## Why kopipe?
+
+- **Agentic by Design (CLI + Skill & MCP)**:
+  - **CLI + Agent Skill (Recommended for coding agents)**: Zero token overhead via `--json` output across all commands, full CLI parity (`get`, `write`, `pin`, `shell-history`, `snippet`, `secret`), and official `SKILL.md` (`npx skills add Kairi/kopipe`).
+  - **Built-in MCP Server (`kopipe mcp`)**: For Claude Desktop, native base64 image inspection, or sandboxed shells — with one-command setup (`kopipe mcp install`).
+- **Isolated Secret Vault & Zero-Knowledge Execution**: Automatically detects and quarantines API keys, tokens, JWTs, and PEM private keys away from normal history. Agents see only masked metadata (`kopipe secret list --json` / `secret_list`) and must request explicit user approval (**Allow Once / Allow Session / Deny**). With `kopipe secret exec --env KEY=<id> -- <cmd>`, secrets are injected straight into the child process without ever entering the LLM context.
+- **Unified Configuration (UI + `config.toml` + CLI)**: Toggle and reorder tabs, enable/disable features, and tune privacy/MCP policies from the built-in GPUI Settings View (`Ctrl+,`), `~/.config/kopipe/config.toml`, or `kopipe config` — hot-reloaded live.
+- **Fast & Native**:
+  - **Linux (Hyprland / Omarchy first-class)**: Native Wayland `ext-data-control-v1` / `zwlr-data-control-v1` watcher, non-intrusive LayerShell overlay, smart auto-paste (`Ctrl+Shift+V` for terminals, `Ctrl+V` for GUI apps), Omarchy live theme sync & bar widget.
+  - **macOS**: Native `pbcopy`/`pbpaste` watcher, floating GPUI overlay, `Cmd+V` auto-paste, color picker, and LaunchAgent auto-start.
+- **CJK Romanized Search & Power Features**: Type Latin letters with IME off to search **Japanese** (`kensaku` → `検索`), **Chinese Pinyin** (`zhongwen` / `zw` → `中文`), and **Korean Romaja** (`hangugeo` / `keullipbodeu` → `한국어` / `클립보드`). Plus Snippets with custom/choice variables (`{{env|dev|stg|prod}}`), Shell History tab (`bash`/`zsh`/`fish`), Recent Files tab, inline Text & Image Editor (Crop / Highlight / Mosaic / Resize), and Color Picker (HEX / RGB / HSL / OKLCH).
+
+---
+
+## Quick Installation
+
+### 1. One-liner (Linux & macOS)
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Kairi/kopipe/main/install.sh | bash
+```
+
+This downloads the pre-built release binary for your platform, installs it to `~/.local/bin/kopipe`, and runs `kopipe setup` (config, shell completions, systemd/LaunchAgent service, and Hyprland bindings).
+
+To connect your AI coding agents, pick either (or both):
+
+```bash
+# Option A (Recommended for coding agents — zero token overhead): install the Agent Skill
+npx skills add Kairi/kopipe
+
+# Option B (For Claude Desktop, image blocks, or sandboxed shells): register MCP
+kopipe mcp install --target all
+
+kopipe doctor
+```
+
+### 2. Omarchy Plugin (One Command)
+
+```bash
+omarchy plugin add https://github.com/Kairi/kopipe.git --enable
+```
+
+If `kopipe` is not installed yet, clicking the bar widget automatically bootstraps it.
+
+### 3. Build from Source
+
+```bash
+git clone https://github.com/Kairi/kopipe.git
+cd kopipe
+./install.sh
+```
+
+---
 
 ## Keyboard Shortcuts
 
 | Shortcut | Action |
-|---|---|
+| --- | --- |
 | `Enter` | Paste selected item / expand snippet |
 | `Shift+Enter` | Copy only (or copy file path in `Files` tab) |
 | `Alt+1` .. `Alt+9` | Quick paste item 1–9 |
 | `Ctrl+N` / `Ctrl+P` or `↓` / `↑` | Move selection |
-| `Tab` / `Shift+Tab` | Switch category (`All`, `Pinned`, `Snippets`, `Text`, `Images`, `Links`, `Files`, `Colors`) |
+| `Tab` / `Shift+Tab` | Switch category tab (order & visibility customizable) |
 | `Ctrl+F` | Cycle Atuin-style scope (`Global` → `App` → `Host`) |
-| `Ctrl+S` | Pin/unpin item (or Save & Paste in edit mode) |
+| `Ctrl+S` | Pin/unpin item or secret (or Save & Paste in edit mode) |
 | `Ctrl+E` | Inline edit (text editor or full-width image editor) |
-| `Ctrl+Enter` | Paste edited text/image |
 | `Ctrl+A` | Create new snippet |
-| `Ctrl+K` | Launch `hyprpicker` color picker |
-| `Ctrl+D` | Delete selected item / snippet |
-| `Esc` | Cancel edit → clear search → close overlay |
+| `Ctrl+K` | Pick screen color |
+| `Ctrl+,` | Open built-in Settings View |
+| `Ctrl+D` | Delete selected item / snippet / secret |
+| `Esc` | Close settings / cancel edit → clear search → close overlay |
 
-## CLI Commands
+---
 
-```bash
-kopipe daemon                               # Start background Wayland watcher & IPC server
-kopipe ui [--tab colors|files|snippets|all] # Open GPUI overlay
-kopipe toggle                               # Toggle GPUI overlay (bind to a Hyprland shortcut)
-kopipe status                               # Show daemon status & counts
-kopipe pause | resume                       # Toggle incognito/pause mode
-kopipe search <query>                       # Search history (supports Romaji -> Kanji)
-kopipe stats                                # Atuin-style history statistics
-kopipe pick-color --format oklch            # Sample screen color via hyprpicker
-kopipe snippet list | add | delete | import # Manage or import (JSON / Clipy XML) snippets
-kopipe mcp [--read-only]                    # Run stdio MCP server for AI coding agents
-kopipe mcp print-config [--read-only]       # Print MCP JSON config snippet
-```
-
-## AI / MCP Integration (`kopipe mcp`)
-
-Inspired by [Atuin MCP](https://docs.atuin.sh/latest/ai/mcp/), `kopipe` ships a built-in stdio Model Context Protocol server so AI coding agents (Antigravity, Claude Code, Codex, Cursor, etc.) can read, search (including Romaji → Kanji), and write your clipboard history & snippets:
+## CLI Reference
 
 ```bash
-kopipe mcp print-config
+# Core (all query/mutation commands support `--json`)
+kopipe daemon                               # Start background clipboard watcher & IPC server
+kopipe toggle                               # Toggle GPUI overlay (bind to Super+Ctrl+V)
+kopipe ui [--tab all|snippets|shell|secrets|colors|files]
+kopipe status [--json]                      # Show daemon status & counts
+kopipe pause | resume                       # Toggle incognito mode
+kopipe search <query> [--json]              # Search history (Japanese Romaji, Chinese Pinyin, Korean Romaja)
+kopipe get [id] [--json]                    # Read latest or specific clipboard item
+kopipe write <text> [--no-record] [--json]  # Write text to clipboard
+kopipe pin <id> [--json]                    # Toggle pin state
+kopipe shell-history [query] [--json]       # Search bash / zsh / fish command history
+kopipe stats [--json]                       # Atuin-style history statistics
+
+# Unified Configuration
+kopipe config show | path | edit | reset | reload [--json]
+kopipe config get <key> [--json]            # e.g. kopipe config get ui.tabs
+kopipe config set <key> <value>             # e.g. kopipe config set features.auto_paste false
+
+# Secrets & Agentic MCP
+kopipe secret list | add | delete | get | audit [--json]
+kopipe secret exec --env KEY=<id> -- <cmd>  # Zero-knowledge secret env injection
+kopipe mcp [--read-only]                    # Run stdio MCP server
+kopipe mcp install [--target all|claude|antigravity|cursor|codex]
+kopipe mcp print-config [--read-only]
+
+# Snippets & Utilities
+kopipe snippet list | add | delete | import
+kopipe pick-color --format oklch
+kopipe setup [--mcp] [--no-service] [--no-bindings]
+kopipe doctor
+kopipe completion bash | zsh | fish
 ```
 
-Available MCP tools:
-- `clipboard_search`: Search clipboard history (supports Romaji → Kanji, `kind`, `pinned_only`, `source_app`)
-- `clipboard_get`: Read full text or base64 PNG image content block for a specific item or the latest copy
-- `clipboard_write`: Write text to the live Wayland clipboard (disabled with `--read-only`)
-- `snippet_list` / `snippet_save`: Search or create reusable snippet templates
-- `clipboard_stats`: Atuin-style clipboard usage statistics
+---
 
-## Omarchy Installation
+## Documentation
 
-```bash
-chmod +x omarchy/install-local.sh
-./omarchy/install-local.sh
-omarchy plugin enable kairi.kopipe --section right
-```
+- [Configuration Guide](docs/configuration.md) — `config.toml` reference, CLI config commands, and GPUI Settings View
+- [Agentic MCP & Secret Vault Guide](docs/mcp.md) — MCP tools, agent registration, permission model, and audit logs
+- [Changelog](CHANGELOG.md)
 
-`install-local.sh` also registers Hyprland keybindings automatically (in `~/.config/hypr/bindings.lua` on Omarchy Lua configs, or `~/.config/hypr/bindings.conf` otherwise) and reloads Hyprland:
-- **`Super+Ctrl+V`**: Toggle centered `kopipe` overlay (replaces Omarchy's default clipboard manager binding)
-- **`Super+Alt+C`**: Pick screen color and open `Colors` tab
+## License
 
-Bar widget mouse controls:
-- **Left-click**: Toggle `kopipe` overlay
-- **Right-click**: Pause / resume clipboard recording (incognito mode)
-- **Middle-click**: Pick screen color and open `Colors` tab
+[MIT](LICENSE)

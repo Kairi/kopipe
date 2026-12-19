@@ -9,6 +9,6 @@ anyhow.workspace = true
 gpui-kit.workspace = true
 kopipe-core = { path = "../kopipe-core" }
 kopipe-ipc = { path = "../kopipe-ipc" }
-kopipe-platform-linux = { path = "../kopipe-platform-linux" }
+kopipe-platform = { path = "../kopipe-platform" }
 kopipe-store = { path = "../kopipe-store" }
 ulid.workspace = true

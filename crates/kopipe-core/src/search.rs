@@ -1,5 +1,6 @@
 use crate::model::HistoryItem;
-use ib_matcher::matcher::{IbMatcher, RomajiMatchConfig};
+use ib_matcher::matcher::{IbMatcher, PinyinMatchConfig, RomajiMatchConfig};
+use ib_matcher::pinyin::PinyinNotation;
 use std::sync::LazyLock;
 
 static ROMAJI_CONFIG: LazyLock<RomajiMatchConfig<'static>> = LazyLock::new(|| {
@@ -10,13 +11,21 @@ static ROMAJI_CONFIG: LazyLock<RomajiMatchConfig<'static>> = LazyLock::new(|| {
         .build()
 });
 
-/// Pre-warm the embedded Japanese romaji dictionary (e.g. on background thread at startup).
+static PINYIN_CONFIG: LazyLock<PinyinMatchConfig<'static>> = LazyLock::new(|| {
+    PinyinMatchConfig::builder(PinyinNotation::Ascii | PinyinNotation::AsciiFirstLetter)
+        .case_insensitive(true)
+        .build()
+});
+
+/// Pre-warm the embedded Japanese romaji & Chinese pinyin dictionaries (e.g. on background thread at startup).
 pub fn warm_romaji_dictionary() {
     let _ = &*ROMAJI_CONFIG;
+    let _ = &*PINYIN_CONFIG;
 }
 
 struct TermQuery {
     raw: String,
+    raw_lower: String,
     ime_nn_alt: Option<String>,
 }
 
@@ -25,6 +34,7 @@ impl TermQuery {
         let ime_nn_alt = normalize_japanese_ime_nn(term);
         Self {
             raw: term.to_string(),
+            raw_lower: term.to_ascii_lowercase(),
             ime_nn_alt,
         }
     }
@@ -32,6 +42,7 @@ impl TermQuery {
     fn build_matcher(pattern: &str) -> IbMatcher<'_> {
         IbMatcher::builder(pattern)
             .romaji(ROMAJI_CONFIG.shallow_clone())
+            .pinyin(PINYIN_CONFIG.shallow_clone())
             .is_pattern_partial(true)
             .build()
     }
@@ -42,8 +53,12 @@ impl TermQuery {
         }
         if let Some(alt) = self.ime_nn_alt.as_deref()
             && haystack.chars().any(|c| !c.is_ascii())
+            && Self::build_matcher(alt).is_match(haystack)
         {
-            return Self::build_matcher(alt).is_match(haystack);
+            return true;
+        }
+        if contains_hangul(haystack) && self.matches_korean_romaja(haystack).is_some() {
+            return true;
         }
         false
     }
@@ -54,11 +69,101 @@ impl TermQuery {
         }
         if let Some(alt) = self.ime_nn_alt.as_deref()
             && haystack.chars().any(|c| !c.is_ascii())
+            && let Some(m) = Self::build_matcher(alt).find(haystack)
         {
-            return Self::build_matcher(alt).find(haystack).map(|m| m.start());
+            return Some(m.start());
+        }
+        if contains_hangul(haystack) {
+            return self.matches_korean_romaja(haystack);
         }
         None
     }
+
+    fn matches_korean_romaja(&self, haystack: &str) -> Option<usize> {
+        if self.raw_lower.is_empty() {
+            return Some(0);
+        }
+        let direct = romanize_korean_hangul(haystack, false);
+        if let Some(pos) = direct.find(&self.raw_lower) {
+            return Some(pos);
+        }
+        let liaison = romanize_korean_hangul(haystack, true);
+        if let Some(pos) = liaison.find(&self.raw_lower) {
+            return Some(pos);
+        }
+        None
+    }
+}
+
+fn contains_hangul(s: &str) -> bool {
+    s.chars()
+        .any(|c| ('\u{AC00}'..='\u{D7A3}').contains(&c) || ('\u{3131}'..='\u{3163}').contains(&c))
+}
+
+/// Convert Korean Hangul syllables (`U+AC00..=U+D7A3`) to Revised Romanization of Korean (lowercase).
+/// When `liaison` is true, common intervocalic consonant softening before vowel-initial `ㅇ`
+/// (e.g. `한국어` -> `hangugeo`) is applied in addition to direct syllable romanization (`hangukeo`).
+fn romanize_korean_hangul(input: &str, liaison: bool) -> String {
+    const INITIALS: [&str; 19] = [
+        "g", "kk", "n", "d", "tt", "r", "m", "b", "pp", "s", "ss", "", "j", "jj", "ch", "k", "t",
+        "p", "h",
+    ];
+    const MEDIALS: [&str; 21] = [
+        "a", "ae", "ya", "yae", "eo", "e", "yeo", "ye", "o", "wa", "wae", "oe", "yo", "u", "wo",
+        "we", "wi", "yu", "eu", "ui", "i",
+    ];
+    const FINALS: [&str; 28] = [
+        "", "k", "k", "k", "n", "n", "n", "t", "l", "l", "l", "l", "l", "l", "l", "l", "m", "p",
+        "p", "t", "t", "ng", "t", "t", "k", "t", "p", "t",
+    ];
+    const FINALS_LIAISON: [&str; 28] = [
+        "", "g", "kk", "gs", "n", "nj", "nh", "d", "r", "lg", "lm", "lb", "ls", "lt", "lp", "lh",
+        "m", "b", "bs", "s", "ss", "ng", "j", "ch", "k", "t", "p", "h",
+    ];
+
+    let chars: Vec<char> = input.chars().collect();
+    let mut out = String::with_capacity(input.len() * 2);
+
+    for (idx, &ch) in chars.iter().enumerate() {
+        let code = ch as u32;
+        if (0xAC00..=0xD7A3).contains(&code) {
+            let offset = (code - 0xAC00) as usize;
+            let initial = offset / (21 * 28);
+            let medial = (offset % (21 * 28)) / 28;
+            let final_jamo = offset % 28;
+
+            // In Revised Romanization, ㄹ+ㄹ assimilates to "ll" (e.g. 클립 -> keullip).
+            let prev_is_l_final = liaison
+                && idx > 0
+                && chars.get(idx - 1).is_some_and(|&pc| {
+                    let pcode = pc as u32;
+                    (0xAC00..=0xD7A3).contains(&pcode) && ((pcode - 0xAC00) as usize) % 28 == 8
+                });
+            if initial == 5 && prev_is_l_final {
+                out.push('l');
+            } else {
+                out.push_str(INITIALS[initial]);
+            }
+            out.push_str(MEDIALS[medial]);
+            if final_jamo != 0 {
+                let next_is_vowel_initial = chars.get(idx + 1).is_some_and(|&nc| {
+                    let ncode = nc as u32;
+                    (0xAC00..=0xD7A3).contains(&ncode) && ((ncode - 0xAC00) as usize) / (21 * 28) == 11
+                });
+                if liaison && next_is_vowel_initial {
+                    out.push_str(FINALS_LIAISON[final_jamo]);
+                } else {
+                    out.push_str(FINALS[final_jamo]);
+                }
+            }
+        } else {
+            for lc in ch.to_lowercase() {
+                out.push(lc);
+            }
+        }
+    }
+
+    out
 }
 
 /// Normalizes Japanese IME-style `nn` for `ん` before consonants or at word end
@@ -97,7 +202,8 @@ fn normalize_japanese_ime_nn(term: &str) -> Option<String> {
     changed.then_some(out)
 }
 
-/// Multi-term incremental search matcher with Japanese Romaji -> Kanji/Kana support.
+/// Multi-term incremental search matcher with CJK romanized search
+/// (Japanese Romaji -> Kanji/Kana, Chinese Pinyin -> Hanzi, Korean Romaja -> Hangul).
 pub struct KopipeMatcher {
     terms: Vec<TermQuery>,
 }
@@ -197,6 +303,44 @@ mod tests {
     }
 
     #[test]
+    fn pinyin_matches_chinese_hanzi() {
+        let cases = [
+            ("zhongwen", "中文搜索测试"),
+            ("zw", "中文搜索测试"),
+            ("sousuo", "中文搜索测试"),
+            ("jiantieban", "剪贴板管理器"),
+            ("jianqieban", "剪切板管理器"),
+            ("beijing", "北京欢迎你"),
+        ];
+        for (query, text) in cases {
+            let matcher = KopipeMatcher::new(query);
+            assert!(
+                matcher.matches_text(text),
+                "expected pinyin query '{query}' to match '{text}'"
+            );
+        }
+    }
+
+    #[test]
+    fn romaja_matches_korean_hangul() {
+        let cases = [
+            ("hangugeo", "한국어 검색 테스트"),
+            ("hangukeo", "한국어 검색 테스트"),
+            ("geomsaek", "한국어 검색 테스트"),
+            ("annyeong", "안녕하세요 반갑습니다"),
+            ("seoul", "서울특별시"),
+            ("keullipbodeu", "클립보드 관리자"),
+        ];
+        for (query, text) in cases {
+            let matcher = KopipeMatcher::new(query);
+            assert!(
+                matcher.matches_text(text),
+                "expected Korean romaja query '{query}' to match '{text}'"
+            );
+        }
+    }
+
+    #[test]
     fn ime_nn_normalization_does_not_false_match_english_words() {
         assert!(!KopipeMatcher::new("inn").matches_text("in the box"));
         assert!(KopipeMatcher::new("connect").matches_text("connect to server"));
@@ -214,5 +358,6 @@ mod tests {
     fn rejects_non_matching_romaji() {
         let matcher = KopipeMatcher::new("osaka");
         assert!(!matcher.matches_text("東京タワー"));
+        assert!(!KopipeMatcher::new("busan").matches_text("서울특별시"));
     }
 }

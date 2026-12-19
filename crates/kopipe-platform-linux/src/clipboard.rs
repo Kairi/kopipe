@@ -2,13 +2,13 @@ use crate::hyprland::HyprlandBackend;
 use anyhow::{Context, Result};
 use kopipe_core::{
     ClipboardBackend, ClipboardOffer, ClipboardPayload, ContentKind, KopipeConfig, NewHistoryEntry,
-    WindowContextBackend, classify_text,
+    PasswordManagerPolicy, WindowContextBackend, classify_text,
 };
 use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::os::fd::AsFd;
 use std::process::{Command, Stdio};
-use std::sync::Arc;
+use std::sync::{Arc, RwLock};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
 use wayland_client::protocol::{wl_registry, wl_seat};
@@ -329,7 +329,7 @@ impl Dispatch<ZwlrDataControlDeviceV1, ()> for WatcherState {
 /// Runs a blocking Wayland clipboard watcher loop using `ext-data-control-v1` (preferred)
 /// or `zwlr-data-control-v1`, sending sanitized `NewHistoryEntry` records over `tx`.
 pub fn run_wayland_clipboard_watcher(
-    config: KopipeConfig,
+    config: Arc<RwLock<KopipeConfig>>,
     paused: Arc<AtomicBool>,
     tx: Sender<NewHistoryEntry>,
 ) -> Result<()> {
@@ -364,15 +364,15 @@ pub fn run_wayland_clipboard_watcher(
         .context("wayland data device roundtrip")?;
     // Drop the initial pre-existing selection on startup if needed? Actually capturing it or ignoring is fine;
     // keep it if non-empty, handled uniformly below.
-    let hypr = HyprlandBackend::new(config.clone());
-
     loop {
         if let Some((offer, mimes)) = state.pending_selection.take() {
+            let current_cfg = config.read().map(|g| g.clone()).unwrap_or_default();
+            let hypr = HyprlandBackend::new(current_cfg.clone());
             if let Err(err) = handle_selection_offer(
                 &conn,
                 offer,
                 mimes,
-                &config,
+                &current_cfg,
                 &hypr,
                 &paused,
                 &tx,
@@ -407,16 +407,19 @@ fn handle_selection_offer(
         observed_at_ms: 0,
     };
 
-    // Privacy gate 1: password manager hint MIME -> skip BEFORE reading any bytes!
-    if offer_meta.is_sensitive_hint() {
+    // Privacy gate 1: password manager hint MIME -> skip BEFORE reading any bytes (unless Quarantine)!
+    if offer_meta.is_sensitive_hint()
+        && config.privacy.password_manager_policy == PasswordManagerPolicy::Skip
+    {
         tracing::debug!("skipped sensitive clipboard offer (password manager hint)");
         offer.destroy();
         return Ok(());
     }
 
-    // Privacy gate 2: excluded app class -> skip BEFORE reading any bytes!
+    // Privacy gate 2: excluded app class -> skip BEFORE reading any bytes (unless Quarantine)!
     if let Some(src) = &source
         && config.is_app_excluded(&src.app_class)
+        && config.privacy.password_manager_policy == PasswordManagerPolicy::Skip
     {
         tracing::debug!("skipped clipboard offer from excluded app: {}", src.app_class);
         offer.destroy();
@@ -439,7 +442,7 @@ fn handle_selection_offer(
     conn.flush().context("flush wayland receive request")?;
 
     let mut bytes = Vec::new();
-    let max_bytes = config.max_blob_bytes;
+    let max_bytes = config.history.max_blob_bytes;
     let mut limited = reader.by_ref().take((max_bytes + 1) as u64);
     limited.read_to_end(&mut bytes)?;
     offer.destroy();

@@ -1,17 +1,24 @@
 mod daemon;
 mod mcp;
+mod setup;
 
 use anyhow::Result;
-use clap::{Parser, Subcommand, ValueEnum};
+use clap::{CommandFactory, Parser, Subcommand, ValueEnum};
+use clap_complete::Shell;
 use kopipe_core::{
     ClipboardBackend, ClipboardPayload, ColorFormat, ColorPickerBackend, ContentKind, HistoryQuery,
-    KopipeConfig, NewHistoryEntry, WindowContext, WindowContextBackend,
+    KopipeConfig, NewHistoryEntry, WindowContext, WindowContextBackend, classify_text,
 };
 use kopipe_ipc::{
-    IpcRequest, IpcResponse, default_socket_path, default_ui_pid_path, send_request,
+    IpcRequest, IpcResponse, UiCommand, UiResponse, default_socket_path, default_ui_pid_path,
+    default_ui_socket_path, send_request, send_request_with_timeout, send_ui_command,
 };
-use kopipe_platform_linux::{HyprlandBackend, HyprpickerBackend, WaylandClipboardBackend};
+use kopipe_platform::{
+    PlatformClipboardBackend, PlatformColorPickerBackend, PlatformWindowBackend,
+    scan_shell_history,
+};
 use kopipe_ui::CategoryTab;
+use serde_json::json;
 use std::fs;
 use std::process::Command;
 use tracing_subscriber::EnvFilter;
@@ -19,9 +26,12 @@ use tracing_subscriber::EnvFilter;
 #[derive(Debug, Parser)]
 #[command(
     name = "kopipe",
-    about = "Fast Rust + GPUI clipboard manager for Wayland / Hyprland / Omarchy"
+    about = "Agentic Rust + GPUI clipboard manager for Linux (Wayland / Hyprland / Omarchy) & macOS"
 )]
 struct Cli {
+    /// Output structured JSON to stdout (for scripts and AI coding agents)
+    #[arg(long, global = true)]
+    json: bool,
     #[command(subcommand)]
     command: CommandArg,
 }
@@ -54,7 +64,9 @@ enum CliInitialTab {
     Images,
     Links,
     Files,
+    Shell,
     Colors,
+    Secrets,
 }
 
 impl From<CliInitialTab> for CategoryTab {
@@ -67,18 +79,26 @@ impl From<CliInitialTab> for CategoryTab {
             CliInitialTab::Images => CategoryTab::Images,
             CliInitialTab::Links => CategoryTab::Links,
             CliInitialTab::Files => CategoryTab::Files,
+            CliInitialTab::Shell => CategoryTab::Shell,
             CliInitialTab::Colors => CategoryTab::Colors,
+            CliInitialTab::Secrets => CategoryTab::Secrets,
         }
     }
 }
 
 #[derive(Debug, Subcommand)]
 enum CommandArg {
-    /// Launch the GPUI overlay popup
+    /// Launch the GPUI overlay popup (stays resident by default for instant toggle)
     Ui {
         /// Initial category tab to open
         #[arg(long, value_enum, default_value_t = CliInitialTab::All)]
         tab: CliInitialTab,
+        /// Start the resident UI server in the background without opening a window yet
+        #[arg(long)]
+        background: bool,
+        /// Exit the process when the popup closes instead of staying resident
+        #[arg(long)]
+        one_shot: bool,
     },
     /// Toggle the GPUI overlay popup (close if open, otherwise open)
     Toggle,
@@ -99,9 +119,9 @@ enum CommandArg {
         #[arg(long)]
         reopen_ui: bool,
     },
-    /// Search clipboard history from the terminal (supports Romaji -> Japanese/Kanji)
+    /// Search clipboard history from the terminal (supports CJK Romaji / Pinyin / Romaja)
     Search {
-        /// Search query (supports English, Japanese, and Romaji)
+        /// Search query (supports English, Japanese Romaji, Chinese Pinyin, Korean Romaja)
         #[arg(default_value = "")]
         query: String,
         /// Show only pinned items
@@ -109,6 +129,36 @@ enum CommandArg {
         pinned: bool,
         /// Maximum items to display
         #[arg(short = 'n', long, default_value_t = 20)]
+        limit: usize,
+    },
+    /// Get full content of a clipboard history item by ULID (or the latest item if omitted)
+    Get {
+        /// Optional ULID of the clipboard item (defaults to latest)
+        id: Option<String>,
+    },
+    /// Write text to the live system clipboard and optionally record it in history
+    Write {
+        /// Text to copy to clipboard
+        text: String,
+        /// Do not record this copy in kopipe history
+        #[arg(long)]
+        no_record: bool,
+        /// Source app label recorded in history
+        #[arg(long, default_value = "kopipe-cli")]
+        source_app: String,
+    },
+    /// Toggle pinned state of a clipboard history item by ULID
+    Pin {
+        /// ULID of the clipboard item
+        id: String,
+    },
+    /// Search recent shell command history (bash, zsh, fish)
+    ShellHistory {
+        /// Optional substring filter
+        #[arg(default_value = "")]
+        query: String,
+        /// Maximum commands to return
+        #[arg(short = 'n', long, default_value_t = 30)]
         limit: usize,
     },
     /// Show Atuin-style clipboard statistics
@@ -128,12 +178,116 @@ enum CommandArg {
         #[command(subcommand)]
         action: Option<McpAction>,
     },
+    /// Manage quarantined secrets (API keys, tokens) and view MCP access audit logs
+    Secret {
+        #[command(subcommand)]
+        action: SecretAction,
+    },
+    /// View or edit kopipe configuration (~/.config/kopipe/config.toml)
+    Config {
+        #[command(subcommand)]
+        action: ConfigAction,
+    },
+    /// Initialize config, background service, shell completions, and keybindings
+    Setup {
+        /// Also register kopipe MCP in Claude Code, Antigravity, Cursor, and Codex
+        #[arg(long)]
+        mcp: bool,
+        /// Skip installing systemd / LaunchAgent background service
+        #[arg(long)]
+        no_service: bool,
+        /// Skip updating Hyprland keybindings
+        #[arg(long)]
+        no_bindings: bool,
+    },
+    /// Diagnose kopipe installation, dependencies, daemon, and MCP registrations
+    Doctor,
+    /// Generate shell completion scripts (bash, zsh, fish, elvish, powershell)
+    #[command(visible_alias = "completions")]
+    Completion {
+        /// Target shell
+        #[arg(value_enum)]
+        shell: Shell,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum ConfigAction {
+    /// Print the effective configuration as TOML
+    Show,
+    /// Print the path to config.toml
+    Path,
+    /// Read a configuration value by dotted key (e.g. ui.tabs, features.auto_paste)
+    Get { key: String },
+    /// Update a configuration value by dotted key and notify daemon/UI
+    Set { key: String, value: String },
+    /// Open config.toml in $VISUAL / $EDITOR and reload on exit
+    Edit,
+    /// Reset config.toml back to default values
+    Reset,
+    /// Ask running daemon and UI to reload config.toml
+    Reload,
 }
 
 #[derive(Debug, Subcommand)]
 enum McpAction {
     /// Print ready-to-paste MCP client configuration JSON
     PrintConfig,
+    /// Register kopipe MCP server into AI coding agents (claude, antigravity, cursor, codex, all)
+    Install {
+        /// Target agent (claude, antigravity, cursor, codex, all)
+        #[arg(long, default_value = "all")]
+        target: String,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum SecretAction {
+    /// List quarantined secrets (masked previews only)
+    List {
+        #[arg(default_value = "")]
+        query: String,
+    },
+    /// Manually store a secret in the isolated vault
+    Add {
+        #[arg(long)]
+        label: String,
+        #[arg(long)]
+        value: String,
+    },
+    /// Delete a secret by ULID
+    Delete { id: String },
+    /// Request permissioned access to a quarantined secret (triggers approval & audit log)
+    Get {
+        /// ULID of the secret from `kopipe secret list`
+        id: String,
+        /// Requester name shown in the approval prompt and audit log
+        #[arg(long, default_value = "kopipe-cli")]
+        requester: String,
+        /// Optional reason shown to the user in the approval prompt
+        #[arg(long)]
+        reason: Option<String>,
+    },
+    /// Zero-knowledge execution: inject approved secret(s) as env vars into a command without printing them
+    Exec {
+        /// Environment mapping(s) in KEY=<secret_ulid> format (repeatable)
+        #[arg(long = "env", required = true)]
+        envs: Vec<String>,
+        /// Requester name shown in the approval prompt and audit log
+        #[arg(long, default_value = "kopipe-cli")]
+        requester: String,
+        /// Optional reason shown to the user in the approval prompt
+        #[arg(long)]
+        reason: Option<String>,
+        /// Command and arguments to execute (after `--`)
+        #[arg(last = true, required = true)]
+        command: Vec<String>,
+    },
+    /// Show recent MCP/CLI secret access audit logs
+    Audit {
+        #[arg(short = 'n', long, default_value_t = 20)]
+        limit: usize,
+    },
 }
 
 #[derive(Debug, Subcommand)]
@@ -163,6 +317,17 @@ enum SnippetAction {
 fn main() -> Result<()> {
     let cli = Cli::parse();
 
+    // Ultra-fast path for `kopipe toggle` and `kopipe completion`:
+    // skip tracing_subscriber setup so toggle is instant and completion stdout stays clean.
+    match &cli.command {
+        CommandArg::Toggle => return toggle_ui(),
+        CommandArg::Completion { shell } => {
+            generate_completion(*shell, &mut std::io::stdout());
+            return Ok(());
+        }
+        _ => {}
+    }
+
     // MCP uses stdout exclusively for JSON-RPC 2.0 frames, so route logs to stderr.
     let default_filter = "kopipe=info,kopipe_core=info,kopipe_platform_linux=info,kopipe_store=info,kopipe_ui=info,gpui=error,gpui_component=error,gpui_renderer_wgpu=error,gpui_platform_linux=error";
     tracing_subscriber::fmt()
@@ -174,15 +339,44 @@ fn main() -> Result<()> {
         .init();
 
     let sock = default_socket_path();
+    let as_json = cli.json;
 
     match cli.command {
-        CommandArg::Ui { tab } => {
-            let hypr = HyprlandBackend::new(KopipeConfig::default());
-            let target_window = hypr.active_window().ok().flatten();
-            let pid_path = default_ui_pid_path();
-            let _ = fs::write(&pid_path, std::process::id().to_string());
-            kopipe_ui::run_ui(target_window, tab.into());
-            let _ = fs::remove_file(&pid_path);
+        CommandArg::Ui {
+            tab,
+            background,
+            one_shot,
+        } => {
+            let tab: CategoryTab = tab.into();
+            if one_shot {
+                let hypr = PlatformWindowBackend::new(KopipeConfig::load_or_default());
+                let target_window = hypr.active_window().ok().flatten();
+                let pid_path = default_ui_pid_path();
+                let _ = fs::write(&pid_path, std::process::id().to_string());
+                kopipe_ui::run_ui(target_window, tab);
+                let _ = fs::remove_file(&pid_path);
+            } else if background {
+                if send_ui_command(&default_ui_socket_path(), &UiCommand::Ping).is_ok() {
+                    return Ok(());
+                }
+                kopipe_ui::run_ui_server(None, None)?;
+            } else {
+                let ui_sock = default_ui_socket_path();
+                if matches!(
+                    send_ui_command(
+                        &ui_sock,
+                        &UiCommand::Open {
+                            tab: tab.as_str().to_string(),
+                        },
+                    ),
+                    Ok(UiResponse::Ok)
+                ) {
+                    return Ok(());
+                }
+                let hypr = PlatformWindowBackend::new(KopipeConfig::load_or_default());
+                let target_window = hypr.active_window().ok().flatten();
+                kopipe_ui::run_ui_server(Some(tab), target_window)?;
+            }
         }
         CommandArg::Toggle => {
             toggle_ui()?;
@@ -209,26 +403,52 @@ fn main() -> Result<()> {
                 history_count,
                 pinned_count,
                 sync_record_count,
+                host_id,
                 hostname,
-                ..
             }) => {
-                println!(
-                    "kopipe daemon: {} | host={} | items={} (pinned={}) | sync_records={}",
-                    if paused { "PAUSED" } else { "RUNNING" },
-                    hostname,
-                    history_count,
-                    pinned_count,
-                    sync_record_count
-                );
+                if as_json {
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&json!({
+                            "running": true,
+                            "paused": paused,
+                            "host_id": host_id,
+                            "hostname": hostname,
+                            "history_count": history_count,
+                            "pinned_count": pinned_count,
+                            "sync_record_count": sync_record_count,
+                        }))?
+                    );
+                } else {
+                    println!(
+                        "kopipe daemon: {} | host={} | items={} (pinned={}) | sync_records={}",
+                        if paused { "PAUSED" } else { "RUNNING" },
+                        hostname,
+                        history_count,
+                        pinned_count,
+                        sync_record_count
+                    );
+                }
             }
             Ok(other) => println!("kopipe: unexpected response: {other:?}"),
             Err(_) => {
-                let palette = kopipe_platform_linux::load_omarchy_theme();
-                println!(
-                    "kopipe daemon: OFFLINE | socket={} | theme={}",
-                    sock.display(),
-                    palette.name
-                );
+                let palette = kopipe_platform::load_platform_theme();
+                if as_json {
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&json!({
+                            "running": false,
+                            "socket": sock.display().to_string(),
+                            "theme": palette.name,
+                        }))?
+                    );
+                } else {
+                    println!(
+                        "kopipe daemon: OFFLINE | socket={} | theme={}",
+                        sock.display(),
+                        palette.name
+                    );
+                }
             }
         },
         CommandArg::Search {
@@ -249,16 +469,183 @@ fn main() -> Result<()> {
                     store.search_history(&hq)?
                 }
             };
-            for (idx, item) in items.iter().enumerate() {
-                let preview = item
-                    .text_content
-                    .as_deref()
-                    .unwrap_or("[binary]")
-                    .replace('\n', " ");
-                let short: String = preview.chars().take(72).collect();
-                let pin_mark = if item.pinned { "*" } else { " " };
-                let app = item.source_app.as_deref().unwrap_or("-");
-                println!("{:>2}. {pin_mark} [{:<5}] ({app}) {short}", idx + 1, item.kind.label());
+            if as_json {
+                println!("{}", serde_json::to_string_pretty(&items)?);
+            } else {
+                for (idx, item) in items.iter().enumerate() {
+                    let preview = item
+                        .text_content
+                        .as_deref()
+                        .unwrap_or("[binary]")
+                        .replace('\n', " ");
+                    let short: String = preview.chars().take(72).collect();
+                    let pin_mark = if item.pinned { "*" } else { " " };
+                    let app = item.source_app.as_deref().unwrap_or("-");
+                    println!(
+                        "{:>2}. {pin_mark} [{:<5}] ({app}) {short}  (id={})",
+                        idx + 1,
+                        item.kind.label(),
+                        item.id
+                    );
+                }
+            }
+        }
+        CommandArg::Get { id } => {
+            let ulid = match id {
+                Some(s) => Some(ulid::Ulid::from_string(&s)?),
+                None => None,
+            };
+            let item = match send_request(&sock, &IpcRequest::GetItem { id: ulid }) {
+                Ok(IpcResponse::HistoryItemDetail { item }) => item,
+                _ => {
+                    let store = kopipe_store::Store::open_default()?;
+                    match ulid {
+                        Some(u) => store.get_history_item(u)?,
+                        None => store
+                            .search_history(&HistoryQuery {
+                                limit: 1,
+                                ..Default::default()
+                            })?
+                            .into_iter()
+                            .next(),
+                    }
+                }
+            };
+            let Some(item) = item else {
+                anyhow::bail!("no matching clipboard item found");
+            };
+            if as_json {
+                let blob_path = item.blob_hash.as_deref().map(|h| {
+                    let prefix = h.get(..2).unwrap_or("00");
+                    kopipe_core::default_data_dir()
+                        .join("blobs")
+                        .join(prefix)
+                        .join(h)
+                        .display()
+                        .to_string()
+                });
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&json!({
+                        "id": item.id.to_string(),
+                        "kind": item.kind.as_str(),
+                        "source_app": item.source_app,
+                        "hostname": item.hostname,
+                        "pinned": item.pinned,
+                        "use_count": item.use_count,
+                        "byte_size": item.byte_size,
+                        "text_content": item.text_content,
+                        "blob_path": blob_path,
+                        "image_width": item.image_width,
+                        "image_height": item.image_height,
+                        "created_at_ms": item.created_at_ms,
+                        "last_used_at_ms": item.last_used_at_ms,
+                    }))?
+                );
+            } else if let Some(text) = item.text_content {
+                println!("{text}");
+            } else if let Some(hash) = item.blob_hash {
+                let prefix = hash.get(..2).unwrap_or("00");
+                let path = kopipe_core::default_data_dir()
+                    .join("blobs")
+                    .join(prefix)
+                    .join(hash);
+                println!("{}", path.display());
+            }
+        }
+        CommandArg::Write {
+            text,
+            no_record,
+            source_app,
+        } => {
+            let record = !no_record;
+            let sent = send_request(
+                &sock,
+                &IpcRequest::WriteClipboard {
+                    text: text.clone(),
+                    record,
+                    source_app: Some(source_app.clone()),
+                },
+            );
+            if sent.is_err() {
+                if record {
+                    let store = kopipe_store::Store::open_default()?;
+                    let _ = store.record_history(NewHistoryEntry {
+                        source: Some(WindowContext {
+                            address: None,
+                            app_class: source_app,
+                            title: "CLI Write".to_string(),
+                        }),
+                        kind: classify_text(&text),
+                        mime_types: vec!["text/plain;charset=utf-8".to_string()],
+                        byte_size: text.len() as u64,
+                        content_hash: blake3::hash(text.as_bytes()).to_hex().to_string(),
+                        text_content: Some(text.clone()),
+                        blob_bytes: None,
+                        image_width: None,
+                        image_height: None,
+                    });
+                }
+                PlatformClipboardBackend.set_content(&ClipboardPayload::text(&text))?;
+            }
+            if as_json {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&json!({
+                        "ok": true,
+                        "bytes": text.len(),
+                        "recorded": record,
+                    }))?
+                );
+            } else {
+                println!("Copied {} bytes to clipboard", text.len());
+            }
+        }
+        CommandArg::Pin { id } => {
+            let ulid = ulid::Ulid::from_string(&id)?;
+            let pinned = match send_request(&sock, &IpcRequest::TogglePin { id: ulid }) {
+                Ok(IpcResponse::PinState { pinned }) => pinned,
+                _ => kopipe_store::Store::open_default()?
+                    .toggle_pin(ulid)?
+                    .ok_or_else(|| anyhow::anyhow!("clipboard item {ulid} not found"))?,
+            };
+            if as_json {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&json!({
+                        "ok": true,
+                        "id": ulid.to_string(),
+                        "pinned": pinned,
+                    }))?
+                );
+            } else {
+                println!(
+                    "{} item {ulid}",
+                    if pinned { "Pinned" } else { "Unpinned" }
+                );
+            }
+        }
+        CommandArg::ShellHistory { query, limit } => {
+            let cfg = KopipeConfig::load_or_default();
+            let all = scan_shell_history(cfg.sources.shell_history_limit.max(limit));
+            let q = query.trim().to_lowercase();
+            let entries: Vec<_> = all
+                .into_iter()
+                .filter(|e| q.is_empty() || e.command.to_lowercase().contains(&q))
+                .take(limit)
+                .collect();
+            if as_json {
+                println!("{}", serde_json::to_string_pretty(&entries)?);
+            } else {
+                for (idx, e) in entries.iter().enumerate() {
+                    println!(
+                        "{:>2}. [{}] ({}x) {}",
+                        idx + 1,
+                        e.shell,
+                        e.frequency,
+                        e.command
+                    );
+                }
             }
         }
         CommandArg::Stats => {
@@ -269,14 +656,18 @@ fn main() -> Result<()> {
                     store.stats()?
                 }
             };
-            println!("Total items:   {}", summary.total_items);
-            println!("Pinned items:  {}", summary.pinned_items);
-            println!("Total bytes:   {}", summary.total_blob_bytes);
-            println!("Sync records:  {}", summary.sync_record_count);
-            if !summary.top_apps.is_empty() {
-                println!("Top apps:");
-                for (app, cnt) in summary.top_apps {
-                    println!("  {:<24} {}", app, cnt);
+            if as_json {
+                println!("{}", serde_json::to_string_pretty(&summary)?);
+            } else {
+                println!("Total items:   {}", summary.total_items);
+                println!("Pinned items:  {}", summary.pinned_items);
+                println!("Total bytes:   {}", summary.total_blob_bytes);
+                println!("Sync records:  {}", summary.sync_record_count);
+                if !summary.top_apps.is_empty() {
+                    println!("Top apps:");
+                    for (app, cnt) in summary.top_apps {
+                        println!("  {:<24} {}", app, cnt);
+                    }
                 }
             }
         }
@@ -291,19 +682,316 @@ fn main() -> Result<()> {
                 println!("kopipe: cleared {count} unpinned items (offline store)");
             }
         },
-        CommandArg::Snippet { action } => handle_snippet_cli(&sock, action)?,
-        CommandArg::Mcp { read_only, action } => match action {
-            Some(McpAction::PrintConfig) => mcp::print_mcp_config(read_only)?,
-            None => {
-                let server = mcp::McpServer::new(mcp::LiveMcpBackend::default_live(), read_only);
-                server.serve_stdio()?;
+        CommandArg::Snippet { action } => handle_snippet_cli(&sock, action, as_json)?,
+        CommandArg::Mcp { read_only, action } => {
+            let cfg = KopipeConfig::load_or_default();
+            let effective_ro = read_only || cfg.mcp.default_read_only;
+            match action {
+                Some(McpAction::PrintConfig) => mcp::print_mcp_config(effective_ro)?,
+                Some(McpAction::Install { target }) => {
+                    mcp::install_mcp_config(&target, effective_ro)?
+                }
+                None => {
+                    let server =
+                        mcp::McpServer::new(mcp::LiveMcpBackend::default_live(), effective_ro);
+                    server.serve_stdio()?;
+                }
             }
-        },
+        }
+        CommandArg::Secret { action } => handle_secret_cli(&sock, action, as_json)?,
+        CommandArg::Config { action } => handle_config_cli(&sock, action, as_json)?,
+        CommandArg::Setup {
+            mcp,
+            no_service,
+            no_bindings,
+        } => setup::run_setup(mcp, no_service, no_bindings)?,
+        CommandArg::Doctor => setup::run_doctor()?,
+        CommandArg::Completion { shell } => {
+            generate_completion(shell, &mut std::io::stdout());
+        }
     }
     Ok(())
 }
 
-fn handle_snippet_cli(sock: &std::path::Path, action: SnippetAction) -> Result<()> {
+fn generate_completion(shell: Shell, out: &mut impl std::io::Write) {
+    let mut cmd = Cli::command();
+    clap_complete::generate(shell, &mut cmd, "kopipe", out);
+}
+
+fn handle_secret_cli(sock: &std::path::Path, action: SecretAction, as_json: bool) -> Result<()> {
+    match action {
+        SecretAction::List { query } => {
+            let secrets = match send_request(
+                sock,
+                &IpcRequest::ListSecrets {
+                    query: query.clone(),
+                },
+            ) {
+                Ok(IpcResponse::SecretList { secrets }) => secrets,
+                _ => kopipe_store::Store::open_default()?.list_secrets(&query)?,
+            };
+            if as_json {
+                println!("{}", serde_json::to_string_pretty(&secrets)?);
+            } else if secrets.is_empty() {
+                println!("No quarantined secrets.");
+            } else {
+                for (idx, sec) in secrets.iter().enumerate() {
+                    let pin = if sec.pinned { " [pinned]" } else { "" };
+                    println!(
+                        "{:>2}. [{}] {}  {}  (id={}){}",
+                        idx + 1,
+                        sec.detector,
+                        sec.label,
+                        sec.masked_preview,
+                        sec.id,
+                        pin
+                    );
+                }
+            }
+        }
+        SecretAction::Add { label, value } => {
+            let cfg = KopipeConfig::load_or_default();
+            let saved = match send_request(
+                sock,
+                &IpcRequest::AddSecret {
+                    label: label.clone(),
+                    value: value.clone(),
+                    source_app: Some("kopipe-cli".to_string()),
+                },
+            ) {
+                Ok(IpcResponse::SecretSaved { secret }) => secret,
+                _ => kopipe_store::Store::open_default()?.record_secret(
+                    label,
+                    "manual".to_string(),
+                    value,
+                    Some("kopipe-cli".to_string()),
+                    cfg.privacy.secret_ttl_hours,
+                )?,
+            };
+            if as_json {
+                println!("{}", serde_json::to_string_pretty(&saved)?);
+            } else {
+                println!(
+                    "Saved secret '{}' ({}) — id={}",
+                    saved.label, saved.masked_preview, saved.id
+                );
+            }
+        }
+        SecretAction::Delete { id } => {
+            let ulid = ulid::Ulid::from_string(&id)?;
+            if send_request(sock, &IpcRequest::DeleteSecret { id: ulid }).is_err() {
+                kopipe_store::Store::open_default()?.delete_secret(ulid)?;
+            }
+            if as_json {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&json!({ "ok": true, "id": ulid.to_string() }))?
+                );
+            } else {
+                println!("Deleted secret {ulid}");
+            }
+        }
+        SecretAction::Get {
+            id,
+            requester,
+            reason,
+        } => {
+            let ulid = ulid::Ulid::from_string(&id)?;
+            let resp = send_request_with_timeout(
+                sock,
+                &IpcRequest::RequestSecretAccess {
+                    id: ulid,
+                    requester,
+                    reason,
+                },
+                std::time::Duration::from_secs(35),
+            )?;
+            match resp {
+                IpcResponse::SecretAccessGranted { item, decision } => {
+                    if as_json {
+                        println!(
+                            "{}",
+                            serde_json::to_string_pretty(&json!({
+                                "granted": true,
+                                "decision": decision,
+                                "id": item.id.to_string(),
+                                "label": item.label,
+                                "detector": item.detector,
+                                "value": item.secret_value,
+                            }))?
+                        );
+                    } else {
+                        println!("{}", item.secret_value);
+                    }
+                }
+                IpcResponse::SecretAccessDenied { reason } => {
+                    anyhow::bail!("Secret access denied: {reason}");
+                }
+                IpcResponse::Error { message } => {
+                    anyhow::bail!("Secret access error: {message}");
+                }
+                other => anyhow::bail!("Unexpected response: {other:?}"),
+            }
+        }
+        SecretAction::Exec {
+            envs,
+            requester,
+            reason,
+            command,
+        } => {
+            let mut resolved_envs: Vec<(String, String)> = Vec::with_capacity(envs.len());
+            for mapping in envs {
+                let Some((env_key, id_str)) = mapping.split_once('=') else {
+                    anyhow::bail!(
+                        "invalid --env mapping '{mapping}' (expected KEY=<secret_ulid>)"
+                    );
+                };
+                let env_key = env_key.trim();
+                let ulid = ulid::Ulid::from_string(id_str.trim())?;
+                let effective_reason = reason.clone().or_else(|| {
+                    Some(format!(
+                        "inject env {env_key} into `{}`",
+                        command.join(" ")
+                    ))
+                });
+                let resp = send_request_with_timeout(
+                    sock,
+                    &IpcRequest::RequestSecretAccess {
+                        id: ulid,
+                        requester: requester.clone(),
+                        reason: effective_reason,
+                    },
+                    std::time::Duration::from_secs(35),
+                )?;
+                match resp {
+                    IpcResponse::SecretAccessGranted { item, .. } => {
+                        resolved_envs.push((env_key.to_string(), item.secret_value));
+                    }
+                    IpcResponse::SecretAccessDenied { reason } => {
+                        anyhow::bail!("Secret access denied for {env_key}: {reason}");
+                    }
+                    IpcResponse::Error { message } => {
+                        anyhow::bail!("Secret access error for {env_key}: {message}");
+                    }
+                    other => anyhow::bail!("Unexpected response: {other:?}"),
+                }
+            }
+
+            let mut child = Command::new(&command[0]);
+            child.args(&command[1..]);
+            for (k, v) in resolved_envs {
+                child.env(k, v);
+            }
+            let status = child.status()?;
+            if !status.success() {
+                std::process::exit(status.code().unwrap_or(1));
+            }
+        }
+        SecretAction::Audit { limit } => {
+            let records = match send_request(sock, &IpcRequest::ListSecretAudits { limit }) {
+                Ok(IpcResponse::SecretAuditList { records }) => records,
+                _ => kopipe_store::Store::open_default()?.list_secret_audits(limit)?,
+            };
+            if as_json {
+                println!("{}", serde_json::to_string_pretty(&records)?);
+            } else if records.is_empty() {
+                println!("No secret access audit logs yet.");
+            } else {
+                for rec in records {
+                    println!(
+                        "[{}] requester={} decision={} secret='{}' ({})",
+                        rec.created_at_ms,
+                        rec.requester,
+                        rec.decision,
+                        rec.secret_label,
+                        rec.secret_id
+                    );
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn notify_config_reload(sock: &std::path::Path) {
+    let _ = send_request(sock, &IpcRequest::ReloadConfig);
+    let _ = send_ui_command(&default_ui_socket_path(), &UiCommand::ReloadConfig);
+}
+
+fn handle_config_cli(sock: &std::path::Path, action: ConfigAction, as_json: bool) -> Result<()> {
+    let path = kopipe_core::default_config_path();
+    match action {
+        ConfigAction::Path => {
+            if as_json {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&json!({ "path": path.display().to_string() }))?
+                );
+            } else {
+                println!("{}", path.display());
+            }
+        }
+        ConfigAction::Show => {
+            let cfg = KopipeConfig::load()?;
+            if as_json {
+                println!("{}", serde_json::to_string_pretty(&cfg)?);
+            } else {
+                print!("{}", cfg.to_toml_string()?);
+            }
+        }
+        ConfigAction::Get { key } => {
+            let cfg = KopipeConfig::load()?;
+            let val = cfg.get_key(&key)?;
+            if as_json {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&json!({ "key": key, "value": val }))?
+                );
+            } else {
+                println!("{val}");
+            }
+        }
+        ConfigAction::Set { key, value } => {
+            let mut cfg = KopipeConfig::load()?;
+            cfg.set_key(&key, &value)?;
+            cfg.save()?;
+            notify_config_reload(sock);
+            println!("Updated {key} = {}", cfg.get_key(&key)?);
+        }
+        ConfigAction::Reset => {
+            let cfg = KopipeConfig::default();
+            cfg.save()?;
+            notify_config_reload(sock);
+            println!("Reset configuration to defaults at {}", path.display());
+        }
+        ConfigAction::Reload => {
+            notify_config_reload(sock);
+            println!("Reloaded configuration from {}", path.display());
+        }
+        ConfigAction::Edit => {
+            if !path.exists() {
+                KopipeConfig::default().save()?;
+            }
+            let editor = std::env::var("VISUAL")
+                .or_else(|_| std::env::var("EDITOR"))
+                .unwrap_or_else(|_| "vi".to_string());
+            let mut parts = editor.split_whitespace();
+            let bin = parts.next().unwrap_or("vi");
+            let args: Vec<&str> = parts.collect();
+            let status = Command::new(bin).args(args).arg(&path).status()?;
+            if !status.success() {
+                anyhow::bail!("editor exited with status {status}");
+            }
+            // Validate TOML after editing
+            let _ = KopipeConfig::load()?;
+            notify_config_reload(sock);
+            println!("Saved and reloaded {}", path.display());
+        }
+    }
+    Ok(())
+}
+
+fn handle_snippet_cli(sock: &std::path::Path, action: SnippetAction, as_json: bool) -> Result<()> {
     match action {
         SnippetAction::List { query } => {
             let bundle = match send_request(sock, &IpcRequest::ListSnippets { query: query.clone() })
@@ -311,24 +999,28 @@ fn handle_snippet_cli(sock: &std::path::Path, action: SnippetAction) -> Result<(
                 Ok(IpcResponse::SnippetList { bundle }) => bundle,
                 _ => kopipe_store::Store::open_default()?.list_snippets(&query)?,
             };
-            let folder_map: std::collections::HashMap<_, _> = bundle
-                .folders
-                .iter()
-                .map(|f| (f.id, f.name.as_str()))
-                .collect();
-            for (idx, snip) in bundle.snippets.iter().enumerate() {
-                let folder = snip
-                    .folder_id
-                    .and_then(|id| folder_map.get(&id).copied())
-                    .unwrap_or("General");
-                println!(
-                    "{:>2}. [{}] {} ({}) — id={}",
-                    idx + 1,
-                    folder,
-                    snip.title,
-                    snip.body.replace('\n', " ").chars().take(48).collect::<String>(),
-                    snip.id
-                );
+            if as_json {
+                println!("{}", serde_json::to_string_pretty(&bundle)?);
+            } else {
+                let folder_map: std::collections::HashMap<_, _> = bundle
+                    .folders
+                    .iter()
+                    .map(|f| (f.id, f.name.as_str()))
+                    .collect();
+                for (idx, snip) in bundle.snippets.iter().enumerate() {
+                    let folder = snip
+                        .folder_id
+                        .and_then(|id| folder_map.get(&id).copied())
+                        .unwrap_or("General");
+                    println!(
+                        "{:>2}. [{}] {} ({}) — id={}",
+                        idx + 1,
+                        folder,
+                        snip.title,
+                        snip.body.replace('\n', " ").chars().take(48).collect::<String>(),
+                        snip.id
+                    );
+                }
             }
         }
         SnippetAction::Add {
@@ -354,14 +1046,25 @@ fn handle_snippet_cli(sock: &std::path::Path, action: SnippetAction) -> Result<(
                     keyword,
                 )?,
             };
-            println!("Saved snippet '{}' (id={})", saved.title, saved.id);
+            if as_json {
+                println!("{}", serde_json::to_string_pretty(&saved)?);
+            } else {
+                println!("Saved snippet '{}' (id={})", saved.title, saved.id);
+            }
         }
         SnippetAction::Delete { id } => {
             let ulid = ulid::Ulid::from_string(&id)?;
             if send_request(sock, &IpcRequest::DeleteSnippet { id: ulid }).is_err() {
                 kopipe_store::Store::open_default()?.delete_snippet(ulid)?;
             }
-            println!("Deleted snippet {ulid}");
+            if as_json {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&json!({ "ok": true, "id": ulid.to_string() }))?
+                );
+            } else {
+                println!("Deleted snippet {ulid}");
+            }
         }
         SnippetAction::Import { path } => {
             let raw = fs::read_to_string(&path)?;
@@ -374,6 +1077,12 @@ fn handle_snippet_cli(sock: &std::path::Path, action: SnippetAction) -> Result<(
 }
 
 fn toggle_ui() -> Result<()> {
+    let ui_sock = default_ui_socket_path();
+    if matches!(send_ui_command(&ui_sock, &UiCommand::Toggle), Ok(UiResponse::Ok)) {
+        return Ok(());
+    }
+
+    // Legacy fallback: close any one-shot UI process tracked by PID file.
     let pid_path = default_ui_pid_path();
     if let Ok(raw) = fs::read_to_string(&pid_path)
         && let Ok(pid) = raw.trim().parse::<u32>()
@@ -386,13 +1095,19 @@ fn toggle_ui() -> Result<()> {
         }
     }
 
+    // Cold start: spawn `kopipe ui` which opens immediately and stays resident.
     let exe = std::env::current_exe()?;
-    Command::new(exe).arg("ui").spawn()?;
+    Command::new(exe)
+        .arg("ui")
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()?;
     Ok(())
 }
 
 fn handle_pick_color(sock: &std::path::Path, fmt: ColorFormat, reopen_ui: bool) -> Result<()> {
-    let picker = HyprpickerBackend;
+    let picker = PlatformColorPickerBackend;
     let Some(color) = picker.pick_color()? else {
         return Ok(());
     };
@@ -418,12 +1133,45 @@ fn handle_pick_color(sock: &std::path::Path, fmt: ColorFormat, reopen_ui: bool) 
         });
     }
 
-    let _ = WaylandClipboardBackend.set_content(&ClipboardPayload::text(&formatted));
+    let _ = PlatformClipboardBackend.set_content(&ClipboardPayload::text(&formatted));
     println!("{formatted}");
 
     if reopen_ui {
-        let exe = std::env::current_exe()?;
-        let _ = Command::new(exe).args(["ui", "--tab", "colors"]).spawn();
+        let ui_sock = default_ui_socket_path();
+        if !matches!(
+            send_ui_command(
+                &ui_sock,
+                &UiCommand::Open {
+                    tab: "colors".to_string(),
+                },
+            ),
+            Ok(UiResponse::Ok)
+        ) && let Ok(exe) = std::env::current_exe()
+        {
+            let _ = Command::new(exe).args(["ui", "--tab", "colors"]).spawn();
+        }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn generates_bash_and_zsh_completions() {
+        let mut bash_buf = Vec::new();
+        generate_completion(Shell::Bash, &mut bash_buf);
+        let bash = String::from_utf8(bash_buf).expect("valid utf-8 bash completion");
+        assert!(bash.contains("_kopipe"));
+        assert!(bash.contains("toggle"));
+        assert!(bash.contains("completion"));
+
+        let mut zsh_buf = Vec::new();
+        generate_completion(Shell::Zsh, &mut zsh_buf);
+        let zsh = String::from_utf8(zsh_buf).expect("valid utf-8 zsh completion");
+        assert!(zsh.contains("#compdef kopipe"));
+        assert!(zsh.contains("toggle"));
+        assert!(zsh.contains("completion"));
+    }
 }

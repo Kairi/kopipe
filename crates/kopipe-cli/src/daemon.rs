@@ -1,29 +1,52 @@
 use anyhow::{Context, Result};
 use kopipe_core::{
-    ClipboardBackend, ClipboardPayload, ContentKind, HistoryItem, KopipeConfig, PasteBackend,
-    PasteStrategy, WindowContext,
+    ClipboardBackend, ClipboardPayload, ContentKind, HistoryItem, KopipeConfig,
+    PasswordManagerPolicy, PasteBackend, PasteStrategy, SecretAccessPolicy, WindowContext,
+    detect_secret,
 };
-use kopipe_ipc::{IpcRequest, IpcResponse, bind_listener, default_socket_path, handle_connection};
-use kopipe_platform_linux::{
-    HyprlandBackend, WaylandClipboardBackend, run_wayland_clipboard_watcher,
+use kopipe_ipc::{
+    IpcRequest, IpcResponse, UiCommand, bind_listener, default_socket_path,
+    default_ui_socket_path, handle_connection, send_ui_command,
+};
+use kopipe_platform::{
+    PlatformClipboardBackend, PlatformWindowBackend, is_gui_session_available,
+    run_clipboard_watcher,
 };
 use kopipe_store::Store;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, mpsc};
+use std::sync::{Arc, Mutex, RwLock, mpsc};
+use std::time::{Duration, SystemTime};
 use std::thread;
 
 struct DaemonState {
     store: Mutex<Store>,
-    config: KopipeConfig,
+    config: Arc<RwLock<KopipeConfig>>,
     paused: Arc<AtomicBool>,
     ignore_hash: Mutex<Option<String>>,
-    clipboard: WaylandClipboardBackend,
-    hyprland: HyprlandBackend,
+    pending_approvals: Mutex<HashMap<String, mpsc::Sender<String>>>,
+    session_secret_grants: Mutex<HashSet<String>>,
+    clipboard: PlatformClipboardBackend,
+}
+
+impl DaemonState {
+    fn current_config(&self) -> KopipeConfig {
+        self.config.read().map(|g| g.clone()).unwrap_or_default()
+    }
+
+    fn reload_config(&self) -> Result<()> {
+        let fresh = KopipeConfig::load()?;
+        if let Ok(mut guard) = self.config.write() {
+            *guard = fresh;
+        }
+        let ui_sock = default_ui_socket_path();
+        let _ = send_ui_command(&ui_sock, &UiCommand::ReloadConfig);
+        Ok(())
+    }
 }
 
 pub fn run_daemon() -> Result<()> {
-    let config = KopipeConfig::default();
+    let config = Arc::new(RwLock::new(KopipeConfig::load_or_default()));
     let store = Store::open_default().context("open kopipe store")?;
     let socket_path = default_socket_path();
     let listener = bind_listener(&socket_path)?;
@@ -31,14 +54,44 @@ pub fn run_daemon() -> Result<()> {
     // Warm the embedded Japanese Romaji dictionary in the background so first search is instant.
     thread::spawn(kopipe_core::warm_romaji_dictionary);
 
+    // Pre-warm the resident GPUI UI server in the background when running in a Wayland session
+    // so even the very first `kopipe toggle` opens without cold-start latency.
+    if is_gui_session_available() {
+        thread::spawn(spawn_warm_ui_server);
+    }
+
     let paused = Arc::new(AtomicBool::new(false));
     let state = Arc::new(DaemonState {
         store: Mutex::new(store),
         config: config.clone(),
         paused: paused.clone(),
         ignore_hash: Mutex::new(None),
-        clipboard: WaylandClipboardBackend,
-        hyprland: HyprlandBackend::new(config.clone()),
+        pending_approvals: Mutex::new(HashMap::new()),
+        session_secret_grants: Mutex::new(HashSet::new()),
+        clipboard: PlatformClipboardBackend,
+    });
+
+    // Watch config.toml mtime so manual edits take effect automatically in daemon & resident UI.
+    let cfg_watch_state = state.clone();
+    thread::spawn(move || {
+        let cfg_path = kopipe_core::default_config_path();
+        let mut last_mtime: Option<SystemTime> = std::fs::metadata(&cfg_path)
+            .ok()
+            .and_then(|m| m.modified().ok());
+        loop {
+            thread::sleep(Duration::from_millis(1500));
+            let current_mtime = std::fs::metadata(&cfg_path)
+                .ok()
+                .and_then(|m| m.modified().ok());
+            if current_mtime != last_mtime {
+                last_mtime = current_mtime;
+                if let Err(err) = cfg_watch_state.reload_config() {
+                    tracing::warn!("failed to reload config.toml: {err:#}");
+                } else {
+                    tracing::info!("reloaded config.toml");
+                }
+            }
+        }
     });
 
     // Spawn native Wayland clipboard watcher thread.
@@ -46,8 +99,8 @@ pub fn run_daemon() -> Result<()> {
     let watcher_config = config.clone();
     let watcher_paused = paused.clone();
     thread::spawn(move || {
-        if let Err(err) = run_wayland_clipboard_watcher(watcher_config, watcher_paused, tx) {
-            tracing::error!("Wayland clipboard watcher exited: {err:#}");
+        if let Err(err) = run_clipboard_watcher(watcher_config, watcher_paused, tx) {
+            tracing::error!("clipboard watcher exited: {err:#}");
         }
     });
 
@@ -62,7 +115,59 @@ pub fn run_daemon() -> Result<()> {
                 *guard = None;
                 continue;
             }
+            let cfg = ingest_state.current_config();
             if let Ok(store) = ingest_state.store.lock() {
+                // Quarantine detected secrets or password-manager copies into the isolated secrets table.
+                let quarantined_pw_mgr = cfg.privacy.password_manager_policy
+                    == PasswordManagerPolicy::Quarantine
+                    && entry
+                        .source
+                        .as_ref()
+                        .is_some_and(|s| cfg.is_app_excluded(&s.app_class));
+                let detected_secret = if cfg.privacy.secret_detection {
+                    entry
+                        .text_content
+                        .as_deref()
+                        .and_then(|t| detect_secret(t, &cfg.privacy.secret_patterns))
+                } else {
+                    None
+                };
+
+                if let Some(secret_text) = entry.text_content.as_ref()
+                    && (quarantined_pw_mgr || detected_secret.is_some())
+                {
+                    let (detector, label) = if let Some(m) = detected_secret {
+                        (m.detector, m.label)
+                    } else {
+                        let app = entry
+                            .source
+                            .as_ref()
+                            .map(|s| s.app_class.as_str())
+                            .unwrap_or("password_manager");
+                        (
+                            "password_manager".to_string(),
+                            format!("Password Manager ({app})"),
+                        )
+                    };
+                    match store.record_secret(
+                        label,
+                        detector,
+                        secret_text.clone(),
+                        entry.source.as_ref().map(|s| s.app_class.clone()),
+                        cfg.privacy.secret_ttl_hours,
+                    ) {
+                        Ok(sec) => {
+                            tracing::info!(
+                                id = %sec.id,
+                                detector = %sec.detector,
+                                "quarantined secret separately from clipboard history"
+                            );
+                        }
+                        Err(err) => tracing::warn!("failed to store quarantined secret: {err:#}"),
+                    }
+                    continue;
+                }
+
                 match store.record_history(entry) {
                     Ok(item) => {
                         tracing::debug!(
@@ -72,8 +177,8 @@ pub fn run_daemon() -> Result<()> {
                             "recorded clipboard item"
                         );
                         let _ = store.enforce_retention(
-                            ingest_state.config.max_history_items,
-                            ingest_state.config.retention_days,
+                            cfg.history.max_history_items,
+                            cfg.history.retention_days,
                         );
                     }
                     Err(err) => tracing::warn!("failed to store clipboard entry: {err:#}"),
@@ -100,6 +205,27 @@ pub fn run_daemon() -> Result<()> {
     }
 
     Ok(())
+}
+
+fn spawn_warm_ui_server() {
+    let ui_sock = default_ui_socket_path();
+    // Ask any previous UI server to quit cleanly so binary upgrades take effect immediately.
+    if send_ui_command(&ui_sock, &UiCommand::Quit).is_ok() {
+        for _ in 0..20 {
+            if !ui_sock.exists() {
+                break;
+            }
+            thread::sleep(std::time::Duration::from_millis(25));
+        }
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        let _ = std::process::Command::new(exe)
+            .args(["ui", "--background"])
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn();
+    }
 }
 
 fn dispatch_request(state: &DaemonState, req: IpcRequest) -> IpcResponse {
@@ -131,6 +257,40 @@ fn dispatch_request(state: &DaemonState, req: IpcRequest) -> IpcResponse {
                 Err(err) => IpcResponse::Error {
                     message: err.to_string(),
                 },
+            }
+        }
+        IpcRequest::Bootstrap { history_limit } => {
+            let Ok(store) = state.store.lock() else {
+                return IpcResponse::Error {
+                    message: "store lock poisoned".to_string(),
+                };
+            };
+            let query = kopipe_core::HistoryQuery {
+                limit: history_limit,
+                ..Default::default()
+            };
+            let items = match store.search_history(&query) {
+                Ok(items) => items,
+                Err(err) => {
+                    return IpcResponse::Error {
+                        message: err.to_string(),
+                    };
+                }
+            };
+            let snippets = match store.list_snippets("") {
+                Ok(bundle) => bundle,
+                Err(err) => {
+                    return IpcResponse::Error {
+                        message: err.to_string(),
+                    };
+                }
+            };
+            IpcResponse::Bootstrap {
+                paused: state.paused.load(Ordering::Relaxed),
+                host_id: store.host_id().to_string(),
+                hostname: store.hostname().to_string(),
+                items,
+                snippets,
             }
         }
         IpcRequest::Search { query } => {
@@ -223,6 +383,154 @@ fn dispatch_request(state: &DaemonState, req: IpcRequest) -> IpcResponse {
             };
             match store.stats() {
                 Ok(summary) => IpcResponse::Stats { summary },
+                Err(err) => IpcResponse::Error {
+                    message: err.to_string(),
+                },
+            }
+        }
+        IpcRequest::ReloadConfig => match state.reload_config() {
+            Ok(()) => IpcResponse::Ok,
+            Err(err) => IpcResponse::Error {
+                message: err.to_string(),
+            },
+        },
+        IpcRequest::ListSecrets { query } => {
+            let Ok(store) = state.store.lock() else {
+                return IpcResponse::Error {
+                    message: "store lock poisoned".to_string(),
+                };
+            };
+            match store.list_secrets(&query) {
+                Ok(secrets) => IpcResponse::SecretList { secrets },
+                Err(err) => IpcResponse::Error {
+                    message: err.to_string(),
+                },
+            }
+        }
+        IpcRequest::AddSecret {
+            label,
+            value,
+            source_app,
+        } => {
+            let cfg = state.current_config();
+            let Ok(store) = state.store.lock() else {
+                return IpcResponse::Error {
+                    message: "store lock poisoned".to_string(),
+                };
+            };
+            match store.record_secret(
+                label,
+                "manual".to_string(),
+                value,
+                source_app,
+                cfg.privacy.secret_ttl_hours,
+            ) {
+                Ok(secret) => IpcResponse::SecretSaved { secret },
+                Err(err) => IpcResponse::Error {
+                    message: err.to_string(),
+                },
+            }
+        }
+        IpcRequest::DeleteSecret { id } => {
+            let Ok(store) = state.store.lock() else {
+                return IpcResponse::Error {
+                    message: "store lock poisoned".to_string(),
+                };
+            };
+            match store.delete_secret(id) {
+                Ok(_) => IpcResponse::Ok,
+                Err(err) => IpcResponse::Error {
+                    message: err.to_string(),
+                },
+            }
+        }
+        IpcRequest::ToggleSecretPin { id } => {
+            let Ok(store) = state.store.lock() else {
+                return IpcResponse::Error {
+                    message: "store lock poisoned".to_string(),
+                };
+            };
+            match store.toggle_secret_pin(id) {
+                Ok(Some(pinned)) => IpcResponse::PinState { pinned },
+                Ok(None) => IpcResponse::Error {
+                    message: format!("secret {id} not found"),
+                },
+                Err(err) => IpcResponse::Error {
+                    message: err.to_string(),
+                },
+            }
+        }
+        IpcRequest::CopySecret {
+            id,
+            strategy,
+            target,
+        } => {
+            let item = {
+                let Ok(store) = state.store.lock() else {
+                    return IpcResponse::Error {
+                        message: "store lock poisoned".to_string(),
+                    };
+                };
+                match store.get_secret_item(id) {
+                    Ok(Some(item)) => item,
+                    Ok(None) => {
+                        return IpcResponse::Error {
+                            message: format!("secret {id} not found"),
+                        };
+                    }
+                    Err(err) => {
+                        return IpcResponse::Error {
+                            message: err.to_string(),
+                        };
+                    }
+                }
+            };
+            let hash = blake3::hash(item.secret_value.as_bytes()).to_hex().to_string();
+            if let Ok(mut guard) = state.ignore_hash.lock() {
+                *guard = Some(hash);
+            }
+            if let Err(err) = state
+                .clipboard
+                .set_content(&ClipboardPayload::text(&item.secret_value))
+            {
+                return IpcResponse::Error {
+                    message: format!("failed to set clipboard: {err}"),
+                };
+            }
+            if strategy != PasteStrategy::CopyOnly {
+                let hypr = PlatformWindowBackend::new(state.current_config());
+                thread::spawn(move || {
+                    if let Err(err) = hypr.paste_into(target.as_ref(), strategy) {
+                        tracing::warn!("auto-paste secret failed: {err:#}");
+                    }
+                });
+            }
+            IpcResponse::Ok
+        }
+        IpcRequest::SubmitSecretApproval {
+            request_id,
+            decision,
+        } => {
+            if let Ok(mut map) = state.pending_approvals.lock()
+                && let Some(tx) = map.remove(&request_id)
+            {
+                let _ = tx.send(decision);
+            }
+            IpcResponse::Ok
+        }
+        IpcRequest::RequestSecretAccess {
+            id,
+            requester,
+            reason,
+        } => handle_request_secret_access(state, id, requester, reason),
+        IpcRequest::ListSecretAudits { limit } => {
+            let Ok(store) = state.store.lock() else {
+                return IpcResponse::Error {
+                    message: "store lock poisoned".to_string(),
+                };
+            };
+            match store.list_secret_audits(limit) {
+                Ok(records) => IpcResponse::SecretAuditList { records },
                 Err(err) => IpcResponse::Error {
                     message: err.to_string(),
                 },
@@ -386,7 +694,7 @@ fn handle_paste_text(
         };
     }
     if strategy != PasteStrategy::CopyOnly {
-        let hypr = state.hyprland.clone();
+        let hypr = PlatformWindowBackend::new(state.current_config());
         thread::spawn(move || {
             if let Err(err) = hypr.paste_into(target.as_ref(), strategy) {
                 tracing::warn!("auto-paste failed: {err:#}");
@@ -415,7 +723,7 @@ fn handle_paste_file_uri(
         };
     }
     if strategy != PasteStrategy::CopyOnly {
-        let hypr = state.hyprland.clone();
+        let hypr = PlatformWindowBackend::new(state.current_config());
         thread::spawn(move || {
             if let Err(err) = hypr.paste_into(target.as_ref(), strategy) {
                 tracing::warn!("auto-paste file failed: {err:#}");
@@ -487,7 +795,7 @@ fn handle_paste_image_file(
     }
 
     if strategy != PasteStrategy::CopyOnly {
-        let hypr = state.hyprland.clone();
+        let hypr = PlatformWindowBackend::new(state.current_config());
         thread::spawn(move || {
             if let Err(err) = hypr.paste_into(target.as_ref(), strategy) {
                 tracing::warn!("auto-paste edited image failed: {err:#}");
@@ -583,7 +891,7 @@ fn handle_paste_item(
     }
 
     if strategy != PasteStrategy::CopyOnly {
-        let hypr = state.hyprland.clone();
+        let hypr = PlatformWindowBackend::new(state.current_config());
         thread::spawn(move || {
             if let Err(err) = hypr.paste_into(target.as_ref(), strategy) {
                 tracing::warn!("auto-paste failed: {err:#}");
@@ -620,4 +928,157 @@ fn item_to_clipboard_payload(item: &HistoryItem, blob: Option<Vec<u8>>) -> Optio
         }
     }
     Some(ClipboardPayload { entries })
+}
+
+fn handle_request_secret_access(
+    state: &DaemonState,
+    id: ulid::Ulid,
+    requester: String,
+    reason: Option<String>,
+) -> IpcResponse {
+    let cfg = state.current_config();
+    let item = {
+        let Ok(store) = state.store.lock() else {
+            return IpcResponse::Error {
+                message: "store lock poisoned".to_string(),
+            };
+        };
+        match store.get_secret_item(id) {
+            Ok(Some(item)) => item,
+            Ok(None) => {
+                return IpcResponse::SecretAccessDenied {
+                    reason: format!("secret {id} not found or expired"),
+                };
+            }
+            Err(err) => {
+                return IpcResponse::Error {
+                    message: err.to_string(),
+                };
+            }
+        }
+    };
+
+    let record_audit = |decision: &str| {
+        if let Ok(store) = state.store.lock() {
+            let _ = store.record_secret_audit(
+                item.id,
+                item.label.clone(),
+                requester.clone(),
+                decision.to_string(),
+            );
+        }
+    };
+
+    if cfg.mcp.secret_access_policy == SecretAccessPolicy::Deny {
+        record_audit("denied");
+        return IpcResponse::SecretAccessDenied {
+            reason: "secret access is disabled by mcp.secret_access_policy = \"deny\"".to_string(),
+        };
+    }
+
+    if cfg.mcp.secret_access_policy == SecretAccessPolicy::AllowSession {
+        record_audit("approved_policy");
+        return IpcResponse::SecretAccessGranted {
+            item,
+            decision: "approved_policy".to_string(),
+        };
+    }
+
+    // Check pre-configured allow rules
+    let req_lower = requester.to_lowercase();
+    let label_lower = item.label.to_lowercase();
+    let det_lower = item.detector.to_lowercase();
+    let matches_rule = cfg.mcp.secret_allow_rules.iter().any(|rule| {
+        let r = rule.trim().to_lowercase();
+        !r.is_empty()
+            && (r == "*"
+                || req_lower.contains(&r)
+                || label_lower.contains(&r)
+                || det_lower.contains(&r))
+    });
+    if matches_rule {
+        record_audit("approved_rule");
+        return IpcResponse::SecretAccessGranted {
+            item,
+            decision: "approved_rule".to_string(),
+        };
+    }
+
+    // Check active session grants
+    if let Ok(grants) = state.session_secret_grants.lock()
+        && grants.contains(&req_lower)
+    {
+        record_audit("approved_session");
+        return IpcResponse::SecretAccessGranted {
+            item,
+            decision: "approved_session".to_string(),
+        };
+    }
+
+    // Interactive Just-in-Time approval via resident GPUI overlay
+    let request_id = ulid::Ulid::new().to_string();
+    let (tx, rx) = mpsc::channel::<String>();
+    if let Ok(mut map) = state.pending_approvals.lock() {
+        map.insert(request_id.clone(), tx);
+    }
+
+    let ui_sock = default_ui_socket_path();
+    let prompt_cmd = UiCommand::PromptSecretApproval {
+        request_id: request_id.clone(),
+        secret_id: item.id,
+        secret_label: item.label.clone(),
+        masked_preview: item.masked_preview.clone(),
+        requester: requester.clone(),
+        reason,
+    };
+
+    if send_ui_command(&ui_sock, &prompt_cmd).is_err() {
+        if let Ok(mut map) = state.pending_approvals.lock() {
+            map.remove(&request_id);
+        }
+        record_audit("denied");
+        return IpcResponse::SecretAccessDenied {
+            reason: "approval UI is not running; start kopipe daemon/ui or configure mcp.secret_access_policy".to_string(),
+        };
+    }
+
+    let decision = match rx.recv_timeout(Duration::from_secs(30)) {
+        Ok(d) => d,
+        Err(_) => "timeout".to_string(),
+    };
+    if let Ok(mut map) = state.pending_approvals.lock() {
+        map.remove(&request_id);
+    }
+
+    match decision.as_str() {
+        "once" => {
+            record_audit("approved_once");
+            IpcResponse::SecretAccessGranted {
+                item,
+                decision: "approved_once".to_string(),
+            }
+        }
+        "session" => {
+            if let Ok(mut grants) = state.session_secret_grants.lock() {
+                grants.insert(req_lower);
+            }
+            record_audit("approved_session");
+            IpcResponse::SecretAccessGranted {
+                item,
+                decision: "approved_session".to_string(),
+            }
+        }
+        "timeout" => {
+            record_audit("timeout");
+            IpcResponse::SecretAccessDenied {
+                reason: "secret approval request timed out after 30s".to_string(),
+            }
+        }
+        _ => {
+            record_audit("denied");
+            IpcResponse::SecretAccessDenied {
+                reason: "user denied secret access".to_string(),
+            }
+        }
+    }
 }

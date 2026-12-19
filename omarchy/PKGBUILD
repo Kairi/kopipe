@@ -1,10 +1,10 @@
 # Maintainer: kairi
 pkgname=kopipe
-pkgver=0.1.0
+pkgver=1.0.0
 pkgrel=1
-pkgdesc="Fast Rust + GPUI clipboard manager for Wayland / Hyprland / Omarchy"
+pkgdesc="Agentic Rust + GPUI clipboard manager for Wayland / Hyprland / Omarchy"
 arch=('x86_64' 'aarch64')
-url="https://github.com/kairi/kopipe"
+url="https://github.com/Kairi/kopipe"
 license=('MIT')
 depends=('wayland' 'libxkbcommon' 'vulkan-icd-loader' 'fontconfig' 'wl-clipboard')
 optdepends=(
@@ -31,6 +31,12 @@ check() {
 package() {
   cd "$startdir/.."
   install -Dm755 "target/release/kopipe" "$pkgdir/usr/bin/kopipe"
+  install -dm755 "$pkgdir/usr/share/bash-completion/completions"
+  install -dm755 "$pkgdir/usr/share/zsh/site-functions"
+  install -dm755 "$pkgdir/usr/share/fish/vendor_completions.d"
+  "target/release/kopipe" completion bash > "$pkgdir/usr/share/bash-completion/completions/kopipe"
+  "target/release/kopipe" completion zsh > "$pkgdir/usr/share/zsh/site-functions/_kopipe"
+  "target/release/kopipe" completion fish > "$pkgdir/usr/share/fish/vendor_completions.d/kopipe.fish"
   install -Dm644 "omarchy/kopipe.service" "$pkgdir/usr/lib/systemd/user/kopipe.service"
   sed -i 's|%h/.local/bin/kopipe|/usr/bin/kopipe|g' "$pkgdir/usr/lib/systemd/user/kopipe.service"
   install -Dm644 "omarchy/hyprland.conf" "$pkgdir/usr/share/kopipe/hyprland.conf"

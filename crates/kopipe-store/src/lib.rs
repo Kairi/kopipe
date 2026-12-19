@@ -4,8 +4,9 @@ pub use blob::BlobStore;
 
 use anyhow::{Context, Result};
 use kopipe_core::{
-    ContentKind, HistoryItem, HistoryQuery, KopipeMatcher, NewHistoryEntry, Snippet, SnippetBundle,
-    SnippetFolder, SnippetImportItem, StatsSummary, SyncTag, classify_text, matches_snippet,
+    ContentKind, HistoryItem, HistoryQuery, KopipeMatcher, NewHistoryEntry, SecretAuditRecord,
+    SecretItem, SecretSummary, Snippet, SnippetBundle, SnippetFolder, SnippetImportItem,
+    StatsSummary, SyncTag, classify_text, mask_secret, matches_snippet,
 };
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
@@ -165,6 +166,35 @@ impl Store {
                 synced_at_ms INTEGER,
                 UNIQUE(host_id, tag, idx)
             );
+
+            CREATE TABLE IF NOT EXISTS secrets (
+                id TEXT PRIMARY KEY,
+                label TEXT NOT NULL,
+                detector TEXT NOT NULL,
+                masked_preview TEXT NOT NULL,
+                secret_value TEXT NOT NULL,
+                content_hash TEXT NOT NULL,
+                source_app TEXT,
+                pinned INTEGER NOT NULL DEFAULT 0,
+                created_at_ms INTEGER NOT NULL,
+                expires_at_ms INTEGER,
+                deleted_at_ms INTEGER
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_secrets_active
+                ON secrets(deleted_at_ms, pinned DESC, created_at_ms DESC);
+
+            CREATE TABLE IF NOT EXISTS secret_audit_logs (
+                id TEXT PRIMARY KEY,
+                secret_id TEXT NOT NULL,
+                secret_label TEXT NOT NULL,
+                requester TEXT NOT NULL,
+                decision TEXT NOT NULL,
+                created_at_ms INTEGER NOT NULL
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_secret_audit_created
+                ON secret_audit_logs(created_at_ms DESC);
             "#,
         )?;
         Ok(())
@@ -798,6 +828,243 @@ impl Store {
         })
     }
 
+    pub fn purge_expired_secrets(&self) -> Result<usize> {
+        let now = now_ms();
+        let changed = self.conn.execute(
+            r#"
+            UPDATE secrets
+            SET deleted_at_ms = ?1
+            WHERE deleted_at_ms IS NULL
+              AND pinned = 0
+              AND expires_at_ms IS NOT NULL
+              AND expires_at_ms <= ?1
+            "#,
+            params![now],
+        )?;
+        Ok(changed)
+    }
+
+    pub fn record_secret(
+        &self,
+        label: String,
+        detector: String,
+        value: String,
+        source_app: Option<String>,
+        ttl_hours: u64,
+    ) -> Result<SecretSummary> {
+        let _ = self.purge_expired_secrets();
+        let now = now_ms();
+        let content_hash = blake3::hash(value.as_bytes()).to_hex().to_string();
+        let masked_preview = mask_secret(&value);
+        let expires_at_ms = if ttl_hours == 0 {
+            None
+        } else {
+            Some(now + (ttl_hours as i64) * 60 * 60 * 1000)
+        };
+
+        // Deduplicate active secret with identical hash
+        if let Some(existing) = self
+            .conn
+            .query_row(
+                r#"
+                SELECT id, label, detector, masked_preview, source_app, pinned, created_at_ms, expires_at_ms
+                FROM secrets
+                WHERE content_hash = ?1 AND deleted_at_ms IS NULL
+                LIMIT 1
+                "#,
+                params![content_hash],
+                row_to_secret_summary,
+            )
+            .optional()?
+        {
+            self.conn.execute(
+                r#"
+                UPDATE secrets
+                SET created_at_ms = ?1, expires_at_ms = ?2, source_app = COALESCE(?3, source_app)
+                WHERE id = ?4
+                "#,
+                params![now, expires_at_ms, source_app, existing.id.to_string()],
+            )?;
+            return Ok(SecretSummary {
+                created_at_ms: now,
+                expires_at_ms,
+                source_app: source_app.or(existing.source_app),
+                ..existing
+            });
+        }
+
+        let id = Ulid::new();
+        self.conn.execute(
+            r#"
+            INSERT INTO secrets (
+                id, label, detector, masked_preview, secret_value, content_hash,
+                source_app, pinned, created_at_ms, expires_at_ms, deleted_at_ms
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 0, ?8, ?9, NULL)
+            "#,
+            params![
+                id.to_string(),
+                label,
+                detector,
+                masked_preview,
+                value,
+                content_hash,
+                source_app,
+                now,
+                expires_at_ms,
+            ],
+        )?;
+
+        Ok(SecretSummary {
+            id,
+            label,
+            detector,
+            masked_preview,
+            source_app,
+            pinned: false,
+            created_at_ms: now,
+            expires_at_ms,
+        })
+    }
+
+    pub fn list_secrets(&self, query: &str) -> Result<Vec<SecretSummary>> {
+        let _ = self.purge_expired_secrets();
+        let mut stmt = self.conn.prepare(
+            r#"
+            SELECT id, label, detector, masked_preview, source_app, pinned, created_at_ms, expires_at_ms
+            FROM secrets
+            WHERE deleted_at_ms IS NULL
+            ORDER BY pinned DESC, created_at_ms DESC
+            LIMIT 200
+            "#,
+        )?;
+        let rows: Vec<SecretSummary> = stmt
+            .query_map([], row_to_secret_summary)?
+            .collect::<std::result::Result<_, _>>()?;
+        let q = query.trim().to_lowercase();
+        if q.is_empty() {
+            return Ok(rows);
+        }
+        Ok(rows
+            .into_iter()
+            .filter(|s| {
+                s.label.to_lowercase().contains(&q)
+                    || s.detector.to_lowercase().contains(&q)
+                    || s.source_app
+                        .as_deref()
+                        .unwrap_or("")
+                        .to_lowercase()
+                        .contains(&q)
+            })
+            .collect())
+    }
+
+    pub fn get_secret_item(&self, id: Ulid) -> Result<Option<SecretItem>> {
+        let _ = self.purge_expired_secrets();
+        self.conn
+            .query_row(
+                r#"
+                SELECT id, label, detector, masked_preview, secret_value, source_app,
+                       pinned, created_at_ms, expires_at_ms
+                FROM secrets
+                WHERE id = ?1 AND deleted_at_ms IS NULL
+                LIMIT 1
+                "#,
+                params![id.to_string()],
+                row_to_secret_item,
+            )
+            .optional()
+            .map_err(Into::into)
+    }
+
+    pub fn toggle_secret_pin(&self, id: Ulid) -> Result<Option<bool>> {
+        let current: Option<i64> = self
+            .conn
+            .query_row(
+                "SELECT pinned FROM secrets WHERE id = ?1 AND deleted_at_ms IS NULL",
+                params![id.to_string()],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let Some(curr) = current else {
+            return Ok(None);
+        };
+        let next = if curr == 0 { 1i64 } else { 0i64 };
+        self.conn.execute(
+            "UPDATE secrets SET pinned = ?1 WHERE id = ?2",
+            params![next, id.to_string()],
+        )?;
+        Ok(Some(next != 0))
+    }
+
+    pub fn delete_secret(&self, id: Ulid) -> Result<bool> {
+        let now = now_ms();
+        let changed = self.conn.execute(
+            "UPDATE secrets SET deleted_at_ms = ?1 WHERE id = ?2 AND deleted_at_ms IS NULL",
+            params![now, id.to_string()],
+        )?;
+        Ok(changed > 0)
+    }
+
+    pub fn record_secret_audit(
+        &self,
+        secret_id: Ulid,
+        secret_label: String,
+        requester: String,
+        decision: String,
+    ) -> Result<SecretAuditRecord> {
+        let id = Ulid::new();
+        let now = now_ms();
+        self.conn.execute(
+            r#"
+            INSERT INTO secret_audit_logs (
+                id, secret_id, secret_label, requester, decision, created_at_ms
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+            "#,
+            params![
+                id.to_string(),
+                secret_id.to_string(),
+                secret_label,
+                requester,
+                decision,
+                now,
+            ],
+        )?;
+        Ok(SecretAuditRecord {
+            id,
+            secret_id,
+            secret_label,
+            requester,
+            decision,
+            created_at_ms: now,
+        })
+    }
+
+    pub fn list_secret_audits(&self, limit: usize) -> Result<Vec<SecretAuditRecord>> {
+        let mut stmt = self.conn.prepare(
+            r#"
+            SELECT id, secret_id, secret_label, requester, decision, created_at_ms
+            FROM secret_audit_logs
+            ORDER BY created_at_ms DESC
+            LIMIT ?1
+            "#,
+        )?;
+        let rows = stmt
+            .query_map(params![limit as i64], |row| {
+                let id_s: String = row.get(0)?;
+                let sid_s: String = row.get(1)?;
+                Ok(SecretAuditRecord {
+                    id: Ulid::from_string(&id_s).unwrap_or_else(|_| Ulid::new()),
+                    secret_id: Ulid::from_string(&sid_s).unwrap_or_else(|_| Ulid::new()),
+                    secret_label: row.get(2)?,
+                    requester: row.get(3)?,
+                    decision: row.get(4)?,
+                    created_at_ms: row.get(5)?,
+                })
+            })?
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        Ok(rows)
+    }
+
     fn find_active_by_content_hash(&self, hash: &str) -> Result<Option<HistoryItem>> {
         self.conn
             .query_row(
@@ -920,6 +1187,41 @@ fn row_to_snippet(row: &rusqlite::Row<'_>) -> rusqlite::Result<Snippet> {
         use_count: row.get::<_, i64>(5)? as u64,
         updated_at_ms: row.get(6)?,
         deleted_at_ms: row.get(7)?,
+    })
+}
+
+fn row_to_secret_summary(row: &rusqlite::Row<'_>) -> rusqlite::Result<SecretSummary> {
+    let id_str: String = row.get(0)?;
+    let id = Ulid::from_string(&id_str).map_err(|err| {
+        rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, Box::new(err))
+    })?;
+    Ok(SecretSummary {
+        id,
+        label: row.get(1)?,
+        detector: row.get(2)?,
+        masked_preview: row.get(3)?,
+        source_app: row.get(4)?,
+        pinned: row.get::<_, i64>(5)? != 0,
+        created_at_ms: row.get(6)?,
+        expires_at_ms: row.get(7)?,
+    })
+}
+
+fn row_to_secret_item(row: &rusqlite::Row<'_>) -> rusqlite::Result<SecretItem> {
+    let id_str: String = row.get(0)?;
+    let id = Ulid::from_string(&id_str).map_err(|err| {
+        rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, Box::new(err))
+    })?;
+    Ok(SecretItem {
+        id,
+        label: row.get(1)?,
+        detector: row.get(2)?,
+        masked_preview: row.get(3)?,
+        secret_value: row.get(4)?,
+        source_app: row.get(5)?,
+        pinned: row.get::<_, i64>(6)? != 0,
+        created_at_ms: row.get(7)?,
+        expires_at_ms: row.get(8)?,
     })
 }
 
@@ -1057,5 +1359,49 @@ mod tests {
 
         assert!(store.delete_snippet(s.id).expect("delete snippet"));
         assert_eq!(store.list_snippets("").expect("list after delete").snippets.len(), 0);
+    }
+
+    #[test]
+    fn stores_secrets_separately_with_audit_logs() {
+        let store = Store::open_in_memory().expect("open in-memory store");
+        let summary = store
+            .record_secret(
+                "OpenAI Key".to_string(),
+                "openai_key".to_string(),
+                "sk-proj-1234567890abcdefghijklmnopqrstuvwxyz".to_string(),
+                Some("ghostty".to_string()),
+                24,
+            )
+            .expect("record secret");
+        assert!(summary.masked_preview.starts_with("sk-proj-"));
+        assert!(!summary.masked_preview.contains("1234567890"));
+
+        let list = store.list_secrets("openai").expect("list secrets");
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].id, summary.id);
+
+        let full = store
+            .get_secret_item(summary.id)
+            .expect("get secret")
+            .expect("exists");
+        assert_eq!(
+            full.secret_value,
+            "sk-proj-1234567890abcdefghijklmnopqrstuvwxyz"
+        );
+
+        store
+            .record_secret_audit(
+                summary.id,
+                summary.label.clone(),
+                "claude-code".to_string(),
+                "approved_once".to_string(),
+            )
+            .expect("audit");
+        let audits = store.list_secret_audits(10).expect("list audits");
+        assert_eq!(audits.len(), 1);
+        assert_eq!(audits[0].decision, "approved_once");
+
+        assert!(store.delete_secret(summary.id).expect("delete secret"));
+        assert!(store.list_secrets("").expect("after delete").is_empty());
     }
 }

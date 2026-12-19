@@ -1,0 +1,16 @@
+[package]
+name = "kopipe-platform"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+kopipe-core = { path = "../kopipe-core" }
+serde.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+kopipe-platform-linux = { path = "../kopipe-platform-linux" }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+kopipe-platform-macos = { path = "../kopipe-platform-macos" }

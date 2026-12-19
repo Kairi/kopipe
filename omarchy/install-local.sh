@@ -53,7 +53,7 @@ install_hyprland_bindings() {
     lua_block=$(cat <<'EOF'
 o.rebind("SUPER + CTRL + V", "Clipboard manager (kopipe)", "kopipe toggle")
 o.bind("SUPER + ALT + C", "Color picker (kopipe)", "kopipe pick-color --reopen-ui")
-hl.layer_rule({ match = { namespace = "^kopipe$" }, blur = true, ignore_alpha = 0.3 })
+hl.layer_rule({ match = { namespace = "^kopipe$" }, blur = true, ignore_alpha = 0.3, no_anim = true, animation = "none" })
 EOF
 )
     upsert_marked_block "${lua_bindings}" "-- >>> kopipe >>>" "-- <<< kopipe <<<" "${lua_block}"
@@ -63,6 +63,8 @@ EOF
     conf_block=$(cat <<'EOF'
 layerrule = blur on, match:namespace ^kopipe$
 layerrule = ignore_alpha 0.3, match:namespace ^kopipe$
+layerrule = no_anim on, match:namespace ^kopipe$
+layerrule = animation none, match:namespace ^kopipe$
 unbind = SUPER CTRL, V
 bindd = SUPER CTRL, V, Clipboard manager (kopipe), exec, kopipe toggle
 bindd = SUPER ALT, C, Color picker (kopipe), exec, kopipe pick-color --reopen-ui
@@ -83,11 +85,18 @@ echo "==> Installing binary to ${BIN_DIR}/kopipe"
 mkdir -p "${BIN_DIR}"
 install -m755 "${ROOT_DIR}/target/release/kopipe" "${BIN_DIR}/kopipe"
 
+echo "==> Installing bash & zsh shell completions"
+DATA_DIR="${XDG_DATA_HOME:-${HOME}/.local/share}"
+mkdir -p "${DATA_DIR}/bash-completion/completions" "${DATA_DIR}/zsh/site-functions"
+"${BIN_DIR}/kopipe" completion bash > "${DATA_DIR}/bash-completion/completions/kopipe"
+"${BIN_DIR}/kopipe" completion zsh > "${DATA_DIR}/zsh/site-functions/_kopipe"
+
 echo "==> Installing systemd user service to ${SYSTEMD_DIR}/kopipe.service"
 mkdir -p "${SYSTEMD_DIR}"
 install -m644 "${ROOT_DIR}/omarchy/kopipe.service" "${SYSTEMD_DIR}/kopipe.service"
 systemctl --user daemon-reload
-systemctl --user enable --now kopipe.service
+systemctl --user enable kopipe.service
+systemctl --user restart kopipe.service
 
 echo "==> Installing Omarchy QML bar plugin to ${PLUGIN_DIR}"
 mkdir -p "${PLUGIN_DIR}"

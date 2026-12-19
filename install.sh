@@ -1,0 +1,67 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+REPO="${KOPIPE_REPO:-Kairi/kopipe}"
+BIN_DIR="${KOPIPE_BIN_DIR:-${HOME}/.local/bin}"
+VERSION="${KOPIPE_VERSION:-latest}"
+
+OS="$(uname -s)"
+ARCH="$(uname -m)"
+
+case "${OS}" in
+  Linux)  OS_TAG="linux" ;;
+  Darwin) OS_TAG="macos" ;;
+  *)
+    echo "Unsupported OS: ${OS}" >&2
+    exit 1
+    ;;
+esac
+
+case "${ARCH}" in
+  x86_64|amd64) ARCH_TAG="x86_64" ;;
+  arm64|aarch64) ARCH_TAG="aarch64" ;;
+  *)
+    echo "Unsupported architecture: ${ARCH}" >&2
+    exit 1
+    ;;
+esac
+
+ASSET="kopipe-${OS_TAG}-${ARCH_TAG}.tar.gz"
+if [ "${VERSION}" = "latest" ]; then
+  URL="https://github.com/${REPO}/releases/latest/download/${ASSET}"
+else
+  URL="https://github.com/${REPO}/releases/download/${VERSION}/${ASSET}"
+fi
+
+mkdir -p "${BIN_DIR}"
+TMP_DIR="$(mktemp -d)"
+trap 'rm -rf "${TMP_DIR}"' EXIT
+
+echo "==> Installing kopipe (${OS_TAG}/${ARCH_TAG}) to ${BIN_DIR}/kopipe"
+if command -v curl >/dev/null 2>&1 && curl -fsSL "${URL}" -o "${TMP_DIR}/${ASSET}" 2>/dev/null; then
+  tar -xzf "${TMP_DIR}/${ASSET}" -C "${TMP_DIR}"
+  install -m755 "${TMP_DIR}/kopipe" "${BIN_DIR}/kopipe"
+else
+  SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd || true)"
+  if [ -n "${SCRIPT_DIR}" ] && [ -f "${SCRIPT_DIR}/Cargo.toml" ] && command -v cargo >/dev/null 2>&1; then
+    echo "==> Release archive not available yet; building locally with cargo..."
+    cargo build --release --bin kopipe --manifest-path "${SCRIPT_DIR}/Cargo.toml"
+    install -m755 "${SCRIPT_DIR}/target/release/kopipe" "${BIN_DIR}/kopipe"
+  else
+    echo "Failed to download ${URL} and no local Cargo.toml found." >&2
+    echo "Ensure a release exists or clone https://github.com/${REPO} and run ./install.sh." >&2
+    exit 1
+  fi
+fi
+
+echo "==> Running kopipe setup..."
+"${BIN_DIR}/kopipe" setup "$@"
+
+case ":${PATH}:" in
+  *":${BIN_DIR}:"*) ;;
+  *)
+    echo ""
+    echo "Note: Add ${BIN_DIR} to your PATH:"
+    echo "  export PATH=\"${BIN_DIR}:\$PATH\""
+    ;;
+esac

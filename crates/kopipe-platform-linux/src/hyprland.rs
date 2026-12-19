@@ -1,6 +1,9 @@
 use anyhow::{Context, Result};
 use kopipe_core::{KopipeConfig, PasteBackend, PasteStrategy, WindowContext, WindowContextBackend};
 use serde::Deserialize;
+use std::io::{Read, Write};
+use std::os::unix::net::UnixStream;
+use std::path::PathBuf;
 use std::process::Command;
 use std::thread;
 use std::time::Duration;
@@ -14,6 +17,39 @@ impl HyprlandBackend {
     pub fn new(config: KopipeConfig) -> Self {
         Self { config }
     }
+}
+
+fn hyprland_command_socket_path() -> Option<PathBuf> {
+    let sig = std::env::var("HYPRLAND_INSTANCE_SIGNATURE").ok()?;
+    if sig.is_empty() {
+        return None;
+    }
+    if let Ok(runtime_dir) = std::env::var("XDG_RUNTIME_DIR")
+        && !runtime_dir.is_empty()
+    {
+        let xdg_path = PathBuf::from(&runtime_dir)
+            .join("hypr")
+            .join(&sig)
+            .join(".socket.sock");
+        if xdg_path.exists() {
+            return Some(xdg_path);
+        }
+    }
+    let tmp_path = PathBuf::from("/tmp/hypr").join(&sig).join(".socket.sock");
+    tmp_path.exists().then_some(tmp_path)
+}
+
+fn hyprland_ipc_request(command: &str) -> Result<String> {
+    let sock_path = hyprland_command_socket_path().context("Hyprland IPC socket unavailable")?;
+    let mut stream = UnixStream::connect(&sock_path)
+        .with_context(|| format!("connect to Hyprland socket {}", sock_path.display()))?;
+    stream.set_read_timeout(Some(Duration::from_millis(500)))?;
+    stream.set_write_timeout(Some(Duration::from_millis(500)))?;
+    stream.write_all(command.as_bytes())?;
+    stream.flush()?;
+    let mut response = String::new();
+    stream.read_to_string(&mut response)?;
+    Ok(response)
 }
 
 #[derive(Debug, Deserialize)]
@@ -45,6 +81,9 @@ pub fn parse_hyprctl_activewindow_json(raw: &str) -> Result<Option<WindowContext
 
 impl WindowContextBackend for HyprlandBackend {
     fn active_window(&self) -> Result<Option<WindowContext>> {
+        if let Ok(raw) = hyprland_ipc_request("j/activewindow") {
+            return parse_hyprctl_activewindow_json(&raw);
+        }
         let output = match Command::new("hyprctl").args(["-j", "activewindow"]).output() {
             Ok(out) => out,
             Err(err) => {
@@ -66,15 +105,15 @@ impl PasteBackend for HyprlandBackend {
             PasteStrategy::CopyOnly => return Ok(()),
             PasteStrategy::Auto => self
                 .config
-                .resolve_paste_strategy(target.map(|t| t.app_class.as_str())),
+                .effective_paste_strategy(target.map(|t| t.app_class.as_str())),
             other => other,
         };
         if resolved == PasteStrategy::CopyOnly {
             return Ok(());
         }
 
-        if self.config.auto_paste_delay_ms > 0 {
-            thread::sleep(Duration::from_millis(self.config.auto_paste_delay_ms));
+        if self.config.paste.auto_paste_delay_ms > 0 {
+            thread::sleep(Duration::from_millis(self.config.paste.auto_paste_delay_ms));
         }
 
         let shortcut_mods = match resolved {
@@ -89,6 +128,12 @@ impl PasteBackend for HyprlandBackend {
             .unwrap_or_else(|| "activewindow".to_string());
 
         let dispatch_arg = format!("{shortcut_mods}, V, {target_arg}");
+        if let Ok(resp) = hyprland_ipc_request(&format!("dispatch sendshortcut {dispatch_arg}"))
+            && resp.trim() == "ok"
+        {
+            return Ok(());
+        }
+
         let hypr_res = Command::new("hyprctl")
             .args(["dispatch", "sendshortcut", &dispatch_arg])
             .status();

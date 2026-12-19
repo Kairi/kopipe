@@ -1,10 +1,13 @@
 use anyhow::Result;
 use kopipe_core::{
-    ClipboardBackend, ClipboardPayload, ContentKind, HistoryItem, HistoryQuery, NewHistoryEntry,
-    SnippetBundle, StatsSummary, WindowContext, classify_text, extract_custom_placeholders,
+    ClipboardBackend, ClipboardPayload, ContentKind, HistoryItem, HistoryQuery, KopipeConfig,
+    NewHistoryEntry, SecretItem, SecretSummary, SnippetBundle, StatsSummary, WindowContext,
+    classify_text, extract_custom_placeholders,
 };
-use kopipe_ipc::{IpcRequest, IpcResponse, default_socket_path, send_request};
-use kopipe_platform_linux::WaylandClipboardBackend;
+use kopipe_ipc::{
+    IpcRequest, IpcResponse, default_socket_path, send_request, send_request_with_timeout,
+};
+use kopipe_platform::{PlatformClipboardBackend, ShellHistoryEntry, scan_shell_history};
 use kopipe_store::{BlobStore, Store};
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -31,6 +34,16 @@ pub trait McpBackend {
         body: String,
         keyword: Option<String>,
     ) -> Result<kopipe_core::Snippet>;
+    fn delete_snippet(&self, id: Ulid) -> Result<bool>;
+    fn toggle_pin(&self, id: Ulid) -> Result<Option<bool>>;
+    fn search_shell_history(&self, query: &str, limit: usize) -> Result<Vec<ShellHistoryEntry>>;
+    fn list_secrets(&self, query: &str) -> Result<Vec<SecretSummary>>;
+    fn request_secret_access(
+        &self,
+        id: Ulid,
+        requester: String,
+        reason: Option<String>,
+    ) -> Result<Result<(SecretItem, String), String>>;
     fn stats(&self) -> Result<StatsSummary>;
 }
 
@@ -117,7 +130,7 @@ impl McpBackend for LiveMcpBackend {
             };
             store.record_history(entry)?;
         }
-        WaylandClipboardBackend.set_content(&ClipboardPayload::text(text))
+        PlatformClipboardBackend.set_content(&ClipboardPayload::text(text))
     }
 
     fn list_snippets(&self, query: &str) -> Result<SnippetBundle> {
@@ -150,6 +163,71 @@ impl McpBackend for LiveMcpBackend {
             return Ok(snippet);
         }
         Store::open_default()?.upsert_snippet(None, folder.as_deref(), title, body, keyword)
+    }
+
+    fn delete_snippet(&self, id: Ulid) -> Result<bool> {
+        if let Ok(IpcResponse::Ok) =
+            send_request(&self.socket_path, &IpcRequest::DeleteSnippet { id })
+        {
+            return Ok(true);
+        }
+        Store::open_default()?.delete_snippet(id)
+    }
+
+    fn toggle_pin(&self, id: Ulid) -> Result<Option<bool>> {
+        if let Ok(IpcResponse::PinState { pinned }) =
+            send_request(&self.socket_path, &IpcRequest::TogglePin { id })
+        {
+            return Ok(Some(pinned));
+        }
+        Store::open_default()?.toggle_pin(id)
+    }
+
+    fn search_shell_history(&self, query: &str, limit: usize) -> Result<Vec<ShellHistoryEntry>> {
+        let cfg = KopipeConfig::load_or_default();
+        let all = scan_shell_history(cfg.sources.shell_history_limit.max(limit));
+        let q = query.trim().to_lowercase();
+        let filtered: Vec<ShellHistoryEntry> = all
+            .into_iter()
+            .filter(|e| q.is_empty() || e.command.to_lowercase().contains(&q))
+            .take(limit)
+            .collect();
+        Ok(filtered)
+    }
+
+    fn list_secrets(&self, query: &str) -> Result<Vec<SecretSummary>> {
+        if let Ok(IpcResponse::SecretList { secrets }) = send_request(
+            &self.socket_path,
+            &IpcRequest::ListSecrets {
+                query: query.to_string(),
+            },
+        ) {
+            return Ok(secrets);
+        }
+        Store::open_default()?.list_secrets(query)
+    }
+
+    fn request_secret_access(
+        &self,
+        id: Ulid,
+        requester: String,
+        reason: Option<String>,
+    ) -> Result<Result<(SecretItem, String), String>> {
+        let resp = send_request_with_timeout(
+            &self.socket_path,
+            &IpcRequest::RequestSecretAccess {
+                id,
+                requester,
+                reason,
+            },
+            std::time::Duration::from_secs(35),
+        )?;
+        match resp {
+            IpcResponse::SecretAccessGranted { item, decision } => Ok(Ok((item, decision))),
+            IpcResponse::SecretAccessDenied { reason } => Ok(Err(reason)),
+            IpcResponse::Error { message } => Ok(Err(message)),
+            other => Ok(Err(format!("unexpected IPC response: {other:?}"))),
+        }
     }
 
     fn stats(&self) -> Result<StatsSummary> {
@@ -289,6 +367,40 @@ impl<B: McpBackend> McpServer<B> {
                     "properties": {}
                 }
             }),
+            json!({
+                "name": "shell_history_search",
+                "description": "Search recent shell commands (bash/zsh/fish) to inspect command history or promote commands into snippets.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "query": { "type": "string", "description": "Optional substring filter" },
+                        "limit": { "type": "integer", "default": 30, "minimum": 1, "maximum": 200 }
+                    }
+                }
+            }),
+            json!({
+                "name": "secret_list",
+                "description": "List quarantined secrets (API keys, tokens) with masked previews and metadata ONLY. Never returns raw secret values.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "query": { "type": "string", "description": "Optional filter by label, detector, or source app" }
+                    }
+                }
+            }),
+            json!({
+                "name": "secret_get",
+                "description": "Request permissioned access to a specific quarantined secret by ID. Triggers interactive user approval or policy check and writes an audit log.",
+                "inputSchema": {
+                    "type": "object",
+                    "required": ["id"],
+                    "properties": {
+                        "id": { "type": "string", "description": "ULID of the secret from secret_list" },
+                        "requester": { "type": "string", "default": "mcp-agent", "description": "Name of the requesting agent/client" },
+                        "reason": { "type": "string", "description": "Brief explanation shown to the user in the approval prompt" }
+                    }
+                }
+            }),
         ];
 
         if !self.read_only {
@@ -306,6 +418,17 @@ impl<B: McpBackend> McpServer<B> {
                 }
             }));
             tools.push(json!({
+                "name": "clipboard_pin",
+                "description": "Toggle the pinned state of a clipboard history item by ULID.",
+                "inputSchema": {
+                    "type": "object",
+                    "required": ["id"],
+                    "properties": {
+                        "id": { "type": "string", "description": "ULID of the clipboard history item" }
+                    }
+                }
+            }));
+            tools.push(json!({
                 "name": "snippet_save",
                 "description": "Create or save a reusable snippet template (supports {{date}}, {{clipboard}}, {{var:default}}, {{env|a|b}}).",
                 "inputSchema": {
@@ -316,6 +439,17 @@ impl<B: McpBackend> McpServer<B> {
                         "title": { "type": "string" },
                         "body": { "type": "string" },
                         "keyword": { "type": "string" }
+                    }
+                }
+            }));
+            tools.push(json!({
+                "name": "snippet_delete",
+                "description": "Delete a saved snippet by ULID.",
+                "inputSchema": {
+                    "type": "object",
+                    "required": ["id"],
+                    "properties": {
+                        "id": { "type": "string", "description": "ULID of the snippet to delete" }
                     }
                 }
             }));
@@ -337,8 +471,13 @@ impl<B: McpBackend> McpServer<B> {
             "clipboard_search" => self.tool_clipboard_search(&args),
             "clipboard_get" => self.tool_clipboard_get(&args),
             "clipboard_write" => self.tool_clipboard_write(&args),
+            "clipboard_pin" => self.tool_clipboard_pin(&args),
             "snippet_list" => self.tool_snippet_list(&args),
             "snippet_save" => self.tool_snippet_save(&args),
+            "snippet_delete" => self.tool_snippet_delete(&args),
+            "shell_history_search" => self.tool_shell_history_search(&args),
+            "secret_list" => self.tool_secret_list(&args),
+            "secret_get" => self.tool_secret_get(&args),
             "clipboard_stats" => self.tool_clipboard_stats(),
             other => Err(anyhow::anyhow!("Unknown tool: {other}")),
         };
@@ -585,6 +724,218 @@ impl<B: McpBackend> McpServer<B> {
             "text": serde_json::to_string_pretty(&stats)?
         })])
     }
+
+    fn tool_clipboard_pin(&self, args: &Value) -> Result<Vec<Value>> {
+        if self.read_only {
+            anyhow::bail!("kopipe mcp is running in --read-only mode");
+        }
+        let id_str = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| anyhow::anyhow!("missing required parameter 'id'"))?;
+        let id = Ulid::from_string(id_str)?;
+        let pinned = self
+            .backend
+            .toggle_pin(id)?
+            .ok_or_else(|| anyhow::anyhow!("clipboard item {id} not found"))?;
+        Ok(vec![json!({
+            "type": "text",
+            "text": serde_json::to_string_pretty(&json!({ "ok": true, "id": id.to_string(), "pinned": pinned }))?
+        })])
+    }
+
+    fn tool_snippet_delete(&self, args: &Value) -> Result<Vec<Value>> {
+        if self.read_only {
+            anyhow::bail!("kopipe mcp is running in --read-only mode");
+        }
+        let id_str = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| anyhow::anyhow!("missing required parameter 'id'"))?;
+        let id = Ulid::from_string(id_str)?;
+        let deleted = self.backend.delete_snippet(id)?;
+        Ok(vec![json!({
+            "type": "text",
+            "text": serde_json::to_string_pretty(&json!({ "ok": deleted, "id": id.to_string() }))?
+        })])
+    }
+
+    fn tool_shell_history_search(&self, args: &Value) -> Result<Vec<Value>> {
+        let query = args.get("query").and_then(|v| v.as_str()).unwrap_or("");
+        let limit = args
+            .get("limit")
+            .and_then(|v| v.as_u64())
+            .map(|n| n.clamp(1, 200) as usize)
+            .unwrap_or(30);
+        let entries = self.backend.search_shell_history(query, limit)?;
+        let rows: Vec<Value> = entries
+            .into_iter()
+            .map(|e| {
+                json!({
+                    "command": e.command,
+                    "shell": e.shell,
+                    "frequency": e.frequency,
+                    "timestamp_ms": e.timestamp_ms,
+                })
+            })
+            .collect();
+        Ok(vec![json!({
+            "type": "text",
+            "text": serde_json::to_string_pretty(&rows)?
+        })])
+    }
+
+    fn tool_secret_list(&self, args: &Value) -> Result<Vec<Value>> {
+        let query = args.get("query").and_then(|v| v.as_str()).unwrap_or("");
+        let secrets = self.backend.list_secrets(query)?;
+        Ok(vec![json!({
+            "type": "text",
+            "text": serde_json::to_string_pretty(&secrets)?
+        })])
+    }
+
+    fn tool_secret_get(&self, args: &Value) -> Result<Vec<Value>> {
+        let id_str = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| anyhow::anyhow!("missing required parameter 'id'"))?;
+        let id = Ulid::from_string(id_str)?;
+        let requester = args
+            .get("requester")
+            .and_then(|v| v.as_str())
+            .unwrap_or("mcp-agent")
+            .to_string();
+        let reason = args
+            .get("reason")
+            .and_then(|v| v.as_str())
+            .map(|s| s.to_string());
+        match self.backend.request_secret_access(id, requester, reason)? {
+            Ok((item, decision)) => Ok(vec![json!({
+                "type": "text",
+                "text": serde_json::to_string_pretty(&json!({
+                    "granted": true,
+                    "decision": decision,
+                    "id": item.id.to_string(),
+                    "label": item.label,
+                    "detector": item.detector,
+                    "value": item.secret_value,
+                }))?
+            })]),
+            Err(reason) => anyhow::bail!("Secret access denied: {reason}"),
+        }
+    }
+}
+
+pub fn install_mcp_config(target: &str, read_only: bool) -> Result<()> {
+    let home = std::env::var("HOME").unwrap_or_else(|_| "/tmp".to_string());
+    let home_dir = PathBuf::from(home);
+    let exe = std::env::current_exe()
+        .ok()
+        .map(|p| p.to_string_lossy().to_string())
+        .unwrap_or_else(|| "kopipe".to_string());
+    let mut args = vec!["mcp".to_string()];
+    if read_only {
+        args.push("--read-only".to_string());
+    }
+
+    let targets: Vec<&str> = if target.eq_ignore_ascii_case("all") {
+        vec!["claude", "antigravity", "cursor", "codex"]
+    } else {
+        vec![target]
+    };
+
+    for t in targets {
+        match t.to_ascii_lowercase().as_str() {
+            "claude" => {
+                let path = home_dir.join(".claude.json");
+                upsert_json_mcp_server(&path, &exe, &args)?;
+                println!("Registered kopipe MCP in Claude Code: {}", path.display());
+            }
+            "antigravity" | "agy" => {
+                let path = home_dir.join(".gemini/antigravity/mcp_config.json");
+                upsert_json_mcp_server(&path, &exe, &args)?;
+                println!("Registered kopipe MCP in Antigravity: {}", path.display());
+            }
+            "cursor" => {
+                let path = home_dir.join(".cursor/mcp.json");
+                upsert_json_mcp_server(&path, &exe, &args)?;
+                println!("Registered kopipe MCP in Cursor: {}", path.display());
+            }
+            "codex" => {
+                let path = home_dir.join(".codex/config.toml");
+                upsert_codex_mcp_server(&path, &exe, &args)?;
+                println!("Registered kopipe MCP in Codex: {}", path.display());
+            }
+            other => {
+                anyhow::bail!(
+                    "unknown MCP target '{other}' (supported: claude, antigravity, cursor, codex, all)"
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
+fn upsert_json_mcp_server(path: &std::path::Path, exe: &str, args: &[String]) -> Result<()> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let mut doc: Value = if path.exists() {
+        let raw = std::fs::read_to_string(path)?;
+        serde_json::from_str(&raw).unwrap_or_else(|_| json!({}))
+    } else {
+        json!({})
+    };
+    if !doc.is_object() {
+        doc = json!({});
+    }
+    let servers = doc
+        .as_object_mut()
+        .unwrap()
+        .entry("mcpServers")
+        .or_insert_with(|| json!({}));
+    if !servers.is_object() {
+        *servers = json!({});
+    }
+    servers.as_object_mut().unwrap().insert(
+        "kopipe".to_string(),
+        json!({
+            "command": exe,
+            "args": args,
+        }),
+    );
+    std::fs::write(path, serde_json::to_string_pretty(&doc)? + "\n")?;
+    Ok(())
+}
+
+fn upsert_codex_mcp_server(path: &std::path::Path, exe: &str, args: &[String]) -> Result<()> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let mut table: toml::Table = if path.exists() {
+        let raw = std::fs::read_to_string(path)?;
+        toml::from_str(&raw).unwrap_or_default()
+    } else {
+        toml::Table::new()
+    };
+    let mcp_servers = table
+        .entry("mcp_servers".to_string())
+        .or_insert_with(|| toml::Value::Table(toml::Table::new()));
+    if !mcp_servers.is_table() {
+        *mcp_servers = toml::Value::Table(toml::Table::new());
+    }
+    let mut entry = toml::Table::new();
+    entry.insert("command".to_string(), toml::Value::String(exe.to_string()));
+    entry.insert(
+        "args".to_string(),
+        toml::Value::Array(args.iter().cloned().map(toml::Value::String).collect()),
+    );
+    mcp_servers
+        .as_table_mut()
+        .unwrap()
+        .insert("kopipe".to_string(), toml::Value::Table(entry));
+    std::fs::write(path, toml::to_string_pretty(&table)?)?;
+    Ok(())
 }
 
 pub fn print_mcp_config(read_only: bool) -> Result<()> {
@@ -733,6 +1084,45 @@ mod tests {
                 .unwrap()
                 .upsert_snippet(None, folder.as_deref(), title, body, keyword)
         }
+        fn delete_snippet(&self, id: Ulid) -> Result<bool> {
+            self.store.lock().unwrap().delete_snippet(id)
+        }
+        fn toggle_pin(&self, id: Ulid) -> Result<Option<bool>> {
+            self.store.lock().unwrap().toggle_pin(id)
+        }
+        fn search_shell_history(
+            &self,
+            _query: &str,
+            _limit: usize,
+        ) -> Result<Vec<ShellHistoryEntry>> {
+            Ok(vec![ShellHistoryEntry {
+                command: "omarchy update".to_string(),
+                shell: "bash".to_string(),
+                frequency: 3,
+                timestamp_ms: Some(1_700_000_000_000),
+            }])
+        }
+        fn list_secrets(&self, query: &str) -> Result<Vec<SecretSummary>> {
+            self.store.lock().unwrap().list_secrets(query)
+        }
+        fn request_secret_access(
+            &self,
+            id: Ulid,
+            requester: String,
+            _reason: Option<String>,
+        ) -> Result<Result<(SecretItem, String), String>> {
+            let store = self.store.lock().unwrap();
+            let Some(item) = store.get_secret_item(id)? else {
+                return Ok(Err("not found".to_string()));
+            };
+            let _ = store.record_secret_audit(
+                item.id,
+                item.label.clone(),
+                requester,
+                "approved_once".to_string(),
+            );
+            Ok(Ok((item, "approved_once".to_string())))
+        }
         fn stats(&self) -> Result<StatsSummary> {
             self.store.lock().unwrap().stats()
         }
@@ -810,13 +1200,24 @@ mod tests {
             .handle_line(r#"{"jsonrpc":"2.0","id":5,"method":"tools/list"}"#)
             .unwrap();
         let list = tools["result"]["tools"].as_array().unwrap();
-        assert_eq!(list.len(), 4);
+        assert_eq!(list.len(), 7);
         assert!(!list.iter().any(|t| t["name"] == "clipboard_write"));
+        assert!(!list.iter().any(|t| t["name"] == "snippet_delete"));
+        assert!(list.iter().any(|t| t["name"] == "secret_list"));
+        assert!(list.iter().any(|t| t["name"] == "secret_get"));
+        assert!(list.iter().any(|t| t["name"] == "shell_history_search"));
 
         let blocked = ro_server
             .handle_line(r#"{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"clipboard_write","arguments":{"text":"nope"}}}"#)
             .unwrap();
         assert_eq!(blocked["result"]["isError"], true);
+
+        // 6. Shell history & secret_list / secret_get roundtrip
+        let sh = server
+            .handle_line(r#"{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"shell_history_search","arguments":{"query":"omarchy"}}}"#)
+            .unwrap();
+        assert_eq!(sh["result"]["isError"], false);
+        assert!(sh["result"]["content"][0]["text"].as_str().unwrap().contains("omarchy update"));
     }
 
     #[test]

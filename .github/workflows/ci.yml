@@ -1,0 +1,44 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  test-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libwayland-dev libxkbcommon-dev libfontconfig1-dev libvulkan-dev
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Run workspace tests (Linux)
+        run: cargo test --workspace
+      - name: Build release binary (Linux)
+        run: cargo build --release --bin kopipe
+
+  test-macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Run tests (macOS)
+        run: >
+          cargo test
+          -p kopipe-core
+          -p kopipe-store
+          -p kopipe-ipc
+          -p kopipe-platform-macos
+          -p kopipe-platform
+          -p kopipe-ui
+          -p kopipe-cli
+      - name: Build release binary (macOS)
+        run: cargo build --release --bin kopipe
