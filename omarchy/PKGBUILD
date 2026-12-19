@@ -2,7 +2,7 @@
 pkgname=kopipe
 pkgver=1.0.0
 pkgrel=1
-pkgdesc="Agentic Rust + GPUI clipboard manager for Wayland / Hyprland / Omarchy"
+pkgdesc="Human-first, Agentic Rust + GPUI clipboard manager for Wayland / Hyprland / Omarchy"
 arch=('x86_64' 'aarch64')
 url="https://github.com/Kairi/kopipe"
 license=('MIT')

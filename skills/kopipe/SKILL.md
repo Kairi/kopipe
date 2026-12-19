@@ -3,7 +3,7 @@ name: kopipe
 description: Use the kopipe CLI (or MCP server) to search clipboard history with CJK romanized queries (Japanese Romaji, Chinese Pinyin, Korean Romaja), inspect recent shell commands, manage reusable snippets, and run commands with permissioned zero-knowledge secrets (`kopipe secret exec`). Use when the user references something they copied, asks to save snippets, inspect clipboard/shell history, or use a copied API key/token safely.
 ---
 
-# kopipe — Agentic Clipboard Manager Skill
+# kopipe — Human-first, Agentic Clipboard Manager Skill
 
 Prefer the `kopipe` CLI with `--json` when you have shell access (zero token overhead, works across all agents). Fall back to `kopipe` MCP tools when running in a shell-less client (e.g. Claude Desktop), when reading clipboard images natively, or when the shell sandbox blocks Unix sockets.
 

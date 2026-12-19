@@ -5,7 +5,7 @@
   "version": "1.0.0",
   "author": "kairi",
   "license": "MIT",
-  "description": "Agentic clipboard manager for Wayland / Hyprland / Omarchy and macOS.",
+  "description": "Human-first, Agentic clipboard manager for Wayland / Hyprland / Omarchy and macOS.",
   "kinds": [
     "bar-widget"
   ],

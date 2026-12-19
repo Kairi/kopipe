@@ -1,6 +1,6 @@
 # kopipe
 
-**An Agentic Clipboard Manager for Linux (Wayland / Hyprland / Omarchy) & macOS.**
+**A Human-first, Agentic Clipboard Manager for Linux (Wayland / Hyprland / Omarchy) & macOS.**
 
 > **Why "kopipe"?** *kopipe* is the Romaji spelling of Japanese **コピペ** (*kopipe*), the everyday Japanese shorthand for **copy & paste**.
 
