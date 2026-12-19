@@ -119,6 +119,12 @@ enum CommandArg {
         #[arg(long)]
         reopen_ui: bool,
     },
+    /// Capture a screen region, extract text via OCR (tesseract), and copy to clipboard
+    Ocr {
+        /// Optional existing image path to OCR instead of capturing screen
+        #[arg(long)]
+        file: Option<std::path::PathBuf>,
+    },
     /// Search clipboard history from the terminal (supports CJK Romaji / Pinyin / Romaja)
     Search {
         /// Search query (supports English, Japanese Romaji, Chinese Pinyin, Korean Romaja)
@@ -386,6 +392,9 @@ fn main() -> Result<()> {
         }
         CommandArg::PickColor { format, reopen_ui } => {
             handle_pick_color(&sock, format.into(), reopen_ui)?;
+        }
+        CommandArg::Ocr { file } => {
+            handle_ocr(&sock, file, as_json)?;
         }
         CommandArg::Pause => match send_request(&sock, &IpcRequest::Pause) {
             Ok(IpcResponse::Ok) => println!("kopipe: paused (incognito mode)"),
@@ -1150,6 +1159,107 @@ fn handle_pick_color(sock: &std::path::Path, fmt: ColorFormat, reopen_ui: bool) 
         {
             let _ = Command::new(exe).args(["ui", "--tab", "colors"]).spawn();
         }
+    }
+    Ok(())
+}
+
+fn handle_ocr(
+    sock: &std::path::Path,
+    file: Option<std::path::PathBuf>,
+    as_json: bool,
+) -> Result<()> {
+    let (img_path, cleanup_tmp) = if let Some(path) = file {
+        (path, false)
+    } else {
+        let tmp = std::env::temp_dir().join(format!("kopipe-ocr-{}.png", ulid::Ulid::new()));
+        #[cfg(target_os = "macos")]
+        {
+            let status = Command::new("screencapture")
+                .args(["-i", &tmp.to_string_lossy()])
+                .status()?;
+            if !status.success() || !tmp.exists() {
+                return Ok(());
+            }
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let slurp = Command::new("slurp").output().map_err(|e| {
+                anyhow::anyhow!("slurp not found (install slurp & grim for screen OCR): {e}")
+            })?;
+            if !slurp.status.success() {
+                return Ok(());
+            }
+            let geom = String::from_utf8_lossy(&slurp.stdout).trim().to_string();
+            if geom.is_empty() {
+                return Ok(());
+            }
+            let status = Command::new("grim")
+                .args(["-g", &geom, &tmp.to_string_lossy()])
+                .status()
+                .map_err(|e| anyhow::anyhow!("grim not found (install grim for screen OCR): {e}"))?;
+            if !status.success() || !tmp.exists() {
+                anyhow::bail!("grim failed to capture screen region");
+            }
+        }
+        (tmp, true)
+    };
+
+    let try_tess = |lang: &str| {
+        Command::new("tesseract")
+            .arg(&img_path)
+            .arg("stdout")
+            .args(["-l", lang])
+            .output()
+    };
+    let out = match try_tess("jpn+eng") {
+        Ok(o) if o.status.success() => o,
+        _ => try_tess("eng").map_err(|e| {
+            anyhow::anyhow!("tesseract not found (install tesseract-ocr to enable OCR): {e}")
+        })?,
+    };
+    if cleanup_tmp {
+        let _ = fs::remove_file(&img_path);
+    }
+    if !out.status.success() {
+        anyhow::bail!(
+            "tesseract failed: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        );
+    }
+    let text = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    if text.is_empty() {
+        if as_json {
+            println!("{}", serde_json::to_string_pretty(&json!({ "text": "" }))?);
+        } else {
+            eprintln!("kopipe ocr: no text detected");
+        }
+        return Ok(());
+    }
+
+    if send_request(
+        sock,
+        &IpcRequest::WriteClipboard {
+            text: text.clone(),
+            record: true,
+            source_app: Some("kopipe-ocr".to_string()),
+        },
+    )
+    .is_err()
+    {
+        let _ = PlatformClipboardBackend.set_content(&ClipboardPayload::text(&text));
+    }
+
+    if as_json {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&json!({
+                "ok": true,
+                "chars": text.chars().count(),
+                "text": text,
+            }))?
+        );
+    } else {
+        println!("{text}");
     }
     Ok(())
 }

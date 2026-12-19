@@ -560,8 +560,8 @@
           <div class="overlay-demo" aria-label="kopipe overlay preview">
             <div class="demo-top">
               <div class="demo-search">
-                <span>kensaku · zhongwen · hangugeo</span>
-                <span class="hint">CJK Romaji / Pinyin / Romaja</span>
+                <span>kensaku · zhongwen · hangugeo · len:&gt;10</span>
+                <span class="hint">CJK Romaji / Pinyin / Romaja + Filters</span>
               </div>
               <div class="demo-status">kopipe · Live</div>
             </div>
@@ -640,19 +640,21 @@ $ kopipe secret exec \
               </p>
             </div>
             <div class="card">
-              <h3>CJK Romanized Search</h3>
+              <h3>CJK Search &amp; Smart Filters</h3>
               <p>
                 Search Japanese (<code>kensaku</code> → 検索), Chinese Pinyin
                 (<code>zhongwen</code> / <code>zw</code> → 中文), and Korean Romaja
-                (<code>hangugeo</code> → 한국어) with IME off.
+                (<code>hangugeo</code> → 한국어) with IME off, plus length filters
+                (<code>len:&gt;100</code>) and <code>Shift+↓</code> batch paste.
               </p>
             </div>
             <div class="card">
               <h3>Unified Config (UI + TOML + CLI)</h3>
               <p>
-                Toggle and reorder tabs or features from GPUI (<code>Ctrl+,</code>),
-                <code>~/.config/kopipe/config.toml</code>, or <code>kopipe config set</code> —
-                hot-reloaded automatically.
+                Sidebar-navigated GPUI Settings (<code>Ctrl+,</code>),
+                <code>~/.config/kopipe/config.toml</code>, and <code>kopipe config set</code> —
+                hot-reloaded live, plus Compact (<code>Ctrl+/</code>) &amp; Expanded Preview
+                (<code>Ctrl+L</code>).
               </p>
             </div>
             <div class="card">
@@ -665,8 +667,9 @@ $ kopipe secret exec \
             <div class="card">
               <h3>Power Tools Included</h3>
               <p>
-                Parameterized snippets (<code>{{env|dev|stg|prod}}</code>), bash/zsh/fish Shell
-                History tab, Recent Files, inline Image Editor, and OKLCH Color Picker.
+                Image Editor (Arrow, Crop, Highlight, Mosaic, Resize, JPEG/WebP export),
+                <code>kopipe ocr</code> screen/image OCR, HSL Color Adjuster (OKLCH), URL
+                auto-previews (<code>Ctrl+O</code>), Snippets, Shell History, and Recent Files.
               </p>
             </div>
           </div>

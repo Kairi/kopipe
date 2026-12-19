@@ -48,10 +48,17 @@ kopipe config reset
 # Available: all, pinned, snippets, text, images, links, files, shell, colors, secrets
 tabs = ["all", "pinned", "snippets", "text", "images", "links", "files", "shell", "colors", "secrets"]
 default_tab = "all"
-width = 920.0
-height = 600.0
+width = 1060.0
+height = 680.0
 # Initial Atuin-style search scope: "global" | "app" | "host"
 default_scope = "global"
+compact_mode = false
+
+[theme]
+# "auto" (Omarchy/OS) | "tokyo-night" | "catppuccin-mocha" | "gruvbox-dark" | "nord" | "light"
+preset = "auto"
+# Window background opacity (0.55 ..= 1.0; pairs with Hyprland blur)
+opacity = 0.92
 
 [features]
 romaji_search = true

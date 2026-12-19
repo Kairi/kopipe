@@ -1,5 +1,7 @@
 use gpui_kit::*;
-use kopipe_core::{ImageEditOp, NormalizedRect, apply_image_edits};
+use kopipe_core::{
+    ImageEditOp, ImageExportFormat, NormalizedRect, apply_image_edits, export_image_format,
+};
 use std::cell::Cell;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -10,16 +12,18 @@ pub enum ImageEditTool {
     Crop,
     Highlight,
     Mosaic,
+    Arrow,
 }
 
 impl ImageEditTool {
-    pub const ALL: [ImageEditTool; 3] = [Self::Crop, Self::Highlight, Self::Mosaic];
+    pub const ALL: [ImageEditTool; 4] = [Self::Crop, Self::Highlight, Self::Mosaic, Self::Arrow];
 
     pub fn label(self) -> &'static str {
         match self {
             Self::Crop => "Crop",
             Self::Highlight => "Highlight",
             Self::Mosaic => "Mosaic",
+            Self::Arrow => "Arrow",
         }
     }
 }
@@ -116,12 +120,30 @@ impl ImageEditorState {
     }
 
     pub fn commit_drag(&mut self, accent_rgb: u32) {
-        let rect = self.current_drag_rect();
-        self.drag_start = None;
-        self.drag_current = None;
-        let Some(rect) = rect else {
+        let start = self.drag_start.take();
+        let end = self.drag_current.take();
+        let (Some((x0, y0)), Some((x1, y1))) = (start, end) else {
             return;
         };
+        if self.tool == ImageEditTool::Arrow {
+            if (x1 - x0).hypot(y1 - y0) < 0.015 {
+                return;
+            }
+            let stroke_px = (self.width.max(self.height) / 140).clamp(3, 12);
+            self.push_op(ImageEditOp::Arrow {
+                x0,
+                y0,
+                x1,
+                y1,
+                color_rgb: 0xF7768E,
+                stroke_px,
+            });
+            return;
+        }
+        let rect = NormalizedRect::from_points(x0, y0, x1, y1);
+        if rect.w < 0.01 || rect.h < 0.01 {
+            return;
+        }
         let op = match self.tool {
             ImageEditTool::Crop => ImageEditOp::Crop(rect),
             ImageEditTool::Highlight => {
@@ -136,8 +158,22 @@ impl ImageEditorState {
                 let block_size = (self.width.max(self.height) / 48).clamp(8, 28);
                 ImageEditOp::Mosaic { rect, block_size }
             }
+            ImageEditTool::Arrow => unreachable!(),
         };
         self.push_op(op);
+    }
+
+    pub fn export_to_downloads(&self, fmt: ImageExportFormat) -> anyhow::Result<(PathBuf, usize)> {
+        let png_bytes = std::fs::read(&self.preview_path)?;
+        let encoded = export_image_format(&png_bytes, fmt)?;
+        let home = std::env::var("HOME").unwrap_or_else(|_| "/tmp".to_string());
+        let dir = PathBuf::from(home).join("Downloads");
+        let _ = std::fs::create_dir_all(&dir);
+        let short_id = &self.session_id.to_string()[..8];
+        let out_path = dir.join(format!("kopipe-{short_id}.{}", fmt.ext()));
+        let len = encoded.len();
+        std::fs::write(&out_path, &encoded)?;
+        Ok((out_path, len))
     }
 
     fn rebuild_preview(&mut self) -> anyhow::Result<()> {

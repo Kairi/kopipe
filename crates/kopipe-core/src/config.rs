@@ -95,6 +95,7 @@ pub struct UiConfig {
     pub width: f32,
     pub height: f32,
     pub default_scope: String,
+    pub compact_mode: bool,
 }
 
 impl Default for UiConfig {
@@ -102,9 +103,10 @@ impl Default for UiConfig {
         Self {
             tabs: ALL_TAB_IDS.iter().map(|s| (*s).to_string()).collect(),
             default_tab: "all".to_string(),
-            width: 920.0,
-            height: 600.0,
+            width: 1060.0,
+            height: 680.0,
             default_scope: "global".to_string(),
+            compact_mode: false,
         }
     }
 }
@@ -255,10 +257,29 @@ impl Default for SourcesConfig {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ThemeConfig {
+    /// Theme preset: "auto" (Omarchy/OS), "tokyo-night", "catppuccin-mocha", "gruvbox-dark", "nord", "light"
+    pub preset: String,
+    /// Window background opacity (0.55 ..= 1.0, e.g. 0.85 for translucent glass)
+    pub opacity: f32,
+}
+
+impl Default for ThemeConfig {
+    fn default() -> Self {
+        Self {
+            preset: "auto".to_string(),
+            opacity: 0.92,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(default)]
 pub struct KopipeConfig {
     pub ui: UiConfig,
+    pub theme: ThemeConfig,
     pub features: FeaturesConfig,
     pub history: HistoryConfig,
     pub privacy: PrivacyConfig,

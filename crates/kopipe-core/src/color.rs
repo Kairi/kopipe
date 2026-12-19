@@ -125,6 +125,18 @@ impl ColorValue {
     pub fn to_u32_rgb(&self) -> u32 {
         ((self.r as u32) << 16) | ((self.g as u32) << 8) | (self.b as u32)
     }
+
+    /// Adjusts Hue (`dh` degrees), Saturation (`ds` percentage points), and Lightness (`dl` percentage points).
+    pub fn adjust_hsl(&self, dh: f64, ds: f64, dl: f64) -> Self {
+        let (h, s, l) = self.to_hsl();
+        let nh = (h + dh).rem_euclid(360.0);
+        let ns = (s + ds).clamp(0.0, 100.0);
+        let nl = (l + dl).clamp(0.0, 100.0);
+        let css = format!("hsl({nh:.2}, {ns:.2}%, {nl:.2}%)");
+        let mut out = parse_color(&css).unwrap_or_else(|| self.clone());
+        out.a = self.a;
+        out
+    }
 }
 
 /// Parses `#RGB`, `#RRGGBB`, `#RRGGBBAA`, `rgb(...)`, `rgba(...)`, `hsl(...)`, `hsla(...)`,
@@ -345,5 +357,14 @@ mod tests {
     fn rejects_non_color_strings() {
         assert!(parse_color("hello world").is_none());
         assert!(parse_color("#12345").is_none());
+    }
+
+    #[test]
+    fn adjusts_hsl_lightness_and_hue() {
+        let base = parse_color("#3366CC").unwrap();
+        let lighter = base.adjust_hsl(0.0, 0.0, 15.0);
+        assert!(lighter.to_hsl().2 > base.to_hsl().2 + 10.0);
+        let shifted = base.adjust_hsl(30.0, 0.0, 0.0);
+        assert!((shifted.to_hsl().0 - (base.to_hsl().0 + 30.0).rem_euclid(360.0)).abs() < 2.0);
     }
 }

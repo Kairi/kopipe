@@ -43,6 +43,7 @@ impl NormalizedRect {
 pub enum ImageEditOp {
     Crop(NormalizedRect),
     ResizePercent(u8),
+    ResizeWidth(u32),
     Highlight {
         rect: NormalizedRect,
         color_rgb: u32,
@@ -52,6 +53,60 @@ pub enum ImageEditOp {
         rect: NormalizedRect,
         block_size: u32,
     },
+    Arrow {
+        x0: f32,
+        y0: f32,
+        x1: f32,
+        y1: f32,
+        color_rgb: u32,
+        stroke_px: u32,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ImageExportFormat {
+    Png,
+    Jpeg,
+    Webp,
+}
+
+impl ImageExportFormat {
+    pub fn ext(self) -> &'static str {
+        match self {
+            Self::Png => "png",
+            Self::Jpeg => "jpg",
+            Self::Webp => "webp",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Png => "PNG",
+            Self::Jpeg => "JPEG",
+            Self::Webp => "WebP",
+        }
+    }
+}
+
+pub fn export_image_format(png_bytes: &[u8], fmt: ImageExportFormat) -> Result<Vec<u8>> {
+    let img = image::load_from_memory(png_bytes).context("decode image for export")?;
+    let mut out = Vec::new();
+    match fmt {
+        ImageExportFormat::Png => {
+            img.write_to(&mut Cursor::new(&mut out), ImageFormat::Png)
+                .context("encode PNG")?;
+        }
+        ImageExportFormat::Jpeg => {
+            let rgb = DynamicImage::ImageRgb8(img.to_rgb8());
+            let mut enc = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 85);
+            enc.encode_image(&rgb).context("encode JPEG")?;
+        }
+        ImageExportFormat::Webp => {
+            img.write_to(&mut Cursor::new(&mut out), ImageFormat::WebP)
+                .context("encode WebP")?;
+        }
+    }
+    Ok(out)
 }
 
 #[derive(Debug, Clone)]
@@ -81,6 +136,14 @@ pub fn apply_image_edits(original_bytes: &[u8], ops: &[ImageEditOp]) -> Result<E
                     img = img.resize_exact(nw, nh, FilterType::Lanczos3);
                 }
             }
+            ImageEditOp::ResizeWidth(target_w) => {
+                let (w, h) = img.dimensions();
+                if target_w > 0 && w > target_w {
+                    let ratio = target_w as f32 / w as f32;
+                    let nh = ((h as f32 * ratio).round() as u32).max(1);
+                    img = img.resize_exact(target_w, nh, FilterType::Lanczos3);
+                }
+            }
             ImageEditOp::Highlight {
                 rect,
                 color_rgb,
@@ -93,6 +156,18 @@ pub fn apply_image_edits(original_bytes: &[u8], ops: &[ImageEditOp]) -> Result<E
             ImageEditOp::Mosaic { rect, block_size } => {
                 let mut rgba = img.to_rgba8();
                 apply_mosaic(&mut rgba, rect, block_size.max(4));
+                img = DynamicImage::ImageRgba8(rgba);
+            }
+            ImageEditOp::Arrow {
+                x0,
+                y0,
+                x1,
+                y1,
+                color_rgb,
+                stroke_px,
+            } => {
+                let mut rgba = img.to_rgba8();
+                apply_arrow(&mut rgba, x0, y0, x1, y1, color_rgb, stroke_px.max(2));
                 img = DynamicImage::ImageRgba8(rgba);
             }
         }
@@ -189,6 +264,85 @@ fn apply_mosaic(rgba: &mut RgbaImage, rect: NormalizedRect, block_size: u32) {
     }
 }
 
+fn draw_thick_segment(
+    rgba: &mut RgbaImage,
+    x0: f32,
+    y0: f32,
+    x1: f32,
+    y1: f32,
+    radius: f32,
+    color: Rgba<u8>,
+) {
+    let (w, h) = rgba.dimensions();
+    let dx = x1 - x0;
+    let dy = y1 - y0;
+    let steps = dx.abs().max(dy.abs()).ceil().max(1.0) as i32;
+    let r = radius.ceil() as i32;
+    let r2 = radius * radius;
+    for i in 0..=steps {
+        let t = i as f32 / steps as f32;
+        let cx = x0 + dx * t;
+        let cy = y0 + dy * t;
+        let ix = cx.round() as i32;
+        let iy = cy.round() as i32;
+        for oy in -r..=r {
+            for ox in -r..=r {
+                if (ox * ox + oy * oy) as f32 <= r2 {
+                    let px = ix + ox;
+                    let py = iy + oy;
+                    if px >= 0 && py >= 0 && (px as u32) < w && (py as u32) < h {
+                        rgba.put_pixel(px as u32, py as u32, color);
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn apply_arrow(
+    rgba: &mut RgbaImage,
+    nx0: f32,
+    ny0: f32,
+    nx1: f32,
+    ny1: f32,
+    color_rgb: u32,
+    stroke_px: u32,
+) {
+    let (w, h) = rgba.dimensions();
+    if w == 0 || h == 0 {
+        return;
+    }
+    let x0 = nx0.clamp(0.0, 1.0) * (w - 1) as f32;
+    let y0 = ny0.clamp(0.0, 1.0) * (h - 1) as f32;
+    let x1 = nx1.clamp(0.0, 1.0) * (w - 1) as f32;
+    let y1 = ny1.clamp(0.0, 1.0) * (h - 1) as f32;
+    let dx = x1 - x0;
+    let dy = y1 - y0;
+    let len = (dx * dx + dy * dy).sqrt();
+    if len < 4.0 {
+        return;
+    }
+
+    let color = Rgba([
+        ((color_rgb >> 16) & 0xff) as u8,
+        ((color_rgb >> 8) & 0xff) as u8,
+        (color_rgb & 0xff) as u8,
+        255,
+    ]);
+    let radius = (stroke_px as f32 / 2.0).max(1.5);
+    draw_thick_segment(rgba, x0, y0, x1, y1, radius, color);
+
+    let head_len = (stroke_px as f32 * 4.5).clamp(14.0, len * 0.45);
+    let angle = dy.atan2(dx);
+    let spread = 0.52_f32; // ~30 deg
+    let lx = x1 - head_len * (angle - spread).cos();
+    let ly = y1 - head_len * (angle - spread).sin();
+    let rx = x1 - head_len * (angle + spread).cos();
+    let ry = y1 - head_len * (angle + spread).sin();
+    draw_thick_segment(rgba, x1, y1, lx, ly, radius, color);
+    draw_thick_segment(rgba, x1, y1, rx, ry, radius, color);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -265,5 +419,32 @@ mod tests {
         // Inside a 16x16 mosaic block spanning x=[16..32), y=[16..32), pixels are uniform
         assert_eq!(decoded_mos.get_pixel(16, 16), decoded_mos.get_pixel(31, 31));
         assert_eq!(*decoded_mos.get_pixel(0, 0), Rgba([200, 100, 50, 255]));
+    }
+
+    #[test]
+    fn draws_arrow_resizes_width_and_exports_formats() {
+        let src = sample_png(120, 60);
+        let edited = apply_image_edits(
+            &src,
+            &[
+                ImageEditOp::Arrow {
+                    x0: 0.1,
+                    y0: 0.5,
+                    x1: 0.9,
+                    y1: 0.5,
+                    color_rgb: 0xFF2222,
+                    stroke_px: 4,
+                },
+                ImageEditOp::ResizeWidth(60),
+            ],
+        )
+        .expect("arrow and resize width");
+        assert_eq!(edited.width, 60);
+        assert_eq!(edited.height, 30);
+
+        let jpg = export_image_format(&edited.png_bytes, ImageExportFormat::Jpeg).expect("jpeg");
+        assert!(jpg.starts_with(&[0xFF, 0xD8]));
+        let webp = export_image_format(&edited.png_bytes, ImageExportFormat::Webp).expect("webp");
+        assert!(webp.starts_with(b"RIFF"));
     }
 }

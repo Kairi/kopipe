@@ -199,6 +199,132 @@ pub fn open_config_file() {
     let _ = Command::new("xdg-open").arg(&path).spawn();
 }
 
+pub fn open_url(url: &str) {
+    #[cfg(target_os = "macos")]
+    let _ = Command::new("open").arg(url).spawn();
+    #[cfg(not(target_os = "macos"))]
+    let _ = Command::new("xdg-open").arg(url).spawn();
+}
+
+pub fn toggle_daemon_pause(currently_paused: bool) -> Option<bool> {
+    let sock = default_socket_path();
+    let req = if currently_paused {
+        IpcRequest::Resume
+    } else {
+        IpcRequest::Pause
+    };
+    if matches!(send_request(&sock, &req), Ok(IpcResponse::Ok)) {
+        return Some(!currently_paused);
+    }
+    None
+}
+
+pub fn reveal_secret_value(id: Ulid) -> Option<String> {
+    Store::open_default()
+        .ok()
+        .and_then(|s| s.get_secret_item(id).ok().flatten())
+        .map(|item| item.secret_value)
+}
+
+#[derive(Debug, Clone)]
+pub struct UrlMetadata {
+    pub title: Option<String>,
+    pub description: Option<String>,
+}
+
+pub fn fetch_url_metadata(url: &str) -> Option<UrlMetadata> {
+    let trimmed = url.trim();
+    if !(trimmed.starts_with("http://") || trimmed.starts_with("https://")) {
+        return None;
+    }
+    let out = Command::new("curl")
+        .args([
+            "-fsSL",
+            "--max-time",
+            "3",
+            "--range",
+            "0-65535",
+            "-A",
+            "kopipe/1.0",
+            trimmed,
+        ])
+        .output()
+        .ok()?;
+    if out.stdout.is_empty() {
+        return None;
+    }
+    let html = String::from_utf8_lossy(&out.stdout);
+    let title = extract_html_title(&html);
+    let description = extract_meta_description(&html);
+    if title.is_none() && description.is_none() {
+        return None;
+    }
+    Some(UrlMetadata { title, description })
+}
+
+fn extract_html_title(html: &str) -> Option<String> {
+    let lower = html.to_ascii_lowercase();
+    let start = lower.find("<title")?;
+    let gt = lower[start..].find('>')? + start + 1;
+    let end = lower[gt..].find("</title>")? + gt;
+    let raw = html[gt..end].trim();
+    let cleaned = raw
+        .replace("&amp;", "&")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'");
+    let collapsed: String = cleaned.split_whitespace().collect::<Vec<_>>().join(" ");
+    (!collapsed.is_empty()).then_some(collapsed)
+}
+
+fn extract_meta_description(html: &str) -> Option<String> {
+    let lower = html.to_ascii_lowercase();
+    for needle in ["name=\"description\"", "property=\"og:description\""] {
+        if let Some(pos) = lower.find(needle) {
+            let tag_start = lower[..pos].rfind('<').unwrap_or(pos);
+            let tag_end = lower[pos..].find('>').map(|o| pos + o).unwrap_or(html.len());
+            let tag = &html[tag_start..tag_end];
+            let tag_lower = &lower[tag_start..tag_end];
+            if let Some(cpos) = tag_lower.find("content=") {
+                let rest = &tag[cpos + 8..];
+                let quote = rest.chars().next()?;
+                if quote == '"' || quote == '\'' {
+                    let inner = &rest[1..];
+                    if let Some(end_q) = inner.find(quote) {
+                        let val = inner[..end_q].trim();
+                        if !val.is_empty() {
+                            return Some(val.to_string());
+                        }
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
+pub fn ocr_image_file(path: &std::path::Path) -> anyhow::Result<String> {
+    let try_run = |lang: &str| {
+        Command::new("tesseract")
+            .arg(path)
+            .arg("stdout")
+            .args(["-l", lang])
+            .output()
+    };
+    let out = match try_run("jpn+eng") {
+        Ok(o) if o.status.success() => o,
+        _ => try_run("eng").map_err(|e| {
+            anyhow::anyhow!("tesseract not found (install tesseract-ocr to enable OCR): {e}")
+        })?,
+    };
+    if !out.status.success() {
+        let err = String::from_utf8_lossy(&out.stderr);
+        anyhow::bail!("tesseract failed: {}", err.trim());
+    }
+    Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
+}
+
 pub fn toggle_pin(id: Ulid) -> Option<bool> {
     let sock = default_socket_path();
     if let Ok(IpcResponse::PinState { pinned }) =

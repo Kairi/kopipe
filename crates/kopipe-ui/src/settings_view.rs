@@ -2,7 +2,54 @@ use crate::{KopipeWindow, backend};
 use gpui_kit::component::*;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use kopipe_core::{ALL_TAB_IDS, KopipeConfig};
+use kopipe_core::{
+    ALL_TAB_IDS, DefaultPasteAction, KopipeConfig, PasswordManagerPolicy, SecretAccessPolicy,
+    THEME_PRESETS, ThemePalette,
+};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SettingsSection {
+    #[default]
+    Appearance,
+    TabsAndLayout,
+    Features,
+    PrivacyAndSecrets,
+    AgentAndMcp,
+    HistoryAndPaste,
+}
+
+impl SettingsSection {
+    pub const ALL: [Self; 6] = [
+        Self::Appearance,
+        Self::TabsAndLayout,
+        Self::Features,
+        Self::PrivacyAndSecrets,
+        Self::AgentAndMcp,
+        Self::HistoryAndPaste,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Appearance => "Appearance & Theme",
+            Self::TabsAndLayout => "Tabs & Layout",
+            Self::Features => "Features",
+            Self::PrivacyAndSecrets => "Privacy & Secrets",
+            Self::AgentAndMcp => "Agent & MCP",
+            Self::HistoryAndPaste => "History & Paste",
+        }
+    }
+
+    pub fn subtitle(self) -> &'static str {
+        match self {
+            Self::Appearance => "Choose a color theme preset and background translucency (blur/opacity).",
+            Self::TabsAndLayout => "Choose which tabs appear, their order, and window layout.",
+            Self::Features => "Turn individual kopipe capabilities on or off.",
+            Self::PrivacyAndSecrets => "Control how API keys, tokens, and password managers are handled.",
+            Self::AgentAndMcp => "Configure how AI coding agents access your clipboard and secrets.",
+            Self::HistoryAndPaste => "Adjust history retention limits and default Enter behavior.",
+        }
+    }
+}
 
 fn cycle_usize(current: usize, choices: &[usize]) -> usize {
     let idx = choices.iter().position(|&v| v == current).unwrap_or(0);
@@ -23,35 +70,53 @@ fn tab_display_label(id: &str) -> &'static str {
         "images" => "Images",
         "links" => "Links",
         "files" => "Files",
-        "shell" => "Shell",
+        "shell" => "Shell History",
         "colors" => "Colors",
-        "secrets" => "Secrets",
+        "secrets" => "Secrets Vault",
         _ => "Tab",
     }
 }
 
-fn toggle_pill(
+fn tab_description(id: &str) -> &'static str {
+    match id {
+        "all" => "Unified timeline of all non-secret clipboard items",
+        "pinned" => "Favorite items that never expire",
+        "snippets" => "Reusable templates with {{variables}}",
+        "text" => "Plain text and code snippets",
+        "images" => "Screenshots and copied images",
+        "links" => "URLs and web links",
+        "files" => "Recent files from Downloads, Desktop, and Pictures",
+        "shell" => "Recent commands from bash, zsh, and fish",
+        "colors" => "Sampled colors with HEX / RGB / HSL / OKLCH",
+        "secrets" => "Isolated API keys and tokens (masked by default)",
+        _ => "",
+    }
+}
+
+fn setting_toggle_card(
     id: impl Into<ElementId>,
-    label: &str,
+    title: &str,
+    description: &str,
     enabled: bool,
     palette: &kopipe_core::ThemePalette,
     on_click: impl Fn(&mut KopipeWindow, &ClickEvent, &mut Window, &mut Context<KopipeWindow>) + 'static,
     cx: &mut Context<KopipeWindow>,
 ) -> impl IntoElement {
-    let (bg, fg, state_text) = if enabled {
-        (rgb(palette.accent), rgb(palette.background), "ON")
+    let (pill_bg, pill_fg, pill_text) = if enabled {
+        (rgb(palette.accent), rgb(palette.background), "Enabled")
     } else {
-        (rgb(palette.surface), rgb(palette.muted), "OFF")
+        (rgb(palette.background), rgb(palette.muted), "Off")
     };
     div()
         .id(id)
+        .flex_shrink_0()
         .h_flex()
         .items_center()
         .justify_between()
-        .gap_2()
-        .px_2p5()
-        .py_1p5()
-        .rounded_md()
+        .gap_4()
+        .px_3()
+        .py_2p5()
+        .rounded_lg()
         .bg(rgb(palette.surface))
         .border_1()
         .border_color(rgb(palette.border))
@@ -59,39 +124,61 @@ fn toggle_pill(
         .on_click(cx.listener(on_click))
         .child(
             div()
-                .text_xs()
-                .text_color(rgb(palette.foreground))
-                .child(label.to_string()),
+                .v_flex()
+                .flex_1()
+                .gap_0p5()
+                .child(
+                    div()
+                        .text_sm()
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(rgb(palette.foreground))
+                        .child(title.to_string()),
+                )
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(rgb(palette.muted))
+                        .child(description.to_string()),
+                ),
         )
         .child(
             div()
-                .px_1p5()
-                .py_0p5()
-                .rounded_sm()
-                .bg(bg)
-                .text_color(fg)
+                .px_2p5()
+                .py_1()
+                .rounded_md()
+                .bg(pill_bg)
+                .border_1()
+                .border_color(if enabled {
+                    rgb(palette.accent)
+                } else {
+                    rgb(palette.border)
+                })
+                .text_color(pill_fg)
                 .text_xs()
-                .child(state_text),
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(pill_text),
         )
 }
 
-fn cycle_pill(
+fn setting_choice_card(
     id: impl Into<ElementId>,
-    label: &str,
-    value: String,
+    title: &str,
+    description: &str,
+    value_label: String,
     palette: &kopipe_core::ThemePalette,
     on_click: impl Fn(&mut KopipeWindow, &ClickEvent, &mut Window, &mut Context<KopipeWindow>) + 'static,
     cx: &mut Context<KopipeWindow>,
 ) -> impl IntoElement {
     div()
         .id(id)
+        .flex_shrink_0()
         .h_flex()
         .items_center()
         .justify_between()
-        .gap_2()
-        .px_2p5()
-        .py_1p5()
-        .rounded_md()
+        .gap_4()
+        .px_3()
+        .py_2p5()
+        .rounded_lg()
         .bg(rgb(palette.surface))
         .border_1()
         .border_color(rgb(palette.border))
@@ -99,49 +186,51 @@ fn cycle_pill(
         .on_click(cx.listener(on_click))
         .child(
             div()
-                .text_xs()
-                .text_color(rgb(palette.foreground))
-                .child(label.to_string()),
+                .v_flex()
+                .flex_1()
+                .gap_0p5()
+                .child(
+                    div()
+                        .text_sm()
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(rgb(palette.foreground))
+                        .child(title.to_string()),
+                )
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(rgb(palette.muted))
+                        .child(description.to_string()),
+                ),
         )
         .child(
             div()
-                .px_2()
-                .py_0p5()
-                .rounded_sm()
+                .px_2p5()
+                .py_1()
+                .rounded_md()
                 .bg(rgb(palette.background))
+                .border_1()
+                .border_color(rgb(palette.border))
                 .text_color(rgb(palette.accent))
                 .text_xs()
-                .child(value),
+                .font_weight(FontWeight::MEDIUM)
+                .child(format!("{value_label} ↻")),
         )
 }
 
 impl KopipeWindow {
     pub(crate) fn render_settings_view(&self, cx: &mut Context<Self>) -> AnyElement {
         let palette = &self.palette;
-        let draft = &self.settings_draft;
+        let section = self.settings_section;
+        let has_changes = self.settings_draft != self.config;
 
-        // Build ordered list: enabled tabs in draft order, then disabled tabs.
-        let mut enabled_tabs: Vec<String> = draft
-            .ui
-            .tabs
-            .iter()
-            .map(|s| s.to_ascii_lowercase())
-            .filter(|s| ALL_TAB_IDS.contains(&s.as_str()))
-            .collect();
-        let disabled_tabs: Vec<String> = ALL_TAB_IDS
-            .iter()
-            .filter(|id| !enabled_tabs.iter().any(|e| e == **id))
-            .map(|s| (*s).to_string())
-            .collect();
-        if enabled_tabs.is_empty() {
-            enabled_tabs.push("all".to_string());
-        }
-
-        let enabled_count = enabled_tabs.len();
-        let ttl_label = if draft.privacy.secret_ttl_hours == 0 {
-            "Never".to_string()
-        } else {
-            format!("{}h", draft.privacy.secret_ttl_hours)
+        let body_content = match section {
+            SettingsSection::Appearance => self.render_settings_appearance_section(cx),
+            SettingsSection::TabsAndLayout => self.render_settings_tabs_section(cx),
+            SettingsSection::Features => self.render_settings_features_section(cx),
+            SettingsSection::PrivacyAndSecrets => self.render_settings_privacy_section(cx),
+            SettingsSection::AgentAndMcp => self.render_settings_agent_section(cx),
+            SettingsSection::HistoryAndPaste => self.render_settings_history_section(cx),
         };
 
         div()
@@ -149,20 +238,23 @@ impl KopipeWindow {
             .flex_1()
             .min_h_0()
             .gap_3()
-            // Settings header
+            // Top bar
             .child(
                 div()
                     .h_flex()
                     .items_center()
                     .justify_between()
+                    .pb_1()
+                    .border_b_1()
+                    .border_color(rgb(palette.border))
                     .child(
                         div()
                             .h_flex()
                             .items_center()
-                            .gap_2()
+                            .gap_2p5()
                             .child(
                                 div()
-                                    .text_sm()
+                                    .text_base()
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(rgb(palette.foreground))
                                     .child("Settings"),
@@ -174,455 +266,136 @@ impl KopipeWindow {
                                     .child(kopipe_core::default_config_path().display().to_string()),
                             ),
                     )
-                    .when_some(self.settings_status.clone(), |el, msg| {
-                        el.child(
-                            div()
-                                .text_xs()
-                                .text_color(rgb(palette.accent))
-                                .child(msg),
-                        )
-                    }),
+                    .child(
+                        div()
+                            .h_flex()
+                            .items_center()
+                            .gap_2()
+                            .when(has_changes && self.settings_status.is_none(), |el| {
+                                el.child(
+                                    div()
+                                        .px_2()
+                                        .py_0p5()
+                                        .rounded_sm()
+                                        .bg(rgb(palette.surface))
+                                        .text_xs()
+                                        .text_color(rgb(palette.accent))
+                                        .child("Unsaved changes"),
+                                )
+                            })
+                            .when_some(self.settings_status.clone(), |el, msg| {
+                                el.child(
+                                    div()
+                                        .px_2()
+                                        .py_0p5()
+                                        .rounded_sm()
+                                        .bg(rgb(palette.surface))
+                                        .text_xs()
+                                        .text_color(rgb(palette.accent))
+                                        .child(msg),
+                                )
+                            }),
+                    ),
             )
-            // Scrollable two-column body
+            // Sidebar + Section content
             .child(
                 div()
                     .h_flex()
                     .flex_1()
                     .min_h_0()
-                    .gap_3()
-                    // Left column: Tabs (Visibility & Order)
+                    .gap_4()
+                    // Left section navigation
                     .child(
                         div()
-                            .id("settings-tabs-col")
                             .v_flex()
-                            .w(px(330.0))
-                            .min_h_0()
-                            .overflow_y_scroll()
-                            .gap_1p5()
-                            .p_2p5()
+                            .w(px(195.0))
+                            .gap_1()
+                            .p_1p5()
                             .rounded_lg()
-                            .bg(rgb(palette.background))
+                            .bg(rgb(palette.surface))
                             .border_1()
                             .border_color(rgb(palette.border))
-                            .child(
+                            .children(SettingsSection::ALL.iter().copied().map(|sec| {
+                                let active = sec == section;
                                 div()
-                                    .text_xs()
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(rgb(palette.muted))
-                                    .child("TABS (TOGGLE & REORDER)"),
-                            )
-                            .children(enabled_tabs.iter().enumerate().map(|(idx, tab_id)| {
-                                let tab_for_toggle = tab_id.clone();
-                                let tab_for_up = tab_id.clone();
-                                let tab_for_down = tab_id.clone();
-                                let can_up = idx > 0;
-                                let can_down = idx + 1 < enabled_count;
-                                div()
+                                    .id(("settings-nav", sec as usize))
                                     .h_flex()
                                     .items_center()
-                                    .justify_between()
-                                    .gap_1p5()
-                                    .px_2()
-                                    .py_1()
+                                    .px_2p5()
+                                    .py_2()
                                     .rounded_md()
-                                    .bg(rgb(palette.surface))
-                                    .border_1()
-                                    .border_color(rgb(palette.border))
-                                    .child(
-                                        div()
-                                            .id(("tab-toggle-on", idx))
-                                            .h_flex()
-                                            .items_center()
-                                            .gap_2()
-                                            .flex_1()
-                                            .cursor_pointer()
-                                            .on_click(cx.listener(move |this, _, _, cx| {
-                                                if this.settings_draft.ui.tabs.len() > 1 {
-                                                    this.settings_draft.ui.tabs.retain(|t| {
-                                                        !t.eq_ignore_ascii_case(&tab_for_toggle)
-                                                    });
-                                                    this.settings_status = None;
-                                                    cx.notify();
-                                                }
-                                            }))
-                                            .child(
-                                                div()
-                                                    .px_1p5()
-                                                    .py_0p5()
-                                                    .rounded_sm()
-                                                    .bg(rgb(palette.accent))
-                                                    .text_color(rgb(palette.background))
-                                                    .text_xs()
-                                                    .child("ON"),
-                                            )
-                                            .child(
-                                                div()
-                                                    .text_xs()
-                                                    .text_color(rgb(palette.foreground))
-                                                    .child(tab_display_label(tab_id)),
-                                            ),
-                                    )
-                                    .child(
-                                        div()
-                                            .h_flex()
-                                            .gap_1()
-                                            .child(
-                                                div()
-                                                    .id(("tab-up", idx))
-                                                    .px_1p5()
-                                                    .py_0p5()
-                                                    .rounded_sm()
-                                                    .bg(rgb(palette.background))
-                                                    .text_color(if can_up {
-                                                        rgb(palette.foreground)
-                                                    } else {
-                                                        rgb(palette.muted)
-                                                    })
-                                                    .text_xs()
-                                                    .when(can_up, |el| {
-                                                        el.cursor_pointer().on_click(cx.listener(
-                                                            move |this, _, _, cx| {
-                                                                if let Some(pos) = this
-                                                                    .settings_draft
-                                                                    .ui
-                                                                    .tabs
-                                                                    .iter()
-                                                                    .position(|t| {
-                                                                        t.eq_ignore_ascii_case(
-                                                                            &tab_for_up,
-                                                                        )
-                                                                    })
-                                                                    && pos > 0
-                                                                {
-                                                                    this.settings_draft
-                                                                        .ui
-                                                                        .tabs
-                                                                        .swap(pos, pos - 1);
-                                                                    this.settings_status = None;
-                                                                    cx.notify();
-                                                                }
-                                                            },
-                                                        ))
-                                                    })
-                                                    .child("↑"),
-                                            )
-                                            .child(
-                                                div()
-                                                    .id(("tab-down", idx))
-                                                    .px_1p5()
-                                                    .py_0p5()
-                                                    .rounded_sm()
-                                                    .bg(rgb(palette.background))
-                                                    .text_color(if can_down {
-                                                        rgb(palette.foreground)
-                                                    } else {
-                                                        rgb(palette.muted)
-                                                    })
-                                                    .text_xs()
-                                                    .when(can_down, |el| {
-                                                        el.cursor_pointer().on_click(cx.listener(
-                                                            move |this, _, _, cx| {
-                                                                if let Some(pos) = this
-                                                                    .settings_draft
-                                                                    .ui
-                                                                    .tabs
-                                                                    .iter()
-                                                                    .position(|t| {
-                                                                        t.eq_ignore_ascii_case(
-                                                                            &tab_for_down,
-                                                                        )
-                                                                    })
-                                                                    && pos + 1
-                                                                        < this
-                                                                            .settings_draft
-                                                                            .ui
-                                                                            .tabs
-                                                                            .len()
-                                                                {
-                                                                    this.settings_draft
-                                                                        .ui
-                                                                        .tabs
-                                                                        .swap(pos, pos + 1);
-                                                                    this.settings_status = None;
-                                                                    cx.notify();
-                                                                }
-                                                            },
-                                                        ))
-                                                    })
-                                                    .child("↓"),
-                                            ),
-                                    )
-                            }))
-                            .children(disabled_tabs.iter().enumerate().map(|(idx, tab_id)| {
-                                let tab_for_enable = tab_id.clone();
-                                div()
-                                    .id(("tab-toggle-off", idx))
-                                    .h_flex()
-                                    .items_center()
-                                    .gap_2()
-                                    .px_2()
-                                    .py_1()
-                                    .rounded_md()
-                                    .bg(rgb(palette.surface))
-                                    .border_1()
-                                    .border_color(rgb(palette.border))
+                                    .bg(if active {
+                                        rgb(palette.selection_bg)
+                                    } else {
+                                        rgb(palette.surface)
+                                    })
+                                    .border_l_2()
+                                    .border_color(if active {
+                                        rgb(palette.accent)
+                                    } else {
+                                        rgb(palette.surface)
+                                    })
+                                    .text_sm()
+                                    .font_weight(if active {
+                                        FontWeight::SEMIBOLD
+                                    } else {
+                                        FontWeight::NORMAL
+                                    })
+                                    .text_color(if active {
+                                        rgb(palette.selection_fg)
+                                    } else {
+                                        rgb(palette.muted)
+                                    })
                                     .cursor_pointer()
                                     .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.settings_draft.ui.tabs.push(tab_for_enable.clone());
-                                        this.settings_status = None;
+                                        this.settings_section = sec;
                                         cx.notify();
                                     }))
-                                    .child(
-                                        div()
-                                            .px_1p5()
-                                            .py_0p5()
-                                            .rounded_sm()
-                                            .bg(rgb(palette.background))
-                                            .text_color(rgb(palette.muted))
-                                            .text_xs()
-                                            .child("OFF"),
-                                    )
-                                    .child(
-                                        div()
-                                            .text_xs()
-                                            .text_color(rgb(palette.muted))
-                                            .child(tab_display_label(tab_id)),
-                                    )
+                                    .child(sec.label())
                             })),
                     )
-                    // Right column: Features, Privacy/MCP, History/Paste
+                    // Right detail scroll pane
                     .child(
                         div()
-                            .id("settings-options-col")
+                            .id("settings-detail-scroll")
                             .v_flex()
                             .flex_1()
                             .min_h_0()
                             .overflow_y_scroll()
-                            .gap_2()
-                            .p_2p5()
-                            .rounded_lg()
-                            .bg(rgb(palette.background))
-                            .border_1()
-                            .border_color(rgb(palette.border))
+                            .gap_2p5()
+                            .pr_2()
                             .child(
                                 div()
-                                    .text_xs()
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(rgb(palette.muted))
-                                    .child("FEATURES"),
+                                    .flex_shrink_0()
+                                    .v_flex()
+                                    .gap_0p5()
+                                    .pb_1()
+                                    .child(
+                                        div()
+                                            .text_base()
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .text_color(rgb(palette.foreground))
+                                            .child(section.label()),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_xs()
+                                            .text_color(rgb(palette.muted))
+                                            .child(section.subtitle()),
+                                    ),
                             )
-                            .child(toggle_pill(
-                                "feat-romaji",
-                                "Romaji → Japanese Search",
-                                draft.features.romaji_search,
-                                palette,
-                                |this, _, _, cx| {
-                                    this.settings_draft.features.romaji_search =
-                                        !this.settings_draft.features.romaji_search;
-                                    this.settings_status = None;
-                                    cx.notify();
-                                },
-                                cx,
-                            ))
-                            .child(toggle_pill(
-                                "feat-autopaste",
-                                "Smart Auto-Paste",
-                                draft.features.auto_paste,
-                                palette,
-                                |this, _, _, cx| {
-                                    this.settings_draft.features.auto_paste =
-                                        !this.settings_draft.features.auto_paste;
-                                    this.settings_status = None;
-                                    cx.notify();
-                                },
-                                cx,
-                            ))
-                            .child(toggle_pill(
-                                "feat-shell",
-                                "Shell History Tab",
-                                draft.features.shell_history,
-                                palette,
-                                |this, _, _, cx| {
-                                    this.settings_draft.features.shell_history =
-                                        !this.settings_draft.features.shell_history;
-                                    this.settings_status = None;
-                                    cx.notify();
-                                },
-                                cx,
-                            ))
-                            .child(toggle_pill(
-                                "feat-files",
-                                "Recent Files Tab",
-                                draft.features.recent_files,
-                                palette,
-                                |this, _, _, cx| {
-                                    this.settings_draft.features.recent_files =
-                                        !this.settings_draft.features.recent_files;
-                                    this.settings_status = None;
-                                    cx.notify();
-                                },
-                                cx,
-                            ))
-                            .child(toggle_pill(
-                                "feat-color",
-                                "Color Picker",
-                                draft.features.color_picker,
-                                palette,
-                                |this, _, _, cx| {
-                                    this.settings_draft.features.color_picker =
-                                        !this.settings_draft.features.color_picker;
-                                    this.settings_status = None;
-                                    cx.notify();
-                                },
-                                cx,
-                            ))
-                            .child(toggle_pill(
-                                "feat-imgedit",
-                                "Inline Image Editor",
-                                draft.features.image_editor,
-                                palette,
-                                |this, _, _, cx| {
-                                    this.settings_draft.features.image_editor =
-                                        !this.settings_draft.features.image_editor;
-                                    this.settings_status = None;
-                                    cx.notify();
-                                },
-                                cx,
-                            ))
-                            .child(
-                                div()
-                                    .pt_1()
-                                    .text_xs()
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(rgb(palette.muted))
-                                    .child("PRIVACY & AGENT (MCP)"),
-                            )
-                            .child(toggle_pill(
-                                "priv-secret-detect",
-                                "Auto-Detect Secrets (API Keys / Tokens)",
-                                draft.privacy.secret_detection,
-                                palette,
-                                |this, _, _, cx| {
-                                    this.settings_draft.privacy.secret_detection =
-                                        !this.settings_draft.privacy.secret_detection;
-                                    this.settings_status = None;
-                                    cx.notify();
-                                },
-                                cx,
-                            ))
-                            .child(cycle_pill(
-                                "priv-pw-mgr",
-                                "Password Manager Policy",
-                                draft.privacy.password_manager_policy.as_str().to_string(),
-                                palette,
-                                |this, _, _, cx| {
-                                    this.settings_draft.privacy.password_manager_policy =
-                                        this.settings_draft.privacy.password_manager_policy.next();
-                                    this.settings_status = None;
-                                    cx.notify();
-                                },
-                                cx,
-                            ))
-                            .child(cycle_pill(
-                                "priv-secret-ttl",
-                                "Secret Auto-Expire TTL",
-                                ttl_label,
-                                palette,
-                                |this, _, _, cx| {
-                                    this.settings_draft.privacy.secret_ttl_hours = cycle_u64(
-                                        this.settings_draft.privacy.secret_ttl_hours,
-                                        &[1, 6, 24, 168, 0],
-                                    );
-                                    this.settings_status = None;
-                                    cx.notify();
-                                },
-                                cx,
-                            ))
-                            .child(cycle_pill(
-                                "mcp-secret-policy",
-                                "MCP Secret Access Policy",
-                                draft.mcp.secret_access_policy.as_str().to_string(),
-                                palette,
-                                |this, _, _, cx| {
-                                    this.settings_draft.mcp.secret_access_policy =
-                                        this.settings_draft.mcp.secret_access_policy.next();
-                                    this.settings_status = None;
-                                    cx.notify();
-                                },
-                                cx,
-                            ))
-                            .child(toggle_pill(
-                                "mcp-readonly",
-                                "MCP Default Read-Only",
-                                draft.mcp.default_read_only,
-                                palette,
-                                |this, _, _, cx| {
-                                    this.settings_draft.mcp.default_read_only =
-                                        !this.settings_draft.mcp.default_read_only;
-                                    this.settings_status = None;
-                                    cx.notify();
-                                },
-                                cx,
-                            ))
-                            .child(
-                                div()
-                                    .pt_1()
-                                    .text_xs()
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(rgb(palette.muted))
-                                    .child("HISTORY & PASTE"),
-                            )
-                            .child(cycle_pill(
-                                "hist-max-items",
-                                "Max History Items",
-                                draft.history.max_history_items.to_string(),
-                                palette,
-                                |this, _, _, cx| {
-                                    this.settings_draft.history.max_history_items = cycle_usize(
-                                        this.settings_draft.history.max_history_items,
-                                        &[500, 1000, 2500, 5000],
-                                    );
-                                    this.settings_status = None;
-                                    cx.notify();
-                                },
-                                cx,
-                            ))
-                            .child(cycle_pill(
-                                "hist-retention",
-                                "Retention Days",
-                                format!("{}d", draft.history.retention_days),
-                                palette,
-                                |this, _, _, cx| {
-                                    this.settings_draft.history.retention_days = cycle_u64(
-                                        this.settings_draft.history.retention_days,
-                                        &[7, 30, 90, 365],
-                                    );
-                                    this.settings_status = None;
-                                    cx.notify();
-                                },
-                                cx,
-                            ))
-                            .child(cycle_pill(
-                                "paste-default-action",
-                                "Enter Default Action",
-                                draft.paste.default_action.as_str().to_string(),
-                                palette,
-                                |this, _, _, cx| {
-                                    this.settings_draft.paste.default_action =
-                                        this.settings_draft.paste.default_action.next();
-                                    this.settings_status = None;
-                                    cx.notify();
-                                },
-                                cx,
-                            )),
+                            .child(body_content),
                     ),
             )
-            // Footer actions
+            // Bottom action bar
             .child(
                 div()
                     .h_flex()
                     .items_center()
                     .justify_between()
+                    .pt_2()
+                    .border_t_1()
+                    .border_color(rgb(palette.border))
                     .child(
                         div()
                             .h_flex()
@@ -630,7 +403,7 @@ impl KopipeWindow {
                             .child(
                                 div()
                                     .id("settings-open-file")
-                                    .px_2p5()
+                                    .px_3()
                                     .py_1p5()
                                     .rounded_md()
                                     .bg(rgb(palette.surface))
@@ -647,7 +420,7 @@ impl KopipeWindow {
                             .child(
                                 div()
                                     .id("settings-reset")
-                                    .px_2p5()
+                                    .px_3()
                                     .py_1p5()
                                     .rounded_md()
                                     .bg(rgb(palette.surface))
@@ -658,8 +431,9 @@ impl KopipeWindow {
                                     .cursor_pointer()
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.settings_draft = KopipeConfig::default();
-                                        this.settings_status =
-                                            Some("Draft reset (click Save & Apply)".to_string());
+                                        this.settings_status = Some(
+                                            "Defaults loaded — click Save & Apply".to_string(),
+                                        );
                                         cx.notify();
                                     }))
                                     .child("Reset Defaults"),
@@ -676,6 +450,8 @@ impl KopipeWindow {
                                     .py_1p5()
                                     .rounded_md()
                                     .bg(rgb(palette.surface))
+                                    .border_1()
+                                    .border_color(rgb(palette.border))
                                     .text_color(rgb(palette.muted))
                                     .text_xs()
                                     .cursor_pointer()
@@ -684,12 +460,12 @@ impl KopipeWindow {
                                         this.settings_status = None;
                                         cx.notify();
                                     }))
-                                    .child("Back (Esc)"),
+                                    .child("Close (Esc)"),
                             )
                             .child(
                                 div()
                                     .id("settings-save")
-                                    .px_3()
+                                    .px_3p5()
                                     .py_1p5()
                                     .rounded_md()
                                     .bg(rgb(palette.accent))
@@ -704,6 +480,7 @@ impl KopipeWindow {
                                                 this.apply_config(this.settings_draft.clone());
                                                 this.settings_status =
                                                     Some("Saved & applied!".to_string());
+                                                this.show_toast("Settings saved", cx);
                                             }
                                             Err(err) => {
                                                 this.settings_status =
@@ -716,6 +493,768 @@ impl KopipeWindow {
                             ),
                     ),
             )
+            .into_any_element()
+    }
+
+    fn render_settings_appearance_section(&self, cx: &mut Context<Self>) -> AnyElement {
+        let palette = &self.palette;
+        let draft = &self.settings_draft;
+        let current_preset = draft.theme.preset.to_ascii_lowercase();
+        let current_opacity = draft.theme.opacity;
+        let opacity_steps: [(f32, &str); 5] = [
+            (1.00, "100% Solid"),
+            (0.92, "92% Subtle"),
+            (0.85, "85% Glass"),
+            (0.78, "78% Frosted"),
+            (0.70, "70% Translucent"),
+        ];
+
+        div()
+            .flex_shrink_0()
+            .v_flex()
+            .w_full()
+            .gap_3()
+            // Opacity selector card
+            .child(
+                div()
+                    .flex_shrink_0()
+                    .v_flex()
+                    .gap_2()
+                    .p_3()
+                    .rounded_lg()
+                    .bg(rgb(palette.surface))
+                    .border_1()
+                    .border_color(rgb(palette.border))
+                    .child(
+                        div()
+                            .v_flex()
+                            .gap_0p5()
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(rgb(palette.foreground))
+                                    .child(format!(
+                                        "Window Translucency ({}%)",
+                                        (current_opacity * 100.0).round() as u32
+                                    )),
+                            )
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(rgb(palette.muted))
+                                    .child("Adjust background opacity (pairs with Hyprland Wayland blur). Preview updates live!"),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .h_flex()
+                            .flex_wrap()
+                            .gap_1p5()
+                            .children(opacity_steps.into_iter().enumerate().map(
+                                |(oi, (val, label))| {
+                                    let active = (current_opacity - val).abs() < 0.03;
+                                    div()
+                                        .id(("opacity-opt", oi))
+                                        .px_2p5()
+                                        .py_1()
+                                        .rounded_md()
+                                        .bg(if active {
+                                            rgb(palette.accent)
+                                        } else {
+                                            rgb(palette.background)
+                                        })
+                                        .border_1()
+                                        .border_color(if active {
+                                            rgb(palette.accent)
+                                        } else {
+                                            rgb(palette.border)
+                                        })
+                                        .text_color(if active {
+                                            rgb(palette.background)
+                                        } else {
+                                            rgb(palette.foreground)
+                                        })
+                                        .text_xs()
+                                        .font_weight(if active {
+                                            FontWeight::SEMIBOLD
+                                        } else {
+                                            FontWeight::NORMAL
+                                        })
+                                        .cursor_pointer()
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            this.settings_draft.theme.opacity = val;
+                                            this.preview_opacity = val;
+                                            this.settings_status = None;
+                                            cx.notify();
+                                        }))
+                                        .child(label)
+                                },
+                            )),
+                    ),
+            )
+            // Theme presets grid
+            .child(
+                div()
+                    .flex_shrink_0()
+                    .text_xs()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(rgb(palette.muted))
+                    .child("COLOR THEME PRESET (LIVE PREVIEW)"),
+            )
+            .child(
+                div()
+                    .flex_shrink_0()
+                    .v_flex()
+                    .gap_2()
+                    .children(THEME_PRESETS.iter().copied().enumerate().map(
+                        |(ti, (id, label))| {
+                            let active = current_preset == id
+                                || (id == "auto" && current_preset == "omarchy");
+                            let sample = ThemePalette::resolve_with_preset(
+                                id,
+                                kopipe_platform::load_platform_theme(),
+                            );
+                            let id_owned = id.to_string();
+                            div()
+                                .id(("theme-preset", ti))
+                                .flex_shrink_0()
+                                .h_flex()
+                                .items_center()
+                                .justify_between()
+                                .gap_3()
+                                .px_3()
+                                .py_2()
+                                .rounded_lg()
+                                .bg(rgb(palette.surface))
+                                .border_1()
+                                .border_color(if active {
+                                    rgb(palette.accent)
+                                } else {
+                                    rgb(palette.border)
+                                })
+                                .cursor_pointer()
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.settings_draft.theme.preset = id_owned.clone();
+                                    this.palette = ThemePalette::resolve_with_preset(
+                                        &id_owned,
+                                        kopipe_platform::load_platform_theme(),
+                                    );
+                                    this.settings_status = None;
+                                    cx.notify();
+                                }))
+                                .child(
+                                    div()
+                                        .h_flex()
+                                        .items_center()
+                                        .gap_2p5()
+                                        .child(
+                                            div()
+                                                .h_flex()
+                                                .gap_1()
+                                                .child(
+                                                    div()
+                                                        .w(px(14.0))
+                                                        .h(px(14.0))
+                                                        .rounded_sm()
+                                                        .border_1()
+                                                        .border_color(rgb(sample.border))
+                                                        .bg(rgb(sample.background)),
+                                                )
+                                                .child(
+                                                    div()
+                                                        .w(px(14.0))
+                                                        .h(px(14.0))
+                                                        .rounded_sm()
+                                                        .bg(rgb(sample.accent)),
+                                                )
+                                                .child(
+                                                    div()
+                                                        .w(px(14.0))
+                                                        .h(px(14.0))
+                                                        .rounded_sm()
+                                                        .bg(rgb(sample.foreground)),
+                                                ),
+                                        )
+                                        .child(
+                                            div()
+                                                .text_sm()
+                                                .font_weight(if active {
+                                                    FontWeight::SEMIBOLD
+                                                } else {
+                                                    FontWeight::NORMAL
+                                                })
+                                                .text_color(rgb(palette.foreground))
+                                                .child(label),
+                                        ),
+                                )
+                                .when(active, |el| {
+                                    el.child(
+                                        div()
+                                            .px_2()
+                                            .py_0p5()
+                                            .rounded_sm()
+                                            .bg(rgb(palette.accent))
+                                            .text_color(rgb(palette.background))
+                                            .text_xs()
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .child("Active"),
+                                    )
+                                })
+                        },
+                    )),
+            )
+            .into_any_element()
+    }
+
+    fn render_settings_tabs_section(&self, cx: &mut Context<Self>) -> AnyElement {
+        let palette = &self.palette;
+        let draft = &self.settings_draft;
+
+        let mut enabled_tabs: Vec<String> = draft
+            .ui
+            .tabs
+            .iter()
+            .map(|s| s.to_ascii_lowercase())
+            .filter(|s| ALL_TAB_IDS.contains(&s.as_str()))
+            .collect();
+        let disabled_tabs: Vec<String> = ALL_TAB_IDS
+            .iter()
+            .filter(|id| !enabled_tabs.iter().any(|e| e == **id))
+            .map(|s| (*s).to_string())
+            .collect();
+        if enabled_tabs.is_empty() {
+            enabled_tabs.push("all".to_string());
+        }
+        let enabled_count = enabled_tabs.len();
+
+        div()
+            .flex_shrink_0()
+            .v_flex()
+            .w_full()
+            .gap_2()
+            .child(setting_toggle_card(
+                "layout-compact",
+                "Compact Mode (Single-Pane List)",
+                "Hide the right preview pane by default for a tighter list view (toggle anytime with Ctrl+/).",
+                draft.ui.compact_mode,
+                palette,
+                |this, _, _, cx| {
+                    this.settings_draft.ui.compact_mode = !this.settings_draft.ui.compact_mode;
+                    this.settings_status = None;
+                    cx.notify();
+                },
+                cx,
+            ))
+            .child(
+                div()
+                    .flex_shrink_0()
+                    .pt_1()
+                    .text_xs()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(rgb(palette.muted))
+                    .child("VISIBLE TABS — CLICK TO TOGGLE, USE ↑ / ↓ TO REORDER"),
+            )
+            .children(enabled_tabs.iter().enumerate().map(|(idx, tab_id)| {
+                let tab_for_toggle = tab_id.clone();
+                let tab_for_up = tab_id.clone();
+                let tab_for_down = tab_id.clone();
+                let can_up = idx > 0;
+                let can_down = idx + 1 < enabled_count;
+                div()
+                    .flex_shrink_0()
+                    .h_flex()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .px_3()
+                    .py_2()
+                    .rounded_lg()
+                    .bg(rgb(palette.surface))
+                    .border_1()
+                    .border_color(rgb(palette.border))
+                    .child(
+                        div()
+                            .id(("tab-toggle-on", idx))
+                            .h_flex()
+                            .items_center()
+                            .gap_2p5()
+                            .flex_1()
+                            .cursor_pointer()
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                if this.settings_draft.ui.tabs.len() > 1 {
+                                    this.settings_draft
+                                        .ui
+                                        .tabs
+                                        .retain(|t| !t.eq_ignore_ascii_case(&tab_for_toggle));
+                                    this.settings_status = None;
+                                    cx.notify();
+                                }
+                            }))
+                            .child(
+                                div()
+                                    .px_2()
+                                    .py_0p5()
+                                    .rounded_sm()
+                                    .bg(rgb(palette.accent))
+                                    .text_color(rgb(palette.background))
+                                    .text_xs()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .child("ON"),
+                            )
+                            .child(
+                                div()
+                                    .v_flex()
+                                    .child(
+                                        div()
+                                            .text_sm()
+                                            .font_weight(FontWeight::MEDIUM)
+                                            .text_color(rgb(palette.foreground))
+                                            .child(tab_display_label(tab_id)),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_xs()
+                                            .text_color(rgb(palette.muted))
+                                            .child(tab_description(tab_id)),
+                                    ),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .h_flex()
+                            .gap_1()
+                            .child(
+                                div()
+                                    .id(("tab-up", idx))
+                                    .px_2()
+                                    .py_1()
+                                    .rounded_md()
+                                    .bg(rgb(palette.background))
+                                    .border_1()
+                                    .border_color(rgb(palette.border))
+                                    .text_color(if can_up {
+                                        rgb(palette.foreground)
+                                    } else {
+                                        rgb(palette.muted)
+                                    })
+                                    .text_xs()
+                                    .when(can_up, |el| {
+                                        el.cursor_pointer().on_click(cx.listener(
+                                            move |this, _, _, cx| {
+                                                if let Some(pos) = this
+                                                    .settings_draft
+                                                    .ui
+                                                    .tabs
+                                                    .iter()
+                                                    .position(|t| {
+                                                        t.eq_ignore_ascii_case(&tab_for_up)
+                                                    })
+                                                    && pos > 0
+                                                {
+                                                    this.settings_draft
+                                                        .ui
+                                                        .tabs
+                                                        .swap(pos, pos - 1);
+                                                    this.settings_status = None;
+                                                    cx.notify();
+                                                }
+                                            },
+                                        ))
+                                    })
+                                    .child("↑"),
+                            )
+                            .child(
+                                div()
+                                    .id(("tab-down", idx))
+                                    .px_2()
+                                    .py_1()
+                                    .rounded_md()
+                                    .bg(rgb(palette.background))
+                                    .border_1()
+                                    .border_color(rgb(palette.border))
+                                    .text_color(if can_down {
+                                        rgb(palette.foreground)
+                                    } else {
+                                        rgb(palette.muted)
+                                    })
+                                    .text_xs()
+                                    .when(can_down, |el| {
+                                        el.cursor_pointer().on_click(cx.listener(
+                                            move |this, _, _, cx| {
+                                                if let Some(pos) = this
+                                                    .settings_draft
+                                                    .ui
+                                                    .tabs
+                                                    .iter()
+                                                    .position(|t| {
+                                                        t.eq_ignore_ascii_case(&tab_for_down)
+                                                    })
+                                                    && pos + 1 < this.settings_draft.ui.tabs.len()
+                                                {
+                                                    this.settings_draft
+                                                        .ui
+                                                        .tabs
+                                                        .swap(pos, pos + 1);
+                                                    this.settings_status = None;
+                                                    cx.notify();
+                                                }
+                                            },
+                                        ))
+                                    })
+                                    .child("↓"),
+                            ),
+                    )
+            }))
+            .when(!disabled_tabs.is_empty(), |el| {
+                el.child(
+                    div()
+                        .pt_1()
+                        .text_xs()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(rgb(palette.muted))
+                        .child("HIDDEN TABS — CLICK TO ENABLE"),
+                )
+            })
+            .children(disabled_tabs.iter().enumerate().map(|(idx, tab_id)| {
+                let tab_for_enable = tab_id.clone();
+                div()
+                    .id(("tab-toggle-off", idx))
+                    .flex_shrink_0()
+                    .h_flex()
+                    .items_center()
+                    .gap_2p5()
+                    .px_3()
+                    .py_2()
+                    .rounded_lg()
+                    .bg(rgb(palette.surface))
+                    .border_1()
+                    .border_color(rgb(palette.border))
+                    .cursor_pointer()
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.settings_draft.ui.tabs.push(tab_for_enable.clone());
+                        this.settings_status = None;
+                        cx.notify();
+                    }))
+                    .child(
+                        div()
+                            .px_2()
+                            .py_0p5()
+                            .rounded_sm()
+                            .bg(rgb(palette.background))
+                            .text_color(rgb(palette.muted))
+                            .text_xs()
+                            .child("OFF"),
+                    )
+                    .child(
+                        div()
+                            .v_flex()
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .text_color(rgb(palette.muted))
+                                    .child(tab_display_label(tab_id)),
+                            )
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(rgb(palette.muted))
+                                    .child(tab_description(tab_id)),
+                            ),
+                    )
+            }))
+            .into_any_element()
+    }
+
+    fn render_settings_features_section(&self, cx: &mut Context<Self>) -> AnyElement {
+        let palette = &self.palette;
+        let draft = &self.settings_draft;
+        div()
+            .v_flex()
+            .gap_2()
+            .child(setting_toggle_card(
+                "feat-romaji",
+                "CJK Romanized Search (JP / ZH / KO)",
+                "Match Japanese Kanji/Kana (kensaku), Chinese Pinyin (zhongwen / zw), and Korean Hangul (hangugeo) with IME off.",
+                draft.features.romaji_search,
+                palette,
+                |this, _, _, cx| {
+                    this.settings_draft.features.romaji_search =
+                        !this.settings_draft.features.romaji_search;
+                    this.settings_status = None;
+                    cx.notify();
+                },
+                cx,
+            ))
+            .child(setting_toggle_card(
+                "feat-autopaste",
+                "Smart Auto-Paste",
+                "Automatically paste into the previously focused window (Ctrl+Shift+V for terminals, Ctrl+V for GUI apps, Cmd+V on macOS).",
+                draft.features.auto_paste,
+                palette,
+                |this, _, _, cx| {
+                    this.settings_draft.features.auto_paste =
+                        !this.settings_draft.features.auto_paste;
+                    this.settings_status = None;
+                    cx.notify();
+                },
+                cx,
+            ))
+            .child(setting_toggle_card(
+                "feat-shell",
+                "Shell History Integration",
+                "Index recent commands from ~/.bash_history, ~/.zsh_history, and fish_history.",
+                draft.features.shell_history,
+                palette,
+                |this, _, _, cx| {
+                    this.settings_draft.features.shell_history =
+                        !this.settings_draft.features.shell_history;
+                    this.settings_status = None;
+                    cx.notify();
+                },
+                cx,
+            ))
+            .child(setting_toggle_card(
+                "feat-files",
+                "Recent Files Browser",
+                "Show recently modified files from Downloads, Desktop, and Pictures.",
+                draft.features.recent_files,
+                palette,
+                |this, _, _, cx| {
+                    this.settings_draft.features.recent_files =
+                        !this.settings_draft.features.recent_files;
+                    this.settings_status = None;
+                    cx.notify();
+                },
+                cx,
+            ))
+            .child(setting_toggle_card(
+                "feat-color",
+                "Screen Color Picker",
+                "Sample screen colors and convert between HEX, RGB, HSL, and OKLCH.",
+                draft.features.color_picker,
+                palette,
+                |this, _, _, cx| {
+                    this.settings_draft.features.color_picker =
+                        !this.settings_draft.features.color_picker;
+                    this.settings_status = None;
+                    cx.notify();
+                },
+                cx,
+            ))
+            .child(setting_toggle_card(
+                "feat-imgedit",
+                "Inline Image Editor",
+                "Crop, highlight, mosaic-redact, and resize copied images directly inside kopipe (Ctrl+E).",
+                draft.features.image_editor,
+                palette,
+                |this, _, _, cx| {
+                    this.settings_draft.features.image_editor =
+                        !this.settings_draft.features.image_editor;
+                    this.settings_status = None;
+                    cx.notify();
+                },
+                cx,
+            ))
+            .into_any_element()
+    }
+
+    fn render_settings_privacy_section(&self, cx: &mut Context<Self>) -> AnyElement {
+        let palette = &self.palette;
+        let draft = &self.settings_draft;
+        let pw_label = match draft.privacy.password_manager_policy {
+            PasswordManagerPolicy::Skip => "Skip completely",
+            PasswordManagerPolicy::Quarantine => "Quarantine in Secrets",
+        };
+        let ttl_label = if draft.privacy.secret_ttl_hours == 0 {
+            "Never expire".to_string()
+        } else {
+            format!("Expire after {} hours", draft.privacy.secret_ttl_hours)
+        };
+        div()
+            .v_flex()
+            .gap_2()
+            .child(setting_toggle_card(
+                "priv-secret-detect",
+                "Auto-Quarantine Secrets (API Keys & Tokens)",
+                "Detect sk-, ghp_, AKIA, JWT, PEM private keys, and env secrets and isolate them in the Secrets tab.",
+                draft.privacy.secret_detection,
+                palette,
+                |this, _, _, cx| {
+                    this.settings_draft.privacy.secret_detection =
+                        !this.settings_draft.privacy.secret_detection;
+                    this.settings_status = None;
+                    cx.notify();
+                },
+                cx,
+            ))
+            .child(setting_choice_card(
+                "priv-pw-mgr",
+                "Password Manager Copies (1Password, Bitwarden, KeePassXC)",
+                "Choose whether copies from password managers are ignored completely or isolated in the Secrets Vault.",
+                pw_label.to_string(),
+                palette,
+                |this, _, _, cx| {
+                    this.settings_draft.privacy.password_manager_policy =
+                        this.settings_draft.privacy.password_manager_policy.next();
+                    this.settings_status = None;
+                    cx.notify();
+                },
+                cx,
+            ))
+            .child(setting_choice_card(
+                "priv-secret-ttl",
+                "Secret Auto-Expiration TTL",
+                "Unpinned secrets are automatically deleted after this duration. Pinned secrets never expire.",
+                ttl_label,
+                palette,
+                |this, _, _, cx| {
+                    this.settings_draft.privacy.secret_ttl_hours = cycle_u64(
+                        this.settings_draft.privacy.secret_ttl_hours,
+                        &[1, 6, 24, 168, 0],
+                    );
+                    this.settings_status = None;
+                    cx.notify();
+                },
+                cx,
+            ))
+            .into_any_element()
+    }
+
+    fn render_settings_agent_section(&self, cx: &mut Context<Self>) -> AnyElement {
+        let palette = &self.palette;
+        let draft = &self.settings_draft;
+        let policy_label = match draft.mcp.secret_access_policy {
+            SecretAccessPolicy::Ask => "Ask every time (Popup)",
+            SecretAccessPolicy::AllowSession => "Allow for session",
+            SecretAccessPolicy::Deny => "Always deny",
+        };
+        div()
+            .v_flex()
+            .gap_2()
+            .child(setting_choice_card(
+                "mcp-secret-policy",
+                "Agent Secret Access Permission",
+                "Controls what happens when an AI agent requests a secret via `secret_get` or `kopipe secret exec`. All attempts are audit-logged.",
+                policy_label.to_string(),
+                palette,
+                |this, _, _, cx| {
+                    this.settings_draft.mcp.secret_access_policy =
+                        this.settings_draft.mcp.secret_access_policy.next();
+                    this.settings_status = None;
+                    cx.notify();
+                },
+                cx,
+            ))
+            .child(setting_toggle_card(
+                "mcp-readonly",
+                "MCP Default Read-Only Mode",
+                "Disable write tools (clipboard_write, snippet_save, snippet_delete, clipboard_pin) when running `kopipe mcp`.",
+                draft.mcp.default_read_only,
+                palette,
+                |this, _, _, cx| {
+                    this.settings_draft.mcp.default_read_only =
+                        !this.settings_draft.mcp.default_read_only;
+                    this.settings_status = None;
+                    cx.notify();
+                },
+                cx,
+            ))
+            .child(
+                div()
+                    .flex_shrink_0()
+                    .v_flex()
+                    .gap_1()
+                    .p_3()
+                    .rounded_lg()
+                    .bg(rgb(palette.surface))
+                    .border_1()
+                    .border_color(rgb(palette.border))
+                    .child(
+                        div()
+                            .text_xs()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(rgb(palette.accent))
+                            .child("CONNECTING AI CODING AGENTS"),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(rgb(palette.muted))
+                            .child("CLI + Skill (zero token overhead):  npx skills add Kairi/kopipe"),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(rgb(palette.muted))
+                            .child("MCP Server (Claude / Antigravity / Cursor / Codex):  kopipe mcp install --target all"),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(rgb(palette.muted))
+                            .child("Audit log:  kopipe secret audit"),
+                    ),
+            )
+            .into_any_element()
+    }
+
+    fn render_settings_history_section(&self, cx: &mut Context<Self>) -> AnyElement {
+        let palette = &self.palette;
+        let draft = &self.settings_draft;
+        let action_label = match draft.paste.default_action {
+            DefaultPasteAction::Paste => "Paste into active window",
+            DefaultPasteAction::CopyOnly => "Copy to clipboard only",
+        };
+        div()
+            .v_flex()
+            .gap_2()
+            .child(setting_choice_card(
+                "paste-default-action",
+                "Default Enter Key Action",
+                "Choose whether pressing Enter immediately pastes into your previous app or only copies to clipboard.",
+                action_label.to_string(),
+                palette,
+                |this, _, _, cx| {
+                    this.settings_draft.paste.default_action =
+                        this.settings_draft.paste.default_action.next();
+                    this.settings_status = None;
+                    cx.notify();
+                },
+                cx,
+            ))
+            .child(setting_choice_card(
+                "hist-max-items",
+                "Maximum History Items",
+                "Older unpinned clipboard items beyond this limit are automatically pruned.",
+                format!("{} items", draft.history.max_history_items),
+                palette,
+                |this, _, _, cx| {
+                    this.settings_draft.history.max_history_items = cycle_usize(
+                        this.settings_draft.history.max_history_items,
+                        &[500, 1000, 2500, 5000],
+                    );
+                    this.settings_status = None;
+                    cx.notify();
+                },
+                cx,
+            ))
+            .child(setting_choice_card(
+                "hist-retention",
+                "History Retention Period",
+                "Unpinned items older than this number of days are automatically cleaned up.",
+                format!("{} days", draft.history.retention_days),
+                palette,
+                |this, _, _, cx| {
+                    this.settings_draft.history.retention_days = cycle_u64(
+                        this.settings_draft.history.retention_days,
+                        &[7, 30, 90, 365],
+                    );
+                    this.settings_status = None;
+                    cx.notify();
+                },
+                cx,
+            ))
             .into_any_element()
     }
 }

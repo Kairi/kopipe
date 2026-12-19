@@ -70,10 +70,14 @@ cd kopipe
 | `Shift+Enter` | Copy only (or copy file path in `Files` tab) |
 | `Alt+1` .. `Alt+9` | Quick paste item 1–9 |
 | `Ctrl+N` / `Ctrl+P` or `↓` / `↑` | Move selection |
+| `Shift+↓` / `Shift+↑` | Multi-select items for batch paste (`Enter` joins with newline) |
 | `Tab` / `Shift+Tab` | Switch category tab (order & visibility customizable) |
 | `Ctrl+F` | Cycle Atuin-style scope (`Global` → `App` → `Host`) |
 | `Ctrl+S` | Pin/unpin item or secret (or Save & Paste in edit mode) |
-| `Ctrl+E` | Inline edit (text editor or full-width image editor) |
+| `Ctrl+E` | Inline edit (text editor or image editor with Crop/Arrow/Highlight/Mosaic/JPEG/WebP) |
+| `Ctrl+O` | Open selected URL in browser |
+| `Ctrl+/` | Toggle Compact 1-pane mode |
+| `Ctrl+L` | Toggle Expanded Preview mode |
 | `Ctrl+A` | Create new snippet |
 | `Ctrl+K` | Pick screen color |
 | `Ctrl+,` | Open built-in Settings View |
@@ -113,6 +117,7 @@ kopipe mcp print-config [--read-only]
 # Snippets & Utilities
 kopipe snippet list | add | delete | import
 kopipe pick-color --format oklch
+kopipe ocr [--file image.png] [--json]      # Screen region / image OCR to clipboard
 kopipe setup [--mcp] [--no-service] [--no-bindings]
 kopipe doctor
 kopipe completion bash | zsh | fish

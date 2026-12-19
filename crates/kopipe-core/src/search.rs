@@ -202,27 +202,76 @@ fn normalize_japanese_ime_nn(term: &str) -> Option<String> {
     changed.then_some(out)
 }
 
+#[derive(Debug, Clone, Copy)]
+enum LengthFilter {
+    Gt(usize),
+    Ge(usize),
+    Lt(usize),
+    Le(usize),
+}
+
+impl LengthFilter {
+    fn parse(token: &str) -> Option<Self> {
+        let rest = token.strip_prefix("len:")?;
+        if let Some(n) = rest.strip_prefix(">=") {
+            Some(Self::Ge(n.parse().ok()?))
+        } else if let Some(n) = rest.strip_prefix("<=") {
+            Some(Self::Le(n.parse().ok()?))
+        } else if let Some(n) = rest.strip_prefix('>') {
+            Some(Self::Gt(n.parse().ok()?))
+        } else if let Some(n) = rest.strip_prefix('<') {
+            Some(Self::Lt(n.parse().ok()?))
+        } else {
+            None
+        }
+    }
+
+    fn matches(self, len: usize) -> bool {
+        match self {
+            Self::Gt(n) => len > n,
+            Self::Ge(n) => len >= n,
+            Self::Lt(n) => len < n,
+            Self::Le(n) => len <= n,
+        }
+    }
+}
+
 /// Multi-term incremental search matcher with CJK romanized search
-/// (Japanese Romaji -> Kanji/Kana, Chinese Pinyin -> Hanzi, Korean Romaja -> Hangul).
+/// (Japanese Romaji -> Kanji/Kana, Chinese Pinyin -> Hanzi, Korean Romaja -> Hangul)
+/// and inline length filters (`len:>100`, `len:<50`).
 pub struct KopipeMatcher {
     terms: Vec<TermQuery>,
+    length_filters: Vec<LengthFilter>,
 }
 
 impl KopipeMatcher {
     pub fn new(query: &str) -> Self {
-        let terms = query
-            .split_whitespace()
-            .filter(|t| !t.is_empty())
-            .map(TermQuery::new)
-            .collect();
-        Self { terms }
+        let mut terms = Vec::new();
+        let mut length_filters = Vec::new();
+        for tok in query.split_whitespace().filter(|t| !t.is_empty()) {
+            if let Some(lf) = LengthFilter::parse(tok) {
+                length_filters.push(lf);
+            } else {
+                terms.push(TermQuery::new(tok));
+            }
+        }
+        Self {
+            terms,
+            length_filters,
+        }
     }
 
     pub fn is_empty(&self) -> bool {
-        self.terms.is_empty()
+        self.terms.is_empty() && self.length_filters.is_empty()
     }
 
     pub fn matches_text(&self, haystack: &str) -> bool {
+        if !self.length_filters.is_empty() {
+            let char_len = haystack.chars().count();
+            if !self.length_filters.iter().all(|f| f.matches(char_len)) {
+                return false;
+            }
+        }
         if self.terms.is_empty() {
             return true;
         }
@@ -230,6 +279,16 @@ impl KopipeMatcher {
     }
 
     pub fn matches_item(&self, item: &HistoryItem) -> bool {
+        if !self.length_filters.is_empty() {
+            let char_len = item
+                .text_content
+                .as_deref()
+                .map(|t| t.chars().count())
+                .unwrap_or(0);
+            if !self.length_filters.iter().all(|f| f.matches(char_len)) {
+                return false;
+            }
+        }
         if self.terms.is_empty() {
             return true;
         }
@@ -359,5 +418,16 @@ mod tests {
         let matcher = KopipeMatcher::new("osaka");
         assert!(!matcher.matches_text("東京タワー"));
         assert!(!KopipeMatcher::new("busan").matches_text("서울특별시"));
+    }
+
+    #[test]
+    fn filters_by_character_length_syntax() {
+        let long_only = KopipeMatcher::new("len:>10 rust");
+        assert!(long_only.matches_text("rust clipboard manager"));
+        assert!(!long_only.matches_text("rust cli"));
+
+        let short_only = KopipeMatcher::new("len:<=5");
+        assert!(short_only.matches_text("hello"));
+        assert!(!short_only.matches_text("hello world"));
     }
 }
