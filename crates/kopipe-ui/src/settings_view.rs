@@ -110,12 +110,13 @@ fn setting_toggle_card(
     div()
         .id(id)
         .flex_shrink_0()
+        .w_full()
         .h_flex()
         .items_center()
         .justify_between()
-        .gap_4()
+        .gap_3()
         .px_3()
-        .py_2p5()
+        .py_2()
         .rounded_lg()
         .bg(rgb(palette.surface))
         .border_1()
@@ -126,6 +127,7 @@ fn setting_toggle_card(
             div()
                 .v_flex()
                 .flex_1()
+                .min_w_0()
                 .gap_0p5()
                 .child(
                     div()
@@ -143,6 +145,7 @@ fn setting_toggle_card(
         )
         .child(
             div()
+                .flex_shrink_0()
                 .px_2p5()
                 .py_1()
                 .rounded_md()
@@ -172,12 +175,13 @@ fn setting_choice_card(
     div()
         .id(id)
         .flex_shrink_0()
+        .w_full()
         .h_flex()
         .items_center()
         .justify_between()
-        .gap_4()
+        .gap_3()
         .px_3()
-        .py_2p5()
+        .py_2()
         .rounded_lg()
         .bg(rgb(palette.surface))
         .border_1()
@@ -188,6 +192,7 @@ fn setting_choice_card(
             div()
                 .v_flex()
                 .flex_1()
+                .min_w_0()
                 .gap_0p5()
                 .child(
                     div()
@@ -205,6 +210,7 @@ fn setting_choice_card(
         )
         .child(
             div()
+                .flex_shrink_0()
                 .px_2p5()
                 .py_1()
                 .rounded_md()
@@ -237,10 +243,13 @@ impl KopipeWindow {
             .v_flex()
             .flex_1()
             .min_h_0()
+            .w_full()
+            .overflow_hidden()
             .gap_3()
             // Top bar
             .child(
                 div()
+                    .flex_shrink_0()
                     .h_flex()
                     .items_center()
                     .justify_between()
@@ -303,12 +312,16 @@ impl KopipeWindow {
                     .h_flex()
                     .flex_1()
                     .min_h_0()
+                    .w_full()
+                    .overflow_hidden()
                     .gap_4()
                     // Left section navigation
                     .child(
                         div()
+                            .flex_shrink_0()
                             .v_flex()
                             .w(px(195.0))
+                            .h_full()
                             .gap_1()
                             .p_1p5()
                             .rounded_lg()
@@ -319,6 +332,7 @@ impl KopipeWindow {
                                 let active = sec == section;
                                 div()
                                     .id(("settings-nav", sec as usize))
+                                    .flex_shrink_0()
                                     .h_flex()
                                     .items_center()
                                     .px_2p5()
@@ -354,42 +368,55 @@ impl KopipeWindow {
                                     .child(sec.label())
                             })),
                     )
-                    // Right detail scroll pane
+                    // Right detail scroll pane (strictly bounded so it scrolls instead of overflowing)
                     .child(
                         div()
-                            .id("settings-detail-scroll")
-                            .v_flex()
                             .flex_1()
+                            .min_w_0()
                             .min_h_0()
-                            .overflow_y_scroll()
-                            .gap_2p5()
-                            .pr_2()
+                            .h_full()
+                            .overflow_hidden()
                             .child(
                                 div()
-                                    .flex_shrink_0()
-                                    .v_flex()
-                                    .gap_0p5()
-                                    .pb_1()
+                                    .id("settings-detail-scroll")
+                                    .size_full()
+                                    .overflow_y_scroll()
+                                    .pr_2()
                                     .child(
                                         div()
-                                            .text_base()
-                                            .font_weight(FontWeight::SEMIBOLD)
-                                            .text_color(rgb(palette.foreground))
-                                            .child(section.label()),
-                                    )
-                                    .child(
-                                        div()
-                                            .text_xs()
-                                            .text_color(rgb(palette.muted))
-                                            .child(section.subtitle()),
+                                            .v_flex()
+                                            .w_full()
+                                            .gap_2p5()
+                                            .pb_2()
+                                            .child(
+                                                div()
+                                                    .flex_shrink_0()
+                                                    .v_flex()
+                                                    .gap_0p5()
+                                                    .pb_1()
+                                                    .child(
+                                                        div()
+                                                            .text_base()
+                                                            .font_weight(FontWeight::SEMIBOLD)
+                                                            .text_color(rgb(palette.foreground))
+                                                            .child(section.label()),
+                                                    )
+                                                    .child(
+                                                        div()
+                                                            .text_xs()
+                                                            .text_color(rgb(palette.muted))
+                                                            .child(section.subtitle()),
+                                                    ),
+                                            )
+                                            .child(body_content),
                                     ),
-                            )
-                            .child(body_content),
+                            ),
                     ),
             )
             // Bottom action bar
             .child(
                 div()
+                    .flex_shrink_0()
                     .h_flex()
                     .items_center()
                     .justify_between()
@@ -763,12 +790,13 @@ impl KopipeWindow {
                 let can_down = idx + 1 < enabled_count;
                 div()
                     .flex_shrink_0()
+                    .w_full()
                     .h_flex()
                     .items_center()
                     .justify_between()
                     .gap_2()
                     .px_3()
-                    .py_2()
+                    .py_1p5()
                     .rounded_lg()
                     .bg(rgb(palette.surface))
                     .border_1()
@@ -780,6 +808,7 @@ impl KopipeWindow {
                             .items_center()
                             .gap_2p5()
                             .flex_1()
+                            .min_w_0()
                             .cursor_pointer()
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 if this.settings_draft.ui.tabs.len() > 1 {
@@ -793,6 +822,7 @@ impl KopipeWindow {
                             }))
                             .child(
                                 div()
+                                    .flex_shrink_0()
                                     .px_2()
                                     .py_0p5()
                                     .rounded_sm()
@@ -805,6 +835,8 @@ impl KopipeWindow {
                             .child(
                                 div()
                                     .v_flex()
+                                    .flex_1()
+                                    .min_w_0()
                                     .child(
                                         div()
                                             .text_sm()
@@ -822,6 +854,7 @@ impl KopipeWindow {
                     )
                     .child(
                         div()
+                            .flex_shrink_0()
                             .h_flex()
                             .gap_1()
                             .child(
@@ -921,11 +954,12 @@ impl KopipeWindow {
                 div()
                     .id(("tab-toggle-off", idx))
                     .flex_shrink_0()
+                    .w_full()
                     .h_flex()
                     .items_center()
                     .gap_2p5()
                     .px_3()
-                    .py_2()
+                    .py_1p5()
                     .rounded_lg()
                     .bg(rgb(palette.surface))
                     .border_1()
@@ -938,6 +972,7 @@ impl KopipeWindow {
                     }))
                     .child(
                         div()
+                            .flex_shrink_0()
                             .px_2()
                             .py_0p5()
                             .rounded_sm()
@@ -949,6 +984,8 @@ impl KopipeWindow {
                     .child(
                         div()
                             .v_flex()
+                            .flex_1()
+                            .min_w_0()
                             .child(
                                 div()
                                     .text_sm()
@@ -970,6 +1007,8 @@ impl KopipeWindow {
         let palette = &self.palette;
         let draft = &self.settings_draft;
         div()
+            .flex_shrink_0()
+            .w_full()
             .v_flex()
             .gap_2()
             .child(setting_toggle_card(
@@ -1072,6 +1111,8 @@ impl KopipeWindow {
             format!("Expire after {} hours", draft.privacy.secret_ttl_hours)
         };
         div()
+            .flex_shrink_0()
+            .w_full()
             .v_flex()
             .gap_2()
             .child(setting_toggle_card(
@@ -1130,6 +1171,8 @@ impl KopipeWindow {
             SecretAccessPolicy::Deny => "Always deny",
         };
         div()
+            .flex_shrink_0()
+            .w_full()
             .v_flex()
             .gap_2()
             .child(setting_choice_card(
@@ -1207,6 +1250,8 @@ impl KopipeWindow {
             DefaultPasteAction::CopyOnly => "Copy to clipboard only",
         };
         div()
+            .flex_shrink_0()
+            .w_full()
             .v_flex()
             .gap_2()
             .child(setting_choice_card(
