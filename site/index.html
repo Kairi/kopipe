@@ -89,11 +89,11 @@
             </div>
           </div>
 
-          <!-- Real Captured 4-Language Romaji Search Demo Video -->
+          <!-- Full Flagship Feature Showcase Video -->
           <div class="media-frame">
             <div class="media-bar">
-              <span>Live capture on Hyprland / Omarchy — Type in Romaji, search EN · 日本語 · 中文 · 한국어</span>
-              <span>Frosted Glass · Wayland LayerShell</span>
+              <span>Full Feature Showcase — 4-Lang Romaji Search · Text/Image Editor &amp; OCR · CLI &amp; Secret Vault · MCP &amp; Hooks</span>
+              <span>Rust + GPUI · Wayland LayerShell</span>
             </div>
             <video
               id="hero-video"
@@ -104,37 +104,37 @@
               controls
               poster="assets/kopipe-main.png"
             >
-              <source src="assets/kopipe-cjk-search.mp4" type="video/mp4" />
+              <source src="assets/kopipe-showcase.mp4" type="video/mp4" />
               <img src="assets/kopipe-main.png" alt="kopipe live translucent overlay screenshot" />
             </video>
-            <div class="lang-strip" aria-label="Jump to language search in video">
-              <button class="lang-chip" data-seek="1.5">
+            <div class="lang-strip" aria-label="Jump to feature chapter in showcase video">
+              <button class="lang-chip" data-seek="0">
                 <span class="lang-chip-head">
-                  <span class="lang-tag">EN</span>
-                  <span class="lang-query">deploy</span>
+                  <span class="lang-tag">01</span>
+                  <span class="lang-query">Romaji Search</span>
                 </span>
-                <span class="lang-match">Deployment checklist — zero-downtime</span>
+                <span class="lang-match">EN · 日本語 · 中文 · 한국어 (IME off)</span>
               </button>
-              <button class="lang-chip" data-seek="4.5">
+              <button class="lang-chip" data-seek="8.5">
                 <span class="lang-chip-head">
-                  <span class="lang-tag">JA</span>
-                  <span class="lang-query">gijiroku</span>
+                  <span class="lang-tag">02</span>
+                  <span class="lang-query">Edit &amp; OCR</span>
                 </span>
-                <span class="lang-match">議事録: kopipe v1.0 リリース計画</span>
+                <span class="lang-match">Text Ctrl+E · Image Editor · OCR</span>
               </button>
-              <button class="lang-chip" data-seek="8.0">
+              <button class="lang-chip" data-seek="15.5">
                 <span class="lang-chip-head">
-                  <span class="lang-tag">ZH</span>
-                  <span class="lang-query">beijing</span>
+                  <span class="lang-tag">03</span>
+                  <span class="lang-query">CLI &amp; Secrets</span>
                 </span>
-                <span class="lang-match">北京烤鸭推荐餐厅清单 — 周末聚餐</span>
+                <span class="lang-match">--json CLI · Zero-knowledge exec</span>
               </button>
-              <button class="lang-chip" data-seek="11.2">
+              <button class="lang-chip" data-seek="22.0">
                 <span class="lang-chip-head">
-                  <span class="lang-tag">KO</span>
-                  <span class="lang-query">seoul</span>
+                  <span class="lang-tag">04</span>
+                  <span class="lang-query">MCP &amp; Hooks</span>
                 </span>
-                <span class="lang-match">서울 강남 작업하기 좋은 카페 추천</span>
+                <span class="lang-match">Claude Code · Antigravity auto-copy</span>
               </button>
             </div>
           </div>
@@ -145,28 +145,28 @@
               <span>English, Romaji, Pinyin &amp; Romaja</span>
             </div>
             <div class="highlight-pill">
+              <strong>Edit Before Paste + OCR</strong>
+              <span>Inline Text, Arrow/Mosaic &amp; OCR</span>
+            </div>
+            <div class="highlight-pill">
               <strong>Caret-Anchored Glass</strong>
               <span>Opens at your typing cursor + blur</span>
             </div>
             <div class="highlight-pill">
-              <strong>Auto-Capture Hooks</strong>
-              <span>Claude Code &amp; Antigravity ready</span>
-            </div>
-            <div class="highlight-pill">
-              <strong>Zero-Knowledge Vault</strong>
-              <span>Isolated secrets + <code>secret exec</code></span>
+              <strong>Agent CLI, MCP &amp; Vault</strong>
+              <span>Auto-capture hooks + <code>secret exec</code></span>
             </div>
           </div>
 
           <div class="cta-row">
-            <a class="btn primary" href="examples.html">Explore Examples →</a>
+            <a class="btn primary" href="examples.html">Watch Feature Demos →</a>
             <a class="btn" href="manual.html">Read the Manual</a>
           </div>
         </section>
 
         <!-- Real Screenshot Gallery -->
         <section id="screenshots">
-          <h2>See it in action</h2>
+          <h2>Explore every view</h2>
           <p class="section-sub">
             Switch tabs below to inspect real captures of kopipe's frosted-glass GPUI overlay.
           </p>
@@ -179,6 +179,20 @@
                   data-cap="Main Overlay — Multilingual history, pinned commands, agent captures, color swatches, and Alt+1..9 instant paste."
                 >
                   All History
+                </button>
+                <button
+                  class="shot-tab"
+                  data-src="assets/kopipe-image-editor.png"
+                  data-cap="Inline Image Editor (Ctrl+E) — Crop, Highlight, Mosaic redaction, Arrow annotations, Resize, and JPG/WebP export before pasting."
+                >
+                  Image Editor
+                </button>
+                <button
+                  class="shot-tab"
+                  data-src="assets/kopipe-images.png"
+                  data-cap="Images & OCR — Instant image preview with one-click OCR Extract Text and Edit Image (Ctrl+E)."
+                >
+                  Images &amp; OCR
                 </button>
                 <button
                   class="shot-tab"

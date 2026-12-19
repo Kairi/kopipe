@@ -3,10 +3,10 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Examples — kopipe</title>
+    <title>Examples &amp; Live Demos — kopipe</title>
     <meta
       name="description"
-      content="Real-world human and AI agent workflows with kopipe: zero-knowledge secrets, shell-to-snippet promotion, auto-capture hooks, CJK search, OCR, and JSON scripting."
+      content="Watch real UI and Coding Agent + MCP demos of kopipe: 4-language Romaji search, pre-paste text/image editing & OCR, Agent MCP + Hooks, zero-knowledge Secret Vault, and parameterized snippets."
     />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -34,131 +34,157 @@
 
       <main>
         <div class="page-head">
-          <h1>Examples &amp; Workflows</h1>
+          <h1>Examples &amp; Live Demos</h1>
           <p>
-            Practical recipes showing how humans and AI coding agents use <code>kopipe</code>
-            together every day.
+            Every flagship feature in action — real UI captures and Coding Agent + MCP workflows,
+            followed by the exact shortcuts and commands.
           </p>
         </div>
 
-        <section>
-          <h2>1. Zero-Knowledge Secret Execution for AI Agents</h2>
+        <!-- 1. 4-Language Romaji Search -->
+        <section id="cjk-search">
+          <h2>1. 4-Language Romaji Search (IME-Off)</h2>
+          <div class="media-frame">
+            <div class="media-bar">
+              <span>Live UI Demo — Type in Romaji to search EN · 日本語 · 中文 · 한국어</span>
+              <span>deploy · gijiroku · beijing · seoul</span>
+            </div>
+            <video autoplay loop muted playsinline controls poster="assets/kopipe-main.png">
+              <source src="assets/kopipe-cjk-search.mp4" type="video/mp4" />
+            </video>
+          </div>
           <p class="section-sub">
-            Let an AI agent run tests or deploys using an API key you copied — without ever exposing
-            the plaintext secret to the LLM's context window or chat logs.
+            Keep your keyboard IME off and search across <strong>English</strong>,
+            <strong>Japanese Romaji</strong> (<code>gijiroku</code> → 議事録),
+            <strong>Chinese Pinyin</strong> (<code>beijing</code> → 北京), and
+            <strong>Korean Romaja</strong> (<code>seoul</code> → 서울) in a single query. Combine
+            with length filters (<code>len:&gt;100</code>) and press <code>Alt+1..9</code> or
+            <code>Shift+↓</code> batch paste.
           </p>
           <div class="code-box">
-            <div class="code-box-head">Agent discovers masked secret → executes with Just-in-Time approval</div>
-            <pre><span class="c-dim"># 1. Agent lists quarantined secrets (masked preview only — never raw values)</span>
-<span class="c-green">$</span> kopipe secret list --json
-[
-  {
-    <span class="c-accent">"id"</span>: <span class="c-amber">"01MA53MGZ3BAB7YFYE4TC8AZK6"</span>,
-    <span class="c-accent">"label"</span>: <span class="c-amber">"OpenAI Project Key"</span>,
-    <span class="c-accent">"detector"</span>: <span class="c-amber">"openai_key"</span>,
-    <span class="c-accent">"masked_preview"</span>: <span class="c-amber">"sk-proj-••••••9a2f"</span>
-  }
-]
+            <div class="code-box-head">Same CJK engine works in CLI &amp; Agent queries</div>
+            <pre><span class="c-green">$</span> kopipe search "gijiroku" --json      <span class="c-dim"># Japanese Romaji -> 議事録</span>
+<span class="c-green">$</span> kopipe search "beijing" --json       <span class="c-dim"># Chinese Pinyin  -> 北京</span>
+<span class="c-green">$</span> kopipe search "seoul" --json         <span class="c-dim"># Korean Romaja   -> 서울</span>
+<span class="c-green">$</span> kopipe search "len:&gt;100 rust" --json <span class="c-dim"># Length filter + keyword</span></pre>
+          </div>
+        </section>
 
-<span class="c-dim"># 2. Agent runs a command with the secret injected directly into the child process env</span>
-<span class="c-dim">#    -> Triggers GPUI approval banner: [Allow Once] [Allow Session] [Deny]</span>
+        <!-- 2. Edit Text & Images Before Pasting + OCR -->
+        <section id="edit-ocr">
+          <h2>2. Edit Text &amp; Images Before Pasting + OCR</h2>
+          <div class="media-frame">
+            <div class="media-bar">
+              <span>Live UI Demo — Inline Text Edit (Ctrl+E) · Image Editor · OCR Text Extraction</span>
+              <span>Crop · Highlight · Mosaic · Arrow · JPG/WebP</span>
+            </div>
+            <video autoplay loop muted playsinline controls poster="assets/kopipe-image-editor.png">
+              <source src="assets/demo-edit-image-ocr.mp4" type="video/mp4" />
+            </video>
+          </div>
+          <p class="section-sub">
+            Press <code>Ctrl+E</code> on any text entry to tweak wording right before pasting — or
+            on any copied screenshot to open the built-in <strong>Image Editor</strong> (Crop,
+            Highlight, Mosaic redaction, Arrow annotations, 1280px/800px resize, JPG/WebP export).
+            Need text out of an image? Click <strong>OCR Extract Text</strong> or run
+            <code>kopipe ocr</code>.
+          </p>
+          <div class="code-box">
+            <div class="code-box-head">UI Shortcuts &amp; Screen/File OCR CLI</div>
+            <pre><span class="c-dim"># In kopipe UI:</span>
+<span class="c-accent">Ctrl+E</span>  Open inline Text Editor or Image Editor (Arrow / Mosaic / Highlight / Crop)
+<span class="c-accent">Ctrl+L</span>  Expand full preview pane  ·  <span class="c-accent">Ctrl+/</span>  Compact single-pane mode
+
+<span class="c-dim"># From terminal or keybinding:</span>
+<span class="c-green">$</span> kopipe ocr --json                        <span class="c-dim"># Select screen region -> OCR -> clipboard</span>
+<span class="c-green">$</span> kopipe ocr --file deploy-dashboard.png   <span class="c-dim"># Extract text from an existing image</span></pre>
+          </div>
+        </section>
+
+        <!-- 3. Coding Agent + MCP & Auto-Capture Hooks -->
+        <section id="agent-mcp">
+          <h2>3. Coding Agent + MCP &amp; Auto-Capture Hooks</h2>
+          <div class="media-frame">
+            <div class="media-bar">
+              <span>Agent + MCP Demo — Claude Code / Antigravity calling kopipe MCP &amp; Auto-Capture Hook</span>
+              <span>clipboard_search · secret_list · kopipe hook</span>
+            </div>
+            <video autoplay loop muted playsinline controls poster="assets/kopipe-main.png">
+              <source src="assets/demo-agent-mcp.mp4" type="video/mp4" />
+            </video>
+          </div>
+          <p class="section-sub">
+            Give Claude Code, Antigravity, Codex, or Cursor direct access to your clipboard,
+            snippets, shell history, and masked secrets via <strong>MCP</strong> or the zero-token
+            <strong>Agent Skill</strong>. Enable <strong>Auto-Capture Hooks</strong> so every prompt
+            you send is archived and every agent reply is automatically copied to your clipboard.
+          </p>
+          <div class="code-box">
+            <div class="code-box-head">One-command setup for Claude Code, Antigravity, Codex &amp; Cursor</div>
+            <pre><span class="c-dim"># 1. Register built-in MCP server (clipboard, snippets, shell history, secrets)</span>
+<span class="c-green">$</span> kopipe mcp install --target all
+
+<span class="c-dim"># 2. Install auto-capture hooks (~/.claude/settings.json &amp; ~/.gemini/config/hooks.json)</span>
+<span class="c-green">$</span> kopipe hook install --target all
+
+<span class="c-dim"># 3. Or install the zero-token Agent CLI Skill</span>
+<span class="c-green">$</span> npx skills add Kairi/kopipe</pre>
+          </div>
+        </section>
+
+        <!-- 4. Agent-First CLI & Zero-Knowledge Secret Vault -->
+        <section id="cli-secrets">
+          <h2>4. Agent-First CLI &amp; Zero-Knowledge Secret Vault</h2>
+          <div class="media-frame">
+            <div class="media-bar">
+              <span>CLI + Vault Demo — Structured --json CLI, OCR, &amp; Zero-Knowledge secret exec</span>
+              <span>Plaintext never enters LLM context</span>
+            </div>
+            <video autoplay loop muted playsinline controls poster="assets/kopipe-secrets.png">
+              <source src="assets/demo-cli-secrets.mp4" type="video/mp4" />
+            </video>
+          </div>
+          <p class="section-sub">
+            Copied API keys, JWTs, and PEM tokens are automatically quarantined into the isolated
+            <strong>Secrets Vault</strong> (masked by default). Agents discover only masked metadata
+            via <code>--json</code> and inject approved secrets directly into child processes with
+            <code>kopipe secret exec</code> — triggering a Just-in-Time GPUI approval banner without
+            ever printing plaintext to stdout or LLM context.
+          </p>
+          <div class="code-box">
+            <div class="code-box-head">Zero-knowledge secret execution &amp; audit trail</div>
+            <pre><span class="c-green">$</span> kopipe secret list --json
 <span class="c-green">$</span> kopipe secret exec \
-    --env OPENAI_API_KEY=01MA53MGZ3BAB7YFYE4TC8AZK6 \
-    --requester "claude-code" \
-    --reason "Run integration test suite" \
+    --env OPENAI_API_KEY=01MA7BNWAGA3A7VF2WHZJYF8MG \
+    --requester "claude-code" --reason "Run integration tests" \
     -- pytest tests/integration
-
-<span class="c-dim"># 3. Audit every single secret access attempt</span>
 <span class="c-green">$</span> kopipe secret audit -n 10 --json</pre>
           </div>
         </section>
 
-        <section>
-          <h2>2. Turn Recent Shell Commands into Parameterized Snippets</h2>
+        <!-- 5. Parameterized Snippets & Shell History -->
+        <section id="snippets-shell">
+          <h2>5. Parameterized Snippets &amp; Shell History</h2>
+          <div class="media-frame">
+            <div class="media-bar">
+              <span>Live UI Demo — Snippets with {{var:default}} live preview &amp; Shell History search</span>
+              <span>bash · zsh · fish -> 1-click Snippet</span>
+            </div>
+            <video autoplay loop muted playsinline controls poster="assets/kopipe-snippets.png">
+              <source src="assets/demo-snippets-shell.mp4" type="video/mp4" />
+            </video>
+          </div>
           <p class="section-sub">
-            Ask your agent: <em>"Find the commands I ran yesterday and save the useful ones as kopipe snippets"</em> — or do it yourself from the <code>Shell</code> tab with <code>+ Save as Snippet</code>.
+            Browse your recent <code>bash</code>, <code>zsh</code>, and <code>fish</code> commands
+            directly inside kopipe and promote any command to a reusable parameterized snippet in
+            one click — or ask your coding agent to curate yesterday's commands for you.
           </p>
-          <div class="two-col">
-            <div class="code-box">
-              <div class="code-box-head">CLI / Agent Skill workflow</div>
-              <pre><span class="c-dim"># Inspect recent bash / zsh / fish commands</span>
-<span class="c-green">$</span> kopipe shell-history "omarchy" --json -n 15
-
-<span class="c-dim"># Save a reusable template with interactive choice variables</span>
+          <div class="code-box">
+            <div class="code-box-head">Turn shell history into interactive templates</div>
+            <pre><span class="c-green">$</span> kopipe shell-history "omarchy" --json -n 15
 <span class="c-green">$</span> kopipe snippet add \
-    --folder Shell \
-    --title "Switch Omarchy Agent" \
-    --keyword omagent \
-    --body "omarchy default agent {{agent|claude|codex|agy}}" \
-    --json</pre>
-            </div>
-            <div class="media-frame" style="margin: 0">
-              <img src="assets/kopipe-snippets.png" alt="kopipe snippets tab screenshot" />
-            </div>
-          </div>
-        </section>
-
-        <section>
-          <h2>3. Auto-Capture Agent Prompts &amp; Responses</h2>
-          <p class="section-sub">
-            Automatically record every prompt you send to Claude Code or Antigravity in kopipe
-            history, and auto-copy the agent's latest reply straight to your clipboard.
-          </p>
-          <div class="code-box">
-            <div class="code-box-head">One-command hook installation</div>
-            <pre><span class="c-dim"># Register hooks in ~/.claude/settings.json and ~/.gemini/config/hooks.json</span>
-<span class="c-green">$</span> kopipe hook install --target all
-
-<span class="c-dim"># Or pipe any custom agent/script output manually</span>
-<span class="c-green">$</span> echo "Refactored auth middleware" | kopipe hook response --agent my-agent
-
-<span class="c-dim"># Toggle auto-copy behavior anytime via CLI or Ctrl+, -> Agent &amp; MCP</span>
-<span class="c-green">$</span> kopipe config set agent_capture.copy_response_to_clipboard true
-<span class="c-green">$</span> kopipe config set agent_capture.copy_prompt_to_clipboard false</pre>
-          </div>
-        </section>
-
-        <section>
-          <h2>4. CJK Romanized Search &amp; Length Filters</h2>
-          <p class="section-sub">
-            Search Japanese, Chinese, and Korean text without switching your keyboard IME, and
-            combine with character-length filters.
-          </p>
-          <div class="code-box">
-            <div class="code-box-head">Japanese Romaji · Chinese Pinyin · Korean Romaja · Length Filters</div>
-            <pre><span class="c-dim"># Japanese Romaji -> Kanji / Kana</span>
-<span class="c-green">$</span> kopipe search "kensaku" --json       <span class="c-dim"># matches "検索機能を実装する"</span>
-<span class="c-green">$</span> kopipe search "nihonngo" --json      <span class="c-dim"># matches "日本語のテスト"</span>
-
-<span class="c-dim"># Chinese Pinyin (full or initials) -> Hanzi</span>
-<span class="c-green">$</span> kopipe search "zhongwen" --json      <span class="c-dim"># matches "中文搜索测试"</span>
-<span class="c-green">$</span> kopipe search "zw" --json            <span class="c-dim"># initials match "中文"</span>
-
-<span class="c-dim"># Korean Revised Romanization -> Hangul</span>
-<span class="c-green">$</span> kopipe search "hangugeo" --json      <span class="c-dim"># matches "한국어 검색"</span>
-<span class="c-green">$</span> kopipe search "keullipbodeu" --json  <span class="c-dim"># matches "클립보드"</span>
-
-<span class="c-dim"># Combine with character-length filters</span>
-<span class="c-green">$</span> kopipe search "len:&gt;100 rust" --json</pre>
-          </div>
-        </section>
-
-        <section>
-          <h2>5. Screen OCR, Color Adjusting &amp; Image Redaction</h2>
-          <p class="section-sub">
-            Extract text from unselectable screen regions, tweak colors in HSL/OKLCH, or annotate
-            screenshots with arrows and mosaic redaction before pasting.
-          </p>
-          <div class="code-box">
-            <div class="code-box-head">OCR &amp; Color Picker CLI</div>
-            <pre><span class="c-dim"># Select a screen region, run Japanese+English OCR, and copy text to clipboard</span>
-<span class="c-green">$</span> kopipe ocr --json
-
-<span class="c-dim"># OCR an existing screenshot file</span>
-<span class="c-green">$</span> kopipe ocr --file ~/Pictures/screenshot.png
-
-<span class="c-dim"># Sample a screen color and copy as OKLCH</span>
-<span class="c-green">$</span> kopipe pick-color --format oklch --reopen-ui</pre>
+    --folder Shell --title "Switch Omarchy Agent" --keyword omagent \
+    --body "omarchy default agent {{agent|claude|codex|agy}}" --json</pre>
           </div>
         </section>
       </main>
