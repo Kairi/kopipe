@@ -96,6 +96,8 @@ pub struct UiConfig {
     pub height: f32,
     pub default_scope: String,
     pub compact_mode: bool,
+    /// Popup placement: "cursor" (text caret via AT-SPI2 with mouse fallback), "mouse", or "center".
+    pub position: String,
 }
 
 impl Default for UiConfig {
@@ -107,6 +109,7 @@ impl Default for UiConfig {
             height: 680.0,
             default_scope: "global".to_string(),
             compact_mode: false,
+            position: "cursor".to_string(),
         }
     }
 }

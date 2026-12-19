@@ -49,6 +49,29 @@ pub fn load_platform_theme() -> ThemePalette {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PopupAnchorPosition {
+    pub left: f32,
+    pub top: f32,
+}
+
+pub fn resolve_popup_position(mode: &str, win_w: f32, win_h: f32) -> Option<PopupAnchorPosition> {
+    #[cfg(target_os = "linux")]
+    {
+        kopipe_platform_linux::resolve_popup_position(mode, win_w, win_h).map(|p| {
+            PopupAnchorPosition {
+                left: p.left,
+                top: p.top,
+            }
+        })
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let _ = (mode, win_w, win_h);
+        None
+    }
+}
+
 pub fn is_gui_session_available() -> bool {
     #[cfg(target_os = "linux")]
     {

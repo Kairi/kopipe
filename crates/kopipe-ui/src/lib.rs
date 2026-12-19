@@ -4122,15 +4122,30 @@ fn open_kopipe_window(
     let win_w = cfg.ui.width.clamp(640.0, 1600.0);
     let win_h = cfg.ui.height.clamp(420.0, 1200.0);
     #[cfg(target_os = "linux")]
-    let kind = WindowKind::LayerShell(LayerShellOptions {
-        namespace: "kopipe".to_string(),
-        layer: Layer::Overlay,
-        anchor: Anchor::empty(),
-        exclusive_zone: None,
-        exclusive_edge: None,
-        margin: None,
-        keyboard_interactivity: KeyboardInteractivity::Exclusive,
-    });
+    let kind = {
+        let anchor_pos = kopipe_platform::resolve_popup_position(
+            &cfg.ui.position,
+            win_w + 40.0,
+            win_h + 40.0,
+        );
+        let (anchor, margin) = if let Some(pos) = anchor_pos {
+            (
+                Anchor::TOP | Anchor::LEFT,
+                Some((px(pos.top), px(0.0), px(0.0), px(pos.left))),
+            )
+        } else {
+            (Anchor::empty(), None)
+        };
+        WindowKind::LayerShell(LayerShellOptions {
+            namespace: "kopipe".to_string(),
+            layer: Layer::Overlay,
+            anchor,
+            exclusive_zone: None,
+            exclusive_edge: None,
+            margin,
+            keyboard_interactivity: KeyboardInteractivity::Exclusive,
+        })
+    };
     #[cfg(not(target_os = "linux"))]
     let kind = WindowKind::PopUp;
 

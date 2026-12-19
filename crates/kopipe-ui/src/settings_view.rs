@@ -758,11 +758,35 @@ impl KopipeWindow {
         let enabled_count = enabled_tabs.len();
 
         let surf = self.surface_alpha();
+        let pos_label = match draft.ui.position.to_ascii_lowercase().as_str() {
+            "center" => "Center",
+            "mouse" => "At Mouse",
+            _ => "At Caret / Cursor",
+        };
         div()
             .flex_shrink_0()
             .v_flex()
             .w_full()
             .gap_2()
+            .child(setting_choice_card(
+                "layout-position",
+                "Popup Position",
+                "Open kopipe near your active typing caret (via AT-SPI2, with mouse fallback), at the mouse pointer, or centered on screen.",
+                pos_label.to_string(),
+                surf,
+                palette,
+                |this, _, _, cx| {
+                    this.settings_draft.ui.position =
+                        match this.settings_draft.ui.position.to_ascii_lowercase().as_str() {
+                            "cursor" => "mouse".to_string(),
+                            "mouse" => "center".to_string(),
+                            _ => "cursor".to_string(),
+                        };
+                    this.settings_status = None;
+                    cx.notify();
+                },
+                cx,
+            ))
             .child(setting_toggle_card(
                 "layout-compact",
                 "Compact Mode (Single-Pane List)",

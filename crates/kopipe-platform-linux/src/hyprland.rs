@@ -39,7 +39,7 @@ fn hyprland_command_socket_path() -> Option<PathBuf> {
     tmp_path.exists().then_some(tmp_path)
 }
 
-fn hyprland_ipc_request(command: &str) -> Result<String> {
+pub(crate) fn hyprland_ipc_request(command: &str) -> Result<String> {
     let sock_path = hyprland_command_socket_path().context("Hyprland IPC socket unavailable")?;
     let mut stream = UnixStream::connect(&sock_path)
         .with_context(|| format!("connect to Hyprland socket {}", sock_path.display()))?;
