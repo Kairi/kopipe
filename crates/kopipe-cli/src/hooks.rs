@@ -320,7 +320,7 @@ pub fn install_agent_hooks(target: &str) -> Result<()> {
                 println!("Installed kopipe hooks in Claude Code: {}", path.display());
             }
             "antigravity" | "agy" => {
-                let path = home.join(".agents/hooks.json");
+                let path = home.join(".gemini/config/hooks.json");
                 install_antigravity_hooks(&path, &exe)?;
                 println!("Installed kopipe hooks in Antigravity: {}", path.display());
             }
