@@ -89,13 +89,14 @@
             </div>
           </div>
 
-          <!-- Real Captured Demo Video -->
+          <!-- Real Captured 4-Language Romaji Search Demo Video -->
           <div class="media-frame">
             <div class="media-bar">
-              <span>Live capture on Hyprland / Omarchy — All · Snippets · Shell · Secrets</span>
-              <span>Rust + GPUI · Wayland LayerShell</span>
+              <span>Live capture on Hyprland / Omarchy — Type in Romaji, search EN · 日本語 · 中文 · 한국어</span>
+              <span>Frosted Glass · Wayland LayerShell</span>
             </div>
             <video
+              id="hero-video"
               autoplay
               loop
               muted
@@ -103,9 +104,58 @@
               controls
               poster="assets/kopipe-main.png"
             >
-              <source src="assets/kopipe-demo.mp4" type="video/mp4" />
-              <img src="assets/kopipe-main.png" alt="kopipe live overlay screenshot" />
+              <source src="assets/kopipe-cjk-search.mp4" type="video/mp4" />
+              <img src="assets/kopipe-main.png" alt="kopipe live translucent overlay screenshot" />
             </video>
+            <div class="lang-strip" aria-label="Jump to language search in video">
+              <button class="lang-chip" data-seek="1.5">
+                <span class="lang-chip-head">
+                  <span class="lang-tag">EN</span>
+                  <span class="lang-query">deploy</span>
+                </span>
+                <span class="lang-match">Deployment checklist — zero-downtime</span>
+              </button>
+              <button class="lang-chip" data-seek="4.5">
+                <span class="lang-chip-head">
+                  <span class="lang-tag">JA</span>
+                  <span class="lang-query">gijiroku</span>
+                </span>
+                <span class="lang-match">議事録: kopipe v1.0 リリース計画</span>
+              </button>
+              <button class="lang-chip" data-seek="8.0">
+                <span class="lang-chip-head">
+                  <span class="lang-tag">ZH</span>
+                  <span class="lang-query">beijing</span>
+                </span>
+                <span class="lang-match">北京烤鸭推荐餐厅清单 — 周末聚餐</span>
+              </button>
+              <button class="lang-chip" data-seek="11.2">
+                <span class="lang-chip-head">
+                  <span class="lang-tag">KO</span>
+                  <span class="lang-query">seoul</span>
+                </span>
+                <span class="lang-match">서울 강남 작업하기 좋은 카페 추천</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="highlights-row">
+            <div class="highlight-pill">
+              <strong>IME-Off 4-Lang Search</strong>
+              <span>English, Romaji, Pinyin &amp; Romaja</span>
+            </div>
+            <div class="highlight-pill">
+              <strong>Caret-Anchored Glass</strong>
+              <span>Opens at your typing cursor + blur</span>
+            </div>
+            <div class="highlight-pill">
+              <strong>Auto-Capture Hooks</strong>
+              <span>Claude Code &amp; Antigravity ready</span>
+            </div>
+            <div class="highlight-pill">
+              <strong>Zero-Knowledge Vault</strong>
+              <span>Isolated secrets + <code>secret exec</code></span>
+            </div>
           </div>
 
           <div class="cta-row">
@@ -118,7 +168,7 @@
         <section id="screenshots">
           <h2>See it in action</h2>
           <p class="section-sub">
-            Switch tabs below to inspect real screenshots of kopipe's translucent GPUI overlay.
+            Switch tabs below to inspect real captures of kopipe's frosted-glass GPUI overlay.
           </p>
           <div class="media-frame">
             <div class="media-bar">
@@ -126,14 +176,14 @@
                 <button
                   class="shot-tab active"
                   data-src="assets/kopipe-main.png"
-                  data-cap="Main Overlay — Unified history, kind badges, Alt+1..9 keycaps, and live HSL Color Adjuster."
+                  data-cap="Main Overlay — Multilingual history, pinned commands, agent captures, color swatches, and Alt+1..9 instant paste."
                 >
-                  All &amp; Color Adjuster
+                  All History
                 </button>
                 <button
                   class="shot-tab"
                   data-src="assets/kopipe-snippets.png"
-                  data-cap="Snippets Tab — Reusable templates with {{var:default}} and {{env|a|b}} variables."
+                  data-cap="Snippets Tab — Reusable templates with {{var:default}} and {{env|a|b}} variables and live expanded preview."
                 >
                   Snippets
                 </button>
@@ -160,7 +210,7 @@
             />
             <div class="media-bar" style="border-bottom: none; border-top: 1px solid var(--border)">
               <span id="gallery-cap"
-                >Main Overlay — Unified history, kind badges, Alt+1..9 keycaps, and live HSL Color Adjuster.</span
+                >Main Overlay — Multilingual history, pinned commands, agent captures, color swatches, and Alt+1..9 instant paste.</span
               >
             </div>
           </div>
@@ -175,11 +225,20 @@
           </p>
           <div class="grid">
             <div class="card">
-              <h3>Agent-First CLI + Skill &amp; MCP</h3>
+              <h3>4-Language Romaji Search</h3>
               <p>
-                Pass <code>--json</code> to any command with zero token overhead via
-                <code>npx skills add Kairi/kopipe</code>, or run <code>kopipe mcp</code> for
-                Claude Desktop and native image blocks.
+                Keep your IME off and find anything instantly: English (<code>deploy</code>),
+                Japanese Romaji (<code>gijiroku</code> → 議事録), Chinese Pinyin
+                (<code>beijing</code> → 北京), and Korean Romaja (<code>seoul</code> → 서울), plus
+                <code>len:&gt;100</code> filters and <code>Shift+↓</code> batch paste.
+              </p>
+            </div>
+            <div class="card">
+              <h3>Caret-Anchored Frosted Glass</h3>
+              <p>
+                Opens right at your active text caret via AT-SPI2 (with mouse fallback), with live
+                Theme presets, Hyprland background blur &amp; opacity (45%–100%), Compact
+                (<code>Ctrl+/</code>), and Expanded Preview (<code>Ctrl+L</code>).
               </p>
             </div>
             <div class="card">
@@ -199,20 +258,11 @@
               </p>
             </div>
             <div class="card">
-              <h3>CJK Search &amp; Batch Paste</h3>
+              <h3>Agent-First CLI + Skill &amp; MCP</h3>
               <p>
-                Search Japanese (<code>kensaku</code> → 検索), Chinese Pinyin
-                (<code>zhongwen</code> / <code>zw</code> → 中文), and Korean Romaja
-                (<code>hangugeo</code> → 한국어) with IME off, plus <code>len:&gt;100</code>
-                filters and <code>Shift+↓</code> batch paste.
-              </p>
-            </div>
-            <div class="card">
-              <h3>Themes, Blur &amp; Unified Config</h3>
-              <p>
-                Sidebar Settings (<code>Ctrl+,</code>), live Theme presets &amp; background
-                translucency (70%–100%), Compact (<code>Ctrl+/</code>) &amp; Expanded Preview
-                (<code>Ctrl+L</code>), synced with <code>config.toml</code> and CLI.
+                Pass <code>--json</code> to any command with zero token overhead via
+                <code>npx skills add Kairi/kopipe</code>, or run <code>kopipe mcp</code> for
+                Claude Desktop and native image blocks.
               </p>
             </div>
             <div class="card">
@@ -260,6 +310,16 @@
         } catch {
           copyBtn.textContent = "Select & Copy";
         }
+      });
+
+      const heroVideo = document.getElementById("hero-video");
+      document.querySelectorAll(".lang-chip").forEach((chip) => {
+        chip.addEventListener("click", () => {
+          if (!heroVideo) return;
+          const t = parseFloat(chip.dataset.seek || "0");
+          heroVideo.currentTime = t;
+          heroVideo.play().catch(() => {});
+        });
       });
 
       const shotTabs = document.querySelectorAll(".shot-tab");
