@@ -33,8 +33,8 @@ use ulid::Ulid;
 
 const PIN_SVG: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg>"#;
 
-fn hex_alpha(hex: u32, alpha: f32) -> Rgba {
-    let a = (alpha.clamp(0.4, 1.0) * 255.0).round() as u32;
+pub(crate) fn hex_alpha(hex: u32, alpha: f32) -> Rgba {
+    let a = (alpha.clamp(0.0, 1.0) * 255.0).round() as u32;
     rgba((hex << 8) | a)
 }
 
@@ -401,7 +401,7 @@ impl KopipeWindow {
 
         let config = KopipeConfig::load_or_default();
         let palette = ThemePalette::resolve_with_preset(&config.theme.preset, palette);
-        let preview_opacity = config.theme.opacity.clamp(0.55, 1.0);
+        let preview_opacity = config.theme.opacity.clamp(0.45, 1.0);
         let visible_tabs = CategoryTab::visible_tabs_from_config(&config);
         let effective_tab = if visible_tabs.contains(&initial_tab) {
             initial_tab
@@ -452,6 +452,45 @@ impl KopipeWindow {
             list_scroll: ScrollHandle::new(),
             _subscriptions: vec![sub],
         }
+    }
+
+    pub(crate) fn bg_alpha(&self) -> Rgba {
+        hex_alpha(self.palette.background, self.preview_opacity)
+    }
+
+    pub(crate) fn surface_alpha(&self) -> Rgba {
+        let a = if self.preview_opacity >= 0.99 {
+            1.0
+        } else {
+            (self.preview_opacity * 0.72).clamp(0.25, 0.92)
+        };
+        hex_alpha(self.palette.surface, a)
+    }
+
+    pub(crate) fn inner_alpha(&self) -> Rgba {
+        let a = if self.preview_opacity >= 0.99 {
+            1.0
+        } else {
+            (self.preview_opacity * 0.62).clamp(0.20, 0.88)
+        };
+        hex_alpha(self.palette.background, a)
+    }
+
+    pub(crate) fn row_idle_alpha(&self) -> Rgba {
+        if self.preview_opacity >= 0.99 {
+            rgb(self.palette.surface)
+        } else {
+            rgba(0x00000000)
+        }
+    }
+
+    pub(crate) fn selection_alpha(&self) -> Rgba {
+        let a = if self.preview_opacity >= 0.99 {
+            1.0
+        } else {
+            (self.preview_opacity + 0.08).clamp(0.45, 0.95)
+        };
+        hex_alpha(self.palette.selection_bg, a)
     }
 
     pub(crate) fn show_toast(&mut self, msg: impl Into<String>, cx: &mut Context<Self>) {
@@ -2883,7 +2922,7 @@ impl KopipeWindow {
                                 .overflow_y_scroll()
                                 .p_3()
                                 .rounded_md()
-                                .bg(rgb(palette.background))
+                                .bg(self.inner_alpha())
                                 .border_1()
                                 .border_color(rgb(palette.border))
                                 .text_sm()
@@ -3010,9 +3049,9 @@ impl Render for KopipeWindow {
                 .map(|(idx, snip)| {
                     let is_selected = idx == selected_idx || self.multi_selected.contains(&idx);
                     let row_bg = if is_selected {
-                        rgb(palette.selection_bg)
+                        self.selection_alpha()
                     } else {
-                        rgb(palette.surface)
+                        self.row_idle_alpha()
                     };
                     let row_fg = if is_selected {
                         rgb(palette.selection_fg)
@@ -3085,9 +3124,9 @@ impl Render for KopipeWindow {
                 .map(|(idx, file)| {
                     let is_selected = idx == selected_idx || self.multi_selected.contains(&idx);
                     let row_bg = if is_selected {
-                        rgb(palette.selection_bg)
+                        self.selection_alpha()
                     } else {
-                        rgb(palette.surface)
+                        self.row_idle_alpha()
                     };
                     let row_fg = if is_selected {
                         rgb(palette.selection_fg)
@@ -3155,9 +3194,9 @@ impl Render for KopipeWindow {
                 .map(|(idx, sec)| {
                     let is_selected = idx == selected_idx || self.multi_selected.contains(&idx);
                     let row_bg = if is_selected {
-                        rgb(palette.selection_bg)
+                        self.selection_alpha()
                     } else {
-                        rgb(palette.surface)
+                        self.row_idle_alpha()
                     };
                     let row_fg = if is_selected {
                         rgb(palette.selection_fg)
@@ -3207,9 +3246,9 @@ impl Render for KopipeWindow {
                 .map(|(idx, entry)| {
                     let is_selected = idx == selected_idx || self.multi_selected.contains(&idx);
                     let row_bg = if is_selected {
-                        rgb(palette.selection_bg)
+                        self.selection_alpha()
                     } else {
-                        rgb(palette.surface)
+                        self.row_idle_alpha()
                     };
                     let row_fg = if is_selected {
                         rgb(palette.selection_fg)
@@ -3282,9 +3321,9 @@ impl Render for KopipeWindow {
                 .map(|(idx, item)| {
                     let is_selected = idx == selected_idx || self.multi_selected.contains(&idx);
                     let row_bg = if is_selected {
-                        rgb(palette.selection_bg)
+                        self.selection_alpha()
                     } else {
-                        rgb(palette.surface)
+                        self.row_idle_alpha()
                     };
                     let row_fg = if is_selected {
                         rgb(palette.selection_fg)
@@ -3477,7 +3516,7 @@ impl Render for KopipeWindow {
             .font_family(self.ui_font.clone())
             .rounded_xl()
             .overflow_hidden()
-            .bg(hex_alpha(palette.background, self.preview_opacity))
+            .bg(self.bg_alpha())
             .text_color(rgb(palette.foreground))
             .border_1()
             .border_color(rgb(palette.border))
@@ -3900,7 +3939,7 @@ impl Render for KopipeWindow {
                                         .when(!hide_right, |el| el.w(px(400.0)))
                                         .h_full()
                                         .rounded_lg()
-                                        .bg(rgb(palette.surface))
+                                        .bg(self.surface_alpha())
                                         .border_1()
                                         .border_color(rgb(palette.border))
                                         .p_1p5()
@@ -3935,7 +3974,7 @@ impl Render for KopipeWindow {
                                     .flex_1()
                                     .h_full()
                                     .rounded_lg()
-                                    .bg(rgb(palette.surface))
+                                    .bg(self.surface_alpha())
                                     .border_1()
                                     .border_color(rgb(palette.border))
                                     .p_3()

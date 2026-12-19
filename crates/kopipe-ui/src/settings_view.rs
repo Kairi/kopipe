@@ -98,6 +98,7 @@ fn setting_toggle_card(
     title: &str,
     description: &str,
     enabled: bool,
+    surface_bg: Rgba,
     palette: &kopipe_core::ThemePalette,
     on_click: impl Fn(&mut KopipeWindow, &ClickEvent, &mut Window, &mut Context<KopipeWindow>) + 'static,
     cx: &mut Context<KopipeWindow>,
@@ -118,7 +119,7 @@ fn setting_toggle_card(
         .px_3()
         .py_2()
         .rounded_lg()
-        .bg(rgb(palette.surface))
+        .bg(surface_bg)
         .border_1()
         .border_color(rgb(palette.border))
         .cursor_pointer()
@@ -168,6 +169,7 @@ fn setting_choice_card(
     title: &str,
     description: &str,
     value_label: String,
+    surface_bg: Rgba,
     palette: &kopipe_core::ThemePalette,
     on_click: impl Fn(&mut KopipeWindow, &ClickEvent, &mut Window, &mut Context<KopipeWindow>) + 'static,
     cx: &mut Context<KopipeWindow>,
@@ -183,7 +185,7 @@ fn setting_choice_card(
         .px_3()
         .py_2()
         .rounded_lg()
-        .bg(rgb(palette.surface))
+        .bg(surface_bg)
         .border_1()
         .border_color(rgb(palette.border))
         .cursor_pointer()
@@ -325,7 +327,7 @@ impl KopipeWindow {
                             .gap_1()
                             .p_1p5()
                             .rounded_lg()
-                            .bg(rgb(palette.surface))
+                            .bg(self.surface_alpha())
                             .border_1()
                             .border_color(rgb(palette.border))
                             .children(SettingsSection::ALL.iter().copied().map(|sec| {
@@ -339,9 +341,9 @@ impl KopipeWindow {
                                     .py_2()
                                     .rounded_md()
                                     .bg(if active {
-                                        rgb(palette.selection_bg)
+                                        self.selection_alpha()
                                     } else {
-                                        rgb(palette.surface)
+                                        rgba(0x00000000)
                                     })
                                     .border_l_2()
                                     .border_color(if active {
@@ -530,10 +532,10 @@ impl KopipeWindow {
         let current_opacity = draft.theme.opacity;
         let opacity_steps: [(f32, &str); 5] = [
             (1.00, "100% Solid"),
-            (0.92, "92% Subtle"),
-            (0.85, "85% Glass"),
-            (0.78, "78% Frosted"),
-            (0.70, "70% Translucent"),
+            (0.90, "90% Subtle"),
+            (0.80, "80% Glass"),
+            (0.70, "70% Frosted"),
+            (0.60, "60% Clear"),
         ];
 
         div()
@@ -549,7 +551,7 @@ impl KopipeWindow {
                     .gap_2()
                     .p_3()
                     .rounded_lg()
-                    .bg(rgb(palette.surface))
+                    .bg(self.surface_alpha())
                     .border_1()
                     .border_color(rgb(palette.border))
                     .child(
@@ -653,7 +655,7 @@ impl KopipeWindow {
                                 .px_3()
                                 .py_2()
                                 .rounded_lg()
-                                .bg(rgb(palette.surface))
+                                .bg(self.surface_alpha())
                                 .border_1()
                                 .border_color(if active {
                                     rgb(palette.accent)
@@ -755,6 +757,7 @@ impl KopipeWindow {
         }
         let enabled_count = enabled_tabs.len();
 
+        let surf = self.surface_alpha();
         div()
             .flex_shrink_0()
             .v_flex()
@@ -765,6 +768,7 @@ impl KopipeWindow {
                 "Compact Mode (Single-Pane List)",
                 "Hide the right preview pane by default for a tighter list view (toggle anytime with Ctrl+/).",
                 draft.ui.compact_mode,
+                surf,
                 palette,
                 |this, _, _, cx| {
                     this.settings_draft.ui.compact_mode = !this.settings_draft.ui.compact_mode;
@@ -798,7 +802,7 @@ impl KopipeWindow {
                     .px_3()
                     .py_1p5()
                     .rounded_lg()
-                    .bg(rgb(palette.surface))
+                    .bg(surf)
                     .border_1()
                     .border_color(rgb(palette.border))
                     .child(
@@ -961,7 +965,7 @@ impl KopipeWindow {
                     .px_3()
                     .py_1p5()
                     .rounded_lg()
-                    .bg(rgb(palette.surface))
+                    .bg(surf)
                     .border_1()
                     .border_color(rgb(palette.border))
                     .cursor_pointer()
@@ -1005,6 +1009,7 @@ impl KopipeWindow {
 
     fn render_settings_features_section(&self, cx: &mut Context<Self>) -> AnyElement {
         let palette = &self.palette;
+        let surf = self.surface_alpha();
         let draft = &self.settings_draft;
         div()
             .flex_shrink_0()
@@ -1016,6 +1021,7 @@ impl KopipeWindow {
                 "CJK Romanized Search (JP / ZH / KO)",
                 "Match Japanese Kanji/Kana (kensaku), Chinese Pinyin (zhongwen / zw), and Korean Hangul (hangugeo) with IME off.",
                 draft.features.romaji_search,
+                surf,
                 palette,
                 |this, _, _, cx| {
                     this.settings_draft.features.romaji_search =
@@ -1030,6 +1036,7 @@ impl KopipeWindow {
                 "Smart Auto-Paste",
                 "Automatically paste into the previously focused window (Ctrl+Shift+V for terminals, Ctrl+V for GUI apps, Cmd+V on macOS).",
                 draft.features.auto_paste,
+                surf,
                 palette,
                 |this, _, _, cx| {
                     this.settings_draft.features.auto_paste =
@@ -1044,6 +1051,7 @@ impl KopipeWindow {
                 "Shell History Integration",
                 "Index recent commands from ~/.bash_history, ~/.zsh_history, and fish_history.",
                 draft.features.shell_history,
+                surf,
                 palette,
                 |this, _, _, cx| {
                     this.settings_draft.features.shell_history =
@@ -1058,6 +1066,7 @@ impl KopipeWindow {
                 "Recent Files Browser",
                 "Show recently modified files from Downloads, Desktop, and Pictures.",
                 draft.features.recent_files,
+                surf,
                 palette,
                 |this, _, _, cx| {
                     this.settings_draft.features.recent_files =
@@ -1072,6 +1081,7 @@ impl KopipeWindow {
                 "Screen Color Picker",
                 "Sample screen colors and convert between HEX, RGB, HSL, and OKLCH.",
                 draft.features.color_picker,
+                surf,
                 palette,
                 |this, _, _, cx| {
                     this.settings_draft.features.color_picker =
@@ -1086,6 +1096,7 @@ impl KopipeWindow {
                 "Inline Image Editor",
                 "Crop, highlight, mosaic-redact, and resize copied images directly inside kopipe (Ctrl+E).",
                 draft.features.image_editor,
+                surf,
                 palette,
                 |this, _, _, cx| {
                     this.settings_draft.features.image_editor =
@@ -1100,6 +1111,7 @@ impl KopipeWindow {
 
     fn render_settings_privacy_section(&self, cx: &mut Context<Self>) -> AnyElement {
         let palette = &self.palette;
+        let surf = self.surface_alpha();
         let draft = &self.settings_draft;
         let pw_label = match draft.privacy.password_manager_policy {
             PasswordManagerPolicy::Skip => "Skip completely",
@@ -1120,6 +1132,7 @@ impl KopipeWindow {
                 "Auto-Quarantine Secrets (API Keys & Tokens)",
                 "Detect sk-, ghp_, AKIA, JWT, PEM private keys, and env secrets and isolate them in the Secrets tab.",
                 draft.privacy.secret_detection,
+                surf,
                 palette,
                 |this, _, _, cx| {
                     this.settings_draft.privacy.secret_detection =
@@ -1134,6 +1147,7 @@ impl KopipeWindow {
                 "Password Manager Copies (1Password, Bitwarden, KeePassXC)",
                 "Choose whether copies from password managers are ignored completely or isolated in the Secrets Vault.",
                 pw_label.to_string(),
+                surf,
                 palette,
                 |this, _, _, cx| {
                     this.settings_draft.privacy.password_manager_policy =
@@ -1148,6 +1162,7 @@ impl KopipeWindow {
                 "Secret Auto-Expiration TTL",
                 "Unpinned secrets are automatically deleted after this duration. Pinned secrets never expire.",
                 ttl_label,
+                surf,
                 palette,
                 |this, _, _, cx| {
                     this.settings_draft.privacy.secret_ttl_hours = cycle_u64(
@@ -1164,6 +1179,7 @@ impl KopipeWindow {
 
     fn render_settings_agent_section(&self, cx: &mut Context<Self>) -> AnyElement {
         let palette = &self.palette;
+        let surf = self.surface_alpha();
         let draft = &self.settings_draft;
         let policy_label = match draft.mcp.secret_access_policy {
             SecretAccessPolicy::Ask => "Ask every time (Popup)",
@@ -1180,6 +1196,7 @@ impl KopipeWindow {
                 "Agent Secret Access Permission",
                 "Controls what happens when an AI agent requests a secret via `secret_get` or `kopipe secret exec`. All attempts are audit-logged.",
                 policy_label.to_string(),
+                surf,
                 palette,
                 |this, _, _, cx| {
                     this.settings_draft.mcp.secret_access_policy =
@@ -1194,6 +1211,7 @@ impl KopipeWindow {
                 "MCP Default Read-Only Mode",
                 "Disable write tools (clipboard_write, snippet_save, snippet_delete, clipboard_pin) when running `kopipe mcp`.",
                 draft.mcp.default_read_only,
+                surf,
                 palette,
                 |this, _, _, cx| {
                     this.settings_draft.mcp.default_read_only =
@@ -1208,6 +1226,7 @@ impl KopipeWindow {
                 "Auto-Capture Agent Prompts & Responses",
                 "Automatically record prompts and AI agent replies into kopipe history via `kopipe hook`.",
                 draft.agent_capture.enabled,
+                surf,
                 palette,
                 |this, _, _, cx| {
                     this.settings_draft.agent_capture.enabled =
@@ -1222,6 +1241,7 @@ impl KopipeWindow {
                 "Auto-Copy Agent Responses to Clipboard",
                 "Copy the agent's latest reply directly to the live OS clipboard so you can paste it immediately.",
                 draft.agent_capture.copy_response_to_clipboard,
+                surf,
                 palette,
                 |this, _, _, cx| {
                     this.settings_draft.agent_capture.copy_response_to_clipboard =
@@ -1236,6 +1256,7 @@ impl KopipeWindow {
                 "Auto-Copy Prompts to Clipboard",
                 "Also copy your submitted prompts to the live OS clipboard (when off, prompts are still saved in kopipe history).",
                 draft.agent_capture.copy_prompt_to_clipboard,
+                surf,
                 palette,
                 |this, _, _, cx| {
                     this.settings_draft.agent_capture.copy_prompt_to_clipboard =
@@ -1252,7 +1273,7 @@ impl KopipeWindow {
                     .gap_1()
                     .p_3()
                     .rounded_lg()
-                    .bg(rgb(palette.surface))
+                    .bg(surf)
                     .border_1()
                     .border_color(rgb(palette.border))
                     .child(
@@ -1286,6 +1307,7 @@ impl KopipeWindow {
 
     fn render_settings_history_section(&self, cx: &mut Context<Self>) -> AnyElement {
         let palette = &self.palette;
+        let surf = self.surface_alpha();
         let draft = &self.settings_draft;
         let action_label = match draft.paste.default_action {
             DefaultPasteAction::Paste => "Paste into active window",
@@ -1301,6 +1323,7 @@ impl KopipeWindow {
                 "Default Enter Key Action",
                 "Choose whether pressing Enter immediately pastes into your previous app or only copies to clipboard.",
                 action_label.to_string(),
+                surf,
                 palette,
                 |this, _, _, cx| {
                     this.settings_draft.paste.default_action =
@@ -1315,6 +1338,7 @@ impl KopipeWindow {
                 "Maximum History Items",
                 "Older unpinned clipboard items beyond this limit are automatically pruned.",
                 format!("{} items", draft.history.max_history_items),
+                surf,
                 palette,
                 |this, _, _, cx| {
                     this.settings_draft.history.max_history_items = cycle_usize(
@@ -1331,6 +1355,7 @@ impl KopipeWindow {
                 "History Retention Period",
                 "Unpinned items older than this number of days are automatically cleaned up.",
                 format!("{} days", draft.history.retention_days),
+                surf,
                 palette,
                 |this, _, _, cx| {
                     this.settings_draft.history.retention_days = cycle_u64(
