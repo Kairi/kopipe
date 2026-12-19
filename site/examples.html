@@ -187,6 +187,60 @@
     --body "omarchy default agent {{agent|claude|codex|agy}}" --json</pre>
           </div>
         </section>
+
+        <!-- 6. Live Themes, Frosted Glass & Caret Positioning -->
+        <section id="themes-glass">
+          <h2>6. Live Themes, Frosted Glass Blur &amp; Caret Positioning</h2>
+          <div class="media-frame">
+            <div class="media-bar">
+              <span>Live UI Demo — Opacity (100% -> 60% Glass) &amp; Theme Presets (Tokyo Night · Catppuccin · Nord · Gruvbox · Rose Pine)</span>
+              <span>AT-SPI2 Caret Anchor + Hyprland Blur</span>
+            </div>
+            <video autoplay loop muted playsinline controls poster="assets/kopipe-main.png">
+              <source src="assets/demo-themes-glass.mp4" type="video/mp4" />
+            </video>
+          </div>
+          <p class="section-sub">
+            Switch theme presets and frosted-glass window opacity live from
+            <code>Ctrl+,</code> Settings or the CLI. On Wayland/Hyprland, kopipe opens right at
+            your active typing caret via <code>AT-SPI2</code> (falling back to mouse cursor or
+            screen center).
+          </p>
+          <div class="code-box">
+            <div class="code-box-head">Theme, translucency &amp; caret positioning via CLI or config.toml</div>
+            <pre><span class="c-green">$</span> kopipe config set theme.preset nord        <span class="c-dim"># tokyo-night | catppuccin | nord | gruvbox | rose-pine | omarchy</span>
+<span class="c-green">$</span> kopipe config set theme.opacity 0.78       <span class="c-dim"># 0.45 (Clear) .. 1.0 (Solid)</span>
+<span class="c-green">$</span> kopipe config set ui.position cursor       <span class="c-dim"># cursor (AT-SPI2 caret) | mouse | center</span></pre>
+          </div>
+        </section>
+
+        <!-- 7. HSL/OKLCH Color Adjuster & Multi-Select Batch Paste -->
+        <section id="colors-batch">
+          <h2>7. HSL/OKLCH Color Adjuster &amp; Multi-Select Batch Paste</h2>
+          <div class="media-frame">
+            <div class="media-bar">
+              <span>Live UI Demo — Interactive Color Swatches (HEX · RGB · HSL · OKLCH) &amp; Shift+Down Batch Paste</span>
+              <span>+ Pick Color · Expanded Preview · Batch Paste</span>
+            </div>
+            <video autoplay loop muted playsinline controls poster="assets/kopipe-colors.png">
+              <source src="assets/demo-colors-batch.mp4" type="video/mp4" />
+            </video>
+          </div>
+          <p class="section-sub">
+            Any copied HEX, RGB, HSL, or OKLCH color gets a live swatch preview with one-click
+            Hue/Saturation/Lightness adjustment and format conversion. Need to paste several items
+            at once? Hold <code>Shift+↓</code> to select multiple entries and press
+            <code>Enter</code> to batch paste them in order.
+          </p>
+          <div class="code-box">
+            <div class="code-box-head">Screen color picker &amp; keyboard power shortcuts</div>
+            <pre><span class="c-green">$</span> kopipe pick-color --format oklch --reopen-ui
+
+<span class="c-dim"># Keyboard shortcuts inside kopipe:</span>
+<span class="c-accent">Shift+↓ / Shift+↑</span>  Multi-select items -> Enter to batch paste
+<span class="c-accent">Ctrl+/</span>             Toggle Compact mode  ·  <span class="c-accent">Ctrl+L</span>  Expand preview</pre>
+          </div>
+        </section>
       </main>
 
       <footer>
