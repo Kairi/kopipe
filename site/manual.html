@@ -1,0 +1,292 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Manual — kopipe</title>
+    <meta
+      name="description"
+      content="Complete manual for kopipe: installation, keyboard shortcuts, CLI reference, config.toml schema, Theme & opacity settings, Secret Vault, and MCP tools."
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <div class="glow" aria-hidden="true"></div>
+    <div class="wrap">
+      <header>
+        <a class="brand" href="index.html">
+          <span>kopipe</span>
+          <span class="brand-badge">v1.0</span>
+        </a>
+        <nav>
+          <a href="index.html">Home</a>
+          <a href="examples.html">Examples</a>
+          <a href="manual.html" class="active">Manual</a>
+          <a href="https://github.com/Kairi/kopipe" target="_blank" rel="noreferrer">GitHub</a>
+        </nav>
+      </header>
+
+      <main>
+        <div class="page-head">
+          <h1>kopipe Manual</h1>
+          <p>
+            Complete reference for installing, configuring, and operating <code>kopipe</code> via
+            the GPUI overlay, CLI, Agent Skill, Hooks, and MCP server.
+          </p>
+        </div>
+
+        <section id="install">
+          <h2>Installation &amp; Setup</h2>
+          <div class="code-box">
+            <div class="code-box-head">Install, verify, and connect AI agents</div>
+            <pre><span class="c-dim"># 1. One-liner installer (Linux x86_64/aarch64 &amp; macOS Apple Silicon/Intel)</span>
+curl -fsSL https://raw.githubusercontent.com/Kairi/kopipe/main/install.sh | bash
+
+<span class="c-dim"># 2. Or on Omarchy Linux (installs bar widget + bootstraps binary)</span>
+omarchy plugin add https://github.com/Kairi/kopipe.git --enable
+
+<span class="c-dim"># 3. Verify environment, daemon, UI server, and optional tools</span>
+kopipe doctor
+
+<span class="c-dim"># 4. Connect AI coding agents</span>
+npx skills add Kairi/kopipe               <span class="c-dim"># Agent Skill (zero token overhead)</span>
+kopipe hook install --target all          <span class="c-dim"># Auto-capture prompts &amp; responses</span>
+kopipe mcp install --target all           <span class="c-dim"># MCP server (Claude / Antigravity / Cursor / Codex)</span></pre>
+          </div>
+        </section>
+
+        <section id="shortcuts">
+          <h2>Keyboard Shortcuts</h2>
+          <table>
+            <thead>
+              <tr>
+                <th>Shortcut</th>
+                <th>Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><code>Super+Ctrl+V</code></td>
+                <td>Toggle centered <code>kopipe</code> overlay (Hyprland default binding)</td>
+              </tr>
+              <tr>
+                <td><code>Enter</code></td>
+                <td>Smart auto-paste selected item (or batch-paste all multi-selected items)</td>
+              </tr>
+              <tr>
+                <td><code>Shift+Enter</code></td>
+                <td>Copy to clipboard only without auto-pasting</td>
+              </tr>
+              <tr>
+                <td><code>Alt+1</code> .. <code>Alt+9</code></td>
+                <td>Quick paste item 1–9</td>
+              </tr>
+              <tr>
+                <td><code>↓</code> / <code>↑</code> or <code>Ctrl+N</code> / <code>Ctrl+P</code></td>
+                <td>Move selection (auto-scrolls smoothly)</td>
+              </tr>
+              <tr>
+                <td><code>Shift+↓</code> / <code>Shift+↑</code></td>
+                <td>Multi-select items for batch paste</td>
+              </tr>
+              <tr>
+                <td><code>Tab</code> / <code>Shift+Tab</code></td>
+                <td>Switch category tab (order &amp; visibility customizable)</td>
+              </tr>
+              <tr>
+                <td><code>Ctrl+F</code></td>
+                <td>Cycle Atuin-style scope (<code>Global</code> → <code>App</code> → <code>Host</code>)</td>
+              </tr>
+              <tr>
+                <td><code>Ctrl+S</code></td>
+                <td>Pin / unpin item or secret (Save &amp; Paste in edit mode)</td>
+              </tr>
+              <tr>
+                <td><code>Ctrl+E</code></td>
+                <td>Inline edit (Text editor or Image editor: Crop, Arrow, Highlight, Mosaic, Resize, JPG/WebP)</td>
+              </tr>
+              <tr>
+                <td><code>Ctrl+A</code></td>
+                <td>Create new snippet</td>
+              </tr>
+              <tr>
+                <td><code>Ctrl+K</code></td>
+                <td>Launch screen color picker</td>
+              </tr>
+              <tr>
+                <td><code>Ctrl+O</code></td>
+                <td>Open selected URL in default browser</td>
+              </tr>
+              <tr>
+                <td><code>Ctrl+/</code></td>
+                <td>Toggle Compact single-pane mode</td>
+              </tr>
+              <tr>
+                <td><code>Ctrl+L</code></td>
+                <td>Toggle Expanded Preview mode</td>
+              </tr>
+              <tr>
+                <td><code>Ctrl+,</code></td>
+                <td>Open built-in Settings screen (Appearance, Tabs, Features, Privacy, Agent, History)</td>
+              </tr>
+              <tr>
+                <td><code>Ctrl+D</code></td>
+                <td>Delete selected history item, snippet, or secret</td>
+              </tr>
+              <tr>
+                <td><code>Esc</code></td>
+                <td>Close settings / exit expanded preview / clear multi-select / close overlay</td>
+              </tr>
+            </tbody>
+          </table>
+        </section>
+
+        <section id="cli">
+          <h2>CLI Reference</h2>
+          <p class="section-sub">
+            All query and mutation commands accept global <code>--json</code> for structured stdout
+            output (with errors routed cleanly to stderr).
+          </p>
+          <table>
+            <thead>
+              <tr>
+                <th>Command</th>
+                <th>Description</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><code>kopipe daemon</code></td>
+                <td>Run background clipboard watcher &amp; Unix IPC server</td>
+              </tr>
+              <tr>
+                <td><code>kopipe toggle</code> / <code>kopipe ui [--tab ...]</code></td>
+                <td>Toggle or open GPUI overlay on a specific tab</td>
+              </tr>
+              <tr>
+                <td><code>kopipe search &lt;query&gt; [--pinned] [-n N] [--json]</code></td>
+                <td>Search history (supports CJK Romaji/Pinyin/Romaja &amp; <code>len:&gt;N</code>)</td>
+              </tr>
+              <tr>
+                <td><code>kopipe get [ULID] [--json]</code></td>
+                <td>Read full text or image blob path of latest or specific item</td>
+              </tr>
+              <tr>
+                <td><code>kopipe write &lt;text&gt; [--no-record] [--json]</code></td>
+                <td>Write text to live system clipboard</td>
+              </tr>
+              <tr>
+                <td><code>kopipe pin &lt;ULID&gt; [--json]</code></td>
+                <td>Toggle pinned state of a history item</td>
+              </tr>
+              <tr>
+                <td><code>kopipe shell-history [query] [-n N] [--json]</code></td>
+                <td>Search recent bash, zsh, and fish commands</td>
+              </tr>
+              <tr>
+                <td><code>kopipe snippet list|add|delete|import [--json]</code></td>
+                <td>Manage reusable snippet templates (supports JSON &amp; Clipy XML)</td>
+              </tr>
+              <tr>
+                <td><code>kopipe secret list|add|delete|get|audit [--json]</code></td>
+                <td>Manage quarantined secrets and inspect access audit logs</td>
+              </tr>
+              <tr>
+                <td><code>kopipe secret exec --env KEY=&lt;ULID&gt; -- &lt;cmd&gt;</code></td>
+                <td>Zero-knowledge secret env injection after permission approval</td>
+              </tr>
+              <tr>
+                <td><code>kopipe hook prompt|response|install</code></td>
+                <td>Auto-capture agent prompts &amp; responses (Claude Code, Antigravity, generic)</td>
+              </tr>
+              <tr>
+                <td><code>kopipe mcp [--read-only] | install | print-config</code></td>
+                <td>Run or register the built-in stdio MCP server (11 tools)</td>
+              </tr>
+              <tr>
+                <td><code>kopipe config show|path|get|set|edit|reset|reload</code></td>
+                <td>Inspect or edit <code>~/.config/kopipe/config.toml</code> with live hot-reload</td>
+              </tr>
+              <tr>
+                <td><code>kopipe ocr [--file path] [--json]</code></td>
+                <td>Capture screen region or image and OCR to clipboard via tesseract</td>
+              </tr>
+              <tr>
+                <td><code>kopipe pick-color --format hex|rgb|hsl|oklch</code></td>
+                <td>Sample screen color and copy in chosen CSS format</td>
+              </tr>
+              <tr>
+                <td><code>kopipe setup [--mcp]</code> / <code>kopipe doctor</code></td>
+                <td>Configure services/bindings/completions and diagnose installation</td>
+              </tr>
+            </tbody>
+          </table>
+        </section>
+
+        <section id="config">
+          <h2>Configuration (<code>~/.config/kopipe/config.toml</code>)</h2>
+          <p class="section-sub">
+            Edit from GPUI (<code>Ctrl+,</code>), CLI (<code>kopipe config set</code>), or your
+            text editor — daemon and UI hot-reload automatically.
+          </p>
+          <div class="code-box">
+            <div class="code-box-head">~/.config/kopipe/config.toml</div>
+            <pre><span class="c-accent">[ui]</span>
+tabs = [<span class="c-amber">"all"</span>, <span class="c-amber">"pinned"</span>, <span class="c-amber">"snippets"</span>, <span class="c-amber">"text"</span>, <span class="c-amber">"images"</span>, <span class="c-amber">"links"</span>, <span class="c-amber">"files"</span>, <span class="c-amber">"shell"</span>, <span class="c-amber">"colors"</span>, <span class="c-amber">"secrets"</span>]
+default_tab = <span class="c-amber">"all"</span>
+width = 1060.0
+height = 680.0
+default_scope = <span class="c-amber">"global"</span>
+compact_mode = <span class="c-green">false</span>
+
+<span class="c-accent">[theme]</span>
+preset = <span class="c-amber">"auto"</span>      <span class="c-dim"># auto | tokyo-night | catppuccin-mocha | gruvbox-dark | nord | light</span>
+opacity = 0.92        <span class="c-dim"># 0.55 ..= 1.0 (pairs with Hyprland blur)</span>
+
+<span class="c-accent">[features]</span>
+romaji_search = <span class="c-green">true</span>
+auto_paste = <span class="c-green">true</span>
+shell_history = <span class="c-green">true</span>
+recent_files = <span class="c-green">true</span>
+color_picker = <span class="c-green">true</span>
+image_editor = <span class="c-green">true</span>
+
+<span class="c-accent">[privacy]</span>
+password_manager_policy = <span class="c-amber">"skip"</span>  <span class="c-dim"># skip | quarantine</span>
+secret_detection = <span class="c-green">true</span>
+secret_patterns = []
+secret_ttl_hours = 24             <span class="c-dim"># 0 = never expire</span>
+
+<span class="c-accent">[mcp]</span>
+default_read_only = <span class="c-green">false</span>
+secret_access_policy = <span class="c-amber">"ask"</span>      <span class="c-dim"># ask | allow_session | deny</span>
+secret_allow_rules = []
+
+<span class="c-accent">[agent_capture]</span>
+enabled = <span class="c-green">true</span>
+capture_prompts = <span class="c-green">true</span>
+capture_responses = <span class="c-green">true</span>
+copy_response_to_clipboard = <span class="c-green">true</span>
+copy_prompt_to_clipboard = <span class="c-green">false</span></pre>
+          </div>
+        </section>
+      </main>
+
+      <footer>
+        <div><strong>kopipe</strong> — MIT Licensed · Built with Rust + GPUI</div>
+        <div>
+          <a href="index.html">Home</a> &nbsp;·&nbsp;
+          <a href="examples.html">Examples</a> &nbsp;·&nbsp;
+          <a href="manual.html">Manual</a> &nbsp;·&nbsp;
+          <a href="https://github.com/Kairi/kopipe" target="_blank" rel="noreferrer">GitHub</a>
+        </div>
+      </footer>
+    </div>
+  </body>
+</html>

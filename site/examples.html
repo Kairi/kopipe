@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Examples — kopipe</title>
+    <meta
+      name="description"
+      content="Real-world human and AI agent workflows with kopipe: zero-knowledge secrets, shell-to-snippet promotion, auto-capture hooks, CJK search, OCR, and JSON scripting."
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <div class="glow" aria-hidden="true"></div>
+    <div class="wrap">
+      <header>
+        <a class="brand" href="index.html">
+          <span>kopipe</span>
+          <span class="brand-badge">v1.0</span>
+        </a>
+        <nav>
+          <a href="index.html">Home</a>
+          <a href="examples.html" class="active">Examples</a>
+          <a href="manual.html">Manual</a>
+          <a href="https://github.com/Kairi/kopipe" target="_blank" rel="noreferrer">GitHub</a>
+        </nav>
+      </header>
+
+      <main>
+        <div class="page-head">
+          <h1>Examples &amp; Workflows</h1>
+          <p>
+            Practical recipes showing how humans and AI coding agents use <code>kopipe</code>
+            together every day.
+          </p>
+        </div>
+
+        <section>
+          <h2>1. Zero-Knowledge Secret Execution for AI Agents</h2>
+          <p class="section-sub">
+            Let an AI agent run tests or deploys using an API key you copied — without ever exposing
+            the plaintext secret to the LLM's context window or chat logs.
+          </p>
+          <div class="code-box">
+            <div class="code-box-head">Agent discovers masked secret → executes with Just-in-Time approval</div>
+            <pre><span class="c-dim"># 1. Agent lists quarantined secrets (masked preview only — never raw values)</span>
+<span class="c-green">$</span> kopipe secret list --json
+[
+  {
+    <span class="c-accent">"id"</span>: <span class="c-amber">"01MA53MGZ3BAB7YFYE4TC8AZK6"</span>,
+    <span class="c-accent">"label"</span>: <span class="c-amber">"OpenAI Project Key"</span>,
+    <span class="c-accent">"detector"</span>: <span class="c-amber">"openai_key"</span>,
+    <span class="c-accent">"masked_preview"</span>: <span class="c-amber">"sk-proj-••••••9a2f"</span>
+  }
+]
+
+<span class="c-dim"># 2. Agent runs a command with the secret injected directly into the child process env</span>
+<span class="c-dim">#    -> Triggers GPUI approval banner: [Allow Once] [Allow Session] [Deny]</span>
+<span class="c-green">$</span> kopipe secret exec \
+    --env OPENAI_API_KEY=01MA53MGZ3BAB7YFYE4TC8AZK6 \
+    --requester "claude-code" \
+    --reason "Run integration test suite" \
+    -- pytest tests/integration
+
+<span class="c-dim"># 3. Audit every single secret access attempt</span>
+<span class="c-green">$</span> kopipe secret audit -n 10 --json</pre>
+          </div>
+        </section>
+
+        <section>
+          <h2>2. Turn Recent Shell Commands into Parameterized Snippets</h2>
+          <p class="section-sub">
+            Ask your agent: <em>"Find the commands I ran yesterday and save the useful ones as kopipe snippets"</em> — or do it yourself from the <code>Shell</code> tab with <code>+ Save as Snippet</code>.
+          </p>
+          <div class="two-col">
+            <div class="code-box">
+              <div class="code-box-head">CLI / Agent Skill workflow</div>
+              <pre><span class="c-dim"># Inspect recent bash / zsh / fish commands</span>
+<span class="c-green">$</span> kopipe shell-history "omarchy" --json -n 15
+
+<span class="c-dim"># Save a reusable template with interactive choice variables</span>
+<span class="c-green">$</span> kopipe snippet add \
+    --folder Shell \
+    --title "Switch Omarchy Agent" \
+    --keyword omagent \
+    --body "omarchy default agent {{agent|claude|codex|agy}}" \
+    --json</pre>
+            </div>
+            <div class="media-frame" style="margin: 0">
+              <img src="assets/kopipe-snippets.png" alt="kopipe snippets tab screenshot" />
+            </div>
+          </div>
+        </section>
+
+        <section>
+          <h2>3. Auto-Capture Agent Prompts &amp; Responses</h2>
+          <p class="section-sub">
+            Automatically record every prompt you send to Claude Code or Antigravity in kopipe
+            history, and auto-copy the agent's latest reply straight to your clipboard.
+          </p>
+          <div class="code-box">
+            <div class="code-box-head">One-command hook installation</div>
+            <pre><span class="c-dim"># Register hooks in ~/.claude/settings.json and ~/.agents/hooks.json</span>
+<span class="c-green">$</span> kopipe hook install --target all
+
+<span class="c-dim"># Or pipe any custom agent/script output manually</span>
+<span class="c-green">$</span> echo "Refactored auth middleware" | kopipe hook response --agent my-agent
+
+<span class="c-dim"># Toggle auto-copy behavior anytime via CLI or Ctrl+, -> Agent &amp; MCP</span>
+<span class="c-green">$</span> kopipe config set agent_capture.copy_response_to_clipboard true
+<span class="c-green">$</span> kopipe config set agent_capture.copy_prompt_to_clipboard false</pre>
+          </div>
+        </section>
+
+        <section>
+          <h2>4. CJK Romanized Search &amp; Length Filters</h2>
+          <p class="section-sub">
+            Search Japanese, Chinese, and Korean text without switching your keyboard IME, and
+            combine with character-length filters.
+          </p>
+          <div class="code-box">
+            <div class="code-box-head">Japanese Romaji · Chinese Pinyin · Korean Romaja · Length Filters</div>
+            <pre><span class="c-dim"># Japanese Romaji -> Kanji / Kana</span>
+<span class="c-green">$</span> kopipe search "kensaku" --json       <span class="c-dim"># matches "検索機能を実装する"</span>
+<span class="c-green">$</span> kopipe search "nihonngo" --json      <span class="c-dim"># matches "日本語のテスト"</span>
+
+<span class="c-dim"># Chinese Pinyin (full or initials) -> Hanzi</span>
+<span class="c-green">$</span> kopipe search "zhongwen" --json      <span class="c-dim"># matches "中文搜索测试"</span>
+<span class="c-green">$</span> kopipe search "zw" --json            <span class="c-dim"># initials match "中文"</span>
+
+<span class="c-dim"># Korean Revised Romanization -> Hangul</span>
+<span class="c-green">$</span> kopipe search "hangugeo" --json      <span class="c-dim"># matches "한국어 검색"</span>
+<span class="c-green">$</span> kopipe search "keullipbodeu" --json  <span class="c-dim"># matches "클립보드"</span>
+
+<span class="c-dim"># Combine with character-length filters</span>
+<span class="c-green">$</span> kopipe search "len:&gt;100 rust" --json</pre>
+          </div>
+        </section>
+
+        <section>
+          <h2>5. Screen OCR, Color Adjusting &amp; Image Redaction</h2>
+          <p class="section-sub">
+            Extract text from unselectable screen regions, tweak colors in HSL/OKLCH, or annotate
+            screenshots with arrows and mosaic redaction before pasting.
+          </p>
+          <div class="code-box">
+            <div class="code-box-head">OCR &amp; Color Picker CLI</div>
+            <pre><span class="c-dim"># Select a screen region, run Japanese+English OCR, and copy text to clipboard</span>
+<span class="c-green">$</span> kopipe ocr --json
+
+<span class="c-dim"># OCR an existing screenshot file</span>
+<span class="c-green">$</span> kopipe ocr --file ~/Pictures/screenshot.png
+
+<span class="c-dim"># Sample a screen color and copy as OKLCH</span>
+<span class="c-green">$</span> kopipe pick-color --format oklch --reopen-ui</pre>
+          </div>
+        </section>
+      </main>
+
+      <footer>
+        <div><strong>kopipe</strong> — MIT Licensed · Built with Rust + GPUI</div>
+        <div>
+          <a href="index.html">Home</a> &nbsp;·&nbsp;
+          <a href="examples.html">Examples</a> &nbsp;·&nbsp;
+          <a href="manual.html">Manual</a> &nbsp;·&nbsp;
+          <a href="https://github.com/Kairi/kopipe" target="_blank" rel="noreferrer">GitHub</a>
+        </div>
+      </footer>
+    </div>
+  </body>
+</html>

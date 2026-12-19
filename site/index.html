@@ -6,12 +6,12 @@
     <title>kopipe — Human-first, Agentic Clipboard Manager</title>
     <meta
       name="description"
-      content="kopipe (from Japanese コピペ, copy & paste): a fast Rust + GPUI human-first, agentic clipboard manager for Linux (Wayland / Hyprland / Omarchy) & macOS with CJK romanized search, Secret Vault, Agent CLI + Skill, and MCP."
+      content="kopipe (from Japanese コピペ, copy & paste): a fast Rust + GPUI human-first, agentic clipboard manager for Linux (Wayland / Hyprland / Omarchy) & macOS with CJK romanized search, Secret Vault, Agent CLI + Skill, Hooks, and MCP."
     />
     <meta property="og:title" content="kopipe — Human-first, Agentic Clipboard Manager" />
     <meta
       property="og:description"
-      content="Fast Rust + GPUI clipboard manager with CJK romanized search, zero-knowledge Secret Vault, Agent-First CLI, and MCP."
+      content="Fast Rust + GPUI clipboard manager with CJK romanized search, zero-knowledge Secret Vault, Agent-First CLI, Auto-Capture Hooks, and MCP."
     />
     <meta property="og:type" content="website" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -20,500 +20,20 @@
       href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap"
       rel="stylesheet"
     />
-    <style>
-      :root {
-        --bg: #0b0e14;
-        --surface: #121722;
-        --surface-2: #182030;
-        --border: #242e42;
-        --border-hi: #3a4a6b;
-        --fg: #e6edf7;
-        --muted: #8b9bb4;
-        --accent: #7aa2f7;
-        --accent-2: #bb9af7;
-        --green: #9ece6a;
-        --amber: #e0af68;
-        --red: #f7768e;
-        --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
-        --sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-      }
-
-      * {
-        box-sizing: border-box;
-      }
-
-      html,
-      body {
-        margin: 0;
-        padding: 0;
-        background: var(--bg);
-        color: var(--fg);
-        font-family: var(--sans);
-        line-height: 1.6;
-        -webkit-font-smoothing: antialiased;
-      }
-
-      a {
-        color: var(--accent);
-        text-decoration: none;
-      }
-      a:hover {
-        text-decoration: underline;
-      }
-
-      .glow {
-        position: fixed;
-        inset: -20% -10% auto -10%;
-        height: 540px;
-        background:
-          radial-gradient(600px 260px at 25% 20%, rgba(122, 162, 247, 0.16), transparent 70%),
-          radial-gradient(520px 240px at 75% 15%, rgba(187, 154, 247, 0.14), transparent 70%);
-        pointer-events: none;
-        z-index: 0;
-      }
-
-      .wrap {
-        position: relative;
-        z-index: 1;
-        max-width: 1080px;
-        margin: 0 auto;
-        padding: 0 24px;
-      }
-
-      /* Nav */
-      header {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        padding: 22px 0;
-      }
-      .brand {
-        display: flex;
-        align-items: center;
-        gap: 10px;
-        font-family: var(--mono);
-        font-weight: 700;
-        font-size: 18px;
-        color: var(--fg);
-      }
-      .brand-badge {
-        font-size: 11px;
-        font-weight: 600;
-        padding: 2px 8px;
-        border-radius: 999px;
-        background: rgba(122, 162, 247, 0.14);
-        border: 1px solid rgba(122, 162, 247, 0.35);
-        color: var(--accent);
-      }
-      nav {
-        display: flex;
-        align-items: center;
-        gap: 22px;
-        font-size: 14px;
-      }
-      nav a {
-        color: var(--muted);
-        font-weight: 500;
-      }
-      nav a:hover {
-        color: var(--fg);
-        text-decoration: none;
-      }
-
-      /* Hero */
-      .hero {
-        padding: 44px 0 36px;
-        text-align: center;
-      }
-      .pill {
-        display: inline-flex;
-        align-items: center;
-        gap: 8px;
-        padding: 5px 13px;
-        border-radius: 999px;
-        background: var(--surface);
-        border: 1px solid var(--border);
-        font-size: 12.5px;
-        color: var(--muted);
-        margin-bottom: 20px;
-      }
-      .pill strong {
-        color: var(--green);
-        font-weight: 600;
-      }
-      h1 {
-        margin: 0 auto 16px;
-        max-width: 780px;
-        font-size: clamp(36px, 6vw, 60px);
-        line-height: 1.08;
-        letter-spacing: -0.03em;
-        font-weight: 800;
-      }
-      .grad {
-        background: linear-gradient(120deg, #e6edf7 10%, var(--accent) 55%, var(--accent-2) 100%);
-        -webkit-background-clip: text;
-        background-clip: text;
-        color: transparent;
-      }
-      .sub {
-        margin: 0 auto 14px;
-        max-width: 680px;
-        font-size: 17.5px;
-        color: var(--muted);
-      }
-      .etymology {
-        margin: 0 auto 30px;
-        max-width: 620px;
-        font-size: 13.5px;
-        color: var(--muted);
-      }
-      .etymology code {
-        font-family: var(--mono);
-        color: var(--fg);
-        background: var(--surface-2);
-        padding: 1px 6px;
-        border-radius: 5px;
-      }
-
-      /* Install box */
-      .install-card {
-        max-width: 740px;
-        margin: 0 auto 42px;
-        background: var(--surface);
-        border: 1px solid var(--border);
-        border-radius: 14px;
-        overflow: hidden;
-        text-align: left;
-        box-shadow: 0 20px 60px rgba(0, 0, 0, 0.45);
-      }
-      .install-tabs {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 4px;
-        padding: 10px 12px;
-        background: rgba(255, 255, 255, 0.02);
-        border-bottom: 1px solid var(--border);
-      }
-      .install-tab {
-        appearance: none;
-        border: 1px solid transparent;
-        background: transparent;
-        color: var(--muted);
-        font-family: var(--sans);
-        font-size: 12.5px;
-        font-weight: 600;
-        padding: 6px 12px;
-        border-radius: 8px;
-        cursor: pointer;
-      }
-      .install-tab.active {
-        background: var(--surface-2);
-        border-color: var(--border-hi);
-        color: var(--fg);
-      }
-      .install-cmd-row {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 12px;
-        padding: 16px 18px;
-      }
-      .install-cmd {
-        font-family: var(--mono);
-        font-size: 13.5px;
-        color: var(--fg);
-        overflow-x: auto;
-        white-space: nowrap;
-      }
-      .install-cmd .prompt {
-        color: var(--green);
-        user-select: none;
-        margin-right: 8px;
-      }
-      .copy-btn {
-        flex-shrink: 0;
-        appearance: none;
-        border: 1px solid var(--border-hi);
-        background: var(--surface-2);
-        color: var(--fg);
-        font-family: var(--mono);
-        font-size: 12px;
-        padding: 7px 12px;
-        border-radius: 8px;
-        cursor: pointer;
-      }
-      .copy-btn:hover {
-        border-color: var(--accent);
-        color: var(--accent);
-      }
-
-      /* Interactive Overlay Preview */
-      .overlay-demo {
-        max-width: 880px;
-        margin: 0 auto 72px;
-        background: #111622;
-        border: 1px solid var(--border-hi);
-        border-radius: 16px;
-        padding: 16px;
-        text-align: left;
-        box-shadow: 0 30px 90px rgba(0, 0, 0, 0.65);
-      }
-      .demo-top {
-        display: flex;
-        align-items: center;
-        gap: 10px;
-        margin-bottom: 12px;
-      }
-      .demo-search {
-        flex: 1;
-        background: var(--bg);
-        border: 1px solid var(--border);
-        border-radius: 8px;
-        padding: 9px 12px;
-        font-family: var(--mono);
-        font-size: 13px;
-        color: var(--fg);
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-      }
-      .demo-search .hint {
-        color: var(--muted);
-        font-size: 11.5px;
-      }
-      .demo-status {
-        font-family: var(--mono);
-        font-size: 11.5px;
-        padding: 7px 10px;
-        border-radius: 8px;
-        background: var(--surface-2);
-        color: var(--green);
-        border: 1px solid var(--border);
-      }
-      .demo-approval {
-        background: rgba(122, 162, 247, 0.08);
-        border: 1px solid rgba(122, 162, 247, 0.55);
-        border-radius: 10px;
-        padding: 12px 14px;
-        margin-bottom: 12px;
-        display: flex;
-        flex-wrap: wrap;
-        align-items: center;
-        justify-content: space-between;
-        gap: 12px;
-      }
-      .demo-approval-info {
-        font-size: 12.5px;
-      }
-      .demo-approval-info .title {
-        color: var(--accent);
-        font-weight: 600;
-        font-family: var(--mono);
-      }
-      .demo-approval-info .detail {
-        color: var(--muted);
-        margin-top: 2px;
-      }
-      .demo-approval-btns {
-        display: flex;
-        gap: 8px;
-      }
-      .chip-btn {
-        font-family: var(--mono);
-        font-size: 11.5px;
-        padding: 5px 10px;
-        border-radius: 6px;
-        border: 1px solid var(--border-hi);
-        background: var(--bg);
-        color: var(--fg);
-      }
-      .chip-btn.primary {
-        background: var(--accent);
-        border-color: var(--accent);
-        color: #0b0e14;
-        font-weight: 600;
-      }
-      .demo-tabs {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 6px;
-        margin-bottom: 12px;
-      }
-      .demo-tab {
-        font-size: 12px;
-        padding: 4px 10px;
-        border-radius: 6px;
-        background: var(--surface-2);
-        color: var(--muted);
-      }
-      .demo-tab.active {
-        background: var(--accent);
-        color: #0b0e14;
-        font-weight: 600;
-      }
-      .demo-panes {
-        display: grid;
-        grid-template-columns: 1fr 1.25fr;
-        gap: 12px;
-      }
-      .demo-list,
-      .demo-preview {
-        background: var(--bg);
-        border: 1px solid var(--border);
-        border-radius: 10px;
-        padding: 10px;
-      }
-      .demo-row {
-        padding: 8px 10px;
-        border-radius: 7px;
-        font-size: 12.5px;
-        margin-bottom: 4px;
-      }
-      .demo-row.selected {
-        background: rgba(122, 162, 247, 0.16);
-        border: 1px solid rgba(122, 162, 247, 0.35);
-      }
-      .demo-row .meta {
-        font-family: var(--mono);
-        font-size: 11px;
-        color: var(--muted);
-        margin-top: 2px;
-      }
-      .demo-preview pre {
-        margin: 8px 0 0;
-        font-family: var(--mono);
-        font-size: 12px;
-        color: var(--fg);
-        white-space: pre-wrap;
-        line-height: 1.55;
-      }
-      .demo-preview .label {
-        font-family: var(--mono);
-        font-size: 11px;
-        color: var(--accent-2);
-      }
-
-      /* Section */
-      section {
-        padding: 44px 0;
-      }
-      h2 {
-        margin: 0 0 10px;
-        font-size: 28px;
-        letter-spacing: -0.02em;
-      }
-      .section-sub {
-        margin: 0 0 28px;
-        color: var(--muted);
-        max-width: 660px;
-      }
-
-      .grid {
-        display: grid;
-        grid-template-columns: repeat(3, minmax(0, 1fr));
-        gap: 16px;
-      }
-      .card {
-        background: var(--surface);
-        border: 1px solid var(--border);
-        border-radius: 14px;
-        padding: 20px;
-      }
-      .card h3 {
-        margin: 0 0 8px;
-        font-size: 16px;
-        display: flex;
-        align-items: center;
-        gap: 8px;
-      }
-      .card p {
-        margin: 0;
-        font-size: 14px;
-        color: var(--muted);
-      }
-      .card code {
-        font-family: var(--mono);
-        font-size: 12.5px;
-        color: var(--fg);
-        background: var(--bg);
-        padding: 1px 5px;
-        border-radius: 4px;
-      }
-
-      /* Code block showcase */
-      .two-col {
-        display: grid;
-        grid-template-columns: 1fr 1fr;
-        gap: 18px;
-      }
-      .code-box {
-        background: var(--surface);
-        border: 1px solid var(--border);
-        border-radius: 14px;
-        overflow: hidden;
-      }
-      .code-box-head {
-        padding: 10px 14px;
-        font-family: var(--mono);
-        font-size: 12px;
-        color: var(--muted);
-        border-bottom: 1px solid var(--border);
-        background: rgba(255, 255, 255, 0.02);
-      }
-      .code-box pre {
-        margin: 0;
-        padding: 16px;
-        font-family: var(--mono);
-        font-size: 12.5px;
-        overflow-x: auto;
-        line-height: 1.65;
-      }
-      .c-dim {
-        color: var(--muted);
-      }
-      .c-green {
-        color: var(--green);
-      }
-      .c-accent {
-        color: var(--accent);
-      }
-      .c-amber {
-        color: var(--amber);
-      }
-
-      footer {
-        border-top: 1px solid var(--border);
-        margin-top: 48px;
-        padding: 28px 0 44px;
-        display: flex;
-        flex-wrap: wrap;
-        justify-content: space-between;
-        gap: 12px;
-        font-size: 13.5px;
-        color: var(--muted);
-      }
-
-      @media (max-width: 860px) {
-        .grid,
-        .two-col,
-        .demo-panes {
-          grid-template-columns: 1fr;
-        }
-      }
-    </style>
+    <link rel="stylesheet" href="styles.css" />
   </head>
   <body>
     <div class="glow" aria-hidden="true"></div>
     <div class="wrap">
       <header>
-        <div class="brand">
+        <a class="brand" href="index.html">
           <span>kopipe</span>
           <span class="brand-badge">v1.0</span>
-        </div>
+        </a>
         <nav>
-          <a href="#features">Features</a>
-          <a href="#agentic">Agentic Workflow</a>
-          <a href="#config">Config</a>
+          <a href="index.html" class="active">Home</a>
+          <a href="examples.html">Examples</a>
+          <a href="manual.html">Manual</a>
           <a href="https://github.com/Kairi/kopipe" target="_blank" rel="noreferrer">GitHub</a>
         </nav>
       </header>
@@ -526,8 +46,8 @@
           </div>
           <h1>The <span class="grad">Human-first, Agentic</span> Clipboard Manager.</h1>
           <p class="sub">
-            A keyboard-first clipboard overlay with CJK romanized search, an isolated Secret Vault,
-            zero-token Agent CLI + Skill, and a built-in MCP server.
+            A fast, keyboard-first clipboard overlay with CJK romanized search, an isolated Secret
+            Vault, Agent-First CLI + Skill, auto-capture hooks, and a built-in MCP server.
           </p>
           <p class="etymology">
             Named after Japanese <code>コピペ</code> (<em>kopipe</em> — Romaji for
@@ -536,14 +56,23 @@
 
           <div class="install-card">
             <div class="install-tabs" role="tablist">
-              <button class="install-tab active" data-cmd="curl -fsSL https://raw.githubusercontent.com/Kairi/kopipe/main/install.sh | bash">
+              <button
+                class="install-tab active"
+                data-cmd="curl -fsSL https://raw.githubusercontent.com/Kairi/kopipe/main/install.sh | bash"
+              >
                 Linux / macOS
               </button>
-              <button class="install-tab" data-cmd="omarchy plugin add https://github.com/Kairi/kopipe.git --enable">
+              <button
+                class="install-tab"
+                data-cmd="omarchy plugin add https://github.com/Kairi/kopipe.git --enable"
+              >
                 Omarchy Plugin
               </button>
               <button class="install-tab" data-cmd="npx skills add Kairi/kopipe">
                 Agent Skill
+              </button>
+              <button class="install-tab" data-cmd="kopipe hook install --target all">
+                Agent Hooks
               </button>
               <button class="install-tab" data-cmd="kopipe mcp install --target all">
                 MCP Server
@@ -551,71 +80,93 @@
             </div>
             <div class="install-cmd-row">
               <div class="install-cmd">
-                <span class="prompt">$</span><span id="install-cmd-text">curl -fsSL https://raw.githubusercontent.com/Kairi/kopipe/main/install.sh | bash</span>
+                <span class="prompt">$</span
+                ><span id="install-cmd-text"
+                  >curl -fsSL https://raw.githubusercontent.com/Kairi/kopipe/main/install.sh | bash</span
+                >
               </div>
               <button class="copy-btn" id="copy-btn">Copy</button>
             </div>
           </div>
 
-          <div class="overlay-demo" aria-label="kopipe overlay preview">
-            <div class="demo-top">
-              <div class="demo-search">
-                <span>kensaku · zhongwen · hangugeo · len:&gt;10</span>
-                <span class="hint">CJK Romaji / Pinyin / Romaja + Filters</span>
-              </div>
-              <div class="demo-status">kopipe · Live</div>
+          <!-- Real Captured Demo Video -->
+          <div class="media-frame">
+            <div class="media-bar">
+              <span>Live capture on Hyprland / Omarchy — All · Snippets · Shell · Secrets</span>
+              <span>Rust + GPUI · Wayland LayerShell</span>
             </div>
-            <div class="demo-approval">
-              <div class="demo-approval-info">
-                <div class="title">MCP Secret Access Request · requester: claude-code</div>
-                <div class="detail">
-                  Secret: OpenAI Project Key (sk-proj-••••••9a2f) — "Run integration test suite"
-                </div>
-              </div>
-              <div class="demo-approval-btns">
-                <span class="chip-btn primary">Allow Once</span>
-                <span class="chip-btn">Allow Session</span>
-                <span class="chip-btn">Deny</span>
-              </div>
-            </div>
-            <div class="demo-tabs">
-              <span class="demo-tab active">All</span>
-              <span class="demo-tab">Pinned</span>
-              <span class="demo-tab">Snippets</span>
-              <span class="demo-tab">Shell</span>
-              <span class="demo-tab">Files</span>
-              <span class="demo-tab">Colors</span>
-              <span class="demo-tab">Secrets</span>
-            </div>
-            <div class="demo-panes">
-              <div class="demo-list">
-                <div class="demo-row selected">
-                  <div>1. 検索機能を実装する (Japanese)</div>
-                  <div class="meta">matched "kensaku" · ghostty · 2m ago</div>
-                </div>
-                <div class="demo-row">
-                  <div>2. 中文搜索与剪贴板管理 (Chinese)</div>
-                  <div class="meta">matched "zhongwen" / "zw" · cursor · 8m ago</div>
-                </div>
-                <div class="demo-row">
-                  <div>3. 한국어 클립보드 검색 (Korean)</div>
-                  <div class="meta">matched "hangugeo" · chrome · 14m ago</div>
-                </div>
-              </div>
-              <div class="demo-preview">
-                <div class="label">PREVIEW · Enter to Smart Auto-Paste · Ctrl+, Settings</div>
-                <pre>検索機能を実装する
+            <video
+              autoplay
+              loop
+              muted
+              playsinline
+              controls
+              poster="assets/kopipe-main.png"
+            >
+              <source src="assets/kopipe-demo.mp4" type="video/mp4" />
+              <img src="assets/kopipe-main.png" alt="kopipe live overlay screenshot" />
+            </video>
+          </div>
 
-# Zero-knowledge secret injection from CLI:
-$ kopipe secret exec \
-    --env OPENAI_API_KEY=01MA53... \
-    --reason "run integration tests" \
-    -- pytest</pre>
+          <div class="cta-row">
+            <a class="btn primary" href="examples.html">Explore Examples →</a>
+            <a class="btn" href="manual.html">Read the Manual</a>
+          </div>
+        </section>
+
+        <!-- Real Screenshot Gallery -->
+        <section id="screenshots">
+          <h2>See it in action</h2>
+          <p class="section-sub">
+            Switch tabs below to inspect real screenshots of kopipe's translucent GPUI overlay.
+          </p>
+          <div class="media-frame">
+            <div class="media-bar">
+              <div class="shot-tabs" role="tablist">
+                <button
+                  class="shot-tab active"
+                  data-src="assets/kopipe-main.png"
+                  data-cap="Main Overlay — Unified history, kind badges, Alt+1..9 keycaps, and live HSL Color Adjuster."
+                >
+                  All &amp; Color Adjuster
+                </button>
+                <button
+                  class="shot-tab"
+                  data-src="assets/kopipe-snippets.png"
+                  data-cap="Snippets Tab — Reusable templates with {{var:default}} and {{env|a|b}} variables."
+                >
+                  Snippets
+                </button>
+                <button
+                  class="shot-tab"
+                  data-src="assets/kopipe-shell.png"
+                  data-cap="Shell History Tab — Search bash/zsh/fish commands and save any command as a snippet in one click."
+                >
+                  Shell History
+                </button>
+                <button
+                  class="shot-tab"
+                  data-src="assets/kopipe-secrets.png"
+                  data-cap="Secrets Vault — Quarantined API keys & tokens, masked by default, with permissioned agent access."
+                >
+                  Secrets Vault
+                </button>
               </div>
+            </div>
+            <img
+              id="gallery-img"
+              src="assets/kopipe-main.png"
+              alt="kopipe screenshot"
+            />
+            <div class="media-bar" style="border-bottom: none; border-top: 1px solid var(--border)">
+              <span id="gallery-cap"
+                >Main Overlay — Unified history, kind badges, Alt+1..9 keycaps, and live HSL Color Adjuster.</span
+              >
             </div>
           </div>
         </section>
 
+        <!-- Feature Pillars -->
         <section id="features">
           <h2>Built for humans and coding agents</h2>
           <p class="section-sub">
@@ -624,11 +175,19 @@ $ kopipe secret exec \
           </p>
           <div class="grid">
             <div class="card">
-              <h3>Agent-First CLI + MCP</h3>
+              <h3>Agent-First CLI + Skill &amp; MCP</h3>
               <p>
                 Pass <code>--json</code> to any command with zero token overhead via
                 <code>npx skills add Kairi/kopipe</code>, or run <code>kopipe mcp</code> for
                 Claude Desktop and native image blocks.
+              </p>
+            </div>
+            <div class="card">
+              <h3>Auto-Capture Agent Hooks</h3>
+              <p>
+                Run <code>kopipe hook install --target all</code> to automatically archive your
+                Claude Code &amp; Antigravity prompts and auto-copy every agent response to your
+                clipboard.
               </p>
             </div>
             <div class="card">
@@ -640,94 +199,41 @@ $ kopipe secret exec \
               </p>
             </div>
             <div class="card">
-              <h3>CJK Search &amp; Smart Filters</h3>
+              <h3>CJK Search &amp; Batch Paste</h3>
               <p>
                 Search Japanese (<code>kensaku</code> → 検索), Chinese Pinyin
                 (<code>zhongwen</code> / <code>zw</code> → 中文), and Korean Romaja
-                (<code>hangugeo</code> → 한국어) with IME off, plus length filters
-                (<code>len:&gt;100</code>) and <code>Shift+↓</code> batch paste.
+                (<code>hangugeo</code> → 한국어) with IME off, plus <code>len:&gt;100</code>
+                filters and <code>Shift+↓</code> batch paste.
               </p>
             </div>
             <div class="card">
-              <h3>Unified Config (UI + TOML + CLI)</h3>
+              <h3>Themes, Blur &amp; Unified Config</h3>
               <p>
-                Sidebar-navigated GPUI Settings (<code>Ctrl+,</code>),
-                <code>~/.config/kopipe/config.toml</code>, and <code>kopipe config set</code> —
-                hot-reloaded live, plus Compact (<code>Ctrl+/</code>) &amp; Expanded Preview
-                (<code>Ctrl+L</code>).
+                Sidebar Settings (<code>Ctrl+,</code>), live Theme presets &amp; background
+                translucency (70%–100%), Compact (<code>Ctrl+/</code>) &amp; Expanded Preview
+                (<code>Ctrl+L</code>), synced with <code>config.toml</code> and CLI.
               </p>
             </div>
             <div class="card">
-              <h3>Linux &amp; macOS Native</h3>
+              <h3>Image Editor, OCR &amp; Color Tools</h3>
               <p>
-                Wayland LayerShell overlay + Omarchy bar widget on Linux; native pasteboard,
-                floating GPUI overlay, and LaunchAgent on macOS.
-              </p>
-            </div>
-            <div class="card">
-              <h3>Power Tools Included</h3>
-              <p>
-                Image Editor (Arrow, Crop, Highlight, Mosaic, Resize, JPEG/WebP export),
+                Inline Image Editor (Arrow, Crop, Highlight, Mosaic, Resize, JPEG/WebP export),
                 <code>kopipe ocr</code> screen/image OCR, HSL Color Adjuster (OKLCH), URL
-                auto-previews (<code>Ctrl+O</code>), Snippets, Shell History, and Recent Files.
+                auto-previews (<code>Ctrl+O</code>), and Recent Files.
               </p>
-            </div>
-          </div>
-        </section>
-
-        <section id="agentic">
-          <h2>Zero-knowledge secrets for AI agents</h2>
-          <p class="section-sub">
-            Give your agent permission to run commands using a copied API key — without ever pasting
-            the raw secret into chat or prompt history.
-          </p>
-          <div class="two-col">
-            <div class="code-box">
-              <div class="code-box-head">CLI + Agent Skill (Zero Token Overhead)</div>
-              <pre><span class="c-dim"># 1. Agent lists masked metadata only</span>
-<span class="c-green">$</span> kopipe secret list --json
-[{ <span class="c-accent">"id"</span>: <span class="c-amber">"01MA53..."</span>, <span class="c-accent">"masked_preview"</span>: <span class="c-amber">"sk-proj-••••••9a2f"</span> }]
-
-<span class="c-dim"># 2. Agent requests execution (triggers GPUI approval)</span>
-<span class="c-green">$</span> kopipe secret exec \
-    --env OPENAI_API_KEY=01MA53... \
-    --reason "Run integration tests" \
-    -- pytest tests/integration
-
-<span class="c-dim"># 3. Inspect every access in the audit log</span>
-<span class="c-green">$</span> kopipe secret audit --json</pre>
-            </div>
-            <div class="code-box" id="config">
-              <div class="code-box-head">~/.config/kopipe/config.toml (Hot-Reloaded)</div>
-              <pre><span class="c-accent">[ui]</span>
-tabs = [<span class="c-amber">"all"</span>, <span class="c-amber">"pinned"</span>, <span class="c-amber">"snippets"</span>, <span class="c-amber">"shell"</span>, <span class="c-amber">"secrets"</span>]
-default_tab = <span class="c-amber">"all"</span>
-
-<span class="c-accent">[features]</span>
-romaji_search = <span class="c-green">true</span>
-auto_paste = <span class="c-green">true</span>
-
-<span class="c-accent">[privacy]</span>
-secret_detection = <span class="c-green">true</span>
-secret_ttl_hours = 24
-
-<span class="c-accent">[mcp]</span>
-secret_access_policy = <span class="c-amber">"ask"</span> <span class="c-dim"># ask | allow_session | deny</span></pre>
             </div>
           </div>
         </section>
       </main>
 
       <footer>
+        <div><strong>kopipe</strong> — MIT Licensed · Built with Rust + GPUI</div>
         <div>
-          <strong>kopipe</strong> — MIT Licensed · Built with Rust + GPUI
-        </div>
-        <div>
+          <a href="index.html">Home</a> &nbsp;·&nbsp;
+          <a href="examples.html">Examples</a> &nbsp;·&nbsp;
+          <a href="manual.html">Manual</a> &nbsp;·&nbsp;
           <a href="https://github.com/Kairi/kopipe" target="_blank" rel="noreferrer">GitHub</a>
-          &nbsp;·&nbsp;
-          <a href="https://github.com/Kairi/kopipe/blob/main/docs/configuration.md" target="_blank" rel="noreferrer">Configuration</a>
-          &nbsp;·&nbsp;
-          <a href="https://github.com/Kairi/kopipe/blob/main/docs/mcp.md" target="_blank" rel="noreferrer">MCP &amp; Secrets</a>
         </div>
       </footer>
     </div>
@@ -754,6 +260,18 @@ secret_access_policy = <span class="c-amber">"ask"</span> <span class="c-dim"># 
         } catch {
           copyBtn.textContent = "Select & Copy";
         }
+      });
+
+      const shotTabs = document.querySelectorAll(".shot-tab");
+      const galleryImg = document.getElementById("gallery-img");
+      const galleryCap = document.getElementById("gallery-cap");
+      shotTabs.forEach((btn) => {
+        btn.addEventListener("click", () => {
+          shotTabs.forEach((b) => b.classList.remove("active"));
+          btn.classList.add("active");
+          galleryImg.src = btn.dataset.src;
+          galleryCap.textContent = btn.dataset.cap;
+        });
       });
     </script>
   </body>
