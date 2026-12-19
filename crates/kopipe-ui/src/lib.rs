@@ -455,14 +455,19 @@ impl KopipeWindow {
     }
 
     pub(crate) fn bg_alpha(&self) -> Rgba {
-        hex_alpha(self.palette.background, self.preview_opacity)
+        let a = if self.preview_opacity >= 0.99 {
+            1.0
+        } else {
+            (self.preview_opacity * 0.88).clamp(0.35, 0.94)
+        };
+        hex_alpha(self.palette.background, a)
     }
 
     pub(crate) fn surface_alpha(&self) -> Rgba {
         let a = if self.preview_opacity >= 0.99 {
             1.0
         } else {
-            (self.preview_opacity * 0.72).clamp(0.25, 0.92)
+            (self.preview_opacity * 0.30).clamp(0.12, 0.32)
         };
         hex_alpha(self.palette.surface, a)
     }
@@ -471,7 +476,7 @@ impl KopipeWindow {
         let a = if self.preview_opacity >= 0.99 {
             1.0
         } else {
-            (self.preview_opacity * 0.62).clamp(0.20, 0.88)
+            (self.preview_opacity * 0.24).clamp(0.10, 0.28)
         };
         hex_alpha(self.palette.background, a)
     }
@@ -4136,7 +4141,7 @@ fn open_kopipe_window(
             cx,
         ))),
         titlebar: None,
-        window_background: WindowBackgroundAppearance::Transparent,
+        window_background: WindowBackgroundAppearance::Blurred,
         focus: true,
         show: true,
         kind,
@@ -4161,6 +4166,12 @@ fn open_kopipe_window(
 
     cx.spawn(async move |cx| match open_task.await {
         Ok((handle, _)) => {
+            let _ = handle.update(cx, |_, window, cx| {
+                gpui_kit::base::Root::update(window, cx, |root, _, cx| {
+                    root.style().background = Some(gpui_kit::transparent_black().into());
+                    cx.notify();
+                });
+            });
             if let Some(slot) = active_window {
                 *slot.borrow_mut() = Some(handle);
             }
@@ -4174,7 +4185,7 @@ fn open_kopipe_window(
                         cx,
                     ))),
                     titlebar: None,
-                    window_background: WindowBackgroundAppearance::Transparent,
+                    window_background: WindowBackgroundAppearance::Blurred,
                     focus: true,
                     show: true,
                     kind: WindowKind::PopUp,
@@ -4194,10 +4205,16 @@ fn open_kopipe_window(
                     })
                 })
             });
-            if let Ok((handle, _)) = fallback_task.await
-                && let Some(slot) = active_window
-            {
-                *slot.borrow_mut() = Some(handle);
+            if let Ok((handle, _)) = fallback_task.await {
+                let _ = handle.update(cx, |_, window, cx| {
+                    gpui_kit::base::Root::update(window, cx, |root, _, cx| {
+                        root.style().background = Some(gpui_kit::transparent_black().into());
+                        cx.notify();
+                    });
+                });
+                if let Some(slot) = active_window {
+                    *slot.borrow_mut() = Some(handle);
+                }
             }
         }
     })
