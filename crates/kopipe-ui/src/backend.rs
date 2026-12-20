@@ -619,6 +619,50 @@ pub fn save_image_ocr_text(id: Ulid, ocr_text: String) {
     }
 }
 
+pub fn add_history_text(text: String, source_app: &str) -> Option<HistoryItem> {
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let kind = kopipe_core::classify_text(trimmed);
+    let content_hash = kopipe_core::ClipboardPayload::text(text.clone()).content_hash();
+    let entry = kopipe_core::NewHistoryEntry {
+        source: Some(WindowContext {
+            address: None,
+            app_class: source_app.to_string(),
+            title: "Manual Entry".to_string(),
+        }),
+        kind,
+        mime_types: vec!["text/plain;charset=utf-8".to_string()],
+        text_content: Some(text.clone()),
+        blob_bytes: None,
+        image_width: None,
+        image_height: None,
+        content_hash,
+        byte_size: text.len() as u64,
+    };
+    Store::open_default().ok()?.record_history(entry).ok()
+}
+
+pub fn add_secret(label: String, value: String) -> Option<SecretSummary> {
+    let sock = default_socket_path();
+    if let Ok(IpcResponse::SecretSaved { secret }) = send_request(
+        &sock,
+        &IpcRequest::AddSecret {
+            label: label.clone(),
+            value: value.clone(),
+            source_app: Some("kopipe-ui".to_string()),
+        },
+    ) {
+        return Some(secret);
+    }
+    let ttl = KopipeConfig::load_or_default().privacy.secret_ttl_hours;
+    Store::open_default()
+        .ok()?
+        .record_secret(label, "manual".to_string(), value, Some("kopipe-ui".to_string()), ttl)
+        .ok()
+}
+
 pub fn paste_image_file(
     png_path: String,
     strategy: PasteStrategy,

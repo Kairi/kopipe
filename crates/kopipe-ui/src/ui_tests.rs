@@ -1,5 +1,5 @@
 use super::{
-    CategoryTab, KopipeWindow, NewSnippet, RightPaneMode, SecretApprovalPrompt, bind_kopipe_keys,
+    CategoryTab, KopipeWindow, RightPaneMode, SecretApprovalPrompt, bind_kopipe_keys,
     filter_history_items, fit_popup_size_to_display, settings_view::SettingsSection,
 };
 use gpui_kit::base::Root;
@@ -320,19 +320,37 @@ fn renders_inline_editor_new_snippet_and_secret_approval_modal(cx: &mut TestAppC
         window.press("escape", cx);
         assert!(matches!(view.read(cx).right_mode, RightPaneMode::Preview));
 
-        // New snippet form (focus search input inside KopipePopup, then dispatch NewSnippet action).
+        // Ctrl+A on All opens NewHistoryForm; on Snippets opens NewSnippetForm; on Secrets opens NewSecretForm.
         window.click("kopipe-search-input", cx);
-        window.dispatch_action(Box::new(NewSnippet), cx);
-    })
-    .expect("dispatch NewSnippet succeeded");
+        window.press("ctrl-a", cx);
+        window.render_frame(cx);
+        assert!(matches!(
+            view.read(cx).right_mode,
+            RightPaneMode::NewHistoryForm { .. }
+        ));
+        window.press("escape", cx);
+        assert!(matches!(view.read(cx).right_mode, RightPaneMode::Preview));
 
-    cx.run_until_parked();
-
-    cx.update_window(handle.into(), |_, window, cx| {
+        window.press("ctrl-3", cx); // Snippets
+        assert_eq!(view.read(cx).category, CategoryTab::Snippets);
+        window.click("kopipe-search-input", cx);
+        window.press("ctrl-a", cx);
         window.render_frame(cx);
         assert!(matches!(
             view.read(cx).right_mode,
             RightPaneMode::NewSnippetForm { .. }
+        ));
+        window.press("escape", cx);
+        assert!(matches!(view.read(cx).right_mode, RightPaneMode::Preview));
+
+        window.press("ctrl-=", cx); // Secrets
+        assert_eq!(view.read(cx).category, CategoryTab::Secrets);
+        window.click("kopipe-search-input", cx);
+        window.press("ctrl-a", cx);
+        window.render_frame(cx);
+        assert!(matches!(
+            view.read(cx).right_mode,
+            RightPaneMode::NewSecretForm { .. }
         ));
         window.press("escape", cx);
         assert!(matches!(view.read(cx).right_mode, RightPaneMode::Preview));

@@ -311,6 +311,13 @@ enum RightPaneMode {
         title_input: Entity<InputState>,
         body_input: Entity<TextareaState>,
     },
+    NewHistoryForm {
+        body_input: Entity<TextareaState>,
+    },
+    NewSecretForm {
+        label_input: Entity<InputState>,
+        value_input: Entity<InputState>,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -1502,6 +1509,85 @@ impl KopipeWindow {
         }
     }
 
+    fn open_new_history_form(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let initial = self.query.trim().to_string();
+        let body_input = cx.new(|cx| {
+            let s = TextareaState::new(window, cx)
+                .placeholder("Enter text, URL, code, or color (#89B4FA) to add to history...");
+            if initial.is_empty() {
+                s
+            } else {
+                s.default_value(initial)
+            }
+        });
+        window.focus(&body_input.focus_handle(cx), cx);
+        self.compact_mode = false;
+        self.right_mode = RightPaneMode::NewHistoryForm { body_input };
+        cx.notify();
+    }
+
+    fn save_new_history_form(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let body = match &self.right_mode {
+            RightPaneMode::NewHistoryForm { body_input } => body_input.read(cx).value().to_string(),
+            _ => return,
+        };
+        if body.trim().is_empty() {
+            return;
+        }
+        let source_app = if self.category == CategoryTab::Prompts {
+            "agent:prompt"
+        } else {
+            "kopipe-ui"
+        };
+        if let Some(item) = backend::add_history_text(body, source_app) {
+            self.items.retain(|i| i.id != item.id);
+            self.items.insert(0, item);
+            self.selected_idx = 0;
+            self.exit_right_mode(window, cx);
+            self.show_toast("Added record to History", cx);
+        }
+    }
+
+    fn open_new_secret_form(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let label_input = cx.new(|cx| {
+            InputState::new(window, cx).placeholder("Secret label (e.g. OpenAI API Key)...")
+        });
+        let value_input = cx.new(|cx| {
+            InputState::new(window, cx).placeholder("Secret value (stored in isolated vault)...")
+        });
+        window.focus(&label_input.focus_handle(cx), cx);
+        self.compact_mode = false;
+        self.category = CategoryTab::Secrets;
+        self.right_mode = RightPaneMode::NewSecretForm {
+            label_input,
+            value_input,
+        };
+        cx.notify();
+    }
+
+    fn save_new_secret_form(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let (label, value) = match &self.right_mode {
+            RightPaneMode::NewSecretForm {
+                label_input,
+                value_input,
+            } => (
+                label_input.read(cx).value().to_string(),
+                value_input.read(cx).value().to_string(),
+            ),
+            _ => return,
+        };
+        if label.trim().is_empty() || value.trim().is_empty() {
+            return;
+        }
+        if let Some(sec) = backend::add_secret(label.trim().to_string(), value.trim().to_string()) {
+            self.secrets.retain(|s| s.id != sec.id);
+            self.secrets.insert(0, sec);
+            self.selected_idx = 0;
+            self.exit_right_mode(window, cx);
+            self.show_toast("Added secret to Vault", cx);
+        }
+    }
+
     fn exit_right_mode(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.right_mode = RightPaneMode::Preview;
         window.focus(&self.search_input.focus_handle(cx), cx);
@@ -1658,6 +1744,14 @@ impl KopipeWindow {
                 self.save_new_snippet_form(window, cx);
                 return;
             }
+            RightPaneMode::NewHistoryForm { .. } => {
+                self.save_new_history_form(window, cx);
+                return;
+            }
+            RightPaneMode::NewSecretForm { .. } => {
+                self.save_new_secret_form(window, cx);
+                return;
+            }
             RightPaneMode::SnippetVariableForm { .. } => {
                 self.submit_snippet_form(window, cx);
                 return;
@@ -1801,7 +1895,11 @@ impl KopipeWindow {
 
     fn new_snippet_action(&mut self, _: &NewSnippet, window: &mut Window, cx: &mut Context<Self>) {
         if matches!(self.right_mode, RightPaneMode::Preview) {
-            self.open_new_snippet_form(window, cx);
+            match self.category {
+                CategoryTab::Snippets => self.open_new_snippet_form(window, cx),
+                CategoryTab::Secrets => self.open_new_secret_form(window, cx),
+                _ => self.open_new_history_form(window, cx),
+            }
         }
     }
 
@@ -1932,6 +2030,12 @@ impl KopipeWindow {
             }
             RightPaneMode::NewSnippetForm { .. } => {
                 self.save_new_snippet_form(window, cx);
+            }
+            RightPaneMode::NewHistoryForm { .. } => {
+                self.save_new_history_form(window, cx);
+            }
+            RightPaneMode::NewSecretForm { .. } => {
+                self.save_new_secret_form(window, cx);
             }
             RightPaneMode::Preview => {}
         }
@@ -2074,7 +2178,7 @@ impl KopipeWindow {
                 &[
                     ("Alt+V (hold Alt)", "One-hand cycle & release to paste"),
                     ("Ctrl+Shift+O", "Grab unselectable screen text (OCR)"),
-                    ("Ctrl+A / Ctrl+K", "New snippet / Color picker"),
+                    ("Ctrl+A / Ctrl+K", "Add record / Color picker"),
                     ("Ctrl+/ / Ctrl+L", "Compact mode / Expand preview"),
                     ("Ctrl+,", "Open Settings"),
                     ("Hold Ctrl", "Show / hide this guide"),
@@ -2964,6 +3068,100 @@ impl KopipeWindow {
                     )
                     .into_any_element()
             }
+            RightPaneMode::NewHistoryForm { body_input } => div()
+                .v_flex()
+                .flex_1()
+                .min_h_0()
+                .gap_2()
+                .child(
+                    div()
+                        .h_flex()
+                        .justify_between()
+                        .items_center()
+                        .child(
+                            div()
+                                .text_xs()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(rgb(palette.accent))
+                                .child("Add History Record (Ctrl+Enter to save)"),
+                        )
+                        .child(
+                            div()
+                                .h_flex()
+                                .gap_1()
+                                .text_xs()
+                                .child(
+                                    action_button("As Snippet", false, palette, "switch-new-snip")
+                                        .on_click(cx.listener(|this, _, window, cx| {
+                                            this.open_new_snippet_form(window, cx);
+                                        })),
+                                )
+                                .child(
+                                    action_button("As Secret", false, palette, "switch-new-sec")
+                                        .on_click(cx.listener(|this, _, window, cx| {
+                                            this.open_new_secret_form(window, cx);
+                                        })),
+                                ),
+                        ),
+                )
+                .child(div().flex_1().min_h_0().child(Textarea::new(body_input)))
+                .child(
+                    div()
+                        .h_flex()
+                        .justify_end()
+                        .gap_2()
+                        .text_xs()
+                        .child(
+                            action_button("Cancel (Esc)", false, palette, "new-hist-cancel")
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.exit_right_mode(window, cx);
+                                })),
+                        )
+                        .child(
+                            action_button("Save Record", true, palette, "new-hist-save")
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.save_new_history_form(window, cx);
+                                })),
+                        ),
+                )
+                .into_any_element(),
+            RightPaneMode::NewSecretForm {
+                label_input,
+                value_input,
+            } => div()
+                .v_flex()
+                .flex_1()
+                .min_h_0()
+                .gap_2()
+                .child(
+                    div()
+                        .text_xs()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(rgb(palette.accent))
+                        .child("Add Secret to Vault (Ctrl+Enter to save)"),
+                )
+                .child(Input::new(label_input))
+                .child(Input::new(value_input))
+                .child(
+                    div()
+                        .h_flex()
+                        .justify_end()
+                        .gap_2()
+                        .text_xs()
+                        .child(
+                            action_button("Cancel (Esc)", false, palette, "new-sec-cancel")
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.exit_right_mode(window, cx);
+                                })),
+                        )
+                        .child(
+                            action_button("Save Secret", true, palette, "new-sec-save")
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.save_new_secret_form(window, cx);
+                                })),
+                        ),
+                )
+                .into_any_element(),
             RightPaneMode::NewSnippetForm {
                 folder_input,
                 title_input,
@@ -5667,7 +5865,6 @@ fn bind_kopipe_keys(cx: &mut App) {
         KeyBinding::new("ctrl-e", EditSelected, Some("KopipePopup")),
         KeyBinding::new("ctrl-e", EditSelected, Some("KopipeSearchInput > Input")),
         KeyBinding::new("ctrl-a", NewSnippet, Some("KopipePopup")),
-        #[cfg(target_os = "macos")]
         KeyBinding::new("ctrl-a", NewSnippet, Some("KopipeSearchInput > Input")),
         KeyBinding::new("ctrl-k", PickColor, Some("KopipePopup")),
         KeyBinding::new("ctrl-,", OpenSettings, Some("KopipePopup")),
