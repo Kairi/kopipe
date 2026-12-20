@@ -574,3 +574,123 @@ fn renders_ui_and_settings_in_all_four_languages(cx: &mut TestAppContext) {
     })
     .expect("4-language UI test succeeded");
 }
+
+#[gpui_kit::test]
+fn keyboard_only_reader_view_and_command_palette_work(cx: &mut TestAppContext) {
+    let env = TempKopipeEnv::new("reader-and-palette");
+    env.seed_sample_store();
+
+    let (handle, view) = open_test_kopipe_window(cx, CategoryTab::All);
+
+    // Seed a 40-line long document at index 0.
+    let long_doc: String = (1..=40)
+        .map(|i| {
+            if i == 25 {
+                format!("Line {i:02}: needle keyword inside long document")
+            } else {
+                format!("Line {i:02}: sample paragraph content for reading mode")
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+
+    cx.update_window(handle.into(), |_, window, cx| {
+        view.update(cx, |this, cx| {
+            this.items
+                .insert(0, sample_history_item(&long_doc, ContentKind::Text));
+            this.selected_idx = 0;
+            cx.notify();
+        });
+        window.render_frame(cx);
+
+        // Open Reader View with Ctrl+R while search input is focused.
+        window.click("kopipe-search-input", cx);
+        window.press("ctrl-r", cx);
+        window.render_frame(cx);
+        assert!(view.read(cx).reader_view.is_some());
+        assert_eq!(view.read(cx).reader_view.as_ref().unwrap().current_line, 0);
+
+        // Navigate purely with keyboard: j, space, b, G, g, w, l, +, -
+        window.press("j", cx);
+        assert_eq!(view.read(cx).reader_view.as_ref().unwrap().current_line, 1);
+
+        window.press("space", cx);
+        assert_eq!(view.read(cx).reader_view.as_ref().unwrap().current_line, 13);
+
+        window.press("b", cx);
+        assert_eq!(view.read(cx).reader_view.as_ref().unwrap().current_line, 1);
+
+        window.press("shift-g", cx);
+        assert_eq!(view.read(cx).reader_view.as_ref().unwrap().current_line, 39);
+
+        window.press("g", cx);
+        assert_eq!(view.read(cx).reader_view.as_ref().unwrap().current_line, 0);
+
+        let initial_wrap = view.read(cx).reader_view.as_ref().unwrap().wrap;
+        window.press("w", cx);
+        assert_ne!(view.read(cx).reader_view.as_ref().unwrap().wrap, initial_wrap);
+
+        let initial_ln = view.read(cx).reader_view.as_ref().unwrap().show_line_numbers;
+        window.press("l", cx);
+        assert_ne!(
+            view.read(cx).reader_view.as_ref().unwrap().show_line_numbers,
+            initial_ln
+        );
+
+        // Open in-reader search with `/` and jump to matching line 25 (0-based index 24).
+        window.press("/", cx);
+        window.render_frame(cx);
+        assert!(view.read(cx).reader_view.as_ref().unwrap().search_open);
+        window.input("needle", cx);
+    })
+    .expect("reader search input succeeded");
+
+    cx.run_until_parked();
+
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.render_frame(cx);
+        {
+            let reader = view.read(cx).reader_view.as_ref().unwrap();
+            assert_eq!(reader.match_lines, vec![24]);
+            assert_eq!(reader.current_line, 24);
+        }
+
+        // Press Enter to return focus to Reader body, then `q` to close search and `q` again to close Reader View.
+        window.press("enter", cx);
+        window.press("q", cx);
+        assert!(!view.read(cx).reader_view.as_ref().unwrap().search_open);
+        window.press("q", cx);
+        assert!(view.read(cx).reader_view.is_none());
+
+        // Open Command Palette with Ctrl+Shift+P.
+        window.click("kopipe-search-input", cx);
+        window.press("ctrl-shift-p", cx);
+        window.render_frame(cx);
+        assert!(view.read(cx).command_palette.is_some());
+
+        // Filter for "reader" and execute via Enter -> opens Reader View!
+        window.input("reader", cx);
+    })
+    .expect("palette input succeeded");
+
+    cx.run_until_parked();
+
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.render_frame(cx);
+        assert!(!view.read(cx).filtered_palette_commands().is_empty());
+        window.press("enter", cx);
+        window.render_frame(cx);
+        assert!(view.read(cx).command_palette.is_none());
+        assert!(view.read(cx).reader_view.is_some());
+
+        // Open Command Palette directly from Reader View, then close with Escape.
+        window.press("ctrl-shift-p", cx);
+        window.render_frame(cx);
+        assert!(view.read(cx).command_palette.is_some());
+        window.press("escape", cx);
+        window.render_frame(cx);
+        assert!(view.read(cx).command_palette.is_none());
+        assert!(view.read(cx).reader_view.is_some());
+    })
+    .expect("reader view and command palette test succeeded");
+}

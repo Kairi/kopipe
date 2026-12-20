@@ -1,0 +1,602 @@
+use crate::{KopipeWindow, backend};
+use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::*;
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::*;
+use kopipe_core::{ContentKind, PasteStrategy};
+
+pub(crate) struct ReaderState {
+    pub(crate) title: String,
+    pub(crate) subtitle: String,
+    pub(crate) text: String,
+    pub(crate) lines: Vec<String>,
+    pub(crate) current_line: usize,
+    pub(crate) wrap: bool,
+    pub(crate) show_line_numbers: bool,
+    pub(crate) font_size_px: f32,
+    pub(crate) scroll: ScrollHandle,
+    pub(crate) focus: FocusHandle,
+    pub(crate) search_open: bool,
+    pub(crate) search_query: String,
+    pub(crate) search_input: Entity<InputState>,
+    pub(crate) match_lines: Vec<usize>,
+    pub(crate) active_match: usize,
+    pub(crate) _search_sub: Subscription,
+}
+
+impl ReaderState {
+    pub(crate) fn recompute_matches(&mut self) {
+        self.match_lines.clear();
+        self.active_match = 0;
+        let q = self.search_query.trim().to_lowercase();
+        if q.is_empty() {
+            return;
+        }
+        for (idx, line) in self.lines.iter().enumerate() {
+            if line.to_lowercase().contains(&q) {
+                self.match_lines.push(idx);
+            }
+        }
+        if let Some(&first_line) = self.match_lines.first() {
+            self.current_line = first_line;
+            self.scroll.scroll_to_item(first_line);
+        }
+    }
+
+    pub(crate) fn move_line(&mut self, delta: isize) {
+        if self.lines.is_empty() {
+            return;
+        }
+        let max_idx = self.lines.len().saturating_sub(1) as isize;
+        let next = (self.current_line as isize + delta).clamp(0, max_idx) as usize;
+        self.current_line = next;
+        self.scroll.scroll_to_item(next);
+    }
+
+    pub(crate) fn jump_to(&mut self, line: usize) {
+        if self.lines.is_empty() {
+            return;
+        }
+        let clamped = line.min(self.lines.len().saturating_sub(1));
+        self.current_line = clamped;
+        self.scroll.scroll_to_item(clamped);
+    }
+
+    pub(crate) fn jump_match(&mut self, forward: bool) {
+        if self.match_lines.is_empty() {
+            return;
+        }
+        let len = self.match_lines.len();
+        self.active_match = if forward {
+            (self.active_match + 1) % len
+        } else {
+            (self.active_match + len - 1) % len
+        };
+        let line = self.match_lines[self.active_match];
+        self.current_line = line;
+        self.scroll.scroll_to_item(line);
+    }
+}
+
+impl KopipeWindow {
+    fn extract_reader_payload(&self) -> Option<(String, String, String)> {
+        match self.category {
+            crate::CategoryTab::Snippets => {
+                let list = self.visible_snippets();
+                let snip = list.get(self.selected_idx.min(list.len().saturating_sub(1)))?;
+                let title = snip.title.clone();
+                Some((title, "Snippet".to_string(), snip.body.clone()))
+            }
+            crate::CategoryTab::Shell => {
+                let list = self.visible_shell_history();
+                let entry = list.get(self.selected_idx.min(list.len().saturating_sub(1)))?;
+                Some((
+                    format!("Shell · {}", entry.shell),
+                    "Command".to_string(),
+                    entry.command.clone(),
+                ))
+            }
+            crate::CategoryTab::Timeline => {
+                let list = self.visible_timeline();
+                let entry = list.get(self.selected_idx.min(list.len().saturating_sub(1)))?;
+                Some((
+                    format!("Timeline · {}", entry.origin),
+                    "Unified Timeline".to_string(),
+                    entry.text.clone(),
+                ))
+            }
+            crate::CategoryTab::Files => {
+                let list = self.visible_recent_files();
+                let file = list.get(self.selected_idx.min(list.len().saturating_sub(1)))?;
+                Some((
+                    file.file_name.clone(),
+                    "File Path".to_string(),
+                    file.path.display().to_string(),
+                ))
+            }
+            crate::CategoryTab::Secrets => {
+                let list = self.visible_secrets();
+                let sec = list.get(self.selected_idx.min(list.len().saturating_sub(1)))?;
+                let body = self
+                    .revealed_secret
+                    .as_ref()
+                    .filter(|(id, _)| *id == sec.id)
+                    .map(|(_, v)| v.clone())
+                    .unwrap_or_else(|| sec.masked_preview.clone());
+                Some((sec.label.clone(), format!("Secret · {}", sec.detector), body))
+            }
+            _ => {
+                let list = self.visible_history();
+                let item = list.get(self.selected_idx.min(list.len().saturating_sub(1)))?;
+                let text = item.text_content.clone().filter(|s| !s.is_empty())?;
+                let title = item
+                    .source_app
+                    .clone()
+                    .unwrap_or_else(|| match item.kind {
+                        ContentKind::Url => "Link".to_string(),
+                        ContentKind::Color => "Color".to_string(),
+                        ContentKind::Image => "Image OCR".to_string(),
+                        _ => "Clipboard Text".to_string(),
+                    });
+                let subtitle = format!(
+                    "{} chars · {} lines",
+                    text.chars().count(),
+                    text.lines().count().max(1)
+                );
+                Some((title, subtitle, text))
+            }
+        }
+    }
+
+    pub(crate) fn open_reader_view(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.reader_view.is_some() {
+            self.close_reader_view(window, cx);
+            return;
+        }
+        let Some((title, subtitle, text)) = self.extract_reader_payload() else {
+            self.show_toast("No readable text selected", cx);
+            return;
+        };
+
+        let mut lines: Vec<String> = text.lines().map(|l| l.to_string()).collect();
+        if lines.is_empty() {
+            lines.push(String::new());
+        }
+
+        let t = self.l10n();
+        let search_input = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder(t.reader_search_placeholder())
+                .clean_on_escape()
+        });
+        let focus = cx.focus_handle();
+
+        let search_sub = cx.subscribe_in(
+            &search_input,
+            window,
+            |this, state, event: &InputEvent, window, cx| match event {
+                InputEvent::Change => {
+                    let q = state.read(cx).value().to_string();
+                    if let Some(reader) = &mut this.reader_view {
+                        reader.search_query = q;
+                        reader.recompute_matches();
+                        cx.notify();
+                    }
+                }
+                InputEvent::PressEnter { .. } => {
+                    if let Some(reader) = &mut this.reader_view {
+                        let reader_focus = reader.focus.clone();
+                        window.focus(&reader_focus, cx);
+                        cx.notify();
+                    }
+                }
+                _ => {}
+            },
+        );
+
+        self.command_palette = None;
+        self.keybind_overlay_open = false;
+        self.keybind_overlay_pinned = false;
+        self.settings_open = false;
+
+        let focus_clone = focus.clone();
+        self.reader_view = Some(ReaderState {
+            title,
+            subtitle,
+            text,
+            lines,
+            current_line: 0,
+            wrap: true,
+            show_line_numbers: true,
+            font_size_px: 14.0,
+            scroll: ScrollHandle::new(),
+            focus,
+            search_open: false,
+            search_query: String::new(),
+            search_input,
+            match_lines: Vec::new(),
+            active_match: 0,
+            _search_sub: search_sub,
+        });
+
+        window.focus(&focus_clone, cx);
+        cx.notify();
+    }
+
+    pub(crate) fn close_reader_view(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.reader_view.take().is_some() {
+            window.focus(&self.search_input.focus_handle(cx), cx);
+            cx.notify();
+        }
+    }
+
+    pub(crate) fn handle_reader_key_down(
+        &mut self,
+        event: &KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(reader) = &mut self.reader_view else {
+            return;
+        };
+
+        let key = event.keystroke.key.as_str();
+        let ctrl = event.keystroke.modifiers.control;
+        let shift = event.keystroke.modifiers.shift;
+
+        // If the reader search input currently has focus, only intercept Escape to close search.
+        if reader.search_open && reader.search_input.focus_handle(cx).is_focused(window) {
+            if key == "escape" {
+                reader.search_open = false;
+                let rf = reader.focus.clone();
+                window.focus(&rf, cx);
+                cx.stop_propagation();
+                cx.notify();
+            }
+            return;
+        }
+
+        let mut handled = true;
+        match (key, ctrl, shift) {
+            ("j", false, false) | ("down", false, false) | ("n", true, false) => {
+                reader.move_line(1);
+            }
+            ("k", false, false) | ("up", false, false) | ("p", true, false) => {
+                reader.move_line(-1);
+            }
+            ("space", false, false) | ("pagedown", false, false) | ("d", true, false) => {
+                reader.move_line(12);
+            }
+            ("b", false, false) | ("pageup", false, false) | ("u", true, false) => {
+                reader.move_line(-12);
+            }
+            ("g", false, false) | ("home", false, false) => {
+                reader.jump_to(0);
+            }
+            ("g", false, true) | ("G", false, _) | ("end", false, false) => {
+                let last = reader.lines.len().saturating_sub(1);
+                reader.jump_to(last);
+            }
+            ("/", false, _) => {
+                reader.search_open = true;
+                let si = reader.search_input.focus_handle(cx);
+                window.focus(&si, cx);
+            }
+            ("n", false, false) => {
+                reader.jump_match(true);
+            }
+            ("n", false, true) | ("N", false, _) => {
+                reader.jump_match(false);
+            }
+            ("w", false, false) => {
+                reader.wrap = !reader.wrap;
+            }
+            ("l", false, false) => {
+                reader.show_line_numbers = !reader.show_line_numbers;
+            }
+            ("+", false, _) | ("=", false, _) => {
+                reader.font_size_px = (reader.font_size_px + 1.0).min(22.0);
+            }
+            ("-", false, _) => {
+                reader.font_size_px = (reader.font_size_px - 1.0).max(11.0);
+            }
+            ("y", false, false) => {
+                let text = reader.text.clone();
+                let target = self.target_window.clone();
+                backend::paste_text(text, PasteStrategy::CopyOnly, target);
+                self.show_toast("Copied full text", cx);
+            }
+            ("enter", false, true) => {
+                let text = reader.text.clone();
+                let target = self.target_window.clone();
+                backend::paste_text(text, PasteStrategy::CopyOnly, target);
+                self.show_toast("Copied full text", cx);
+            }
+            ("enter", false, false) => {
+                let text = reader.text.clone();
+                let target = self.target_window.clone();
+                backend::paste_text(text, PasteStrategy::Auto, target);
+                self.close_reader_view(window, cx);
+                self.close_popup(window, cx);
+            }
+            ("e", false, false) => {
+                self.close_reader_view(window, cx);
+                self.edit_selected(&crate::EditSelected, window, cx);
+            }
+            ("q", false, false) | ("escape", false, false) => {
+                if reader.search_open {
+                    reader.search_open = false;
+                    reader.search_query.clear();
+                    reader.match_lines.clear();
+                } else {
+                    self.close_reader_view(window, cx);
+                }
+            }
+            _ => {
+                handled = false;
+            }
+        }
+
+        if handled {
+            cx.stop_propagation();
+            cx.notify();
+        }
+    }
+
+    pub(crate) fn render_reader_overlay(&self, cx: &mut Context<Self>) -> Option<impl IntoElement> {
+        let reader = self.reader_view.as_ref()?;
+        let palette = &self.palette;
+        let t = self.l10n();
+        let total_lines = reader.lines.len().max(1);
+        let current_1 = (reader.current_line + 1).min(total_lines);
+        let pct = ((current_1 * 100) / total_lines).min(100);
+        let wrap = reader.wrap;
+        let show_ln = reader.show_line_numbers;
+        let font_sz = reader.font_size_px;
+        let current_line = reader.current_line;
+        let match_set: std::collections::HashSet<usize> =
+            reader.match_lines.iter().copied().collect();
+        let active_match_line = reader.match_lines.get(reader.active_match).copied();
+        let match_badge = if !reader.search_query.trim().is_empty() {
+            if reader.match_lines.is_empty() {
+                Some("0/0".to_string())
+            } else {
+                Some(format!(
+                    "{}/{}",
+                    reader.active_match + 1,
+                    reader.match_lines.len()
+                ))
+            }
+        } else {
+            None
+        };
+
+        let line_rows: Vec<AnyElement> = reader
+            .lines
+            .iter()
+            .enumerate()
+            .map(|(idx, line)| {
+                let is_current = idx == current_line;
+                let is_active_match = active_match_line == Some(idx);
+                let is_match = match_set.contains(&idx);
+                let row_bg = if is_active_match {
+                    crate::hex_alpha(palette.accent, 0.25)
+                } else if is_current {
+                    crate::hex_alpha(palette.selection_bg, 0.55)
+                } else if is_match {
+                    crate::hex_alpha(palette.accent, 0.12)
+                } else {
+                    rgba(0x00000000)
+                };
+                div()
+                    .id(("reader-line", idx))
+                    .h_flex()
+                    .items_start()
+                    .w_full()
+                    .px_2()
+                    .py_0p5()
+                    .rounded_sm()
+                    .bg(row_bg)
+                    .when(show_ln, |el| {
+                        el.child(
+                            div()
+                                .flex_shrink_0()
+                                .w(px(44.0))
+                                .pr_2()
+                                .text_xs()
+                                .text_color(if is_current {
+                                    rgb(palette.accent)
+                                } else {
+                                    rgb(palette.muted)
+                                })
+                                .child(format!("{:>4}", idx + 1)),
+                        )
+                    })
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .text_size(px(font_sz))
+                            .line_height(px(font_sz * 1.55))
+                            .text_color(rgb(palette.foreground))
+                            .when(!wrap, |el| el.whitespace_nowrap())
+                            .child(if line.is_empty() {
+                                " ".to_string()
+                            } else {
+                                line.clone()
+                            }),
+                    )
+                    .into_any_element()
+            })
+            .collect();
+
+        Some(
+            div()
+                .id("reader-view-overlay")
+                .track_focus(&reader.focus)
+                .key_context("KopipeReaderView")
+                .on_key_down(cx.listener(Self::handle_reader_key_down))
+                .absolute()
+                .inset_0()
+                .p_3()
+                .v_flex()
+                .gap_2p5()
+                .bg(rgb(palette.background))
+                .text_color(rgb(palette.foreground))
+                // Top reader header bar
+                .child(
+                    div()
+                        .flex_shrink_0()
+                        .h_flex()
+                        .items_center()
+                        .justify_between()
+                        .pb_2()
+                        .border_b_1()
+                        .border_color(rgb(palette.border))
+                        .child(
+                            div()
+                                .h_flex()
+                                .items_center()
+                                .gap_2()
+                                .child(
+                                    div()
+                                        .px_2()
+                                        .py_0p5()
+                                        .rounded_md()
+                                        .bg(rgb(palette.accent))
+                                        .text_color(rgb(palette.background))
+                                        .text_xs()
+                                        .font_weight(FontWeight::BOLD)
+                                        .child(t.reader_badge()),
+                                )
+                                .child(
+                                    div()
+                                        .text_sm()
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .child(reader.title.clone()),
+                                )
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(rgb(palette.muted))
+                                        .child(reader.subtitle.clone()),
+                                ),
+                        )
+                        .child(
+                            div()
+                                .h_flex()
+                                .items_center()
+                                .gap_1p5()
+                                .text_xs()
+                                .child(
+                                    div()
+                                        .px_2()
+                                        .py_0p5()
+                                        .rounded_md()
+                                        .bg(rgb(palette.surface))
+                                        .text_color(rgb(palette.accent))
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .child(format!("L{current_1}/{total_lines} · {pct}%")),
+                                )
+                                .child(
+                                    div()
+                                        .px_2()
+                                        .py_0p5()
+                                        .rounded_md()
+                                        .bg(rgb(palette.surface))
+                                        .text_color(rgb(palette.muted))
+                                        .child(format!(
+                                            "{} · {} · {}px",
+                                            if wrap { "Wrap" } else { "NoWrap" },
+                                            if show_ln { "LN" } else { "NoLN" },
+                                            font_sz as u32
+                                        )),
+                                )
+                                .child(
+                                    div()
+                                        .id("reader-close-btn")
+                                        .px_2()
+                                        .py_0p5()
+                                        .rounded_md()
+                                        .bg(rgb(palette.surface))
+                                        .text_color(rgb(palette.foreground))
+                                        .cursor_pointer()
+                                        .on_click(cx.listener(|this, _, window, cx| {
+                                            this.close_reader_view(window, cx);
+                                        }))
+                                        .child(format!("{} (q)", t.close())),
+                                ),
+                        ),
+                )
+                // Optional in-reader search bar (opened with `/`)
+                .when(reader.search_open, |el| {
+                    el.child(
+                        div()
+                            .flex_shrink_0()
+                            .h_flex()
+                            .items_center()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .font_weight(FontWeight::BOLD)
+                                    .text_color(rgb(palette.accent))
+                                    .child("/"),
+                            )
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .child(Input::new(&reader.search_input).id("reader-search-input")),
+                            )
+                            .when_some(match_badge, |el, badge| {
+                                el.child(
+                                    div()
+                                        .px_2()
+                                        .py_0p5()
+                                        .rounded_md()
+                                        .bg(rgb(palette.surface))
+                                        .text_xs()
+                                        .text_color(rgb(palette.accent))
+                                        .child(badge),
+                                )
+                            }),
+                    )
+                })
+                // Scrollable reading body
+                .child(
+                    div()
+                        .id("reader-body-scroll")
+                        .track_scroll(&reader.scroll)
+                        .v_flex()
+                        .flex_1()
+                        .min_h_0()
+                        .w_full()
+                        .p_2()
+                        .rounded_lg()
+                        .bg(self.surface_alpha())
+                        .border_1()
+                        .border_color(rgb(palette.border))
+                        .overflow_y_scroll()
+                        .when(!wrap, |el| el.overflow_x_scroll())
+                        .children(line_rows),
+                )
+                // Keyboard-only control strip
+                .child(
+                    div()
+                        .flex_shrink_0()
+                        .h_flex()
+                        .flex_wrap()
+                        .items_center()
+                        .justify_between()
+                        .gap_2()
+                        .pt_1()
+                        .text_xs()
+                        .text_color(rgb(palette.muted))
+                        .child(
+                            "j/k ↑/↓ Scroll · Space/b Page · g/G Top/End · / Search · n/N Match · w Wrap · l Line# · +/- Size",
+                        )
+                        .child("y Copy · Enter Paste · e Edit · q/Esc Close"),
+                ),
+        )
+    }
+}

@@ -1,6 +1,8 @@
 mod backend;
+mod command_palette;
 mod i18n;
 mod image_editor;
+mod reader_view;
 mod settings_view;
 #[cfg(test)]
 mod ui_tests;
@@ -64,6 +66,8 @@ gpui_kit::actions!(
         OpenSettings,
         ToggleCompactMode,
         ToggleExpandPreview,
+        OpenReaderView,
+        OpenCommandPalette,
         OpenSelectedUrl,
         PasteSelected,
         CopyOnlySelected,
@@ -375,6 +379,8 @@ pub struct KopipeWindow {
     keybind_overlay_open: bool,
     keybind_overlay_pinned: bool,
     one_hand_paste_armed: bool,
+    reader_view: Option<reader_view::ReaderState>,
+    command_palette: Option<command_palette::CommandPaletteState>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -526,6 +532,8 @@ impl KopipeWindow {
             keybind_overlay_open: false,
             keybind_overlay_pinned: false,
             one_hand_paste_armed: false,
+            reader_view: None,
+            command_palette: None,
             _subscriptions: vec![sub, keystroke_sub],
         }
     }
@@ -1664,6 +1672,15 @@ impl KopipeWindow {
     }
 
     fn select_next(&mut self, _: &SelectNext, _window: &mut Window, cx: &mut Context<Self>) {
+        if self.command_palette.is_some() {
+            self.move_palette_selection(1, cx);
+            return;
+        }
+        if let Some(reader) = &mut self.reader_view {
+            reader.move_line(1);
+            cx.notify();
+            return;
+        }
         if self.settings_open || !matches!(self.right_mode, RightPaneMode::Preview) {
             return;
         }
@@ -1678,6 +1695,15 @@ impl KopipeWindow {
     }
 
     fn select_prev(&mut self, _: &SelectPrev, _window: &mut Window, cx: &mut Context<Self>) {
+        if self.command_palette.is_some() {
+            self.move_palette_selection(-1, cx);
+            return;
+        }
+        if let Some(reader) = &mut self.reader_view {
+            reader.move_line(-1);
+            cx.notify();
+            return;
+        }
         if self.settings_open || !matches!(self.right_mode, RightPaneMode::Preview) {
             return;
         }
@@ -2062,7 +2088,25 @@ impl KopipeWindow {
     }
 
     fn paste_selected(&mut self, _: &PasteSelected, window: &mut Window, cx: &mut Context<Self>) {
-        if matches!(self.right_mode, RightPaneMode::Preview) {
+        if self.command_palette.is_some() {
+            self.execute_selected_palette_command(window, cx);
+            return;
+        }
+        if let Some(reader) = &self.reader_view {
+            if reader.search_open && reader.search_input.focus_handle(cx).is_focused(window) {
+                let rf = reader.focus.clone();
+                window.focus(&rf, cx);
+                cx.notify();
+                return;
+            }
+            let text = reader.text.clone();
+            let target = self.target_window.clone();
+            backend::paste_text(text, PasteStrategy::Auto, target);
+            self.close_reader_view(window, cx);
+            self.close_popup(window, cx);
+            return;
+        }
+        if !self.settings_open && matches!(self.right_mode, RightPaneMode::Preview) {
             self.activate_selected(PasteStrategy::Auto, window, cx);
         }
     }
@@ -2073,7 +2117,17 @@ impl KopipeWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if matches!(self.right_mode, RightPaneMode::Preview) {
+        if self.command_palette.is_some() {
+            return;
+        }
+        if let Some(reader) = &self.reader_view {
+            let text = reader.text.clone();
+            let target = self.target_window.clone();
+            backend::paste_text(text, PasteStrategy::CopyOnly, target);
+            self.show_toast("Copied full text", cx);
+            return;
+        }
+        if !self.settings_open && matches!(self.right_mode, RightPaneMode::Preview) {
             self.activate_selected(PasteStrategy::CopyOnly, window, cx);
         }
     }
@@ -2150,7 +2204,29 @@ impl KopipeWindow {
 
     fn render_keybind_overlay(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let palette = &self.palette;
-        let (ctx_title, ctx_rows): (&str, Vec<(&str, &str)>) = if self.settings_open {
+        let (ctx_title, ctx_rows): (&str, Vec<(&str, &str)>) = if self.command_palette.is_some() {
+            (
+                "Current Mode: Command Palette",
+                vec![
+                    ("Type to filter", "Search all actions, tabs & languages (Romaji/CJK supported)"),
+                    ("↑ / ↓ or Ctrl+P/N", "Move command selection"),
+                    ("Enter", "Execute selected command"),
+                    ("Esc", "Close Command Palette"),
+                ],
+            )
+        } else if self.reader_view.is_some() {
+            (
+                "Current Mode: Reader View (Long Text)",
+                vec![
+                    ("j / k or ↑ / ↓", "Scroll line by line"),
+                    ("Space / b or PgDn/PgUp", "Scroll page down / up"),
+                    ("g / G or Home / End", "Jump to top / bottom"),
+                    ("/ · n / N", "Find in text · Next / Prev match"),
+                    ("w · l · + / -", "Wrap · Line numbers · Font size"),
+                    ("y · Enter · e · q/Esc", "Copy · Paste · Edit · Close"),
+                ],
+            )
+        } else if self.settings_open {
             (
                 "Current Mode: Settings",
                 vec![
@@ -2308,10 +2384,9 @@ impl KopipeWindow {
             (
                 t.help_sec_agent(),
                 &[
-                    ("Ctrl+B", "Agent Context Bundle (MCP)"),
-                    ("Ctrl+T", "Promote Prompt -> Template"),
-                    ("Ctrl+A", "Add Record (Hist / Snip / Sec)"),
-                    ("Ctrl+E / Ctrl+⇧E", "Inline edit / $EDITOR"),
+                    ("Ctrl+B / Ctrl+T", "Agent Context Bundle / Promote Prompt"),
+                    ("Ctrl+R / Ctrl+⇧P", "Reader View / Command Palette"),
+                    ("Ctrl+A / Ctrl+E", "Add Record / Inline Edit"),
                     ("Ctrl+Shift+O / Ctrl+K", "Screen OCR / Color picker"),
                     ("Ctrl+/ · Ctrl+L · Ctrl+,", "Compact · Expand · Settings"),
                 ],
@@ -2492,7 +2567,18 @@ impl KopipeWindow {
     }
 
     fn handle_escape(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.keybind_overlay_open {
+        if self.command_palette.is_some() {
+            self.close_command_palette(window, cx);
+        } else if let Some(reader) = &mut self.reader_view {
+            if reader.search_open {
+                reader.search_open = false;
+                let rf = reader.focus.clone();
+                window.focus(&rf, cx);
+                cx.notify();
+            } else {
+                self.close_reader_view(window, cx);
+            }
+        } else if self.keybind_overlay_open {
             self.keybind_overlay_open = false;
             self.keybind_overlay_pinned = false;
             cx.notify();
@@ -4552,6 +4638,17 @@ impl KopipeWindow {
                                         })
                                         .child(
                                             action_button(
+                                                self.l10n().reader_btn(),
+                                                false,
+                                                palette,
+                                                "quick-reader-view",
+                                            )
+                                            .on_click(cx.listener(|this, _, window, cx| {
+                                                this.open_reader_view(window, cx);
+                                            })),
+                                        )
+                                        .child(
+                                            action_button(
                                                 self.l10n().save_file(),
                                                 false,
                                                 palette,
@@ -5234,6 +5331,12 @@ impl Render for KopipeWindow {
             .on_action(cx.listener(Self::toggle_settings))
             .on_action(cx.listener(Self::toggle_compact_mode))
             .on_action(cx.listener(Self::toggle_expand_preview))
+            .on_action(cx.listener(|this, _: &OpenReaderView, window, cx| {
+                this.open_reader_view(window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &OpenCommandPalette, window, cx| {
+                this.open_command_palette(window, cx);
+            }))
             .on_action(cx.listener(Self::open_selected_url))
             .on_action(cx.listener(Self::paste_selected))
             .on_action(cx.listener(Self::copy_only_selected))
@@ -5537,6 +5640,29 @@ impl Render for KopipeWindow {
                                 this.grab_screen_text_action(&GrabScreenText, window, cx);
                             }))
                             .child("OCR"),
+                    )
+                    .child(
+                        div()
+                            .id("open-palette-btn")
+                            .px_2()
+                            .py_1()
+                            .rounded_md()
+                            .bg(if self.command_palette.is_some() {
+                                rgb(palette.accent)
+                            } else {
+                                rgb(palette.surface)
+                            })
+                            .text_color(if self.command_palette.is_some() {
+                                rgb(palette.background)
+                            } else {
+                                rgb(palette.muted)
+                            })
+                            .text_xs()
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.open_command_palette(window, cx);
+                            }))
+                            .child("⌘"),
                     )
                     .child(
                         div()
@@ -5986,6 +6112,12 @@ impl Render for KopipeWindow {
                         .child(msg),
                 )
             })
+            .when_some(self.render_reader_overlay(cx), |el, overlay| {
+                el.child(overlay)
+            })
+            .when_some(self.render_command_palette_overlay(cx), |el, overlay| {
+                el.child(overlay)
+            })
             .when(self.keybind_overlay_open, |el| {
                 el.child(self.render_keybind_overlay(cx))
             })
@@ -6032,6 +6164,34 @@ fn bind_kopipe_keys(cx: &mut App) {
         KeyBinding::new("ctrl-,", OpenSettings, Some("KopipePopup")),
         KeyBinding::new("ctrl-/", ToggleCompactMode, Some("KopipePopup")),
         KeyBinding::new("ctrl-l", ToggleExpandPreview, Some("KopipePopup")),
+        KeyBinding::new("ctrl-r", OpenReaderView, Some("KopipePopup")),
+        KeyBinding::new("ctrl-r", OpenReaderView, Some("KopipeSearchInput > Input")),
+        KeyBinding::new("ctrl-shift-p", OpenCommandPalette, Some("KopipePopup")),
+        KeyBinding::new(
+            "ctrl-shift-p",
+            OpenCommandPalette,
+            Some("KopipeSearchInput > Input"),
+        ),
+        KeyBinding::new(
+            "ctrl-shift-p",
+            OpenCommandPalette,
+            Some("KopipeReaderView"),
+        ),
+        KeyBinding::new(
+            "ctrl-shift-p",
+            OpenCommandPalette,
+            Some("KopipePaletteInput > Input"),
+        ),
+        KeyBinding::new("ctrl-space", OpenCommandPalette, Some("KopipePopup")),
+        KeyBinding::new(
+            "ctrl-space",
+            OpenCommandPalette,
+            Some("KopipeSearchInput > Input"),
+        ),
+        KeyBinding::new("down", SelectNext, Some("KopipePaletteInput > Input")),
+        KeyBinding::new("ctrl-n", SelectNext, Some("KopipePaletteInput > Input")),
+        KeyBinding::new("up", SelectPrev, Some("KopipePaletteInput > Input")),
+        KeyBinding::new("ctrl-p", SelectPrev, Some("KopipePaletteInput > Input")),
         KeyBinding::new("ctrl-o", OpenSelectedUrl, Some("KopipePopup")),
         KeyBinding::new("ctrl-enter", ConfirmEditPaste, Some("KopipePopup")),
         KeyBinding::new("enter", PasteSelected, Some("KopipePopup")),

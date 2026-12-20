@@ -1,0 +1,658 @@
+use crate::backend::{self, DaemonStatus};
+use crate::{CategoryTab, KopipeWindow};
+use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::*;
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::*;
+use kopipe_core::{KopipeMatcher, PasteStrategy};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PaletteCommandId {
+    OpenReaderView,
+    PasteSelected,
+    CopyOnlySelected,
+    EditSelected,
+    OpenExternalEditor,
+    SaveToFile,
+    TogglePin,
+    DeleteSelected,
+    OpenSelectedUrl,
+    NewHistoryRecord,
+    NewSnippet,
+    NewSecret,
+    CreateAgentBundle,
+    PromotePrompt,
+    GrabScreenText,
+    PickColor,
+    ToggleCompactMode,
+    ToggleExpandPreview,
+    CycleScope,
+    ToggleIncognito,
+    OpenSettings,
+    OpenKeyboardGuide,
+    SwitchTab(CategoryTab),
+    SetLanguage(&'static str),
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct PaletteCommand {
+    pub(crate) id: PaletteCommandId,
+    pub(crate) category: &'static str,
+    pub(crate) title: String,
+    pub(crate) keywords: &'static str,
+    pub(crate) shortcut: &'static str,
+}
+
+pub(crate) struct CommandPaletteState {
+    pub(crate) input: Entity<InputState>,
+    pub(crate) query: String,
+    pub(crate) selected_idx: usize,
+    pub(crate) scroll: ScrollHandle,
+    pub(crate) _sub: Subscription,
+}
+
+impl KopipeWindow {
+    pub(crate) fn build_palette_commands(&self) -> Vec<PaletteCommand> {
+        let t = self.l10n();
+        let mut cmds = vec![
+            PaletteCommand {
+                id: PaletteCommandId::OpenReaderView,
+                category: "View",
+                title: t.cmd_reader_view().to_string(),
+                keywords: "reader view read long text scroll vim 長文 閲覧 読む ビュー",
+                shortcut: "Ctrl+R",
+            },
+            PaletteCommand {
+                id: PaletteCommandId::PasteSelected,
+                category: "Action",
+                title: t.cmd_paste_selected().to_string(),
+                keywords: "paste insert 貼付 ペースト",
+                shortcut: "Enter",
+            },
+            PaletteCommand {
+                id: PaletteCommandId::CopyOnlySelected,
+                category: "Action",
+                title: t.cmd_copy_only().to_string(),
+                keywords: "copy clipboard コピー",
+                shortcut: "Shift+Enter",
+            },
+            PaletteCommand {
+                id: PaletteCommandId::EditSelected,
+                category: "Edit",
+                title: t.cmd_edit_inline().to_string(),
+                keywords: "edit inline modify 編集",
+                shortcut: "Ctrl+E",
+            },
+            PaletteCommand {
+                id: PaletteCommandId::OpenExternalEditor,
+                category: "Edit",
+                title: t.cmd_external_editor().to_string(),
+                keywords: "editor vim nvim code external 外部エディタ",
+                shortcut: "Ctrl+Shift+E",
+            },
+            PaletteCommand {
+                id: PaletteCommandId::SaveToFile,
+                category: "Action",
+                title: t.cmd_save_file().to_string(),
+                keywords: "save export file ファイル保存",
+                shortcut: "Ctrl+Shift+S",
+            },
+            PaletteCommand {
+                id: PaletteCommandId::TogglePin,
+                category: "Action",
+                title: t.cmd_toggle_pin().to_string(),
+                keywords: "pin star favorite ピン留め",
+                shortcut: "Ctrl+S",
+            },
+            PaletteCommand {
+                id: PaletteCommandId::DeleteSelected,
+                category: "Action",
+                title: t.cmd_delete_item().to_string(),
+                keywords: "delete trash remove 削除 ゴミ箱",
+                shortcut: "Ctrl+D",
+            },
+            PaletteCommand {
+                id: PaletteCommandId::OpenSelectedUrl,
+                category: "Action",
+                title: t.cmd_open_url().to_string(),
+                keywords: "url link browser open リンク ブラウザ",
+                shortcut: "Ctrl+O",
+            },
+            PaletteCommand {
+                id: PaletteCommandId::NewHistoryRecord,
+                category: "Create",
+                title: t.cmd_new_history().to_string(),
+                keywords: "add new history record multiline 追加 履歴",
+                shortcut: "Ctrl+A",
+            },
+            PaletteCommand {
+                id: PaletteCommandId::NewSnippet,
+                category: "Create",
+                title: t.cmd_new_snippet().to_string(),
+                keywords: "add new snippet template スニペット テンプレート",
+                shortcut: "",
+            },
+            PaletteCommand {
+                id: PaletteCommandId::NewSecret,
+                category: "Create",
+                title: t.cmd_new_secret().to_string(),
+                keywords: "add new secret vault token api key シークレット 機密",
+                shortcut: "",
+            },
+            PaletteCommand {
+                id: PaletteCommandId::CreateAgentBundle,
+                category: "Agent",
+                title: t.cmd_agent_bundle().to_string(),
+                keywords: "agent mcp bundle context shared memory バンドル",
+                shortcut: "Ctrl+B",
+            },
+            PaletteCommand {
+                id: PaletteCommandId::PromotePrompt,
+                category: "Agent",
+                title: t.cmd_promote_prompt().to_string(),
+                keywords: "prompt template promote ai プロンプト テンプレ化",
+                shortcut: "Ctrl+T",
+            },
+            PaletteCommand {
+                id: PaletteCommandId::GrabScreenText,
+                category: "Tool",
+                title: t.cmd_screen_ocr().to_string(),
+                keywords: "ocr screen capture text grab 画像 テキスト抽出",
+                shortcut: "Ctrl+Shift+O",
+            },
+            PaletteCommand {
+                id: PaletteCommandId::PickColor,
+                category: "Tool",
+                title: t.cmd_pick_color().to_string(),
+                keywords: "color picker eyedropper hex rgb カラー ピッカー",
+                shortcut: "Ctrl+K",
+            },
+            PaletteCommand {
+                id: PaletteCommandId::ToggleExpandPreview,
+                category: "View",
+                title: t.cmd_expand_preview().to_string(),
+                keywords: "expand fullscreen preview 拡大 プレビュー",
+                shortcut: "Ctrl+L",
+            },
+            PaletteCommand {
+                id: PaletteCommandId::ToggleCompactMode,
+                category: "View",
+                title: t.cmd_compact_mode().to_string(),
+                keywords: "compact mode list layout コンパクト",
+                shortcut: "Ctrl+/",
+            },
+            PaletteCommand {
+                id: PaletteCommandId::CycleScope,
+                category: "View",
+                title: t.cmd_cycle_scope().to_string(),
+                keywords: "scope global app filter スコープ 範囲",
+                shortcut: "Ctrl+F",
+            },
+            PaletteCommand {
+                id: PaletteCommandId::ToggleIncognito,
+                category: "App",
+                title: if self.daemon_status == DaemonStatus::Paused {
+                    t.cmd_resume_recording().to_string()
+                } else {
+                    t.cmd_pause_recording().to_string()
+                },
+                keywords: "incognito pause resume privacy recording 一時停止 再開",
+                shortcut: "",
+            },
+            PaletteCommand {
+                id: PaletteCommandId::OpenSettings,
+                category: "App",
+                title: t.cmd_open_settings().to_string(),
+                keywords: "settings preferences config theme 設定",
+                shortcut: "Ctrl+,",
+            },
+            PaletteCommand {
+                id: PaletteCommandId::OpenKeyboardGuide,
+                category: "App",
+                title: t.cmd_keyboard_guide().to_string(),
+                keywords: "help shortcuts keybindings guide ヘルプ ショートカット",
+                shortcut: "?",
+            },
+            // Language quick switchers
+            PaletteCommand {
+                id: PaletteCommandId::SetLanguage("auto"),
+                category: "Language",
+                title: "Language: Auto (OS Locale)".to_string(),
+                keywords: "language locale auto 言語 自動 语言 언어",
+                shortcut: "",
+            },
+            PaletteCommand {
+                id: PaletteCommandId::SetLanguage("en"),
+                category: "Language",
+                title: "Language: English".to_string(),
+                keywords: "language english en 英語 言語",
+                shortcut: "",
+            },
+            PaletteCommand {
+                id: PaletteCommandId::SetLanguage("ja"),
+                category: "Language",
+                title: "Language: 日本語 (Japanese)".to_string(),
+                keywords: "language japanese ja nihongo 日本語 言語",
+                shortcut: "",
+            },
+            PaletteCommand {
+                id: PaletteCommandId::SetLanguage("zh"),
+                category: "Language",
+                title: "Language: 中文 (Chinese)".to_string(),
+                keywords: "language chinese zh zhongwen 中国語 中文 言語",
+                shortcut: "",
+            },
+            PaletteCommand {
+                id: PaletteCommandId::SetLanguage("ko"),
+                category: "Language",
+                title: "Language: 한국어 (Korean)".to_string(),
+                keywords: "language korean ko hanguk 韓国語 한국어 言語",
+                shortcut: "",
+            },
+        ];
+
+        for tab in self.visible_tabs() {
+            cmds.push(PaletteCommand {
+                id: PaletteCommandId::SwitchTab(tab),
+                category: "Tab",
+                title: format!("{}: {}", t.cmd_tab_prefix(), t.tab_label(tab.as_str())),
+                keywords: tab.as_str(),
+                shortcut: "",
+            });
+        }
+
+        cmds
+    }
+
+    pub(crate) fn filtered_palette_commands(&self) -> Vec<PaletteCommand> {
+        let all = self.build_palette_commands();
+        let query = self
+            .command_palette
+            .as_ref()
+            .map(|p| p.query.trim())
+            .unwrap_or("");
+        if query.is_empty() {
+            return all;
+        }
+        let matcher = KopipeMatcher::with_romaji(query, self.config.features.romaji_search);
+        all.into_iter()
+            .filter(|cmd| {
+                let haystack = format!("{} {} {}", cmd.category, cmd.title, cmd.keywords);
+                matcher.matches_text(&haystack)
+            })
+            .collect()
+    }
+
+    pub(crate) fn open_command_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.command_palette.is_some() {
+            self.close_command_palette(window, cx);
+            return;
+        }
+
+        let t = self.l10n();
+        let input = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder(t.palette_placeholder())
+                .clean_on_escape()
+        });
+
+        let sub = cx.subscribe_in(
+            &input,
+            window,
+            |this, state, event: &InputEvent, window, cx| match event {
+                InputEvent::Change => {
+                    let q = state.read(cx).value().to_string();
+                    if let Some(pal) = &mut this.command_palette {
+                        pal.query = q;
+                        pal.selected_idx = 0;
+                        pal.scroll.scroll_to_item(0);
+                        cx.notify();
+                    }
+                }
+                InputEvent::PressEnter { .. } => {
+                    this.execute_selected_palette_command(window, cx);
+                }
+                _ => {}
+            },
+        );
+
+        self.keybind_overlay_open = false;
+        self.keybind_overlay_pinned = false;
+
+        let fh = input.focus_handle(cx);
+        self.command_palette = Some(CommandPaletteState {
+            input,
+            query: String::new(),
+            selected_idx: 0,
+            scroll: ScrollHandle::new(),
+            _sub: sub,
+        });
+        window.focus(&fh, cx);
+        cx.notify();
+    }
+
+    pub(crate) fn close_command_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.command_palette.take().is_some() {
+            if let Some(reader) = &self.reader_view {
+                let rf = reader.focus.clone();
+                window.focus(&rf, cx);
+            } else {
+                window.focus(&self.search_input.focus_handle(cx), cx);
+            }
+            cx.notify();
+        }
+    }
+
+    pub(crate) fn move_palette_selection(&mut self, delta: isize, cx: &mut Context<Self>) {
+        let len = self.filtered_palette_commands().len();
+        if len == 0 {
+            return;
+        }
+        if let Some(pal) = &mut self.command_palette {
+            let next = if delta >= 0 {
+                (pal.selected_idx + delta as usize) % len
+            } else {
+                let step = (-delta) as usize % len;
+                (pal.selected_idx + len - step) % len
+            };
+            pal.selected_idx = next;
+            pal.scroll.scroll_to_item(next);
+            cx.notify();
+        }
+    }
+
+    pub(crate) fn execute_selected_palette_command(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(pal) = self.command_palette.as_ref() else {
+            return;
+        };
+        let idx = pal.selected_idx;
+        let cmds = self.filtered_palette_commands();
+        if let Some(cmd) = cmds.get(idx) {
+            let id = cmd.id;
+            self.execute_palette_command(id, window, cx);
+        }
+    }
+
+    pub(crate) fn execute_palette_command(
+        &mut self,
+        id: PaletteCommandId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.command_palette = None;
+        window.focus(&self.search_input.focus_handle(cx), cx);
+
+        match id {
+            PaletteCommandId::OpenReaderView => {
+                self.open_reader_view(window, cx);
+            }
+            PaletteCommandId::PasteSelected => {
+                self.activate_selected(PasteStrategy::Auto, window, cx);
+            }
+            PaletteCommandId::CopyOnlySelected => {
+                self.activate_selected(PasteStrategy::CopyOnly, window, cx);
+            }
+            PaletteCommandId::EditSelected => {
+                self.edit_selected(&crate::EditSelected, window, cx);
+            }
+            PaletteCommandId::OpenExternalEditor => {
+                self.open_in_external_editor(window, cx);
+            }
+            PaletteCommandId::SaveToFile => {
+                self.save_current_to_file(cx);
+            }
+            PaletteCommandId::TogglePin => {
+                self.toggle_pin(&crate::TogglePin, window, cx);
+            }
+            PaletteCommandId::DeleteSelected => {
+                self.delete_selected(&crate::DeleteSelected, window, cx);
+            }
+            PaletteCommandId::OpenSelectedUrl => {
+                self.open_selected_url(&crate::OpenSelectedUrl, window, cx);
+            }
+            PaletteCommandId::NewHistoryRecord => {
+                self.open_new_history_form(window, cx);
+            }
+            PaletteCommandId::NewSnippet => {
+                self.open_new_snippet_form(window, cx);
+            }
+            PaletteCommandId::NewSecret => {
+                self.open_new_secret_form(window, cx);
+            }
+            PaletteCommandId::CreateAgentBundle => {
+                self.create_bundle_action(&crate::CreateBundle, window, cx);
+            }
+            PaletteCommandId::PromotePrompt => {
+                self.promote_prompt_action(&crate::PromotePrompt, window, cx);
+            }
+            PaletteCommandId::GrabScreenText => {
+                self.grab_screen_text_action(&crate::GrabScreenText, window, cx);
+            }
+            PaletteCommandId::PickColor => {
+                self.pick_color_action(&crate::PickColor, window, cx);
+            }
+            PaletteCommandId::ToggleCompactMode => {
+                self.toggle_compact_mode(&crate::ToggleCompactMode, window, cx);
+            }
+            PaletteCommandId::ToggleExpandPreview => {
+                self.toggle_expand_preview(&crate::ToggleExpandPreview, window, cx);
+            }
+            PaletteCommandId::CycleScope => {
+                self.cycle_scope(&crate::CycleScope, window, cx);
+            }
+            PaletteCommandId::ToggleIncognito => {
+                let currently_paused = self.daemon_status == DaemonStatus::Paused;
+                if let Some(now_paused) = backend::toggle_daemon_pause(currently_paused) {
+                    self.daemon_status = if now_paused {
+                        DaemonStatus::Paused
+                    } else {
+                        DaemonStatus::Live
+                    };
+                    self.show_toast(
+                        if now_paused {
+                            "Incognito mode: recording paused"
+                        } else {
+                            "Recording resumed"
+                        },
+                        cx,
+                    );
+                }
+            }
+            PaletteCommandId::OpenSettings => {
+                self.toggle_settings(&crate::OpenSettings, window, cx);
+            }
+            PaletteCommandId::OpenKeyboardGuide => {
+                self.toggle_keybind_overlay(cx);
+            }
+            PaletteCommandId::SwitchTab(tab) => {
+                self.settings_open = false;
+                self.reader_view = None;
+                self.category = tab;
+                self.selected_idx = 0;
+                self.list_scroll.scroll_to_item(0);
+                cx.notify();
+            }
+            PaletteCommandId::SetLanguage(code) => {
+                self.config.ui.language = code.to_string();
+                self.settings_draft.ui.language = code.to_string();
+                let _ = backend::save_and_reload_config(&self.config);
+                self.show_toast(&format!("Language: {code}"), cx);
+            }
+        }
+    }
+
+    pub(crate) fn render_command_palette_overlay(
+        &self,
+        cx: &mut Context<Self>,
+    ) -> Option<impl IntoElement> {
+        let pal = self.command_palette.as_ref()?;
+        let palette = &self.palette;
+        let t = self.l10n();
+        let cmds = self.filtered_palette_commands();
+        let selected_idx = pal.selected_idx.min(cmds.len().saturating_sub(1));
+
+        let rows: Vec<AnyElement> = cmds
+            .into_iter()
+            .enumerate()
+            .map(|(idx, cmd)| {
+                let is_sel = idx == selected_idx;
+                let cmd_id = cmd.id;
+                div()
+                    .id(("palette-cmd-row", idx))
+                    .h_flex()
+                    .items_center()
+                    .justify_between()
+                    .w_full()
+                    .px_3()
+                    .py_2()
+                    .rounded_md()
+                    .bg(if is_sel {
+                        self.selection_alpha()
+                    } else {
+                        rgba(0x00000000)
+                    })
+                    .border_l_2()
+                    .border_color(if is_sel {
+                        rgb(palette.accent)
+                    } else {
+                        rgba(0x00000000)
+                    })
+                    .cursor_pointer()
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.execute_palette_command(cmd_id, window, cx);
+                    }))
+                    .child(
+                        div()
+                            .h_flex()
+                            .items_center()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .px_1p5()
+                                    .py_0p5()
+                                    .rounded_sm()
+                                    .bg(rgb(palette.surface))
+                                    .text_xs()
+                                    .text_color(rgb(palette.accent))
+                                    .child(cmd.category),
+                            )
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .font_weight(if is_sel {
+                                        FontWeight::SEMIBOLD
+                                    } else {
+                                        FontWeight::NORMAL
+                                    })
+                                    .text_color(if is_sel {
+                                        rgb(palette.selection_fg)
+                                    } else {
+                                        rgb(palette.foreground)
+                                    })
+                                    .child(cmd.title),
+                            ),
+                    )
+                    .when(!cmd.shortcut.is_empty(), |el| {
+                        el.child(
+                            div()
+                                .px_1p5()
+                                .py_0p5()
+                                .rounded_sm()
+                                .bg(rgb(palette.surface))
+                                .border_1()
+                                .border_color(rgb(palette.border))
+                                .text_xs()
+                                .text_color(rgb(palette.muted))
+                                .child(cmd.shortcut),
+                        )
+                    })
+                    .into_any_element()
+            })
+            .collect();
+
+        let empty_rows = rows.is_empty();
+
+        Some(
+            div()
+                .id("command-palette-backdrop")
+                .absolute()
+                .inset_0()
+                .pt_8()
+                .px_4()
+                .pb_4()
+                .flex()
+                .items_start()
+                .justify_center()
+                .bg(rgba(0x000000A8))
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.close_command_palette(window, cx);
+                }))
+                .child(
+                    div()
+                        .id("command-palette-card")
+                        .v_flex()
+                        .w(px(640.0))
+                        .max_w_full()
+                        .max_h(px(480.0))
+                        .p_3()
+                        .gap_2()
+                        .rounded_xl()
+                        .bg(rgb(palette.background))
+                        .border_1()
+                        .border_color(rgb(palette.accent))
+                        .text_color(rgb(palette.foreground))
+                        .on_click(|_, _, cx| {
+                            cx.stop_propagation();
+                        })
+                        .child(
+                            div()
+                                .h_flex()
+                                .items_center()
+                                .justify_between()
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .font_weight(FontWeight::BOLD)
+                                        .text_color(rgb(palette.accent))
+                                        .child(t.palette_title()),
+                                )
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(rgb(palette.muted))
+                                        .child("↑/↓ · Enter · Esc"),
+                                ),
+                        )
+                        .child(
+                            div()
+                                .key_context("KopipePaletteInput")
+                                .child(Input::new(&pal.input).id("kopipe-palette-input")),
+                        )
+                        .child(
+                            div()
+                                .id("palette-list-scroll")
+                                .track_scroll(&pal.scroll)
+                                .v_flex()
+                                .flex_1()
+                                .min_h_0()
+                                .max_h(px(360.0))
+                                .overflow_y_scroll()
+                                .gap_0p5()
+                                .when(empty_rows, |el| {
+                                    el.p_4().items_center().justify_center().child(
+                                        div()
+                                            .text_sm()
+                                            .text_color(rgb(palette.muted))
+                                            .child(t.palette_no_match()),
+                                    )
+                                })
+                                .children(rows),
+                        ),
+                ),
+        )
+    }
+}
