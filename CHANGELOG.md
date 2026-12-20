@@ -1,5 +1,22 @@
 # Changelog
 
+## [1.1.0] - 2026-12-21
+
+### Added
+- **Keyboard-Only Reader View (`Ctrl+R`)**: Full-window long-text reading mode for clipboard items, prompts, snippets, shell commands, and OCR text with `j`/`k`/`↑`/`↓` scrolling, `Space`/`b` paging, `g`/`G` top/bottom jump, `/` in-text search with `n`/`N` match navigation, `w` wrap toggle, `l` line numbers, `+`/`-` font size, `y` copy, `Enter` paste, `e` inline edit, and `q`/`Esc` close.
+- **Command Palette (`Ctrl+Shift+P` / `Ctrl+Space`)**: Searchable overlay (with Romaji/CJK support) to trigger actions, jump to any tab, toggle recording, or switch UI language immediately.
+- **4-Language UI Support (`Auto` / `English` / `日本語` / `中文` / `한국어`)**: Live-preview language switcher in Settings (`Ctrl+,`), Command Palette, and `kopipe config set ui.language <code|auto>`.
+- **Bidirectional CJK ↔ English Search**: Reverse IME-on matching for Japanese Kana (`ふぃね` → `fine`, `へっぉ` → `hello`), Korean 2-Beolsik (`ㅗ디ㅣㅐ` → `hello`), and Chinese Pinyin / Taiwan Zhuyin (`ㄘㄍㄠㄠㄟ` → `hello`), plus structured filters (`app:`, `uses:>`, `after:`, `kind:`, `len:`).
+- **Shared Context Bus for Coding Agents**:
+  - **Agent Context Bundles (`Ctrl+B`)** with MCP `clipboard_get_bundle` / `clipboard_create_bundle`.
+  - **Unified Timeline Tab (`Ctrl+5`)** correlating Clipboard × AI Prompts × Shell History.
+  - **Prompt → Template Promotion (`Ctrl+T`)** auto-extracting `{{url}}` / `{{file}}` placeholders.
+  - **Expanded JIT Secret Vault Approvals**: Added `Allow 15m` and `Allow Command` scopes alongside `Allow Once`, `Allow Session`, and `Deny`.
+- **Self-Explanatory UI & Power UX**:
+  - Context-aware **Ctrl-hold (500ms) Keyboard Guide** tailored to the active tab and edit mode (with combo-key cancellation), replacing the permanent bottom keycap bar.
+  - **One-Hand Consecutive Paste (`Alt+V`)**, **Multi-line Add Record (`Ctrl+A`)**, **Screen OCR Grab (`Ctrl+Shift+O`)**, background screenshot OCR + sensitive blur guard, image resize/format/quality controls, and `Trash` tab recovery.
+- **3-OS CI & Headless GPUI UI Tests**: 79 automated tests across 9 crates (including 11 `kopipe-ui` headless GPUI tests) plus live UI smoke screenshots on Linux, macOS, and Windows.
+
 ## [1.0.0] - 2026-12-20
 
 ### Added

@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "kairi.kopipe",
   "name": "kopipe",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": "kairi",
   "license": "MIT",
   "description": "Human-first, Agentic clipboard manager for Linux (Wayland / Hyprland / Omarchy), macOS, and Windows.",
