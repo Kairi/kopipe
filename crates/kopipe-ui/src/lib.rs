@@ -338,6 +338,10 @@ pub struct KopipeWindow {
     toast: Option<String>,
     list_scroll: ScrollHandle,
     tabs_scroll: ScrollHandle,
+    ctrl_pressed: bool,
+    ctrl_hold_gen: u64,
+    keybind_overlay_open: bool,
+    keybind_overlay_pinned: bool,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -479,6 +483,10 @@ impl KopipeWindow {
             toast: None,
             list_scroll: ScrollHandle::new(),
             tabs_scroll: ScrollHandle::new(),
+            ctrl_pressed: false,
+            ctrl_hold_gen: 0,
+            keybind_overlay_open: false,
+            keybind_overlay_pinned: false,
             _subscriptions: vec![sub],
         }
     }
@@ -1760,8 +1768,217 @@ impl KopipeWindow {
         }
     }
 
+    fn handle_modifiers_changed(
+        &mut self,
+        event: &ModifiersChangedEvent,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let only_ctrl = event.modifiers.control
+            && !event.modifiers.alt
+            && !event.modifiers.shift
+            && !event.modifiers.platform;
+        if only_ctrl {
+            if !self.ctrl_pressed {
+                self.ctrl_pressed = true;
+                self.ctrl_hold_gen = self.ctrl_hold_gen.wrapping_add(1);
+                let hold_gen = self.ctrl_hold_gen;
+                cx.spawn(async move |this, cx| {
+                    cx.background_executor()
+                        .timer(std::time::Duration::from_millis(500))
+                        .await;
+                    let _ = this.update(cx, |this, cx| {
+                        if this.ctrl_pressed && this.ctrl_hold_gen == hold_gen {
+                            this.keybind_overlay_open = true;
+                            cx.notify();
+                        }
+                    });
+                })
+                .detach();
+            }
+        } else {
+            self.ctrl_pressed = false;
+            self.ctrl_hold_gen = self.ctrl_hold_gen.wrapping_add(1);
+            if self.keybind_overlay_open && !self.keybind_overlay_pinned {
+                self.keybind_overlay_open = false;
+                cx.notify();
+            }
+        }
+    }
+
+    fn cancel_ctrl_hold(&mut self, cx: &mut Context<Self>) {
+        self.ctrl_hold_gen = self.ctrl_hold_gen.wrapping_add(1);
+        if self.keybind_overlay_open && !self.keybind_overlay_pinned {
+            self.keybind_overlay_open = false;
+            cx.notify();
+        }
+    }
+
+    fn toggle_keybind_overlay(&mut self, cx: &mut Context<Self>) {
+        if self.keybind_overlay_open {
+            self.keybind_overlay_open = false;
+            self.keybind_overlay_pinned = false;
+        } else {
+            self.keybind_overlay_open = true;
+            self.keybind_overlay_pinned = true;
+        }
+        cx.notify();
+    }
+
+    fn render_keybind_overlay(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let palette = &self.palette;
+        let sections: [(&str, &[(&str, &str)]); 4] = [
+            (
+                "Navigation & Paste",
+                &[
+                    ("↑ / ↓ or Ctrl+P/N", "Move selection"),
+                    ("Shift+↑ / ↓", "Multi-select items"),
+                    ("Enter", "Paste selected"),
+                    ("Shift+Enter", "Copy only (no paste)"),
+                    ("Alt+1 .. 9", "Quick paste Nth item"),
+                    ("Esc", "Back / Close overlay"),
+                ],
+            ),
+            (
+                "Tabs & Search",
+                &[
+                    ("Tab / Shift+Tab", "Next / Previous tab"),
+                    ("Ctrl+1 .. 9", "Jump to tabs 1–9"),
+                    ("Ctrl+0 / - / =", "Jump to Colors / Secrets / Trash"),
+                    ("Ctrl+F", "Cycle scope (Global / App / Host)"),
+                    ("Romaji / Pinyin", "Type Latin to match CJK"),
+                ],
+            ),
+            (
+                "Item Actions",
+                &[
+                    ("Ctrl+E", "Inline edit text / image"),
+                    ("Ctrl+Shift+E", "Open in external $EDITOR"),
+                    ("Ctrl+S", "Pin / Unpin item"),
+                    ("Ctrl+D", "Move to Trash (Purge in Trash)"),
+                    ("Ctrl+Shift+S", "Export item to file"),
+                    ("Ctrl+O", "Open selected URL"),
+                ],
+            ),
+            (
+                "Tools & Modes",
+                &[
+                    ("Ctrl+A", "Create new snippet"),
+                    ("Ctrl+K", "Screen color picker"),
+                    ("Ctrl+/", "Toggle compact 1-pane mode"),
+                    ("Ctrl+L", "Expand preview pane"),
+                    ("Ctrl+,", "Open Settings"),
+                    ("Hold Ctrl", "Show / hide this guide"),
+                ],
+            ),
+        ];
+
+        div()
+            .id("keybind-help-backdrop")
+            .absolute()
+            .inset_0()
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(rgba(0x00000099))
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.keybind_overlay_open = false;
+                this.keybind_overlay_pinned = false;
+                cx.notify();
+            }))
+            .child(
+                div()
+                    .id("keybind-help-card")
+                    .v_flex()
+                    .w(px(740.0))
+                    .max_w_full()
+                    .p_4()
+                    .gap_3()
+                    .rounded_xl()
+                    .bg(rgb(palette.background))
+                    .border_1()
+                    .border_color(rgb(palette.border))
+                    .text_color(rgb(palette.foreground))
+                    .on_click(|_, _, cx| {
+                        cx.stop_propagation();
+                    })
+                    .child(
+                        div()
+                            .h_flex()
+                            .items_center()
+                            .justify_between()
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .child("Keyboard Shortcuts"),
+                            )
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(rgb(palette.muted))
+                                    .child(if self.keybind_overlay_pinned {
+                                        "Click outside or press Esc to close"
+                                    } else {
+                                        "Release Ctrl to close"
+                                    }),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .h_flex()
+                            .flex_wrap()
+                            .gap_3()
+                            .children(sections.into_iter().map(|(title, rows)| {
+                                div()
+                                    .v_flex()
+                                    .w(px(340.0))
+                                    .p_2p5()
+                                    .gap_1p5()
+                                    .rounded_lg()
+                                    .bg(rgb(palette.surface))
+                                    .child(
+                                        div()
+                                            .text_xs()
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .text_color(rgb(palette.accent))
+                                            .child(title),
+                                    )
+                                    .children(rows.iter().map(|(key, desc)| {
+                                        div()
+                                            .h_flex()
+                                            .items_center()
+                                            .justify_between()
+                                            .gap_2()
+                                            .text_xs()
+                                            .child(
+                                                div()
+                                                    .px_1p5()
+                                                    .py_0p5()
+                                                    .rounded_sm()
+                                                    .bg(rgb(palette.background))
+                                                    .border_1()
+                                                    .border_color(rgb(palette.border))
+                                                    .text_color(rgb(palette.foreground))
+                                                    .child(*key),
+                                            )
+                                            .child(
+                                                div()
+                                                    .text_color(rgb(palette.muted))
+                                                    .child(*desc),
+                                            )
+                                    }))
+                            })),
+                    ),
+            )
+    }
+
     fn handle_escape(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.settings_open {
+        if self.keybind_overlay_open {
+            self.keybind_overlay_open = false;
+            self.keybind_overlay_pinned = false;
+            cx.notify();
+        } else if self.settings_open {
             self.close_settings_discard_preview(cx);
         } else if self.expanded_preview {
             self.expanded_preview = false;
@@ -4138,6 +4355,11 @@ impl Render for KopipeWindow {
                     cx.notify();
                 }
             }))
+            .relative()
+            .on_modifiers_changed(cx.listener(Self::handle_modifiers_changed))
+            .on_key_down(cx.listener(|this, _, _, cx| {
+                this.cancel_ctrl_hold(cx);
+            }))
             .v_flex()
             .size_full()
             .font_family(self.ui_font.clone())
@@ -4278,6 +4500,29 @@ impl Render for KopipeWindow {
                                 this.toggle_compact_mode(&ToggleCompactMode, window, cx);
                             }))
                             .child("◫"),
+                    )
+                    .child(
+                        div()
+                            .id("open-help-btn")
+                            .px_2()
+                            .py_1()
+                            .rounded_md()
+                            .bg(if self.keybind_overlay_open {
+                                rgb(palette.accent)
+                            } else {
+                                rgb(palette.surface)
+                            })
+                            .text_color(if self.keybind_overlay_open {
+                                rgb(palette.background)
+                            } else {
+                                rgb(palette.muted)
+                            })
+                            .text_xs()
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.toggle_keybind_overlay(cx);
+                            }))
+                            .child("?"),
                     )
                     .child(
                         div()
@@ -4478,8 +4723,8 @@ impl Render for KopipeWindow {
                         .id("cat-tabs-scroll")
                         .track_scroll(&self.tabs_scroll)
                         .h_flex()
-                        .overflow_x_scroll()
-                        .gap_1p5()
+                        .flex_wrap()
+                        .gap_1()
                         .text_xs()
                         .children(visible_tabs.into_iter().enumerate().map(|(tab_idx, tab)| {
                             let active = tab == self.category;
@@ -4502,7 +4747,7 @@ impl Render for KopipeWindow {
                                 .flex_shrink_0()
                                 .items_center()
                                 .gap_1()
-                                .px_2p5()
+                                .px_2()
                                 .py_1()
                                 .rounded_md()
                                 .bg(bg)
@@ -4650,6 +4895,7 @@ impl Render for KopipeWindow {
                                     ("Ctrl+S", "Pin"),
                                     ("Ctrl+/", "Compact"),
                                     ("Ctrl+,", "Settings"),
+                                    ("Hold Ctrl", "All Keys"),
                                     ("Esc", "Close"),
                                 ]
                                 .into_iter()
@@ -4693,6 +4939,9 @@ impl Render for KopipeWindow {
                             .child(format!("{visible_len} items")),
                     ),
             )
+            .when(self.keybind_overlay_open, |el| {
+                el.child(self.render_keybind_overlay(cx))
+            })
     }
 }
 
@@ -5178,6 +5427,9 @@ pub fn run_ui_server(
 }
 
 fn configure_system_fonts(cx: &mut App) {
+    // Remove gpui-component's default light-colored 1px client-side window border.
+    Theme::global_mut(cx).colors.window_border = gpui_kit::transparent_black();
+
     #[cfg(target_os = "linux")]
     let (preferred_sans, preferred_mono) = {
         // Run both fc-match queries in parallel with font enumeration to cut cold-start latency.

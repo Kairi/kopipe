@@ -362,9 +362,33 @@ impl KopipeConfig {
         }
         let raw = fs::read_to_string(path)
             .with_context(|| format!("read kopipe config from {}", path.display()))?;
-        let cfg: Self = toml::from_str(&raw)
+        let mut cfg: Self = toml::from_str(&raw)
             .with_context(|| format!("parse kopipe config TOML at {}", path.display()))?;
+        cfg.migrate_legacy_tabs();
         Ok(cfg)
+    }
+
+    /// Append newly introduced default tabs (e.g. `prompts`, `trash`) when the
+    /// loaded config still contains an exact legacy default tab list.
+    fn migrate_legacy_tabs(&mut self) {
+        const LEGACY_11: [&str; 11] = [
+            "all", "pinned", "snippets", "prompts", "text", "images", "links", "files", "shell",
+            "colors", "secrets",
+        ];
+        const LEGACY_10: [&str; 10] = [
+            "all", "pinned", "snippets", "text", "images", "links", "files", "shell", "colors",
+            "secrets",
+        ];
+        let lower: Vec<String> = self
+            .ui
+            .tabs
+            .iter()
+            .map(|t| t.trim().to_ascii_lowercase())
+            .collect();
+        let lower_refs: Vec<&str> = lower.iter().map(String::as_str).collect();
+        if lower_refs == LEGACY_11 || lower_refs == LEGACY_10 {
+            self.ui.tabs = ALL_TAB_IDS.iter().map(|s| (*s).to_string()).collect();
+        }
     }
 
     pub fn save(&self) -> Result<()> {
@@ -763,6 +787,21 @@ mod tests {
             PasteStrategy::CopyOnly
         );
 
+        let _ = fs::remove_file(&tmp);
+    }
+
+    #[test]
+    fn migrates_legacy_default_tab_list_to_include_trash() {
+        let tmp = std::env::temp_dir().join(format!("kopipe-cfg-mig-{}.toml", ulid::Ulid::new()));
+        fs::write(
+            &tmp,
+            r#"[ui]
+tabs = ["all", "pinned", "snippets", "prompts", "text", "images", "links", "files", "shell", "colors", "secrets"]
+"#,
+        )
+        .unwrap();
+        let loaded = KopipeConfig::load_from(&tmp).unwrap();
+        assert!(loaded.ui.tabs.iter().any(|t| t == "trash"));
         let _ = fs::remove_file(&tmp);
     }
 }

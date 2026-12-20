@@ -424,3 +424,28 @@ fn ctrl_d_moves_item_to_trash_and_ctrl_0_minus_equals_switch_later_tabs(cx: &mut
     })
     .expect("trash search isolation verified");
 }
+
+#[gpui_kit::test]
+fn toggles_and_renders_keybind_help_overlay(cx: &mut TestAppContext) {
+    let env = TempKopipeEnv::new("keybind-overlay");
+    env.seed_sample_store();
+
+    let (handle, view) = open_test_kopipe_window(cx, CategoryTab::All);
+
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.render_frame(cx);
+        assert!(!view.read(cx).keybind_overlay_open);
+
+        // Open pinned keybind overlay via toggle and render without panic.
+        view.update(cx, |this, cx| this.toggle_keybind_overlay(cx));
+        window.render_frame(cx);
+        assert!(view.read(cx).keybind_overlay_open);
+
+        // Escape closes the overlay.
+        window.click("kopipe-search-input", cx);
+        window.press("escape", cx);
+        window.render_frame(cx);
+        assert!(!view.read(cx).keybind_overlay_open);
+    })
+    .expect("keybind overlay test succeeded");
+}
