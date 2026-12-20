@@ -23,18 +23,27 @@ pub fn warm_romaji_dictionary() {
     let _ = &*PINYIN_CONFIG;
 }
 
-struct TermQuery {
-    raw: String,
+struct TermQuery<'a> {
     raw_lower: String,
+    romaji: bool,
+    matcher: Option<IbMatcher<'a>>,
     ime_nn_alt: Option<String>,
 }
 
-impl TermQuery {
-    fn new(term: &str) -> Self {
-        let ime_nn_alt = normalize_japanese_ime_nn(term);
+impl<'a> TermQuery<'a> {
+    fn new(term: &'a str, romaji: bool) -> Self {
+        let (matcher, ime_nn_alt) = if romaji {
+            (
+                Some(Self::build_matcher(term)),
+                normalize_japanese_ime_nn(term),
+            )
+        } else {
+            (None, None)
+        };
         Self {
-            raw: term.to_string(),
-            raw_lower: term.to_ascii_lowercase(),
+            raw_lower: term.to_lowercase(),
+            romaji,
+            matcher,
             ime_nn_alt,
         }
     }
@@ -48,7 +57,12 @@ impl TermQuery {
     }
 
     fn is_match(&self, haystack: &str) -> bool {
-        if Self::build_matcher(&self.raw).is_match(haystack) {
+        if !self.romaji {
+            return haystack.to_lowercase().contains(&self.raw_lower);
+        }
+        if let Some(m) = self.matcher.as_ref()
+            && m.is_match(haystack)
+        {
             return true;
         }
         if let Some(alt) = self.ime_nn_alt.as_deref()
@@ -64,7 +78,10 @@ impl TermQuery {
     }
 
     fn find_start(&self, haystack: &str) -> Option<usize> {
-        if let Some(m) = Self::build_matcher(&self.raw).find(haystack) {
+        if !self.romaji {
+            return haystack.to_lowercase().find(&self.raw_lower);
+        }
+        if let Some(m) = self.matcher.as_ref().and_then(|m| m.find(haystack)) {
             return Some(m.start());
         }
         if let Some(alt) = self.ime_nn_alt.as_deref()
@@ -239,20 +256,24 @@ impl LengthFilter {
 /// Multi-term incremental search matcher with CJK romanized search
 /// (Japanese Romaji -> Kanji/Kana, Chinese Pinyin -> Hanzi, Korean Romaja -> Hangul)
 /// and inline length filters (`len:>100`, `len:<50`).
-pub struct KopipeMatcher {
-    terms: Vec<TermQuery>,
+pub struct KopipeMatcher<'a> {
+    terms: Vec<TermQuery<'a>>,
     length_filters: Vec<LengthFilter>,
 }
 
-impl KopipeMatcher {
-    pub fn new(query: &str) -> Self {
+impl<'a> KopipeMatcher<'a> {
+    pub fn new(query: &'a str) -> Self {
+        Self::with_romaji(query, true)
+    }
+
+    pub fn with_romaji(query: &'a str, romaji_search: bool) -> Self {
         let mut terms = Vec::new();
         let mut length_filters = Vec::new();
         for tok in query.split_whitespace().filter(|t| !t.is_empty()) {
             if let Some(lf) = LengthFilter::parse(tok) {
                 length_filters.push(lf);
             } else {
-                terms.push(TermQuery::new(tok));
+                terms.push(TermQuery::new(tok, romaji_search));
             }
         }
         Self {
@@ -429,5 +450,12 @@ mod tests {
         let short_only = KopipeMatcher::new("len:<=5");
         assert!(short_only.matches_text("hello"));
         assert!(!short_only.matches_text("hello world"));
+    }
+
+    #[test]
+    fn respects_romaji_search_disabled_flag() {
+        let plain = KopipeMatcher::with_romaji("kensaku", false);
+        assert!(!plain.matches_text("検索機能を実装する"));
+        assert!(plain.matches_text("Kensaku engine"));
     }
 }

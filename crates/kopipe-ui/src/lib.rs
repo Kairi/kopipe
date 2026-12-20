@@ -213,16 +213,6 @@ impl CategoryTab {
         tabs[(idx + tabs.len() - 1) % tabs.len()]
     }
 
-    pub fn next(self) -> Self {
-        let idx = Self::ALL.iter().position(|&c| c == self).unwrap_or(0);
-        Self::ALL[(idx + 1) % Self::ALL.len()]
-    }
-
-    pub fn prev(self) -> Self {
-        let idx = Self::ALL.iter().position(|&c| c == self).unwrap_or(0);
-        Self::ALL[(idx + Self::ALL.len() - 1) % Self::ALL.len()]
-    }
-
     pub fn matches_history(self, item: &HistoryItem) -> bool {
         match self {
             Self::All => true,
@@ -424,7 +414,7 @@ impl KopipeWindow {
 
         let config = KopipeConfig::load_or_default();
         let palette = ThemePalette::resolve_with_preset(&config.theme.preset, palette);
-        let preview_opacity = config.theme.opacity.clamp(0.45, 1.0);
+        let preview_opacity = config.theme.opacity.clamp(0.55, 1.0);
         let visible_tabs = CategoryTab::visible_tabs_from_config(&config);
         let effective_tab = if visible_tabs.contains(&initial_tab) {
             initial_tab
@@ -717,22 +707,26 @@ impl KopipeWindow {
         }
     }
 
+    pub(crate) fn close_settings_discard_preview(&mut self, cx: &mut Context<Self>) {
+        self.settings_open = false;
+        self.settings_status = None;
+        self.preview_opacity = self.config.theme.opacity.clamp(0.55, 1.0);
+        self.palette = ThemePalette::resolve_with_preset(
+            &self.config.theme.preset,
+            kopipe_platform::load_platform_theme(),
+        );
+        cx.notify();
+    }
+
     fn toggle_settings(&mut self, _: &OpenSettings, _window: &mut Window, cx: &mut Context<Self>) {
         if self.settings_open {
-            self.settings_open = false;
-            self.settings_status = None;
-            // Restore saved theme & opacity if user closed without saving
-            self.preview_opacity = self.config.theme.opacity.clamp(0.55, 1.0);
-            self.palette = ThemePalette::resolve_with_preset(
-                &self.config.theme.preset,
-                kopipe_platform::load_platform_theme(),
-            );
+            self.close_settings_discard_preview(cx);
         } else {
             self.settings_draft = self.config.clone();
             self.settings_open = true;
             self.settings_status = None;
+            cx.notify();
         }
-        cx.notify();
     }
 
     fn close_popup(&self, window: &mut Window, cx: &mut Context<Self>) {
@@ -757,7 +751,7 @@ impl KopipeWindow {
         }
     }
 
-    fn visible_history(&self) -> Vec<&HistoryItem> {
+    fn visible_history_indices(&self) -> Vec<usize> {
         let app_filter = match self.scope {
             SearchScope::CurrentApp => self
                 .target_window
@@ -770,25 +764,45 @@ impl KopipeWindow {
             SearchScope::ThisHost if !self.host_id.is_empty() => Some(self.host_id.as_str()),
             _ => None,
         };
-        filter_history_items(
+        filter_history_indices(
             &self.items,
             self.category,
             &self.query,
             app_filter,
             host_filter,
+            self.config.features.romaji_search,
         )
     }
 
+    fn visible_history(&self) -> Vec<&HistoryItem> {
+        self.visible_history_indices()
+            .into_iter()
+            .map(|i| &self.items[i])
+            .collect()
+    }
+
     fn visible_snippets(&self) -> Vec<&Snippet> {
-        filter_snippets(&self.snippets, &self.query)
+        filter_snippets_with_romaji(
+            &self.snippets,
+            &self.query,
+            self.config.features.romaji_search,
+        )
     }
 
     fn visible_recent_files(&self) -> Vec<&RecentFile> {
-        filter_recent_files(&self.recent_files, &self.query)
+        filter_recent_files_with_romaji(
+            &self.recent_files,
+            &self.query,
+            self.config.features.romaji_search,
+        )
     }
 
     fn visible_shell_history(&self) -> Vec<&ShellHistoryEntry> {
-        filter_shell_history(&self.shell_history, &self.query)
+        filter_shell_history_with_romaji(
+            &self.shell_history,
+            &self.query,
+            self.config.features.romaji_search,
+        )
     }
 
     fn visible_secrets(&self) -> Vec<&SecretSummary> {
@@ -994,6 +1008,10 @@ impl KopipeWindow {
             return;
         }
         if self.category == CategoryTab::Files {
+            if !self.config.features.image_editor {
+                self.show_toast("Image editor disabled in settings", cx);
+                return;
+            }
             let visible = self.visible_recent_files();
             let Some(file) = visible
                 .get(self.selected_idx.min(visible.len().saturating_sub(1)))
@@ -1018,6 +1036,10 @@ impl KopipeWindow {
             return;
         };
         if item.kind == ContentKind::Image {
+            if !self.config.features.image_editor {
+                self.show_toast("Image editor disabled in settings", cx);
+                return;
+            }
             if let Some(hash) = item.blob_hash.as_deref()
                 && let Ok(bytes) = std::fs::read(self.blob_path_for(hash))
                 && let Ok(state) = ImageEditorState::from_bytes(bytes)
@@ -1655,9 +1677,7 @@ impl KopipeWindow {
 
     fn handle_escape(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.settings_open {
-            self.settings_open = false;
-            self.settings_status = None;
-            cx.notify();
+            self.close_settings_discard_preview(cx);
         } else if self.expanded_preview {
             self.expanded_preview = false;
             cx.notify();
@@ -1685,11 +1705,15 @@ impl KopipeWindow {
     }
 
     fn blob_path_for(&self, hash: &str) -> PathBuf {
-        let prefix = hash.get(..2).unwrap_or("00");
-        self.blobs_dir.join(prefix).join(hash)
+        kopipe_store::BlobStore::blob_path_in(&self.blobs_dir, hash)
     }
 
-    fn render_right_pane(&self, now: i64, cx: &mut Context<Self>) -> AnyElement {
+    fn render_right_pane(
+        &self,
+        now: i64,
+        selected_history_item: Option<&HistoryItem>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let palette = &self.palette;
         match &self.right_mode {
             RightPaneMode::InlineTextEdit { item_id, editor } => {
@@ -1990,11 +2014,12 @@ impl KopipeWindow {
                                     .child(
                                         action_button("JPG", false, palette, "img-export-jpg")
                                             .on_click(cx.listener(|this, _, _, cx| {
+                                                let export_dir = this.config.ui.resolved_export_dir();
                                                 if let RightPaneMode::InlineImageEdit(st) =
                                                     &mut this.right_mode
                                                 {
                                                     match st
-                                                        .export_to_downloads(ImageExportFormat::Jpeg)
+                                                        .export_to_dir(&export_dir, ImageExportFormat::Jpeg)
                                                     {
                                                         Ok((p, sz)) => this.show_toast(
                                                             format!(
@@ -2017,11 +2042,12 @@ impl KopipeWindow {
                                     .child(
                                         action_button("WebP", false, palette, "img-export-webp")
                                             .on_click(cx.listener(|this, _, _, cx| {
+                                                let export_dir = this.config.ui.resolved_export_dir();
                                                 if let RightPaneMode::InlineImageEdit(st) =
                                                     &mut this.right_mode
                                                 {
                                                     match st
-                                                        .export_to_downloads(ImageExportFormat::Webp)
+                                                        .export_to_dir(&export_dir, ImageExportFormat::Webp)
                                                     {
                                                         Ok((p, sz)) => this.show_toast(
                                                             format!(
@@ -2944,9 +2970,7 @@ impl KopipeWindow {
                         .into_any_element();
                 }
 
-                let visible = self.visible_history();
-                let idx = self.selected_idx.min(visible.len().saturating_sub(1));
-                let Some(item) = visible.get(idx).copied() else {
+                let Some(item) = selected_history_item else {
                     return div().flex_1().into_any_element();
                 };
                 let img_path = if item.kind == ContentKind::Image {
@@ -3403,7 +3427,20 @@ impl KopipeWindow {
 
 impl Render for KopipeWindow {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let visible_len = self.visible_len();
+        let is_history_tab = !matches!(
+            self.category,
+            CategoryTab::Snippets | CategoryTab::Files | CategoryTab::Shell | CategoryTab::Secrets
+        );
+        let history_indices = if is_history_tab {
+            self.visible_history_indices()
+        } else {
+            Vec::new()
+        };
+        let visible_len = if is_history_tab {
+            history_indices.len()
+        } else {
+            self.visible_len()
+        };
         let selected_idx = self.selected_idx.min(visible_len.saturating_sub(1));
         let palette = self.palette.clone();
         let now = now_ms();
@@ -3419,16 +3456,19 @@ impl Render for KopipeWindow {
             .map(|w| w.app_class.as_str())
             .filter(|s| !s.is_empty());
         let scope_label = self.scope.label(target_app, &self.hostname);
-        if !matches!(
-            self.category,
-            CategoryTab::Snippets | CategoryTab::Files | CategoryTab::Shell | CategoryTab::Secrets
-        ) && let Some(item) = self.visible_history().get(selected_idx).copied()
-            && item.kind == ContentKind::Url
-            && let Some(url) = item.text_content.clone()
+        if is_history_tab
+            && let Some(&item_idx) = history_indices.get(selected_idx)
+            && self.items[item_idx].kind == ContentKind::Url
+            && let Some(url) = self.items[item_idx].text_content.clone()
         {
             self.ensure_url_metadata_loaded(&url, cx);
         }
-        let right_pane_content = self.render_right_pane(now, cx);
+        let selected_history_item = if is_history_tab {
+            history_indices.get(selected_idx).map(|&i| &self.items[i])
+        } else {
+            None
+        };
+        let right_pane_content = self.render_right_pane(now, selected_history_item, cx);
 
         let left_rows: Vec<AnyElement> = if self.category == CategoryTab::Snippets {
             self.visible_snippets()
@@ -3703,11 +3743,12 @@ impl Render for KopipeWindow {
                 })
                 .collect()
         } else {
-            self.visible_history()
+            history_indices
                 .iter()
                 .take(120)
                 .enumerate()
-                .map(|(idx, item)| {
+                .map(|(idx, &item_idx)| {
+                    let item = &self.items[item_idx];
                     let is_selected = idx == selected_idx || self.multi_selected.contains(&idx);
                     let row_bg = if is_selected {
                         self.selection_alpha()
@@ -5048,10 +5089,25 @@ pub fn filter_history_items<'a>(
     app_filter: Option<&str>,
     host_filter: Option<&str>,
 ) -> Vec<&'a HistoryItem> {
-    let matcher = KopipeMatcher::new(query);
-    let mut filtered: Vec<&HistoryItem> = items
+    filter_history_indices(items, category, query, app_filter, host_filter, true)
+        .into_iter()
+        .map(|i| &items[i])
+        .collect()
+}
+
+fn filter_history_indices(
+    items: &[HistoryItem],
+    category: CategoryTab,
+    query: &str,
+    app_filter: Option<&str>,
+    host_filter: Option<&str>,
+    romaji_search: bool,
+) -> Vec<usize> {
+    let matcher = KopipeMatcher::with_romaji(query, romaji_search);
+    let mut filtered: Vec<usize> = items
         .iter()
-        .filter(|item| {
+        .enumerate()
+        .filter(|(_, item)| {
             if !category.matches_history(item) {
                 return false;
             }
@@ -5070,15 +5126,24 @@ pub fn filter_history_items<'a>(
             }
             matcher.matches_item(item)
         })
+        .map(|(i, _)| i)
         .collect();
     if !matcher.is_empty() {
-        filtered.sort_by_key(|item| std::cmp::Reverse(matcher.score_item(item)));
+        filtered.sort_by_key(|&i| std::cmp::Reverse(matcher.score_item(&items[i])));
     }
     filtered
 }
 
 pub fn filter_snippets<'a>(bundle: &'a SnippetBundle, query: &str) -> Vec<&'a Snippet> {
-    let matcher = KopipeMatcher::new(query);
+    filter_snippets_with_romaji(bundle, query, true)
+}
+
+fn filter_snippets_with_romaji<'a>(
+    bundle: &'a SnippetBundle,
+    query: &str,
+    romaji_search: bool,
+) -> Vec<&'a Snippet> {
+    let matcher = KopipeMatcher::with_romaji(query, romaji_search);
     if matcher.is_empty() {
         return bundle.snippets.iter().collect();
     }
@@ -5098,7 +5163,15 @@ pub fn filter_snippets<'a>(bundle: &'a SnippetBundle, query: &str) -> Vec<&'a Sn
 }
 
 pub fn filter_recent_files<'a>(files: &'a [RecentFile], query: &str) -> Vec<&'a RecentFile> {
-    let matcher = KopipeMatcher::new(query);
+    filter_recent_files_with_romaji(files, query, true)
+}
+
+fn filter_recent_files_with_romaji<'a>(
+    files: &'a [RecentFile],
+    query: &str,
+    romaji_search: bool,
+) -> Vec<&'a RecentFile> {
+    let matcher = KopipeMatcher::with_romaji(query, romaji_search);
     if matcher.is_empty() {
         return files.iter().collect();
     }
@@ -5114,7 +5187,15 @@ pub fn filter_shell_history<'a>(
     entries: &'a [ShellHistoryEntry],
     query: &str,
 ) -> Vec<&'a ShellHistoryEntry> {
-    let matcher = KopipeMatcher::new(query);
+    filter_shell_history_with_romaji(entries, query, true)
+}
+
+fn filter_shell_history_with_romaji<'a>(
+    entries: &'a [ShellHistoryEntry],
+    query: &str,
+    romaji_search: bool,
+) -> Vec<&'a ShellHistoryEntry> {
+    let matcher = KopipeMatcher::with_romaji(query, romaji_search);
     if matcher.is_empty() {
         return entries.iter().collect();
     }

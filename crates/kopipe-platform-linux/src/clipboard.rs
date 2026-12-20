@@ -6,11 +6,12 @@ use kopipe_core::{
 };
 use std::collections::HashMap;
 use std::io::{Read, Write};
-use std::os::fd::AsFd;
+use std::os::fd::{AsFd, AsRawFd};
 use std::process::{Command, Stdio};
 use std::sync::{Arc, RwLock};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
+use std::time::{Duration, Instant};
 use wayland_client::protocol::{wl_registry, wl_seat};
 use wayland_client::{Connection, Dispatch, Proxy, QueueHandle, event_created_child};
 use wayland_protocols::ext::data_control::v1::client::{
@@ -271,7 +272,14 @@ impl Dispatch<ExtDataControlDeviceV1, ()> for WatcherState {
                         .offer_mimes
                         .remove(&offer.id().protocol_id())
                         .unwrap_or_default();
-                    state.pending_selection = Some((ActiveOffer::Ext(offer), mimes));
+                    if let Some((old, _)) = state
+                        .pending_selection
+                        .replace((ActiveOffer::Ext(offer), mimes))
+                    {
+                        old.destroy();
+                    }
+                } else if let Some((old, _)) = state.pending_selection.take() {
+                    old.destroy();
                 }
             }
             ext_data_control_device_v1::Event::PrimarySelection { id } => {
@@ -308,7 +316,14 @@ impl Dispatch<ZwlrDataControlDeviceV1, ()> for WatcherState {
                         .offer_mimes
                         .remove(&offer.id().protocol_id())
                         .unwrap_or_default();
-                    state.pending_selection = Some((ActiveOffer::Wlr(offer), mimes));
+                    if let Some((old, _)) = state
+                        .pending_selection
+                        .replace((ActiveOffer::Wlr(offer), mimes))
+                    {
+                        old.destroy();
+                    }
+                } else if let Some((old, _)) = state.pending_selection.take() {
+                    old.destroy();
                 }
             }
             zwlr_data_control_device_v1::Event::PrimarySelection { id } => {
@@ -441,10 +456,8 @@ fn handle_selection_offer(
     drop(writer);
     conn.flush().context("flush wayland receive request")?;
 
-    let mut bytes = Vec::new();
     let max_bytes = config.history.max_blob_bytes;
-    let mut limited = reader.by_ref().take((max_bytes + 1) as u64);
-    limited.read_to_end(&mut bytes)?;
+    let bytes = read_pipe_with_timeout(&mut reader, max_bytes + 1, Duration::from_secs(2))?;
     offer.destroy();
 
     if bytes.is_empty() || bytes.len() > max_bytes {
@@ -456,6 +469,48 @@ fn handle_selection_offer(
         let _ = tx.send(entry);
     }
     Ok(())
+}
+
+fn read_pipe_with_timeout(
+    reader: &mut std::io::PipeReader,
+    limit: usize,
+    timeout: Duration,
+) -> Result<Vec<u8>> {
+    let deadline = Instant::now() + timeout;
+    let fd = reader.as_raw_fd();
+    let mut out = Vec::new();
+    let mut buf = [0u8; 8192];
+
+    while out.len() < limit {
+        let Some(remaining) = deadline.checked_duration_since(Instant::now()) else {
+            anyhow::bail!("timed out reading Wayland clipboard offer");
+        };
+        let timeout_ms = remaining.as_millis().clamp(1, i32::MAX as u128) as libc::c_int;
+        let mut pfd = libc::pollfd {
+            fd,
+            events: libc::POLLIN,
+            revents: 0,
+        };
+        let rc = unsafe { libc::poll(&mut pfd, 1, timeout_ms) };
+        if rc < 0 {
+            let err = std::io::Error::last_os_error();
+            if err.kind() == std::io::ErrorKind::Interrupted {
+                continue;
+            }
+            return Err(err.into());
+        }
+        if rc == 0 {
+            anyhow::bail!("timed out reading Wayland clipboard offer");
+        }
+        let max_read = buf.len().min(limit - out.len());
+        match reader.read(&mut buf[..max_read]) {
+            Ok(0) => break,
+            Ok(n) => out.extend_from_slice(&buf[..n]),
+            Err(err) if err.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(err) => return Err(err.into()),
+        }
+    }
+    Ok(out)
 }
 
 fn build_history_entry(

@@ -42,6 +42,12 @@ pub struct ImageEditorState {
     pub canvas_bounds: Rc<Cell<Bounds<Pixels>>>,
 }
 
+impl Drop for ImageEditorState {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.preview_path);
+    }
+}
+
 impl ImageEditorState {
     pub fn from_bytes(bytes: Vec<u8>) -> anyhow::Result<Self> {
         let session_id = Ulid::new();
@@ -163,12 +169,14 @@ impl ImageEditorState {
         self.push_op(op);
     }
 
-    pub fn export_to_downloads(&self, fmt: ImageExportFormat) -> anyhow::Result<(PathBuf, usize)> {
+    pub fn export_to_dir(
+        &self,
+        dir: &std::path::Path,
+        fmt: ImageExportFormat,
+    ) -> anyhow::Result<(PathBuf, usize)> {
         let png_bytes = std::fs::read(&self.preview_path)?;
         let encoded = export_image_format(&png_bytes, fmt)?;
-        let home = std::env::var("HOME").unwrap_or_else(|_| "/tmp".to_string());
-        let dir = PathBuf::from(home).join("Downloads");
-        let _ = std::fs::create_dir_all(&dir);
+        std::fs::create_dir_all(dir)?;
         let short_id = &self.session_id.to_string()[..8];
         let out_path = dir.join(format!("kopipe-{short_id}.{}", fmt.ext()));
         let len = encoded.len();

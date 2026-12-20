@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use ulid::Ulid;
 
 #[cfg(unix)]
@@ -43,6 +43,15 @@ pub struct Store {
     blobs: BlobStore,
     host_id: String,
     hostname: String,
+    ephemeral_blobs_dir: Option<PathBuf>,
+}
+
+impl Drop for Store {
+    fn drop(&mut self) {
+        if let Some(dir) = self.ephemeral_blobs_dir.take() {
+            let _ = fs::remove_dir_all(dir);
+        }
+    }
 }
 
 impl Store {
@@ -63,6 +72,7 @@ impl Store {
         if db_path.exists() {
             fs::set_permissions(&db_path, fs::Permissions::from_mode(0o600))?;
         }
+        conn.busy_timeout(Duration::from_secs(5))?;
         conn.pragma_update(None, "journal_mode", "WAL")?;
         conn.pragma_update(None, "synchronous", "NORMAL")?;
 
@@ -75,6 +85,7 @@ impl Store {
             blobs,
             host_id,
             hostname,
+            ephemeral_blobs_dir: None,
         };
         store.migrate()?;
         Ok(store)
@@ -83,15 +94,30 @@ impl Store {
     pub fn open_in_memory() -> Result<Self> {
         let tmp_blobs = std::env::temp_dir().join(format!("kopipe-mem-blobs-{}", Ulid::new()));
         let conn = Connection::open_in_memory()?;
-        let blobs = BlobStore::open(tmp_blobs)?;
+        let blobs = BlobStore::open(&tmp_blobs)?;
         let store = Self {
             conn,
             blobs,
             host_id: Ulid::new().to_string(),
             hostname: detect_hostname(),
+            ephemeral_blobs_dir: Some(tmp_blobs),
         };
         store.migrate()?;
         Ok(store)
+    }
+
+    fn with_immediate_tx<T>(&self, f: impl FnOnce() -> Result<T>) -> Result<T> {
+        self.conn.execute_batch("BEGIN IMMEDIATE")?;
+        match f() {
+            Ok(val) => {
+                self.conn.execute_batch("COMMIT")?;
+                Ok(val)
+            }
+            Err(err) => {
+                let _ = self.conn.execute_batch("ROLLBACK");
+                Err(err)
+            }
+        }
     }
 
     pub fn host_id(&self) -> &str {
@@ -201,111 +227,113 @@ impl Store {
     }
 
     pub fn record_history(&self, entry: NewHistoryEntry) -> Result<HistoryItem> {
-        let now = now_ms();
-
-        // Deduplicate: if an active item with the exact same content_hash exists, bump it.
-        if let Some(mut existing) = self.find_active_by_content_hash(&entry.content_hash)? {
-            existing.last_used_at_ms = now;
-            existing.updated_at_ms = now;
-            if let Some(src) = entry.source {
-                existing.source_app = Some(src.app_class);
-                existing.source_title = Some(src.title);
-            }
-            self.conn.execute(
-                r#"
-                UPDATE history_items
-                SET source_app = ?1, source_title = ?2, last_used_at_ms = ?3, updated_at_ms = ?4
-                WHERE id = ?5
-                "#,
-                params![
-                    existing.source_app,
-                    existing.source_title,
-                    existing.last_used_at_ms,
-                    existing.updated_at_ms,
-                    existing.id.to_string(),
-                ],
-            )?;
-            self.append_sync_record(
-                SyncTag::History,
-                now,
-                &HistoryMutationRecord::Upsert {
-                    item: existing.clone(),
-                },
-            )?;
-            return Ok(existing);
-        }
-
-        let blob_hash = match entry.blob_bytes.as_deref() {
+        let blob_hash_pre = match entry.blob_bytes.as_deref() {
             Some(bytes) => Some(self.blobs.put(bytes)?),
             None => None,
         };
 
-        let item = HistoryItem {
-            id: Ulid::new(),
-            host_id: self.host_id.clone(),
-            hostname: self.hostname.clone(),
-            source_app: entry.source.as_ref().map(|s| s.app_class.clone()),
-            source_title: entry.source.as_ref().map(|s| s.title.clone()),
-            kind: entry.kind,
-            mime_types: entry.mime_types,
-            text_content: entry.text_content,
-            blob_hash,
-            byte_size: entry.byte_size,
-            image_width: entry.image_width,
-            image_height: entry.image_height,
-            content_hash: entry.content_hash,
-            pinned: false,
-            use_count: 0,
-            created_at_ms: now,
-            last_used_at_ms: now,
-            updated_at_ms: now,
-            deleted_at_ms: None,
-        };
+        self.with_immediate_tx(|| {
+            let now = now_ms();
 
-        let mime_json = serde_json::to_string(&item.mime_types)?;
-        self.conn.execute(
-            r#"
-            INSERT INTO history_items (
-                id, host_id, hostname, source_app, source_title, kind, mime_types,
-                text_content, blob_hash, byte_size, image_width, image_height,
-                content_hash, pinned, use_count, created_at_ms, last_used_at_ms,
-                updated_at_ms, deleted_at_ms
-            ) VALUES (
-                ?1, ?2, ?3, ?4, ?5, ?6, ?7,
-                ?8, ?9, ?10, ?11, ?12,
-                ?13, ?14, ?15, ?16, ?17,
-                ?18, NULL
-            )
-            "#,
-            params![
-                item.id.to_string(),
-                item.host_id,
-                item.hostname,
-                item.source_app,
-                item.source_title,
-                item.kind.as_str(),
-                mime_json,
-                item.text_content,
-                item.blob_hash,
-                item.byte_size as i64,
-                item.image_width.map(|v| v as i64),
-                item.image_height.map(|v| v as i64),
-                item.content_hash,
-                if item.pinned { 1i64 } else { 0i64 },
-                item.use_count as i64,
-                item.created_at_ms,
-                item.last_used_at_ms,
-                item.updated_at_ms,
-            ],
-        )?;
+            // Deduplicate: if an active item with the exact same content_hash exists, bump it.
+            if let Some(mut existing) = self.find_active_by_content_hash(&entry.content_hash)? {
+                existing.last_used_at_ms = now;
+                existing.updated_at_ms = now;
+                if let Some(src) = entry.source {
+                    existing.source_app = Some(src.app_class);
+                    existing.source_title = Some(src.title);
+                }
+                self.conn.execute(
+                    r#"
+                    UPDATE history_items
+                    SET source_app = ?1, source_title = ?2, last_used_at_ms = ?3, updated_at_ms = ?4
+                    WHERE id = ?5
+                    "#,
+                    params![
+                        existing.source_app,
+                        existing.source_title,
+                        existing.last_used_at_ms,
+                        existing.updated_at_ms,
+                        existing.id.to_string(),
+                    ],
+                )?;
+                self.append_sync_record(
+                    SyncTag::History,
+                    now,
+                    &HistoryMutationRecord::Upsert {
+                        item: existing.clone(),
+                    },
+                )?;
+                return Ok(existing);
+            }
 
-        self.append_sync_record(
-            SyncTag::History,
-            now,
-            &HistoryMutationRecord::Upsert { item: item.clone() },
-        )?;
+            let item = HistoryItem {
+                id: Ulid::new(),
+                host_id: self.host_id.clone(),
+                hostname: self.hostname.clone(),
+                source_app: entry.source.as_ref().map(|s| s.app_class.clone()),
+                source_title: entry.source.as_ref().map(|s| s.title.clone()),
+                kind: entry.kind,
+                mime_types: entry.mime_types,
+                text_content: entry.text_content,
+                blob_hash: blob_hash_pre,
+                byte_size: entry.byte_size,
+                image_width: entry.image_width,
+                image_height: entry.image_height,
+                content_hash: entry.content_hash,
+                pinned: false,
+                use_count: 0,
+                created_at_ms: now,
+                last_used_at_ms: now,
+                updated_at_ms: now,
+                deleted_at_ms: None,
+            };
 
-        Ok(item)
+            let mime_json = serde_json::to_string(&item.mime_types)?;
+            self.conn.execute(
+                r#"
+                INSERT INTO history_items (
+                    id, host_id, hostname, source_app, source_title, kind, mime_types,
+                    text_content, blob_hash, byte_size, image_width, image_height,
+                    content_hash, pinned, use_count, created_at_ms, last_used_at_ms,
+                    updated_at_ms, deleted_at_ms
+                ) VALUES (
+                    ?1, ?2, ?3, ?4, ?5, ?6, ?7,
+                    ?8, ?9, ?10, ?11, ?12,
+                    ?13, ?14, ?15, ?16, ?17,
+                    ?18, NULL
+                )
+                "#,
+                params![
+                    item.id.to_string(),
+                    item.host_id,
+                    item.hostname,
+                    item.source_app,
+                    item.source_title,
+                    item.kind.as_str(),
+                    mime_json,
+                    item.text_content,
+                    item.blob_hash,
+                    item.byte_size as i64,
+                    item.image_width.map(|v| v as i64),
+                    item.image_height.map(|v| v as i64),
+                    item.content_hash,
+                    if item.pinned { 1i64 } else { 0i64 },
+                    item.use_count as i64,
+                    item.created_at_ms,
+                    item.last_used_at_ms,
+                    item.updated_at_ms,
+                ],
+            )?;
+
+            self.append_sync_record(
+                SyncTag::History,
+                now,
+                &HistoryMutationRecord::Upsert { item: item.clone() },
+            )?;
+
+            Ok(item)
+        })
     }
 
     pub fn get_history_item(&self, id: Ulid) -> Result<Option<HistoryItem>> {
@@ -327,6 +355,17 @@ impl Store {
     }
 
     pub fn search_history(&self, query: &HistoryQuery) -> Result<Vec<HistoryItem>> {
+        self.search_history_with_romaji(query, true)
+    }
+
+    pub fn search_history_with_romaji(
+        &self,
+        query: &HistoryQuery,
+        romaji_search: bool,
+    ) -> Result<Vec<HistoryItem>> {
+        let matcher = KopipeMatcher::with_romaji(&query.query, romaji_search);
+        let limit = if query.limit == 0 { 200 } else { query.limit };
+
         let mut sql = String::from(
             r#"
             SELECT id, host_id, hostname, source_app, source_title, kind, mime_types,
@@ -355,6 +394,10 @@ impl Store {
             bind_values.push(host_id.clone().into());
         }
         sql.push_str(" ORDER BY pinned DESC, last_used_at_ms DESC");
+        if matcher.is_empty() {
+            sql.push_str(" LIMIT ?");
+            bind_values.push((limit as i64).into());
+        }
 
         let mut stmt = self.conn.prepare(&sql)?;
         let rows = stmt.query_map(rusqlite::params_from_iter(bind_values), row_to_history_item)?;
@@ -363,123 +406,132 @@ impl Store {
             items.push(row?);
         }
 
-        let matcher = KopipeMatcher::new(&query.query);
         if !matcher.is_empty() {
             items.retain(|item| matcher.matches_item(item));
             items.sort_by_key(|item| std::cmp::Reverse(matcher.score_item(item)));
+            items.truncate(limit);
         }
-
-        let limit = if query.limit == 0 { 200 } else { query.limit };
-        items.truncate(limit);
         Ok(items)
     }
 
     pub fn toggle_pin(&self, id: Ulid) -> Result<Option<bool>> {
-        let Some(item) = self.get_history_item(id)? else {
-            return Ok(None);
-        };
-        let new_pinned = !item.pinned;
-        let now = now_ms();
-        self.conn.execute(
-            "UPDATE history_items SET pinned = ?1, updated_at_ms = ?2 WHERE id = ?3",
-            params![if new_pinned { 1i64 } else { 0i64 }, now, id.to_string()],
-        )?;
-        self.append_sync_record(
-            SyncTag::History,
-            now,
-            &HistoryMutationRecord::SetPinned {
-                id,
-                pinned: new_pinned,
-                updated_at_ms: now,
-            },
-        )?;
-        Ok(Some(new_pinned))
-    }
-
-    pub fn mark_used(&self, id: Ulid) -> Result<Option<HistoryItem>> {
-        let Some(mut item) = self.get_history_item(id)? else {
-            return Ok(None);
-        };
-        let now = now_ms();
-        item.use_count += 1;
-        item.last_used_at_ms = now;
-        item.updated_at_ms = now;
-        self.conn.execute(
-            "UPDATE history_items SET use_count = ?1, last_used_at_ms = ?2, updated_at_ms = ?3 WHERE id = ?4",
-            params![item.use_count as i64, now, now, id.to_string()],
-        )?;
-        self.append_sync_record(
-            SyncTag::History,
-            now,
-            &HistoryMutationRecord::MarkUsed {
-                id,
-                use_count: item.use_count,
-                last_used_at_ms: now,
-            },
-        )?;
-        Ok(Some(item))
-    }
-
-    pub fn soft_delete(&self, id: Ulid) -> Result<bool> {
-        let now = now_ms();
-        let affected = self.conn.execute(
-            "UPDATE history_items SET deleted_at_ms = ?1, updated_at_ms = ?1 WHERE id = ?2 AND deleted_at_ms IS NULL",
-            params![now, id.to_string()],
-        )?;
-        if affected > 0 {
+        self.with_immediate_tx(|| {
+            let Some(item) = self.get_history_item(id)? else {
+                return Ok(None);
+            };
+            let new_pinned = !item.pinned;
+            let now = now_ms();
+            self.conn.execute(
+                "UPDATE history_items SET pinned = ?1, updated_at_ms = ?2 WHERE id = ?3",
+                params![if new_pinned { 1i64 } else { 0i64 }, now, id.to_string()],
+            )?;
             self.append_sync_record(
                 SyncTag::History,
                 now,
-                &HistoryMutationRecord::Delete {
+                &HistoryMutationRecord::SetPinned {
                     id,
-                    deleted_at_ms: now,
+                    pinned: new_pinned,
+                    updated_at_ms: now,
                 },
             )?;
-            Ok(true)
-        } else {
-            Ok(false)
-        }
+            Ok(Some(new_pinned))
+        })
+    }
+
+    pub fn mark_used(&self, id: Ulid) -> Result<Option<HistoryItem>> {
+        self.with_immediate_tx(|| {
+            let Some(mut item) = self.get_history_item(id)? else {
+                return Ok(None);
+            };
+            let now = now_ms();
+            item.use_count += 1;
+            item.last_used_at_ms = now;
+            item.updated_at_ms = now;
+            self.conn.execute(
+                "UPDATE history_items SET use_count = ?1, last_used_at_ms = ?2, updated_at_ms = ?3 WHERE id = ?4",
+                params![item.use_count as i64, now, now, id.to_string()],
+            )?;
+            self.append_sync_record(
+                SyncTag::History,
+                now,
+                &HistoryMutationRecord::MarkUsed {
+                    id,
+                    use_count: item.use_count,
+                    last_used_at_ms: now,
+                },
+            )?;
+            Ok(Some(item))
+        })
+    }
+
+    pub fn soft_delete(&self, id: Ulid) -> Result<bool> {
+        self.with_immediate_tx(|| {
+            let now = now_ms();
+            let affected = self.conn.execute(
+                "UPDATE history_items SET deleted_at_ms = ?1, updated_at_ms = ?1 WHERE id = ?2 AND deleted_at_ms IS NULL",
+                params![now, id.to_string()],
+            )?;
+            if affected > 0 {
+                self.append_sync_record(
+                    SyncTag::History,
+                    now,
+                    &HistoryMutationRecord::Delete {
+                        id,
+                        deleted_at_ms: now,
+                    },
+                )?;
+                Ok(true)
+            } else {
+                Ok(false)
+            }
+        })
     }
 
     pub fn update_history_text(&self, id: Ulid, new_text: String) -> Result<Option<HistoryItem>> {
-        let Some(mut item) = self.get_history_item(id)? else {
-            return Ok(None);
-        };
-        let now = now_ms();
-        let new_hash = blake3::hash(new_text.as_bytes()).to_hex().to_string();
-        item.kind = classify_text(&new_text);
-        item.byte_size = new_text.len() as u64;
-        item.text_content = Some(new_text);
-        item.content_hash = new_hash;
-        item.updated_at_ms = now;
-        item.last_used_at_ms = now;
+        self.with_immediate_tx(|| {
+            let Some(mut item) = self.get_history_item(id)? else {
+                return Ok(None);
+            };
+            let now = now_ms();
+            let new_hash = blake3::hash(new_text.as_bytes()).to_hex().to_string();
+            item.kind = classify_text(&new_text);
+            item.byte_size = new_text.len() as u64;
+            item.text_content = Some(new_text);
+            item.content_hash = new_hash;
+            item.updated_at_ms = now;
+            item.last_used_at_ms = now;
 
-        self.conn.execute(
-            r#"
-            UPDATE history_items
-            SET kind = ?1, text_content = ?2, byte_size = ?3, content_hash = ?4,
-                updated_at_ms = ?5, last_used_at_ms = ?6
-            WHERE id = ?7
-            "#,
-            params![
-                item.kind.as_str(),
-                item.text_content,
-                item.byte_size as i64,
-                item.content_hash,
-                item.updated_at_ms,
-                item.last_used_at_ms,
-                id.to_string(),
-            ],
-        )?;
-        self.append_sync_record(
-            SyncTag::History,
-            now,
-            &HistoryMutationRecord::Upsert { item: item.clone() },
-        )?;
-        Ok(Some(item))
+            self.conn.execute(
+                r#"
+                UPDATE history_items
+                SET kind = ?1, text_content = ?2, byte_size = ?3, content_hash = ?4,
+                    updated_at_ms = ?5, last_used_at_ms = ?6
+                WHERE id = ?7
+                "#,
+                params![
+                    item.kind.as_str(),
+                    item.text_content,
+                    item.byte_size as i64,
+                    item.content_hash,
+                    item.updated_at_ms,
+                    item.last_used_at_ms,
+                    id.to_string(),
+                ],
+            )?;
+            self.append_sync_record(
+                SyncTag::History,
+                now,
+                &HistoryMutationRecord::Upsert { item: item.clone() },
+            )?;
+            Ok(Some(item))
+        })
     }
 
     pub fn ensure_snippet_folder(&self, name: &str) -> Result<SnippetFolder> {
+        self.with_immediate_tx(|| self.ensure_snippet_folder_inner(name))
+    }
+
+    fn ensure_snippet_folder_inner(&self, name: &str) -> Result<SnippetFolder> {
         let trimmed = name.trim();
         let target_name = if trimmed.is_empty() { "General" } else { trimmed };
         if let Some(existing) = self
@@ -559,67 +611,79 @@ impl Store {
         body: String,
         shortcut_keyword: Option<String>,
     ) -> Result<Snippet> {
-        let folder_id = match folder_name {
-            Some(name) if !name.trim().is_empty() => Some(self.ensure_snippet_folder(name)?.id),
-            _ => None,
-        };
-        let now = now_ms();
-        let snip_id = id.unwrap_or_else(Ulid::new);
+        self.with_immediate_tx(|| {
+            let folder_id = match folder_name {
+                Some(name) if !name.trim().is_empty() => {
+                    Some(self.ensure_snippet_folder_inner(name)?.id)
+                }
+                _ => None,
+            };
+            let now = now_ms();
+            let snip_id = id.unwrap_or_else(Ulid::new);
 
-        let existing_use_count: u64 = self
-            .conn
-            .query_row(
-                "SELECT use_count FROM snippets WHERE id = ?1",
-                params![snip_id.to_string()],
-                |row| row.get::<_, i64>(0),
-            )
-            .optional()?
-            .unwrap_or(0) as u64;
+            let existing_use_count: u64 = self
+                .conn
+                .query_row(
+                    "SELECT use_count FROM snippets WHERE id = ?1",
+                    params![snip_id.to_string()],
+                    |row| row.get::<_, i64>(0),
+                )
+                .optional()?
+                .unwrap_or(0) as u64;
 
-        let snippet = Snippet {
-            id: snip_id,
-            folder_id,
-            title,
-            body,
-            shortcut_keyword,
-            use_count: existing_use_count,
-            updated_at_ms: now,
-            deleted_at_ms: None,
-        };
+            let snippet = Snippet {
+                id: snip_id,
+                folder_id,
+                title,
+                body,
+                shortcut_keyword,
+                use_count: existing_use_count,
+                updated_at_ms: now,
+                deleted_at_ms: None,
+            };
 
-        self.conn.execute(
-            r#"
-            INSERT INTO snippets (id, folder_id, title, body, shortcut_keyword, use_count, updated_at_ms, deleted_at_ms)
-            VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, NULL)
-            ON CONFLICT(id) DO UPDATE SET
-                folder_id = excluded.folder_id,
-                title = excluded.title,
-                body = excluded.body,
-                shortcut_keyword = excluded.shortcut_keyword,
-                updated_at_ms = excluded.updated_at_ms,
-                deleted_at_ms = NULL
-            "#,
-            params![
-                snippet.id.to_string(),
-                snippet.folder_id.map(|f| f.to_string()),
-                snippet.title,
-                snippet.body,
-                snippet.shortcut_keyword,
-                snippet.use_count as i64,
-                snippet.updated_at_ms,
-            ],
-        )?;
-        self.append_sync_record(
-            SyncTag::Snippet,
-            now,
-            &SnippetMutationRecord::UpsertSnippet {
-                snippet: snippet.clone(),
-            },
-        )?;
-        Ok(snippet)
+            self.conn.execute(
+                r#"
+                INSERT INTO snippets (id, folder_id, title, body, shortcut_keyword, use_count, updated_at_ms, deleted_at_ms)
+                VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, NULL)
+                ON CONFLICT(id) DO UPDATE SET
+                    folder_id = excluded.folder_id,
+                    title = excluded.title,
+                    body = excluded.body,
+                    shortcut_keyword = excluded.shortcut_keyword,
+                    updated_at_ms = excluded.updated_at_ms,
+                    deleted_at_ms = NULL
+                "#,
+                params![
+                    snippet.id.to_string(),
+                    snippet.folder_id.map(|f| f.to_string()),
+                    snippet.title,
+                    snippet.body,
+                    snippet.shortcut_keyword,
+                    snippet.use_count as i64,
+                    snippet.updated_at_ms,
+                ],
+            )?;
+            self.append_sync_record(
+                SyncTag::Snippet,
+                now,
+                &SnippetMutationRecord::UpsertSnippet {
+                    snippet: snippet.clone(),
+                },
+            )?;
+            Ok(snippet)
+        })
     }
 
     pub fn list_snippets(&self, query: &str) -> Result<SnippetBundle> {
+        self.list_snippets_with_romaji(query, true)
+    }
+
+    pub fn list_snippets_with_romaji(
+        &self,
+        query: &str,
+        romaji_search: bool,
+    ) -> Result<SnippetBundle> {
         let folders = self.list_snippet_folders()?;
         let folder_names: std::collections::HashMap<Ulid, &str> =
             folders.iter().map(|f| (f.id, f.name.as_str())).collect();
@@ -638,7 +702,7 @@ impl Store {
             snippets.push(row?);
         }
 
-        let matcher = KopipeMatcher::new(query);
+        let matcher = KopipeMatcher::with_romaji(query, romaji_search);
         if !matcher.is_empty() {
             snippets.retain(|s| {
                 let folder = s.folder_id.and_then(|id| folder_names.get(&id).copied());
@@ -650,24 +714,26 @@ impl Store {
     }
 
     pub fn delete_snippet(&self, id: Ulid) -> Result<bool> {
-        let now = now_ms();
-        let affected = self.conn.execute(
-            "UPDATE snippets SET deleted_at_ms = ?1, updated_at_ms = ?1 WHERE id = ?2 AND deleted_at_ms IS NULL",
-            params![now, id.to_string()],
-        )?;
-        if affected > 0 {
-            self.append_sync_record(
-                SyncTag::Snippet,
-                now,
-                &SnippetMutationRecord::DeleteSnippet {
-                    id,
-                    deleted_at_ms: now,
-                },
+        self.with_immediate_tx(|| {
+            let now = now_ms();
+            let affected = self.conn.execute(
+                "UPDATE snippets SET deleted_at_ms = ?1, updated_at_ms = ?1 WHERE id = ?2 AND deleted_at_ms IS NULL",
+                params![now, id.to_string()],
             )?;
-            Ok(true)
-        } else {
-            Ok(false)
-        }
+            if affected > 0 {
+                self.append_sync_record(
+                    SyncTag::Snippet,
+                    now,
+                    &SnippetMutationRecord::DeleteSnippet {
+                        id,
+                        deleted_at_ms: now,
+                    },
+                )?;
+                Ok(true)
+            } else {
+                Ok(false)
+            }
+        })
     }
 
     pub fn mark_snippet_used(&self, id: Ulid) -> Result<bool> {
@@ -1403,5 +1469,37 @@ mod tests {
 
         assert!(store.delete_secret(summary.id).expect("delete secret"));
         assert!(store.list_secrets("").expect("after delete").is_empty());
+    }
+
+    #[test]
+    fn concurrent_connections_do_not_race_on_sync_records() {
+        let tmp_dir = std::env::temp_dir().join(format!("kopipe-conc-test-{}", Ulid::new()));
+        let _init = Store::open_in_dir(&tmp_dir).expect("init store");
+
+        let dir1 = tmp_dir.clone();
+        let dir2 = tmp_dir.clone();
+        let t1 = std::thread::spawn(move || {
+            let store = Store::open_in_dir(&dir1).expect("open 1");
+            for i in 0..20 {
+                store
+                    .record_history(make_text_entry(&format!("worker1-{i}"), "app1"))
+                    .expect("record 1");
+            }
+        });
+        let t2 = std::thread::spawn(move || {
+            let store = Store::open_in_dir(&dir2).expect("open 2");
+            for i in 0..20 {
+                store
+                    .record_history(make_text_entry(&format!("worker2-{i}"), "app2"))
+                    .expect("record 2");
+            }
+        });
+        t1.join().expect("join 1");
+        t2.join().expect("join 2");
+
+        let verify = Store::open_in_dir(&tmp_dir).expect("verify");
+        assert_eq!(verify.history_count().unwrap(), 40);
+        assert_eq!(verify.sync_record_count().unwrap(), 40);
+        let _ = fs::remove_dir_all(&tmp_dir);
     }
 }

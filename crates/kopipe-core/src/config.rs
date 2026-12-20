@@ -462,37 +462,34 @@ impl KopipeConfig {
         out
     }
 
-    pub fn is_tab_enabled(&self, tab: &str) -> bool {
-        self.ui
-            .tabs
-            .iter()
-            .any(|t| t.eq_ignore_ascii_case(tab.trim()))
-    }
-
     pub fn is_app_excluded(&self, app_class: &str) -> bool {
-        let lower = app_class.to_lowercase();
-        self.privacy
-            .excluded_apps
-            .iter()
-            .any(|ex| lower == ex.to_lowercase() || lower.contains(&ex.to_lowercase()))
+        let lower = app_class.trim().to_lowercase();
+        if lower.is_empty() {
+            return false;
+        }
+        self.privacy.excluded_apps.iter().any(|ex| {
+            let pat = ex.trim().to_lowercase();
+            !pat.is_empty() && (lower == pat || lower.contains(&pat))
+        })
     }
 
     pub fn resolve_paste_strategy(&self, app_class: Option<&str>) -> PasteStrategy {
         let Some(class) = app_class else {
             return PasteStrategy::CtrlV;
         };
-        let lower = class.to_lowercase();
+        let lower = class.trim().to_lowercase();
+        if lower.is_empty() {
+            return PasteStrategy::CtrlV;
+        }
         for (k, v) in &self.paste.app_paste_overrides {
-            if k.to_lowercase() == lower {
+            if k.trim().to_lowercase() == lower {
                 return *v;
             }
         }
-        if self
-            .paste
-            .terminal_apps
-            .iter()
-            .any(|t| t.to_lowercase() == lower || lower.contains(&t.to_lowercase()))
-        {
+        if self.paste.terminal_apps.iter().any(|t| {
+            let pat = t.trim().to_lowercase();
+            !pat.is_empty() && (pat == lower || lower.contains(&pat))
+        }) {
             PasteStrategy::CtrlShiftV
         } else {
             PasteStrategy::CtrlV
@@ -680,10 +677,21 @@ mod tests {
 
     #[test]
     fn detects_excluded_password_managers() {
-        let cfg = KopipeConfig::default();
+        let mut cfg = KopipeConfig::default();
         assert!(cfg.is_app_excluded("1Password"));
         assert!(cfg.is_app_excluded("org.keepassxc.KeePassXC"));
         assert!(!cfg.is_app_excluded("firefox"));
+
+        // Blank entries must not match every app.
+        cfg.privacy.excluded_apps.push(String::new());
+        cfg.privacy.excluded_apps.push("   ".to_string());
+        assert!(!cfg.is_app_excluded("firefox"));
+
+        cfg.paste.terminal_apps.push(String::new());
+        assert_eq!(
+            cfg.resolve_paste_strategy(Some("firefox")),
+            PasteStrategy::CtrlV
+        );
     }
 
     #[test]

@@ -45,8 +45,12 @@ impl BlobStore {
     }
 
     pub fn blob_path(&self, hash: &str) -> PathBuf {
+        Self::blob_path_in(&self.root, hash)
+    }
+
+    pub fn blob_path_in(root: &Path, hash: &str) -> PathBuf {
         let prefix = hash.get(..2).unwrap_or("00");
-        self.root.join(prefix).join(hash)
+        root.join(prefix).join(hash)
     }
 
     pub fn gc_unreferenced(&self, referenced: &HashSet<String>) -> Result<usize> {

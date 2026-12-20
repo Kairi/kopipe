@@ -23,14 +23,19 @@ impl ClipboardBackend for MacosClipboardBackend {
             .iter()
             .find(|(m, _)| m.starts_with("image/"))
         {
-            let tmp = std::env::temp_dir().join("kopipe-clip.png");
+            let tmp = std::env::temp_dir().join(format!("kopipe-clip-{}.png", std::process::id()));
             std::fs::write(&tmp, bytes)?;
-            let script = format!(
-                "set the clipboard to (read (POSIX file \"{}\") as «class PNGf»)",
-                tmp.display()
-            );
             let status = Command::new("osascript")
-                .args(["-e", &script])
+                .args([
+                    "-e",
+                    "on run argv",
+                    "-e",
+                    "set the clipboard to (read (POSIX file (item 1 of argv)) as «class PNGf»)",
+                    "-e",
+                    "end run",
+                    "--",
+                ])
+                .arg(&tmp)
                 .status()
                 .context("invoke osascript to set PNG clipboard")?;
             let _ = std::fs::remove_file(&tmp);
@@ -123,23 +128,32 @@ impl PasteBackend for MacosWindowBackend {
         }
 
         // On macOS, Cmd+V works universally across both terminals and GUI apps.
-        let script = if let Some(win) = target
+        let mut cmd = Command::new("osascript");
+        if let Some(win) = target
             && !win.app_class.is_empty()
         {
-            format!(
-                r#"tell application id "{}" to activate
-delay 0.05
-tell application "System Events" to keystroke "v" using command down"#,
-                win.app_class.replace('"', "\\\"")
-            )
+            cmd.args([
+                "-e",
+                "on run argv",
+                "-e",
+                "tell application id (item 1 of argv) to activate",
+                "-e",
+                "delay 0.05",
+                "-e",
+                "tell application \"System Events\" to keystroke \"v\" using command down",
+                "-e",
+                "end run",
+                "--",
+                &win.app_class,
+            ]);
         } else {
-            r#"tell application "System Events" to keystroke "v" using command down"#.to_string()
-        };
+            cmd.args([
+                "-e",
+                "tell application \"System Events\" to keystroke \"v\" using command down",
+            ]);
+        }
 
-        let status = Command::new("osascript")
-            .args(["-e", &script])
-            .status()
-            .context("send Cmd+V via osascript")?;
+        let status = cmd.status().context("send Cmd+V via osascript")?;
         if !status.success() {
             anyhow::bail!("macOS auto-paste failed (grant Accessibility permission to kopipe)");
         }

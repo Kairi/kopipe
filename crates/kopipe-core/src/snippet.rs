@@ -122,37 +122,38 @@ fn parse_custom_token(token: &str) -> CustomPlaceholder {
 }
 
 fn resolve_token(token: &str, values: &BTreeMap<String, String>, ctx: &BuiltinContext) -> String {
-    let epoch_secs = ctx.now_epoch_secs.unwrap_or_else(|| {
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_secs() as i64)
-            .unwrap_or(0)
-    });
-    let (y, m, d, hh, mm, ss) = civil_from_unix_utc(epoch_secs);
-
-    if token == "date" {
-        return format!("{y:04}-{m:02}-{d:02}");
-    }
-    if let Some(fmt) = token.strip_prefix("date:") {
-        return fmt
-            .replace("%Y", &format!("{y:04}"))
-            .replace("%m", &format!("{m:02}"))
-            .replace("%d", &format!("{d:02}"))
-            .replace("%H", &format!("{hh:02}"))
-            .replace("%M", &format!("{mm:02}"))
-            .replace("%S", &format!("{ss:02}"));
-    }
-    if token == "time" {
-        return format!("{hh:02}:{mm:02}:{ss:02}");
-    }
-    if token == "datetime" {
-        return format!("{y:04}-{m:02}-{d:02} {hh:02}:{mm:02}:{ss:02}");
-    }
     if token == "clipboard" {
         return ctx.clipboard.clone();
     }
     if token == "hostname" {
         return ctx.hostname.clone();
+    }
+
+    if token == "date"
+        || token.starts_with("date:")
+        || token == "time"
+        || token == "datetime"
+    {
+        let (y, m, d, hh, mm, ss) = match ctx.now_epoch_secs {
+            Some(secs) => civil_from_unix_utc(secs),
+            None => local_civil_now(),
+        };
+        if token == "date" {
+            return format!("{y:04}-{m:02}-{d:02}");
+        }
+        if let Some(fmt) = token.strip_prefix("date:") {
+            return fmt
+                .replace("%Y", &format!("{y:04}"))
+                .replace("%m", &format!("{m:02}"))
+                .replace("%d", &format!("{d:02}"))
+                .replace("%H", &format!("{hh:02}"))
+                .replace("%M", &format!("{mm:02}"))
+                .replace("%S", &format!("{ss:02}"));
+        }
+        if token == "time" {
+            return format!("{hh:02}:{mm:02}:{ss:02}");
+        }
+        return format!("{y:04}-{m:02}-{d:02} {hh:02}:{mm:02}:{ss:02}");
     }
 
     let custom = parse_custom_token(token);
@@ -163,6 +164,64 @@ fn resolve_token(token: &str, values: &BTreeMap<String, String>, ctx: &BuiltinCo
         PlaceholderKind::Text { default_value } => default_value,
         PlaceholderKind::Choice { options } => options.into_iter().next().unwrap_or_default(),
     }
+}
+
+fn local_civil_now() -> (i64, u32, u32, u32, u32, u32) {
+    #[cfg(unix)]
+    {
+        let epoch_secs = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs() as libc::time_t)
+            .unwrap_or(0);
+        let mut tm = std::mem::MaybeUninit::<libc::tm>::zeroed();
+        let ptr = unsafe { libc::localtime_r(&epoch_secs, tm.as_mut_ptr()) };
+        if !ptr.is_null() {
+            let tm = unsafe { tm.assume_init() };
+            return (
+                (tm.tm_year as i64) + 1900,
+                (tm.tm_mon + 1) as u32,
+                tm.tm_mday as u32,
+                tm.tm_hour as u32,
+                tm.tm_min as u32,
+                tm.tm_sec.clamp(0, 59) as u32,
+            );
+        }
+    }
+    #[cfg(windows)]
+    {
+        #[repr(C)]
+        struct SystemTimeWin {
+            year: u16,
+            month: u16,
+            day_of_week: u16,
+            day: u16,
+            hour: u16,
+            minute: u16,
+            second: u16,
+            milliseconds: u16,
+        }
+        unsafe extern "system" {
+            fn GetLocalTime(lp_system_time: *mut SystemTimeWin);
+        }
+        let mut st = std::mem::MaybeUninit::<SystemTimeWin>::zeroed();
+        unsafe { GetLocalTime(st.as_mut_ptr()) };
+        let st = unsafe { st.assume_init() };
+        if st.year >= 1970 {
+            return (
+                st.year as i64,
+                st.month as u32,
+                st.day as u32,
+                st.hour as u32,
+                st.minute as u32,
+                st.second as u32,
+            );
+        }
+    }
+    let epoch_secs = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0);
+    civil_from_unix_utc(epoch_secs)
 }
 
 /// Howard Hinnant's civil-from-days algorithm (UTC).
@@ -188,7 +247,7 @@ fn civil_from_unix_utc(secs: i64) -> (i64, u32, u32, u32, u32, u32) {
     (y, m, d, hh, mm, ss)
 }
 
-pub fn matches_snippet(matcher: &KopipeMatcher, snippet: &Snippet, folder_name: Option<&str>) -> bool {
+pub fn matches_snippet(matcher: &KopipeMatcher<'_>, snippet: &Snippet, folder_name: Option<&str>) -> bool {
     if matcher.is_empty() {
         return true;
     }

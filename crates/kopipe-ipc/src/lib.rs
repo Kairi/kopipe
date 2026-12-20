@@ -5,7 +5,7 @@ use kopipe_core::{
 };
 use serde::{Deserialize, Serialize};
 use std::fs;
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -161,6 +161,9 @@ pub enum IpcResponse {
     Cleared {
         count: usize,
     },
+    Deleted {
+        deleted: bool,
+    },
     Stats {
         summary: StatsSummary,
     },
@@ -289,16 +292,30 @@ pub fn send_request_with_timeout(
     Ok(resp)
 }
 
+const MAX_IPC_LINE_BYTES: u64 = 16 * 1024 * 1024;
+
+fn read_bounded_line<R: Read>(stream: R) -> Result<Option<String>> {
+    let mut reader = BufReader::new(stream.take(MAX_IPC_LINE_BYTES + 1));
+    let mut line = String::new();
+    let n = reader.read_line(&mut line)?;
+    if n == 0 {
+        return Ok(None);
+    }
+    if n as u64 > MAX_IPC_LINE_BYTES && !line.ends_with('\n') {
+        anyhow::bail!("IPC message exceeds maximum size ({MAX_IPC_LINE_BYTES} bytes)");
+    }
+    Ok(Some(line))
+}
+
 pub fn handle_connection<F>(mut stream: UnixStream, handler: F) -> Result<()>
 where
     F: FnOnce(IpcRequest) -> IpcResponse,
 {
-    let mut reader = BufReader::new(stream.try_clone()?);
-    let mut line = String::new();
-    let n = reader.read_line(&mut line)?;
-    if n == 0 {
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+    let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
+    let Some(line) = read_bounded_line(stream.try_clone()?)? else {
         return Ok(());
-    }
+    };
     let response = match serde_json::from_str::<IpcRequest>(line.trim()) {
         Ok(req) => handler(req),
         Err(err) => IpcResponse::Error {
@@ -355,12 +372,11 @@ pub fn handle_ui_connection<F>(mut stream: UnixStream, handler: F) -> Result<()>
 where
     F: FnOnce(UiCommand) -> UiResponse,
 {
-    let mut reader = BufReader::new(stream.try_clone()?);
-    let mut line = String::new();
-    let n = reader.read_line(&mut line)?;
-    if n == 0 {
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
+    let _ = stream.set_write_timeout(Some(Duration::from_secs(2)));
+    let Some(line) = read_bounded_line(stream.try_clone()?)? else {
         return Ok(());
-    }
+    };
     let response = match serde_json::from_str::<UiCommand>(line.trim()) {
         Ok(cmd) => handler(cmd),
         Err(err) => UiResponse::Error {

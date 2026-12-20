@@ -1,8 +1,8 @@
 use anyhow::{Context, Result};
 use kopipe_core::{
-    ClipboardBackend, ClipboardPayload, ContentKind, HistoryItem, KopipeConfig,
+    ClipboardBackend, ClipboardPayload, ContentKind, HistoryItem, KopipeConfig, NewHistoryEntry,
     PasswordManagerPolicy, PasteBackend, PasteStrategy, SecretAccessPolicy, WindowContext,
-    detect_secret,
+    detect_secret, has_sensitive_mime_hint,
 };
 use kopipe_ipc::{
     IpcRequest, IpcResponse, UiCommand, bind_listener, default_socket_path,
@@ -117,38 +117,9 @@ pub fn run_daemon() -> Result<()> {
             }
             let cfg = ingest_state.current_config();
             if let Ok(store) = ingest_state.store.lock() {
-                // Quarantine detected secrets or password-manager copies into the isolated secrets table.
-                let quarantined_pw_mgr = cfg.privacy.password_manager_policy
-                    == PasswordManagerPolicy::Quarantine
-                    && entry
-                        .source
-                        .as_ref()
-                        .is_some_and(|s| cfg.is_app_excluded(&s.app_class));
-                let detected_secret = if cfg.privacy.secret_detection {
-                    entry
-                        .text_content
-                        .as_deref()
-                        .and_then(|t| detect_secret(t, &cfg.privacy.secret_patterns))
-                } else {
-                    None
-                };
-
                 if let Some(secret_text) = entry.text_content.as_ref()
-                    && (quarantined_pw_mgr || detected_secret.is_some())
+                    && let Some((detector, label)) = should_quarantine_entry(&cfg, &entry)
                 {
-                    let (detector, label) = if let Some(m) = detected_secret {
-                        (m.detector, m.label)
-                    } else {
-                        let app = entry
-                            .source
-                            .as_ref()
-                            .map(|s| s.app_class.as_str())
-                            .unwrap_or("password_manager");
-                        (
-                            "password_manager".to_string(),
-                            format!("Password Manager ({app})"),
-                        )
-                    };
                     match store.record_secret(
                         label,
                         detector,
@@ -294,12 +265,13 @@ fn dispatch_request(state: &DaemonState, req: IpcRequest) -> IpcResponse {
             }
         }
         IpcRequest::Search { query } => {
+            let romaji = state.current_config().features.romaji_search;
             let Ok(store) = state.store.lock() else {
                 return IpcResponse::Error {
                     message: "store lock poisoned".to_string(),
                 };
             };
-            match store.search_history(&query) {
+            match store.search_history_with_romaji(&query, romaji) {
                 Ok(items) => IpcResponse::HistoryList { items },
                 Err(err) => IpcResponse::Error {
                     message: err.to_string(),
@@ -356,7 +328,7 @@ fn dispatch_request(state: &DaemonState, req: IpcRequest) -> IpcResponse {
                 };
             };
             match store.soft_delete(id) {
-                Ok(_) => IpcResponse::Ok,
+                Ok(deleted) => IpcResponse::Deleted { deleted },
                 Err(err) => IpcResponse::Error {
                     message: err.to_string(),
                 },
@@ -438,7 +410,7 @@ fn dispatch_request(state: &DaemonState, req: IpcRequest) -> IpcResponse {
                 };
             };
             match store.delete_secret(id) {
-                Ok(_) => IpcResponse::Ok,
+                Ok(deleted) => IpcResponse::Deleted { deleted },
                 Err(err) => IpcResponse::Error {
                     message: err.to_string(),
                 },
@@ -575,12 +547,13 @@ fn dispatch_request(state: &DaemonState, req: IpcRequest) -> IpcResponse {
             }
         }
         IpcRequest::ListSnippets { query } => {
+            let romaji = state.current_config().features.romaji_search;
             let Ok(store) = state.store.lock() else {
                 return IpcResponse::Error {
                     message: "store lock poisoned".to_string(),
                 };
             };
-            match store.list_snippets(&query) {
+            match store.list_snippets_with_romaji(&query, romaji) {
                 Ok(bundle) => IpcResponse::SnippetList { bundle },
                 Err(err) => IpcResponse::Error {
                     message: err.to_string(),
@@ -613,7 +586,7 @@ fn dispatch_request(state: &DaemonState, req: IpcRequest) -> IpcResponse {
                 };
             };
             match store.delete_snippet(id) {
-                Ok(_) => IpcResponse::Ok,
+                Ok(deleted) => IpcResponse::Deleted { deleted },
                 Err(err) => IpcResponse::Error {
                     message: err.to_string(),
                 },
@@ -635,6 +608,37 @@ fn dispatch_request(state: &DaemonState, req: IpcRequest) -> IpcResponse {
     }
 }
 
+fn should_quarantine_entry(
+    cfg: &KopipeConfig,
+    entry: &NewHistoryEntry,
+) -> Option<(String, String)> {
+    let text = entry.text_content.as_deref()?;
+    if cfg.privacy.secret_detection
+        && let Some(m) = detect_secret(text, &cfg.privacy.secret_patterns)
+    {
+        return Some((m.detector, m.label));
+    }
+    let from_pw_mgr = cfg.privacy.password_manager_policy == PasswordManagerPolicy::Quarantine
+        && (has_sensitive_mime_hint(&entry.mime_types)
+            || entry
+                .source
+                .as_ref()
+                .is_some_and(|s| cfg.is_app_excluded(&s.app_class)));
+    if from_pw_mgr {
+        let app = entry
+            .source
+            .as_ref()
+            .map(|s| s.app_class.as_str())
+            .filter(|s| !s.is_empty())
+            .unwrap_or("password_manager");
+        return Some((
+            "password_manager".to_string(),
+            format!("Password Manager ({app})"),
+        ));
+    }
+    None
+}
+
 fn handle_write_clipboard(
     state: &DaemonState,
     text: String,
@@ -645,11 +649,12 @@ fn handle_write_clipboard(
     let text_hash = blake3::hash(text.as_bytes()).to_hex().to_string();
 
     if record {
+        let cfg = state.current_config();
         let app = source_app.unwrap_or_else(|| "mcp-agent".to_string());
-        let entry = kopipe_core::NewHistoryEntry {
+        let entry = NewHistoryEntry {
             source: Some(WindowContext {
                 address: None,
-                app_class: app,
+                app_class: app.clone(),
                 title: "MCP Write".to_string(),
             }),
             kind: kopipe_core::classify_text(&text),
@@ -662,7 +667,20 @@ fn handle_write_clipboard(
             image_height: None,
         };
         if let Ok(store) = state.store.lock() {
-            let _ = store.record_history(entry);
+            if let Some((detector, label)) = should_quarantine_entry(&cfg, &entry) {
+                let _ = store.record_secret(
+                    label,
+                    detector,
+                    text.clone(),
+                    Some(app),
+                    cfg.privacy.secret_ttl_hours,
+                );
+            } else if store.record_history(entry).is_ok() {
+                let _ = store.enforce_retention(
+                    cfg.history.max_history_items,
+                    cfg.history.retention_days,
+                );
+            }
         }
     }
 
@@ -1080,5 +1098,61 @@ fn handle_request_secret_access(
                 reason: "user denied secret access".to_string(),
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn quarantines_password_manager_mime_hint_under_quarantine_policy() {
+        let mut cfg = KopipeConfig::default();
+        cfg.privacy.password_manager_policy = PasswordManagerPolicy::Quarantine;
+
+        let entry = NewHistoryEntry {
+            source: Some(WindowContext {
+                address: None,
+                app_class: "firefox".to_string(),
+                title: "Bitwarden".to_string(),
+            }),
+            kind: ContentKind::Text,
+            mime_types: vec![
+                "text/plain;charset=utf-8".to_string(),
+                "x-kde-passwordManagerHint".to_string(),
+            ],
+            text_content: Some("my-random-passphrase-123".to_string()),
+            blob_bytes: None,
+            image_width: None,
+            image_height: None,
+            content_hash: "h".to_string(),
+            byte_size: 24,
+        };
+
+        let q = should_quarantine_entry(&cfg, &entry).expect("should quarantine");
+        assert_eq!(q.0, "password_manager");
+    }
+
+    #[test]
+    fn quarantines_detected_api_keys_regardless_of_source() {
+        let cfg = KopipeConfig::default();
+        let entry = NewHistoryEntry {
+            source: Some(WindowContext {
+                address: None,
+                app_class: "mcp-agent".to_string(),
+                title: "Write".to_string(),
+            }),
+            kind: ContentKind::Text,
+            mime_types: vec!["text/plain;charset=utf-8".to_string()],
+            text_content: Some("sk-proj-1234567890abcdefghijklmnopqrstuvwxyz".to_string()),
+            blob_bytes: None,
+            image_width: None,
+            image_height: None,
+            content_hash: "h".to_string(),
+            byte_size: 44,
+        };
+
+        let q = should_quarantine_entry(&cfg, &entry).expect("should detect secret");
+        assert_eq!(q.0, "openai_key");
     }
 }

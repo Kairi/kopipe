@@ -138,13 +138,17 @@ pub struct ClipboardOffer {
     pub observed_at_ms: i64,
 }
 
+pub fn has_sensitive_mime_hint(mime_types: &[String]) -> bool {
+    mime_types.iter().any(|mime| {
+        mime == "x-kde-passwordManagerHint"
+            || mime.eq_ignore_ascii_case("application/x-password-manager-hint")
+    })
+}
+
 impl ClipboardOffer {
     /// Returns true if the clipboard offer carries a standard password manager hint.
     pub fn is_sensitive_hint(&self) -> bool {
-        self.mime_types.iter().any(|mime| {
-            mime == "x-kde-passwordManagerHint"
-                || mime.eq_ignore_ascii_case("application/x-password-manager-hint")
-        })
+        has_sensitive_mime_hint(&self.mime_types)
     }
 }
 

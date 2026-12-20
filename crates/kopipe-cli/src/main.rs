@@ -448,13 +448,13 @@ fn main() -> Result<()> {
         }
         CommandArg::Pause => match send_request(&sock, &IpcRequest::Pause) {
             Ok(IpcResponse::Ok) => println!("kopipe: paused (incognito mode)"),
-            Ok(other) => println!("kopipe: unexpected response: {other:?}"),
-            Err(err) => eprintln!("kopipe daemon not running: {err}"),
+            Ok(other) => anyhow::bail!("kopipe: unexpected response: {other:?}"),
+            Err(err) => anyhow::bail!("kopipe daemon not running: {err}"),
         },
         CommandArg::Resume => match send_request(&sock, &IpcRequest::Resume) {
             Ok(IpcResponse::Ok) => println!("kopipe: resumed"),
-            Ok(other) => println!("kopipe: unexpected response: {other:?}"),
-            Err(err) => eprintln!("kopipe daemon not running: {err}"),
+            Ok(other) => anyhow::bail!("kopipe: unexpected response: {other:?}"),
+            Err(err) => anyhow::bail!("kopipe daemon not running: {err}"),
         },
         CommandArg::Status => match send_request(&sock, &IpcRequest::Status) {
             Ok(IpcResponse::Status {
@@ -524,8 +524,9 @@ fn main() -> Result<()> {
             let items = match send_request(&sock, &IpcRequest::Search { query: hq.clone() }) {
                 Ok(IpcResponse::HistoryList { items }) => items,
                 _ => {
+                    let romaji = KopipeConfig::load_or_default().features.romaji_search;
                     let store = kopipe_store::Store::open_default()?;
-                    store.search_history(&hq)?
+                    store.search_history_with_romaji(&hq, romaji)?
                 }
             };
             if as_json {
@@ -584,11 +585,7 @@ fn main() -> Result<()> {
 
             let (bytes, inferred_ext): (Vec<u8>, &'static str) =
                 if let Some(ref hash) = item.blob_hash {
-                    let prefix = hash.get(..2).unwrap_or("00");
-                    let blob_path = kopipe_core::default_data_dir()
-                        .join("blobs")
-                        .join(prefix)
-                        .join(hash);
+                    let blob_path = store.blobs().blob_path(hash);
                     let blob = std::fs::read(&blob_path)
                         .map_err(|_| anyhow::anyhow!("image blob missing on disk: {}", blob_path.display()))?;
                     let ext = if item.mime_types.iter().any(|m| m.contains("jpeg")) {
@@ -657,12 +654,9 @@ fn main() -> Result<()> {
                 anyhow::bail!("no matching clipboard item found");
             };
             if as_json {
+                let blobs_root = kopipe_core::default_data_dir().join("blobs");
                 let blob_path = item.blob_hash.as_deref().map(|h| {
-                    let prefix = h.get(..2).unwrap_or("00");
-                    kopipe_core::default_data_dir()
-                        .join("blobs")
-                        .join(prefix)
-                        .join(h)
+                    kopipe_store::BlobStore::blob_path_in(&blobs_root, h)
                         .display()
                         .to_string()
                 });
@@ -687,11 +681,8 @@ fn main() -> Result<()> {
             } else if let Some(text) = item.text_content {
                 println!("{text}");
             } else if let Some(hash) = item.blob_hash {
-                let prefix = hash.get(..2).unwrap_or("00");
-                let path = kopipe_core::default_data_dir()
-                    .join("blobs")
-                    .join(prefix)
-                    .join(hash);
+                let blobs_root = kopipe_core::default_data_dir().join("blobs");
+                let path = kopipe_store::BlobStore::blob_path_in(&blobs_root, &hash);
                 println!("{}", path.display());
             }
         }

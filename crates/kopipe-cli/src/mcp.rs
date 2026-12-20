@@ -18,7 +18,6 @@ use ulid::Ulid;
 const SERVER_NAME: &str = "kopipe";
 const SERVER_VERSION: &str = env!("CARGO_PKG_VERSION");
 const DEFAULT_PROTOCOL_VERSION: &str = "2024-11-05";
-const MAX_MCP_IMAGE_BYTES: usize = 4 * 1024 * 1024;
 
 pub trait McpBackend {
     fn search_history(&self, query: HistoryQuery) -> Result<Vec<HistoryItem>>;
@@ -71,7 +70,8 @@ impl McpBackend for LiveMcpBackend {
         ) {
             return Ok(items);
         }
-        Store::open_default()?.search_history(&query)
+        let romaji = KopipeConfig::load_or_default().features.romaji_search;
+        Store::open_default()?.search_history_with_romaji(&query, romaji)
     }
 
     fn get_item(&self, id: Option<Ulid>) -> Result<Option<HistoryItem>> {
@@ -142,7 +142,8 @@ impl McpBackend for LiveMcpBackend {
         ) {
             return Ok(bundle);
         }
-        Store::open_default()?.list_snippets(query)
+        let romaji = KopipeConfig::load_or_default().features.romaji_search;
+        Store::open_default()?.list_snippets_with_romaji(query, romaji)
     }
 
     fn save_snippet(
@@ -166,10 +167,10 @@ impl McpBackend for LiveMcpBackend {
     }
 
     fn delete_snippet(&self, id: Ulid) -> Result<bool> {
-        if let Ok(IpcResponse::Ok) =
-            send_request(&self.socket_path, &IpcRequest::DeleteSnippet { id })
-        {
-            return Ok(true);
+        match send_request(&self.socket_path, &IpcRequest::DeleteSnippet { id }) {
+            Ok(IpcResponse::Deleted { deleted }) => return Ok(deleted),
+            Ok(IpcResponse::Ok) => return Ok(true),
+            _ => {}
         }
         Store::open_default()?.delete_snippet(id)
     }
@@ -594,11 +595,13 @@ impl<B: McpBackend> McpServer<B> {
             "text": serde_json::to_string_pretty(&meta)?
         })];
 
+        let max_image_bytes = KopipeConfig::load_or_default().mcp.max_image_bytes;
         if include_image
+            && max_image_bytes > 0
             && item.kind == ContentKind::Image
             && let Some(hash) = item.blob_hash.as_deref()
             && let Some(bytes) = self.backend.load_blob(hash)?
-            && bytes.len() <= MAX_MCP_IMAGE_BYTES
+            && bytes.len() <= max_image_bytes
         {
             let mime = item
                 .mime_types

@@ -487,9 +487,7 @@ impl KopipeWindow {
                                     .text_xs()
                                     .cursor_pointer()
                                     .on_click(cx.listener(|this, _, _, cx| {
-                                        this.settings_open = false;
-                                        this.settings_status = None;
-                                        cx.notify();
+                                        this.close_settings_discard_preview(cx);
                                     }))
                                     .child("Close (Esc)"),
                             )

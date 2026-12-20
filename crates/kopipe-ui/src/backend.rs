@@ -240,6 +240,11 @@ pub fn fetch_url_metadata(url: &str) -> Option<UrlMetadata> {
     let out = Command::new("curl")
         .args([
             "-fsSL",
+            "--globoff",
+            "--proto",
+            "=http,https",
+            "--proto-redir",
+            "=http,https",
             "--max-time",
             "3",
             "--range",
