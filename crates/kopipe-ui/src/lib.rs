@@ -4612,10 +4612,10 @@ fn bind_kopipe_keys(cx: &mut App) {
         KeyBinding::new("ctrl-s", TogglePin, Some("KopipePopup")),
         KeyBinding::new("ctrl-d", DeleteSelected, Some("KopipePopup")),
         KeyBinding::new("ctrl-e", EditSelected, Some("KopipePopup")),
-        KeyBinding::new("ctrl-e", EditSelected, Some("KopipeSearchInput && Input")),
+        KeyBinding::new("ctrl-e", EditSelected, Some("KopipeSearchInput > Input")),
         KeyBinding::new("ctrl-a", NewSnippet, Some("KopipePopup")),
         #[cfg(target_os = "macos")]
-        KeyBinding::new("ctrl-a", NewSnippet, Some("KopipeSearchInput && Input")),
+        KeyBinding::new("ctrl-a", NewSnippet, Some("KopipeSearchInput > Input")),
         KeyBinding::new("ctrl-k", PickColor, Some("KopipePopup")),
         KeyBinding::new("ctrl-,", OpenSettings, Some("KopipePopup")),
         KeyBinding::new("ctrl-/", ToggleCompactMode, Some("KopipePopup")),

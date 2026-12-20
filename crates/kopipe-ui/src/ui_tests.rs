@@ -310,7 +310,7 @@ fn renders_inline_editor_new_snippet_and_secret_approval_modal(cx: &mut TestAppC
         window.render_frame(cx);
 
         // Inline text editor via real Ctrl+E keystroke while search input is focused
-        // (verifies KopipeSearchInput && Input overrides macOS Emacs ctrl-e MoveEnd).
+        // (verifies KopipeSearchInput > Input overrides macOS Emacs ctrl-e MoveEnd).
         window.click("kopipe-search-input", cx);
         window.press("ctrl-e", cx);
         assert!(matches!(
