@@ -8,9 +8,9 @@ use std::path::{Path, PathBuf};
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 
-pub const ALL_TAB_IDS: [&str; 11] = [
+pub const ALL_TAB_IDS: [&str; 12] = [
     "all", "pinned", "snippets", "prompts", "text", "images", "links", "files", "shell", "colors",
-    "secrets",
+    "secrets", "trash",
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]

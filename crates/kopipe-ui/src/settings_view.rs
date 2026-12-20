@@ -74,6 +74,7 @@ fn tab_display_label(id: &str) -> &'static str {
         "shell" => "Shell History",
         "colors" => "Colors",
         "secrets" => "Secrets Vault",
+        "trash" => "Trash",
         _ => "Tab",
     }
 }
@@ -91,6 +92,7 @@ fn tab_description(id: &str) -> &'static str {
         "shell" => "Recent commands from bash, zsh, and fish",
         "colors" => "Sampled colors with HEX / RGB / HSL / OKLCH",
         "secrets" => "Isolated API keys and tokens (masked by default)",
+        "trash" => "Soft-deleted history items (excluded from normal search)",
         _ => "",
     }
 }

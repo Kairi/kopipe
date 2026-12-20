@@ -464,6 +464,53 @@ impl Store {
         })
     }
 
+    pub fn list_trashed_history(&self, limit: usize) -> Result<Vec<HistoryItem>> {
+        let limit = if limit == 0 { 200 } else { limit };
+        let mut stmt = self.conn.prepare(
+            r#"
+            SELECT id, host_id, hostname, source_app, source_title, kind, mime_types,
+                   text_content, blob_hash, byte_size, image_width, image_height,
+                   content_hash, pinned, use_count, created_at_ms, last_used_at_ms,
+                   updated_at_ms, deleted_at_ms
+            FROM history_items
+            WHERE deleted_at_ms IS NOT NULL
+            ORDER BY deleted_at_ms DESC
+            LIMIT ?1
+            "#,
+        )?;
+        let rows = stmt.query_map(params![limit as i64], row_to_history_item)?;
+        let mut items = Vec::new();
+        for row in rows {
+            items.push(row?);
+        }
+        Ok(items)
+    }
+
+    pub fn restore_history_item(&self, id: Ulid) -> Result<bool> {
+        self.with_immediate_tx(|| {
+            let now = now_ms();
+            let affected = self.conn.execute(
+                "UPDATE history_items SET deleted_at_ms = NULL, updated_at_ms = ?1 WHERE id = ?2 AND deleted_at_ms IS NOT NULL",
+                params![now, id.to_string()],
+            )?;
+            Ok(affected > 0)
+        })
+    }
+
+    pub fn purge_history_item(&self, id: Ulid) -> Result<bool> {
+        let removed = self.with_immediate_tx(|| {
+            let affected = self.conn.execute(
+                "DELETE FROM history_items WHERE id = ?1 AND deleted_at_ms IS NOT NULL",
+                params![id.to_string()],
+            )?;
+            Ok(affected > 0)
+        })?;
+        if removed {
+            let _ = self.gc_blobs();
+        }
+        Ok(removed)
+    }
+
     pub fn soft_delete(&self, id: Ulid) -> Result<bool> {
         self.with_immediate_tx(|| {
             let now = now_ms();
@@ -831,7 +878,7 @@ impl Store {
 
     pub fn gc_blobs(&self) -> Result<usize> {
         let mut stmt = self.conn.prepare(
-            "SELECT DISTINCT blob_hash FROM history_items WHERE deleted_at_ms IS NULL AND blob_hash IS NOT NULL",
+            "SELECT DISTINCT blob_hash FROM history_items WHERE blob_hash IS NOT NULL",
         )?;
         let hashes: HashSet<String> = stmt
             .query_map([], |row| row.get(0))?

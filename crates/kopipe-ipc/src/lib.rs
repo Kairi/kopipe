@@ -44,6 +44,15 @@ pub enum IpcRequest {
     Delete {
         id: Ulid,
     },
+    ListTrash {
+        limit: usize,
+    },
+    RestoreHistoryItem {
+        id: Ulid,
+    },
+    PurgeHistoryItem {
+        id: Ulid,
+    },
     ClearUnpinned,
     PasteItem {
         id: Ulid,
@@ -141,6 +150,8 @@ pub enum IpcResponse {
         host_id: String,
         hostname: String,
         items: Vec<HistoryItem>,
+        #[serde(default)]
+        trashed_items: Vec<HistoryItem>,
         snippets: SnippetBundle,
     },
     HistoryList {

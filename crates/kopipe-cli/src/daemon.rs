@@ -253,6 +253,7 @@ fn dispatch_request(state: &DaemonState, req: IpcRequest) -> IpcResponse {
                     };
                 }
             };
+            let trashed_items = store.list_trashed_history(history_limit).unwrap_or_default();
             let snippets = match store.list_snippets("") {
                 Ok(bundle) => bundle,
                 Err(err) => {
@@ -266,6 +267,7 @@ fn dispatch_request(state: &DaemonState, req: IpcRequest) -> IpcResponse {
                 host_id: store.host_id().to_string(),
                 hostname: store.hostname().to_string(),
                 items,
+                trashed_items,
                 snippets,
             }
         }
@@ -333,6 +335,45 @@ fn dispatch_request(state: &DaemonState, req: IpcRequest) -> IpcResponse {
                 };
             };
             match store.soft_delete(id) {
+                Ok(deleted) => IpcResponse::Deleted { deleted },
+                Err(err) => IpcResponse::Error {
+                    message: err.to_string(),
+                },
+            }
+        }
+        IpcRequest::ListTrash { limit } => {
+            let Ok(store) = state.store.lock() else {
+                return IpcResponse::Error {
+                    message: "store lock poisoned".to_string(),
+                };
+            };
+            match store.list_trashed_history(limit) {
+                Ok(items) => IpcResponse::HistoryList { items },
+                Err(err) => IpcResponse::Error {
+                    message: err.to_string(),
+                },
+            }
+        }
+        IpcRequest::RestoreHistoryItem { id } => {
+            let Ok(store) = state.store.lock() else {
+                return IpcResponse::Error {
+                    message: "store lock poisoned".to_string(),
+                };
+            };
+            match store.restore_history_item(id) {
+                Ok(deleted) => IpcResponse::Deleted { deleted },
+                Err(err) => IpcResponse::Error {
+                    message: err.to_string(),
+                },
+            }
+        }
+        IpcRequest::PurgeHistoryItem { id } => {
+            let Ok(store) = state.store.lock() else {
+                return IpcResponse::Error {
+                    message: "store lock poisoned".to_string(),
+                };
+            };
+            match store.purge_history_item(id) {
                 Ok(deleted) => IpcResponse::Deleted { deleted },
                 Err(err) => IpcResponse::Error {
                     message: err.to_string(),

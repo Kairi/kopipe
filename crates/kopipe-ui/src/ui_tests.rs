@@ -373,3 +373,54 @@ fn clamps_popup_size_to_narrow_display() {
     assert_eq!(w, 1040.0);
     assert_eq!(h, 680.0);
 }
+
+#[gpui_kit::test]
+fn ctrl_d_moves_item_to_trash_and_ctrl_0_minus_equals_switch_later_tabs(cx: &mut TestAppContext) {
+    let env = TempKopipeEnv::new("trash-and-tabs");
+    env.seed_sample_store();
+
+    let (handle, view) = open_test_kopipe_window(cx, CategoryTab::All);
+
+    cx.update_window(handle.into(), |_, window, cx| {
+        view.update(cx, |this, cx| {
+            this.items.insert(0, sample_history_item("unique-trash-target", ContentKind::Text));
+            this.selected_idx = 0;
+            cx.notify();
+        });
+        window.render_frame(cx);
+
+        // Press Ctrl+D while search input is focused -> moves selected item to Trash.
+        window.click("kopipe-search-input", cx);
+        window.press("ctrl-d", cx);
+        window.render_frame(cx);
+
+        assert!(!view.read(cx).items.iter().any(|i| i.text_content.as_deref() == Some("unique-trash-target")));
+        assert_eq!(view.read(cx).trashed_items.len(), 1);
+
+        // Ctrl+0, Ctrl+-, Ctrl+= reach tabs 10, 11, 12 (Colors, Secrets, Trash).
+        window.press("ctrl-0", cx);
+        assert_eq!(view.read(cx).category, CategoryTab::Colors);
+        window.press("ctrl--", cx);
+        assert_eq!(view.read(cx).category, CategoryTab::Secrets);
+        window.press("ctrl-=", cx);
+        assert_eq!(view.read(cx).category, CategoryTab::Trash);
+
+        // Search inside Trash finds the deleted item.
+        window.click("kopipe-search-input", cx);
+        window.input("unique-trash", cx);
+    })
+    .expect("trash & tab switching succeeded");
+
+    cx.run_until_parked();
+
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.render_frame(cx);
+        assert_eq!(view.read(cx).visible_history().len(), 1);
+        // Switching back to All does NOT show the trashed item in search.
+        window.press("ctrl-1", cx);
+        window.render_frame(cx);
+        assert_eq!(view.read(cx).category, CategoryTab::All);
+        assert_eq!(view.read(cx).visible_history().len(), 0);
+    })
+    .expect("trash search isolation verified");
+}

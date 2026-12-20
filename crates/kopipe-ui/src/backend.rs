@@ -34,6 +34,7 @@ pub struct InitialData {
     pub host_id: String,
     pub hostname: String,
     pub items: Vec<HistoryItem>,
+    pub trashed_items: Vec<HistoryItem>,
     pub snippets: SnippetBundle,
 }
 
@@ -44,9 +45,19 @@ pub fn load_initial_data() -> InitialData {
         host_id,
         hostname,
         items,
+        trashed_items,
         snippets,
     }) = send_request(&sock, &IpcRequest::Bootstrap { history_limit: 500 })
     {
+        let trashed_items = if trashed_items.is_empty() {
+            // Backwards-compatible fallback if an older daemon is still running.
+            Store::open_default()
+                .ok()
+                .and_then(|s| s.list_trashed_history(500).ok())
+                .unwrap_or_default()
+        } else {
+            trashed_items
+        };
         return InitialData {
             status: if paused {
                 DaemonStatus::Paused
@@ -56,6 +67,7 @@ pub fn load_initial_data() -> InitialData {
             host_id,
             hostname,
             items,
+            trashed_items,
             snippets,
         };
     }
@@ -69,6 +81,7 @@ pub fn load_initial_data() -> InitialData {
         let host_id = store.host_id().to_string();
         let hostname = store.hostname().to_string();
         let items = store.search_history(&query).unwrap_or_default();
+        let trashed_items = store.list_trashed_history(500).unwrap_or_default();
         let snippets = store.list_snippets("").unwrap_or(SnippetBundle {
             folders: Vec::new(),
             snippets: Vec::new(),
@@ -78,6 +91,7 @@ pub fn load_initial_data() -> InitialData {
             host_id,
             hostname,
             items,
+            trashed_items,
             snippets,
         };
     }
@@ -87,6 +101,7 @@ pub fn load_initial_data() -> InitialData {
         host_id: String::new(),
         hostname: "local".to_string(),
         items: Vec::new(),
+        trashed_items: Vec::new(),
         snippets: SnippetBundle {
             folders: Vec::new(),
             snippets: Vec::new(),
@@ -367,6 +382,32 @@ pub fn delete_history_item(id: Ulid) {
     if let Ok(store) = Store::open_default() {
         let _ = store.soft_delete(id);
     }
+}
+
+pub fn restore_history_item(id: Ulid) -> bool {
+    let sock = default_socket_path();
+    if let Ok(IpcResponse::Deleted { deleted }) =
+        send_request(&sock, &IpcRequest::RestoreHistoryItem { id })
+    {
+        return deleted;
+    }
+    Store::open_default()
+        .ok()
+        .and_then(|s| s.restore_history_item(id).ok())
+        .unwrap_or(false)
+}
+
+pub fn purge_history_item(id: Ulid) -> bool {
+    let sock = default_socket_path();
+    if let Ok(IpcResponse::Deleted { deleted }) =
+        send_request(&sock, &IpcRequest::PurgeHistoryItem { id })
+    {
+        return deleted;
+    }
+    Store::open_default()
+        .ok()
+        .and_then(|s| s.purge_history_item(id).ok())
+        .unwrap_or(false)
 }
 
 pub fn update_history_text(id: Ulid, text: String) -> Option<HistoryItem> {

@@ -69,6 +69,7 @@ enum CliInitialTab {
     Shell,
     Colors,
     Secrets,
+    Trash,
 }
 
 impl From<CliInitialTab> for CategoryTab {
@@ -85,6 +86,7 @@ impl From<CliInitialTab> for CategoryTab {
             CliInitialTab::Shell => CategoryTab::Shell,
             CliInitialTab::Colors => CategoryTab::Colors,
             CliInitialTab::Secrets => CategoryTab::Secrets,
+            CliInitialTab::Trash => CategoryTab::Trash,
         }
     }
 }

@@ -45,8 +45,8 @@ kopipe config reset
 ```toml
 [ui]
 # Visible tabs and their exact order.
-# Available: all, pinned, snippets, prompts, text, images, links, files, shell, colors, secrets
-tabs = ["all", "pinned", "snippets", "prompts", "text", "images", "links", "files", "shell", "colors", "secrets"]
+# Available: all, pinned, snippets, prompts, text, images, links, files, shell, colors, secrets, trash
+tabs = ["all", "pinned", "snippets", "prompts", "text", "images", "links", "files", "shell", "colors", "secrets", "trash"]
 default_tab = "all"
 width = 1060.0
 height = 680.0

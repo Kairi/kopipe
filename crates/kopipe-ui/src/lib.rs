@@ -86,6 +86,9 @@ gpui_kit::actions!(
         SwitchTab7,
         SwitchTab8,
         SwitchTab9,
+        SwitchTab10,
+        SwitchTab11,
+        SwitchTab12,
         SaveToFile,
         OpenExternalEditor,
         ImageToolCrop,
@@ -109,10 +112,11 @@ pub enum CategoryTab {
     Shell,
     Colors,
     Secrets,
+    Trash,
 }
 
 impl CategoryTab {
-    pub const ALL: [CategoryTab; 11] = [
+    pub const ALL: [CategoryTab; 12] = [
         Self::All,
         Self::Pinned,
         Self::Snippets,
@@ -124,6 +128,7 @@ impl CategoryTab {
         Self::Shell,
         Self::Colors,
         Self::Secrets,
+        Self::Trash,
     ];
 
     pub fn label(self) -> &'static str {
@@ -139,6 +144,7 @@ impl CategoryTab {
             Self::Shell => "Shell",
             Self::Colors => "Colors",
             Self::Secrets => "Secrets",
+            Self::Trash => "Trash",
         }
     }
 
@@ -155,6 +161,7 @@ impl CategoryTab {
             Self::Shell => "shell",
             Self::Colors => "colors",
             Self::Secrets => "secrets",
+            Self::Trash => "trash",
         }
     }
 
@@ -170,6 +177,7 @@ impl CategoryTab {
             "shell" => Self::Shell,
             "colors" => Self::Colors,
             "secrets" => Self::Secrets,
+            "trash" => Self::Trash,
             _ => Self::All,
         }
     }
@@ -190,6 +198,7 @@ impl CategoryTab {
                 "shell" => Some(Self::Shell),
                 "colors" => Some(Self::Colors),
                 "secrets" => Some(Self::Secrets),
+                "trash" => Some(Self::Trash),
                 _ => None,
             })
             .collect();
@@ -225,6 +234,7 @@ impl CategoryTab {
             Self::Images => item.kind == ContentKind::Image,
             Self::Links => item.kind == ContentKind::Url,
             Self::Colors => item.kind == ContentKind::Color,
+            Self::Trash => true,
         }
     }
 }
@@ -302,6 +312,7 @@ pub struct KopipeWindow {
     host_id: String,
     hostname: String,
     items: Vec<HistoryItem>,
+    trashed_items: Vec<HistoryItem>,
     snippets: SnippetBundle,
     recent_files: Vec<RecentFile>,
     shell_history: Vec<ShellHistoryEntry>,
@@ -326,6 +337,7 @@ pub struct KopipeWindow {
     revealed_secret: Option<(Ulid, String)>,
     toast: Option<String>,
     list_scroll: ScrollHandle,
+    tabs_scroll: ScrollHandle,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -441,6 +453,7 @@ impl KopipeWindow {
             host_id: data.host_id,
             hostname: data.hostname,
             items: data.items,
+            trashed_items: data.trashed_items,
             snippets: data.snippets,
             recent_files: Vec::new(),
             shell_history: Vec::new(),
@@ -465,6 +478,7 @@ impl KopipeWindow {
             revealed_secret: None,
             toast: None,
             list_scroll: ScrollHandle::new(),
+            tabs_scroll: ScrollHandle::new(),
             _subscriptions: vec![sub],
         }
     }
@@ -686,6 +700,7 @@ impl KopipeWindow {
                 .filter(|i| i.kind == ContentKind::Color)
                 .count(),
             CategoryTab::Secrets => self.secrets.len(),
+            CategoryTab::Trash => self.trashed_items.len(),
         }
     }
 
@@ -753,6 +768,14 @@ impl KopipeWindow {
         }
     }
 
+    fn active_history_slice(&self) -> &[HistoryItem] {
+        if self.category == CategoryTab::Trash {
+            &self.trashed_items
+        } else {
+            &self.items
+        }
+    }
+
     fn visible_history_indices(&self) -> Vec<usize> {
         let app_filter = match self.scope {
             SearchScope::CurrentApp => self
@@ -767,7 +790,7 @@ impl KopipeWindow {
             _ => None,
         };
         filter_history_indices(
-            &self.items,
+            self.active_history_slice(),
             self.category,
             &self.query,
             app_filter,
@@ -777,9 +800,10 @@ impl KopipeWindow {
     }
 
     fn visible_history(&self) -> Vec<&HistoryItem> {
+        let source = self.active_history_slice();
         self.visible_history_indices()
             .into_iter()
-            .map(|i| &self.items[i])
+            .map(|i| &source[i])
             .collect()
     }
 
@@ -1084,6 +1108,7 @@ impl KopipeWindow {
             self.selected_idx = 0;
             self.multi_selected.clear();
             self.list_scroll.scroll_to_item(0);
+            self.tabs_scroll.scroll_to_item(idx);
             if !matches!(self.right_mode, RightPaneMode::Preview) {
                 self.exit_right_mode(window, cx);
             } else {
@@ -1466,6 +1491,9 @@ impl KopipeWindow {
         let tabs = self.visible_tabs();
         self.category = self.category.next_in(&tabs);
         self.selected_idx = 0;
+        if let Some(idx) = tabs.iter().position(|&t| t == self.category) {
+            self.tabs_scroll.scroll_to_item(idx);
+        }
         cx.notify();
     }
 
@@ -1476,6 +1504,9 @@ impl KopipeWindow {
         let tabs = self.visible_tabs();
         self.category = self.category.prev_in(&tabs);
         self.selected_idx = 0;
+        if let Some(idx) = tabs.iter().position(|&t| t == self.category) {
+            self.tabs_scroll.scroll_to_item(idx);
+        }
         cx.notify();
     }
 
@@ -1543,7 +1574,7 @@ impl KopipeWindow {
         }
         if matches!(
             self.category,
-            CategoryTab::Snippets | CategoryTab::Files | CategoryTab::Shell
+            CategoryTab::Snippets | CategoryTab::Files | CategoryTab::Shell | CategoryTab::Trash
         ) {
             return;
         }
@@ -1597,6 +1628,18 @@ impl KopipeWindow {
             let id = snip.id;
             backend::delete_snippet(id);
             self.snippets.snippets.retain(|s| s.id != id);
+        } else if self.category == CategoryTab::Trash {
+            let visible = self.visible_history();
+            let Some(item) = visible
+                .get(self.selected_idx.min(visible.len().saturating_sub(1)))
+                .copied()
+            else {
+                return;
+            };
+            let id = item.id;
+            backend::purge_history_item(id);
+            self.trashed_items.retain(|i| i.id != id);
+            self.show_toast("Permanently deleted from Trash", cx);
         } else {
             let visible = self.visible_history();
             let Some(item) = visible
@@ -1607,7 +1650,12 @@ impl KopipeWindow {
             };
             let id = item.id;
             backend::delete_history_item(id);
-            self.items.retain(|i| i.id != id);
+            if let Some(pos) = self.items.iter().position(|i| i.id == id) {
+                let mut removed = self.items.remove(pos);
+                removed.deleted_at_ms = Some(now_ms());
+                self.trashed_items.insert(0, removed);
+            }
+            self.show_toast("Moved to Trash", cx);
         }
         let new_len = self.visible_len();
         if new_len == 0 {
@@ -1616,6 +1664,23 @@ impl KopipeWindow {
             self.selected_idx = new_len - 1;
         }
         cx.notify();
+    }
+
+    fn restore_trashed_item(&mut self, id: Ulid, cx: &mut Context<Self>) {
+        if backend::restore_history_item(id)
+            && let Some(pos) = self.trashed_items.iter().position(|i| i.id == id)
+        {
+            let mut item = self.trashed_items.remove(pos);
+            item.deleted_at_ms = None;
+            self.items.insert(0, item);
+            let new_len = self.visible_len();
+            if new_len == 0 {
+                self.selected_idx = 0;
+            } else if self.selected_idx >= new_len {
+                self.selected_idx = new_len - 1;
+            }
+            self.show_toast("Restored from Trash", cx);
+        }
     }
 
     fn edit_selected(&mut self, _: &EditSelected, window: &mut Window, cx: &mut Context<Self>) {
@@ -3380,6 +3445,44 @@ impl KopipeWindow {
                                                 })),
                                             )
                                         })
+                                        .when(self.category == CategoryTab::Trash, |el| {
+                                            let restore_id = item.id;
+                                            let purge_id = item.id;
+                                            el.child(
+                                                action_button(
+                                                    "Restore",
+                                                    true,
+                                                    palette,
+                                                    "trash-restore-btn",
+                                                )
+                                                .on_click(cx.listener(move |this, _, _, cx| {
+                                                    this.restore_trashed_item(restore_id, cx);
+                                                })),
+                                            )
+                                            .child(
+                                                action_button(
+                                                    "Delete Forever",
+                                                    false,
+                                                    palette,
+                                                    "trash-purge-btn",
+                                                )
+                                                .on_click(cx.listener(move |this, _, _, cx| {
+                                                    backend::purge_history_item(purge_id);
+                                                    this.trashed_items
+                                                        .retain(|i| i.id != purge_id);
+                                                    let new_len = this.visible_len();
+                                                    if new_len == 0 {
+                                                        this.selected_idx = 0;
+                                                    } else if this.selected_idx >= new_len {
+                                                        this.selected_idx = new_len - 1;
+                                                    }
+                                                    this.show_toast(
+                                                        "Permanently deleted from Trash",
+                                                        cx,
+                                                    );
+                                                })),
+                                            )
+                                        })
                                         .child(
                                             action_button(
                                                 "Save File",
@@ -3478,13 +3581,14 @@ impl Render for KopipeWindow {
         let scope_label = self.scope.label(target_app, &self.hostname);
         if is_history_tab
             && let Some(&item_idx) = history_indices.get(selected_idx)
-            && self.items[item_idx].kind == ContentKind::Url
-            && let Some(url) = self.items[item_idx].text_content.clone()
+            && self.active_history_slice()[item_idx].kind == ContentKind::Url
+            && let Some(url) = self.active_history_slice()[item_idx].text_content.clone()
         {
             self.ensure_url_metadata_loaded(&url, cx);
         }
         let selected_history_item = if is_history_tab {
-            history_indices.get(selected_idx).map(|&i| &self.items[i])
+            let source = self.active_history_slice();
+            history_indices.get(selected_idx).map(|&i| &source[i])
         } else {
             None
         };
@@ -3763,12 +3867,13 @@ impl Render for KopipeWindow {
                 })
                 .collect()
         } else {
+            let source = self.active_history_slice();
             history_indices
                 .iter()
                 .take(120)
                 .enumerate()
                 .map(|(idx, &item_idx)| {
-                    let item = &self.items[item_idx];
+                    let item = &source[item_idx];
                     let is_selected = idx == selected_idx || self.multi_selected.contains(&idx);
                     let row_bg = if is_selected {
                         self.selection_alpha()
@@ -3988,6 +4093,15 @@ impl Render for KopipeWindow {
             .on_action(cx.listener(|this, _: &SwitchTab9, window, cx| {
                 this.switch_to_tab_index(8, window, cx);
             }))
+            .on_action(cx.listener(|this, _: &SwitchTab10, window, cx| {
+                this.switch_to_tab_index(9, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &SwitchTab11, window, cx| {
+                this.switch_to_tab_index(10, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &SwitchTab12, window, cx| {
+                this.switch_to_tab_index(11, window, cx);
+            }))
             .on_action(cx.listener(|this, _: &SaveToFile, _, cx| {
                 this.save_current_to_file(cx);
             }))
@@ -4031,8 +4145,6 @@ impl Render for KopipeWindow {
             .overflow_hidden()
             .bg(self.bg_alpha())
             .text_color(rgb(palette.foreground))
-            .border_1()
-            .border_color(rgb(palette.border))
             .p_3()
             .gap_2p5()
             // Top search bar + scope + status
@@ -4364,6 +4476,7 @@ impl Render for KopipeWindow {
                 el.child(
                     div()
                         .id("cat-tabs-scroll")
+                        .track_scroll(&self.tabs_scroll)
                         .h_flex()
                         .overflow_x_scroll()
                         .gap_1p5()
@@ -4371,6 +4484,13 @@ impl Render for KopipeWindow {
                         .children(visible_tabs.into_iter().enumerate().map(|(tab_idx, tab)| {
                             let active = tab == self.category;
                             let count = self.tab_item_count(tab);
+                            let shortcut_badge = match tab_idx {
+                                0..=8 => Some(format!("{}", tab_idx + 1)),
+                                9 => Some("0".to_string()),
+                                10 => Some("-".to_string()),
+                                11 => Some("=".to_string()),
+                                _ => None,
+                            };
                             let (bg, fg) = if active {
                                 (rgb(palette.accent), rgb(palette.background))
                             } else {
@@ -4392,19 +4512,15 @@ impl Render for KopipeWindow {
                                     this.category = tab;
                                     this.selected_idx = 0;
                                     this.list_scroll.scroll_to_item(0);
+                                    this.tabs_scroll.scroll_to_item(tab_idx);
                                     if !matches!(this.right_mode, RightPaneMode::Preview) {
                                         this.exit_right_mode(window, cx);
                                     } else {
                                         cx.notify();
                                     }
                                 }))
-                                .when(tab_idx < 9, |el| {
-                                    el.child(
-                                        div()
-                                            .text_xs()
-                                            .opacity(0.55)
-                                            .child(format!("{}", tab_idx + 1)),
-                                    )
+                                .when_some(shortcut_badge, |el, badge| {
+                                    el.child(div().text_xs().opacity(0.55).child(badge))
                                 })
                                 .when(tab == CategoryTab::Pinned, |el| el.child(pin_icon(fg)))
                                 .child(tab.label())
@@ -4611,6 +4727,7 @@ fn bind_kopipe_keys(cx: &mut App) {
         KeyBinding::new("ctrl-f", CycleScope, Some("KopipePopup")),
         KeyBinding::new("ctrl-s", TogglePin, Some("KopipePopup")),
         KeyBinding::new("ctrl-d", DeleteSelected, Some("KopipePopup")),
+        KeyBinding::new("ctrl-d", DeleteSelected, Some("KopipeSearchInput > Input")),
         KeyBinding::new("ctrl-e", EditSelected, Some("KopipePopup")),
         KeyBinding::new("ctrl-e", EditSelected, Some("KopipeSearchInput > Input")),
         KeyBinding::new("ctrl-a", NewSnippet, Some("KopipePopup")),
@@ -4642,6 +4759,9 @@ fn bind_kopipe_keys(cx: &mut App) {
         KeyBinding::new("ctrl-7", SwitchTab7, Some("KopipePopup")),
         KeyBinding::new("ctrl-8", SwitchTab8, Some("KopipePopup")),
         KeyBinding::new("ctrl-9", SwitchTab9, Some("KopipePopup")),
+        KeyBinding::new("ctrl-0", SwitchTab10, Some("KopipePopup")),
+        KeyBinding::new("ctrl--", SwitchTab11, Some("KopipePopup")),
+        KeyBinding::new("ctrl-=", SwitchTab12, Some("KopipePopup")),
         KeyBinding::new("ctrl-shift-s", SaveToFile, Some("KopipePopup")),
         KeyBinding::new("ctrl-shift-e", OpenExternalEditor, Some("KopipePopup")),
         KeyBinding::new("1", ImageToolCrop, Some("KopipeImageEdit")),
