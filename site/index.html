@@ -252,52 +252,58 @@
           </p>
           <div class="grid">
             <div class="card">
-              <h3>4-Language Romaji Search</h3>
+              <h3>4-Language Romaji + Structured Search</h3>
               <p>
                 Keep your IME off and find anything instantly: English (<code>deploy</code>),
                 Japanese Romaji (<code>gijiroku</code> → 議事録), Chinese Pinyin
                 (<code>beijing</code> → 北京), and Korean Romaja (<code>seoul</code> → 서울), plus
-                <code>len:&gt;100</code> filters and <code>Shift+↓</code> batch paste.
+                structured filters (<code>app:</code>, <code>uses:&gt;2</code>,
+                <code>after:24h</code>, <code>len:&gt;100</code>) and <code>Alt+V</code>
+                one-handed paste.
               </p>
             </div>
             <div class="card">
-              <h3>Caret-Anchored Frosted Glass</h3>
+              <h3>Self-Explanatory Glass UI &amp; Timeline</h3>
               <p>
-                Opens right at your active text caret via AT-SPI2 (with mouse fallback), with live
-                Theme presets, Hyprland background blur &amp; opacity (45%–100%), Compact
-                (<code>Ctrl+/</code>), and Expanded Preview (<code>Ctrl+L</code>).
+                Hold <code>Ctrl</code> (500ms) anywhere to reveal the live shortcut guide. Switch
+                to the unified <strong>Timeline</strong> tab (<code>Ctrl+5</code>) to correlate
+                clipboard copies, AI prompts, and shell commands chronologically, with
+                <code>Trash</code> soft-delete recovery.
               </p>
             </div>
             <div class="card">
-              <h3>Auto-Capture Agent Hooks</h3>
+              <h3>Agent Context Bundles &amp; Prompt Templates</h3>
               <p>
-                Run <code>kopipe hook install --target all</code> to automatically archive your
-                Claude Code &amp; Antigravity prompts and auto-copy every agent response to your
-                clipboard.
+                Multi-select logs, code, and URLs and press <code>Ctrl+B</code> to create a
+                shared <strong>Context Bundle</strong> readable by Claude Code, Antigravity,
+                Cursor, and Codex via MCP (<code>clipboard_get_bundle</code>). Promote any prompt
+                to a reusable <code>{{placeholder}}</code> template with <code>Ctrl+T</code>.
               </p>
             </div>
             <div class="card">
-              <h3>Zero-Knowledge Secret Vault</h3>
+              <h3>JIT Zero-Knowledge Secret Vault</h3>
               <p>
-                API keys, JWTs, and PEM keys are auto-quarantined away from normal history. Inject
-                them straight into child processes via <code>kopipe secret exec</code> without
-                exposing plaintext to LLM context.
+                API keys, JWTs, and PEM keys are auto-quarantined away from normal history. Grant
+                scoped Just-in-Time approvals (<strong>Once</strong>, <strong>15m</strong>,
+                <strong>Command</strong>, or <strong>Session</strong>) and inject via
+                <code>kopipe secret exec</code> without exposing plaintext to LLM context.
               </p>
             </div>
             <div class="card">
-              <h3>Agent-First CLI + Skill &amp; MCP</h3>
+              <h3>Agent-First CLI + Skill &amp; 13-Tool MCP</h3>
               <p>
                 Pass <code>--json</code> to any command with zero token overhead via
                 <code>npx skills add Kairi/kopipe</code>, or run <code>kopipe mcp</code> for
-                Claude Desktop and native image blocks.
+                Claude Desktop, native image blocks, and shared agent context bundles.
               </p>
             </div>
             <div class="card">
-              <h3>Image Editor, OCR &amp; Color Tools</h3>
+              <h3>Image Editor, Auto-OCR &amp; Blur Guard</h3>
               <p>
-                Inline Image Editor (Arrow, Crop, Highlight, Mosaic, Resize, JPEG/WebP export),
-                <code>kopipe ocr</code> screen/image OCR, HSL Color Adjuster (OKLCH), URL
-                auto-previews (<code>Ctrl+O</code>), and Recent Files.
+                Screenshots are auto-OCR indexed in the background and warn if API keys or emails
+                appear—jump straight into <strong>Mosaic Blur</strong>, resize (25%–100%), convert
+                <code>PNG / JPEG (Q60–Q95) / WebP</code> with live size preview, or grab
+                unselectable screen text (<code>Ctrl+Shift+O</code>).
               </p>
             </div>
           </div>

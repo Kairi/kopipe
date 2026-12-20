@@ -362,6 +362,7 @@ pub struct KopipeWindow {
     list_scroll: ScrollHandle,
     tabs_scroll: ScrollHandle,
     ctrl_pressed: bool,
+    ctrl_used_combo: bool,
     ctrl_hold_gen: u64,
     keybind_overlay_open: bool,
     keybind_overlay_pinned: bool,
@@ -507,6 +508,7 @@ impl KopipeWindow {
             list_scroll: ScrollHandle::new(),
             tabs_scroll: ScrollHandle::new(),
             ctrl_pressed: false,
+            ctrl_used_combo: false,
             ctrl_hold_gen: 0,
             keybind_overlay_open: false,
             keybind_overlay_pinned: false,
@@ -1977,6 +1979,7 @@ impl KopipeWindow {
         if only_ctrl {
             if !self.ctrl_pressed {
                 self.ctrl_pressed = true;
+                self.ctrl_used_combo = false;
                 self.ctrl_hold_gen = self.ctrl_hold_gen.wrapping_add(1);
                 let hold_gen = self.ctrl_hold_gen;
                 cx.spawn(async move |this, cx| {
@@ -1984,7 +1987,10 @@ impl KopipeWindow {
                         .timer(std::time::Duration::from_millis(500))
                         .await;
                     let _ = this.update(cx, |this, cx| {
-                        if this.ctrl_pressed && this.ctrl_hold_gen == hold_gen {
+                        if this.ctrl_pressed
+                            && !this.ctrl_used_combo
+                            && this.ctrl_hold_gen == hold_gen
+                        {
                             this.keybind_overlay_open = true;
                             cx.notify();
                         }
@@ -1994,6 +2000,7 @@ impl KopipeWindow {
             }
         } else {
             self.ctrl_pressed = false;
+            self.ctrl_used_combo = false;
             self.ctrl_hold_gen = self.ctrl_hold_gen.wrapping_add(1);
             if self.keybind_overlay_open && !self.keybind_overlay_pinned {
                 self.keybind_overlay_open = false;
@@ -2003,6 +2010,7 @@ impl KopipeWindow {
     }
 
     fn cancel_ctrl_hold(&mut self, cx: &mut Context<Self>) {
+        self.ctrl_used_combo = true;
         self.ctrl_hold_gen = self.ctrl_hold_gen.wrapping_add(1);
         if self.keybind_overlay_open && !self.keybind_overlay_pinned {
             self.keybind_overlay_open = false;
@@ -2039,8 +2047,8 @@ impl KopipeWindow {
                 "Tabs & Search",
                 &[
                     ("Tab / Shift+Tab", "Next / Previous tab"),
-                    ("Ctrl+1 .. 9", "Jump to tabs 1–9"),
-                    ("Ctrl+0 / - / =", "Jump to Colors / Secrets / Trash"),
+                    ("Ctrl+1 .. 9", "Jump to tabs 1–9 (5 = Timeline)"),
+                    ("Ctrl+0 / - / =", "Jump to Shell / Colors / Secrets"),
                     ("Ctrl+F", "Cycle scope (Global / App)"),
                     ("app: / uses:> / after:", "Structured search filters"),
                     ("Romaji / Pinyin", "Type Latin to match CJK"),
@@ -4943,6 +4951,9 @@ impl Render for KopipeWindow {
             }))
             .relative()
             .on_modifiers_changed(cx.listener(Self::handle_modifiers_changed))
+            .capture_key_down(cx.listener(|this, _, _, cx| {
+                this.cancel_ctrl_hold(cx);
+            }))
             .on_key_down(cx.listener(|this, _, _, cx| {
                 this.cancel_ctrl_hold(cx);
             }))
@@ -5031,7 +5042,8 @@ impl Render for KopipeWindow {
                                 .child("+ New"),
                         )
                     })
-                    .child(
+                    .child({
+                        let tab_total = self.tab_item_count(self.category);
                         div()
                             .px_2()
                             .py_1()
@@ -5039,8 +5051,8 @@ impl Render for KopipeWindow {
                             .bg(rgb(palette.surface))
                             .text_color(rgb(palette.muted))
                             .text_xs()
-                            .child(format!("{visible_len}")),
-                    )
+                            .child(format!("{visible_len}/{tab_total}"))
+                    })
                     .child(
                         div()
                             .id("toggle-expand-btn")

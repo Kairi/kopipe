@@ -91,6 +91,14 @@ kopipe mcp install --target all           <span class="c-dim"># MCP server (Clau
                 <td>Quick paste item 1–9</td>
               </tr>
               <tr>
+                <td><code>Alt+V</code> (hold <code>Alt</code>)</td>
+                <td>One-handed cycle through items; release <code>Alt</code> to paste immediately</td>
+              </tr>
+              <tr>
+                <td><code>Hold Ctrl</code> (500ms)</td>
+                <td>Show live keyboard shortcuts cheat sheet (cancelled automatically if any shortcut key is pressed)</td>
+              </tr>
+              <tr>
                 <td><code>↓</code> / <code>↑</code> or <code>Ctrl+N</code> / <code>Ctrl+P</code></td>
                 <td>Move selection (auto-scrolls smoothly)</td>
               </tr>
@@ -104,11 +112,23 @@ kopipe mcp install --target all           <span class="c-dim"># MCP server (Clau
               </tr>
               <tr>
                 <td><code>Ctrl+1</code> .. <code>Ctrl+9</code>, <code>0</code>, <code>-</code>, <code>=</code></td>
-                <td>Jump directly to tab 1–12</td>
+                <td>Jump directly to tab 1–12 (<code>Ctrl+5</code> = Timeline)</td>
               </tr>
               <tr>
                 <td><code>Ctrl+F</code></td>
-                <td>Cycle Atuin-style scope (<code>Global</code> → <code>App</code> → <code>Host</code>)</td>
+                <td>Cycle scope (<code>Global</code> → <code>App</code>)</td>
+              </tr>
+              <tr>
+                <td><code>Ctrl+B</code></td>
+                <td>Bundle selected item(s) into an Agent Context Bundle (copied &amp; exposed via MCP <code>clipboard_get_bundle</code>)</td>
+              </tr>
+              <tr>
+                <td><code>Ctrl+T</code></td>
+                <td>Promote selected prompt/text to a reusable snippet with auto-extracted <code>{{url}}</code> / <code>{{file}}</code> placeholders</td>
+              </tr>
+              <tr>
+                <td><code>Ctrl+Shift+O</code></td>
+                <td>Grab unselectable text from any screen region via OCR</td>
               </tr>
               <tr>
                 <td><code>Ctrl+S</code></td>
@@ -144,7 +164,7 @@ kopipe mcp install --target all           <span class="c-dim"># MCP server (Clau
               </tr>
               <tr>
                 <td><code>Ctrl+D</code></td>
-                <td>Delete selected history item, snippet, or secret</td>
+                <td>Move selected history item to Trash (permanently delete inside Trash, or delete snippet/secret)</td>
               </tr>
               <tr>
                 <td><code>Esc</code></td>
@@ -178,7 +198,7 @@ kopipe mcp install --target all           <span class="c-dim"># MCP server (Clau
               </tr>
               <tr>
                 <td><code>kopipe search &lt;query&gt; [--pinned] [-n N] [--json]</code></td>
-                <td>Search history (supports CJK Romaji/Pinyin/Romaja &amp; <code>len:&gt;N</code>)</td>
+                <td>Search history (CJK Romaji/Pinyin/Romaja + <code>app:</code>, <code>uses:&gt;N</code>, <code>after:24h</code>, <code>len:&gt;N</code>)</td>
               </tr>
               <tr>
                 <td><code>kopipe get [ULID] [--json]</code></td>
@@ -218,7 +238,7 @@ kopipe mcp install --target all           <span class="c-dim"># MCP server (Clau
               </tr>
               <tr>
                 <td><code>kopipe mcp [--read-only] | install | print-config</code></td>
-                <td>Run or register the built-in stdio MCP server (11 tools)</td>
+                <td>Run or register the built-in stdio MCP server (13 tools including <code>clipboard_get_bundle</code>)</td>
               </tr>
               <tr>
                 <td><code>kopipe config show|path|get|set|edit|reset|reload</code></td>
@@ -249,7 +269,7 @@ kopipe mcp install --target all           <span class="c-dim"># MCP server (Clau
           <div class="code-box">
             <div class="code-box-head">~/.config/kopipe/config.toml</div>
             <pre><span class="c-accent">[ui]</span>
-tabs = [<span class="c-amber">"all"</span>, <span class="c-amber">"pinned"</span>, <span class="c-amber">"snippets"</span>, <span class="c-amber">"prompts"</span>, <span class="c-amber">"text"</span>, <span class="c-amber">"images"</span>, <span class="c-amber">"links"</span>, <span class="c-amber">"files"</span>, <span class="c-amber">"shell"</span>, <span class="c-amber">"colors"</span>, <span class="c-amber">"secrets"</span>, <span class="c-amber">"trash"</span>]
+tabs = [<span class="c-amber">"all"</span>, <span class="c-amber">"pinned"</span>, <span class="c-amber">"snippets"</span>, <span class="c-amber">"prompts"</span>, <span class="c-amber">"timeline"</span>, <span class="c-amber">"text"</span>, <span class="c-amber">"images"</span>, <span class="c-amber">"links"</span>, <span class="c-amber">"files"</span>, <span class="c-amber">"shell"</span>, <span class="c-amber">"colors"</span>, <span class="c-amber">"secrets"</span>, <span class="c-amber">"trash"</span>]
 default_tab = <span class="c-amber">"all"</span>
 width = 1060.0
 height = 680.0
