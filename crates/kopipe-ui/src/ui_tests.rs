@@ -450,6 +450,17 @@ fn toggles_and_renders_keybind_help_overlay(cx: &mut TestAppContext) {
         window.press("escape", cx);
         window.render_frame(cx);
         assert!(!view.read(cx).keybind_overlay_open);
+
+        // Pressing Ctrl+N while Ctrl is held marks ctrl_used_combo and suppresses the hold overlay.
+        view.update(cx, |this, cx| {
+            this.ctrl_pressed = true;
+            this.ctrl_used_combo = false;
+            cx.notify();
+        });
+        window.press("ctrl-n", cx);
+        window.render_frame(cx);
+        assert!(view.read(cx).ctrl_used_combo);
+        assert!(!view.read(cx).keybind_overlay_open);
     })
     .expect("keybind overlay test succeeded");
 }

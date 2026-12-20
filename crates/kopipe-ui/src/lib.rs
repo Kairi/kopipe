@@ -390,6 +390,10 @@ impl KopipeWindow {
         });
         window.focus(&search_input.focus_handle(cx), cx);
 
+        let keystroke_sub = cx.observe_keystrokes(|this, _event, _window, cx| {
+            this.cancel_ctrl_hold(cx);
+        });
+
         let sub = cx.subscribe_in(
             &search_input,
             window,
@@ -513,7 +517,7 @@ impl KopipeWindow {
             keybind_overlay_open: false,
             keybind_overlay_pinned: false,
             one_hand_paste_armed: false,
-            _subscriptions: vec![sub],
+            _subscriptions: vec![sub, keystroke_sub],
         }
     }
 
