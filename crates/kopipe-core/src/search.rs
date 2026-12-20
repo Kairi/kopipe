@@ -28,23 +28,26 @@ struct TermQuery<'a> {
     romaji: bool,
     matcher: Option<IbMatcher<'a>>,
     ime_nn_alt: Option<String>,
+    reverse_romaji: Vec<String>,
 }
 
 impl<'a> TermQuery<'a> {
     fn new(term: &'a str, romaji: bool) -> Self {
-        let (matcher, ime_nn_alt) = if romaji {
+        let (matcher, ime_nn_alt, reverse_romaji) = if romaji {
             (
                 Some(Self::build_matcher(term)),
                 normalize_japanese_ime_nn(term),
+                kana_to_romaji_candidates(term),
             )
         } else {
-            (None, None)
+            (None, None, Vec::new())
         };
         Self {
             raw_lower: term.to_lowercase(),
             romaji,
             matcher,
             ime_nn_alt,
+            reverse_romaji,
         }
     }
 
@@ -74,6 +77,12 @@ impl<'a> TermQuery<'a> {
         if contains_hangul(haystack) && self.matches_korean_romaja(haystack).is_some() {
             return true;
         }
+        if !self.reverse_romaji.is_empty() {
+            let hay_lower = haystack.to_lowercase();
+            if self.reverse_romaji.iter().any(|cand| hay_lower.contains(cand)) {
+                return true;
+            }
+        }
         false
     }
 
@@ -92,6 +101,14 @@ impl<'a> TermQuery<'a> {
         }
         if contains_hangul(haystack) {
             return self.matches_korean_romaja(haystack);
+        }
+        if !self.reverse_romaji.is_empty() {
+            let hay_lower = haystack.to_lowercase();
+            for cand in &self.reverse_romaji {
+                if let Some(pos) = hay_lower.find(cand) {
+                    return Some(pos);
+                }
+            }
         }
         None
     }
@@ -217,6 +234,290 @@ fn normalize_japanese_ime_nn(term: &str) -> Option<String> {
     }
 
     changed.then_some(out)
+}
+
+/// Converts Japanese Kana (and fullwidth Latin) queries typed with IME accidentally ON
+/// back into likely Latin keystroke candidates (e.g. `ふぃね` -> `fine`, `へっぉ` -> `hello`,
+/// `かｒご` -> `cargo`, `ぎｔふｂ` -> `github`, `でｐぉｙ` -> `deploy`).
+fn kana_to_romaji_candidates(term: &str) -> Vec<String> {
+    let needs_reverse = term.chars().any(|c| {
+        let u = c as u32;
+        (0x3041..=0x3096).contains(&u) // Hiragana
+            || (0x30A1..=0x30F6).contains(&u) // Katakana
+            || (0xFF01..=0xFF5E).contains(&u) // Fullwidth ASCII
+    });
+    if !needs_reverse {
+        return Vec::new();
+    }
+
+    // Normalize Katakana -> Hiragana and Fullwidth ASCII -> lowercase ASCII.
+    let chars: Vec<char> = term
+        .chars()
+        .map(|c| {
+            let u = c as u32;
+            if (0x30A1..=0x30F6).contains(&u) {
+                char::from_u32(u - 0x60).unwrap_or(c)
+            } else if (0xFF01..=0xFF5E).contains(&u) {
+                char::from_u32(u - 0xFEE0)
+                    .unwrap_or(c)
+                    .to_ascii_lowercase()
+            } else {
+                c.to_ascii_lowercase()
+            }
+        })
+        .collect();
+
+    const MAX_CANDIDATES: usize = 24;
+    let mut results: Vec<String> = vec![String::new()];
+    let mut i = 0usize;
+
+    while i < chars.len() {
+        // Sokuon 'っ' doubles the leading consonant of the following kana/ASCII letter
+        // (e.g. へっぉ -> he + l + lo = hello, あっｐぇ -> a + p + p + le = apple).
+        if chars[i] == 'っ' {
+            if let Some(next_opts) = next_leading_consonants(&chars, i + 1) {
+                expand_candidates(&mut results, &next_opts, MAX_CANDIDATES);
+            } else {
+                expand_candidates(&mut results, &["ltu", "xtu", "t"], MAX_CANDIDATES);
+            }
+            i += 1;
+            continue;
+        }
+
+        // 2-char kana digraphs first (longest match).
+        if i + 1 < chars.len()
+            && let Some(opts) = digraph_romaji(chars[i], chars[i + 1])
+        {
+            expand_candidates(&mut results, opts, MAX_CANDIDATES);
+            i += 2;
+            continue;
+        }
+
+        // Single kana.
+        if let Some(opts) = single_kana_romaji(chars[i]) {
+            expand_candidates(&mut results, opts, MAX_CANDIDATES);
+            i += 1;
+            continue;
+        }
+
+        // Pass through ASCII / punctuation as-is.
+        let mut buf = [0u8; 4];
+        let s = chars[i].encode_utf8(&mut buf);
+        for r in &mut results {
+            r.push_str(s);
+        }
+        i += 1;
+    }
+
+    results.retain(|s| !s.is_empty());
+    results.sort();
+    results.dedup();
+    results
+}
+
+fn expand_candidates(results: &mut Vec<String>, opts: &[&str], limit: usize) {
+    if opts.is_empty() {
+        return;
+    }
+    if opts.len() == 1 {
+        let suffix = opts[0];
+        for r in results.iter_mut() {
+            r.push_str(suffix);
+        }
+        return;
+    }
+    let mut next = Vec::with_capacity((results.len() * opts.len()).min(limit));
+    for base in results.iter() {
+        for &opt in opts {
+            if next.len() >= limit {
+                break;
+            }
+            let mut s = String::with_capacity(base.len() + opt.len());
+            s.push_str(base);
+            s.push_str(opt);
+            next.push(s);
+        }
+        if next.len() >= limit {
+            break;
+        }
+    }
+    *results = next;
+}
+
+fn next_leading_consonants(chars: &[char], idx: usize) -> Option<Vec<&'static str>> {
+    let &c = chars.get(idx)?;
+    if c.is_ascii_alphabetic() {
+        let letter: &'static str = match c {
+            'a' => "a", 'b' => "b", 'c' => "c", 'd' => "d", 'e' => "e", 'f' => "f", 'g' => "g",
+            'h' => "h", 'i' => "i", 'j' => "j", 'k' => "k", 'l' => "l", 'm' => "m", 'n' => "n",
+            'o' => "o", 'p' => "p", 'q' => "q", 'r' => "r", 's' => "s", 't' => "t", 'u' => "u",
+            'v' => "v", 'w' => "w", 'x' => "x", 'y' => "y", 'z' => "z",
+            _ => return None,
+        };
+        return Some(vec![letter]);
+    }
+    let opts = if idx + 1 < chars.len() {
+        digraph_romaji(c, chars[idx + 1]).or_else(|| single_kana_romaji(c))
+    } else {
+        single_kana_romaji(c)
+    }?;
+    let mut leads: Vec<&'static str> = Vec::new();
+    for &opt in opts {
+        if let Some(first) = opt.get(0..1)
+            && !leads.contains(&first)
+        {
+            leads.push(first);
+        }
+    }
+    (!leads.is_empty()).then_some(leads)
+}
+
+fn digraph_romaji(a: char, b: char) -> Option<&'static [&'static str]> {
+    Some(match (a, b) {
+        ('ふ', 'ぁ') => &["fa"],
+        ('ふ', 'ぃ') => &["fi"],
+        ('ふ', 'ぇ') => &["fe"],
+        ('ふ', 'ぉ') => &["fo"],
+        ('ふ', 'ゅ') => &["fyu"],
+        ('き', 'ゃ') => &["kya"],
+        ('き', 'ゅ') => &["kyu"],
+        ('き', 'ょ') => &["kyo"],
+        ('し', 'ゃ') => &["sha", "sya"],
+        ('し', 'ゅ') => &["shu", "syu"],
+        ('し', 'ょ') => &["sho", "syo"],
+        ('し', 'ぇ') => &["she", "sye"],
+        ('ち', 'ゃ') => &["cha", "tya"],
+        ('ち', 'ゅ') => &["chu", "tyu"],
+        ('ち', 'ょ') => &["cho", "tyo"],
+        ('ち', 'ぇ') => &["che", "tye"],
+        ('に', 'ゃ') => &["nya"],
+        ('に', 'ゅ') => &["nyu"],
+        ('に', 'ょ') => &["nyo"],
+        ('ひ', 'ゃ') => &["hya"],
+        ('ひ', 'ゅ') => &["hyu"],
+        ('ひ', 'ょ') => &["hyo"],
+        ('み', 'ゃ') => &["mya"],
+        ('み', 'ゅ') => &["myu"],
+        ('み', 'ょ') => &["myo"],
+        ('り', 'ゃ') => &["rya"],
+        ('り', 'ゅ') => &["ryu"],
+        ('り', 'ょ') => &["ryo"],
+        ('ぎ', 'ゃ') => &["gya"],
+        ('ぎ', 'ゅ') => &["gyu"],
+        ('ぎ', 'ょ') => &["gyo"],
+        ('じ', 'ゃ') => &["ja", "zya"],
+        ('じ', 'ゅ') => &["ju", "zyu"],
+        ('じ', 'ょ') => &["jo", "zyo"],
+        ('じ', 'ぇ') => &["je"],
+        ('び', 'ゃ') => &["bya"],
+        ('び', 'ゅ') => &["byu"],
+        ('び', 'ょ') => &["byo"],
+        ('ぴ', 'ゃ') => &["pya"],
+        ('ぴ', 'ゅ') => &["pyu"],
+        ('ぴ', 'ょ') => &["pyo"],
+        ('て', 'ぃ') => &["ti", "thi"],
+        ('で', 'ぃ') => &["di", "dhi"],
+        ('う', 'ぃ') => &["wi"],
+        ('う', 'ぇ') => &["we"],
+        ('う', 'ぉ') => &["wo"],
+        ('ゔ', 'ぁ') => &["va"],
+        ('ゔ', 'ぃ') => &["vi"],
+        ('ゔ', 'ぇ') => &["ve"],
+        ('ゔ', 'ぉ') => &["vo"],
+        ('つ', 'ぁ') => &["tsa"],
+        ('つ', 'ぃ') => &["tsi"],
+        ('つ', 'ぇ') => &["tse"],
+        ('つ', 'ぉ') => &["tso"],
+        _ => return None,
+    })
+}
+
+fn single_kana_romaji(c: char) -> Option<&'static [&'static str]> {
+    Some(match c {
+        'あ' => &["a"],
+        'い' => &["i"],
+        'う' => &["u"],
+        'え' => &["e"],
+        'お' => &["o"],
+        'か' => &["ka", "ca"],
+        'き' => &["ki"],
+        'く' => &["ku", "cu"],
+        'け' => &["ke"],
+        'こ' => &["ko", "co"],
+        'さ' => &["sa"],
+        'し' => &["si", "shi", "ci"],
+        'す' => &["su"],
+        'せ' => &["se", "ce"],
+        'そ' => &["so"],
+        'た' => &["ta"],
+        'ち' => &["ti", "chi"],
+        'つ' => &["tu", "tsu"],
+        'て' => &["te"],
+        'と' => &["to"],
+        'な' => &["na"],
+        'に' => &["ni"],
+        'ぬ' => &["nu"],
+        'ね' => &["ne"],
+        'の' => &["no"],
+        'は' => &["ha"],
+        'ひ' => &["hi"],
+        'ふ' => &["fu", "hu"],
+        'へ' => &["he"],
+        'ほ' => &["ho"],
+        'ま' => &["ma"],
+        'み' => &["mi"],
+        'む' => &["mu"],
+        'め' => &["me"],
+        'も' => &["mo"],
+        'や' => &["ya"],
+        'ゆ' => &["yu"],
+        'よ' => &["yo"],
+        'ら' => &["ra"],
+        'り' => &["ri"],
+        'る' => &["ru"],
+        'れ' => &["re"],
+        'ろ' => &["ro"],
+        'わ' => &["wa"],
+        'を' => &["wo"],
+        'ん' => &["n"],
+        'が' => &["ga"],
+        'ぎ' => &["gi"],
+        'ぐ' => &["gu"],
+        'げ' => &["ge"],
+        'ご' => &["go"],
+        'ざ' => &["za"],
+        'じ' => &["ji", "zi"],
+        'ず' => &["zu"],
+        'ぜ' => &["ze"],
+        'ぞ' => &["zo"],
+        'だ' => &["da"],
+        'ぢ' => &["di"],
+        'づ' => &["du"],
+        'で' => &["de"],
+        'ど' => &["do"],
+        'ば' => &["ba"],
+        'び' => &["bi"],
+        'ぶ' => &["bu"],
+        'べ' => &["be"],
+        'ぼ' => &["bo"],
+        'ぱ' => &["pa"],
+        'ぴ' => &["pi"],
+        'ぷ' => &["pu"],
+        'ぺ' => &["pe"],
+        'ぽ' => &["po"],
+        'ゔ' => &["vu"],
+        // Small kana in Japanese IME come from l-/x- keystrokes (e.g. hello -> へっぉ, apple -> あっｐぇ).
+        'ぁ' => &["la", "xa"],
+        'ぃ' => &["li", "xi"],
+        'ぅ' => &["lu", "xu"],
+        'ぇ' => &["le", "xe"],
+        'ぉ' => &["lo", "xo"],
+        'ゃ' => &["lya", "xya"],
+        'ゅ' => &["lyu", "xyu"],
+        'ょ' => &["lyo", "xyo"],
+        'ー' => &["-"],
+        _ => return None,
+    })
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -543,5 +844,34 @@ mod tests {
         let plain = KopipeMatcher::with_romaji("kensaku", false);
         assert!(!plain.matches_text("検索機能を実装する"));
         assert!(plain.matches_text("Kensaku engine"));
+    }
+
+    #[test]
+    fn reverse_kana_query_matches_english_text() {
+        let cases = [
+            ("ふぃね", "Everything is fine"),
+            ("フィネ", "Everything is fine"),
+            ("へっぉ", "Hello, world!"),
+            ("ヘッォ", "Hello, world!"),
+            ("あっｐぇ", "Apple Silicon"),
+            ("ごおｇぇ", "https://google.com"),
+            ("かｒご", "cargo test --workspace"),
+            ("こぴぺ", "kopipe clipboard manager"),
+            ("ぎｔふｂ", "https://github.com/Kairi/kopipe"),
+            ("でｐぉｙ", "deploy to production"),
+            ("てｓｔ", "Run unit tests"),
+            ("るｓｔ", "Written in Rust"),
+            ("ちぇｃｋ", "cargo check"),
+            ("しぇっｌ", "shell history"),
+        ];
+        for (query, text) in cases {
+            let matcher = KopipeMatcher::new(query);
+            assert!(
+                matcher.matches_text(text),
+                "expected reverse-kana query '{query}' to match '{text}'"
+            );
+        }
+        assert!(!KopipeMatcher::new("ふぃね").matches_text("hello world"));
+        assert!(!KopipeMatcher::with_romaji("ふぃね", false).matches_text("fine"));
     }
 }
