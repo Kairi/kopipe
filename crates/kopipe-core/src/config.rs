@@ -8,9 +8,9 @@ use std::path::{Path, PathBuf};
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 
-pub const ALL_TAB_IDS: [&str; 12] = [
-    "all", "pinned", "snippets", "prompts", "text", "images", "links", "files", "shell", "colors",
-    "secrets", "trash",
+pub const ALL_TAB_IDS: [&str; 13] = [
+    "all", "pinned", "snippets", "prompts", "timeline", "text", "images", "links", "files",
+    "shell", "colors", "secrets", "trash",
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -371,6 +371,10 @@ impl KopipeConfig {
     /// Append newly introduced default tabs (e.g. `prompts`, `trash`) when the
     /// loaded config still contains an exact legacy default tab list.
     fn migrate_legacy_tabs(&mut self) {
+        const LEGACY_12: [&str; 12] = [
+            "all", "pinned", "snippets", "prompts", "text", "images", "links", "files", "shell",
+            "colors", "secrets", "trash",
+        ];
         const LEGACY_11: [&str; 11] = [
             "all", "pinned", "snippets", "prompts", "text", "images", "links", "files", "shell",
             "colors", "secrets",
@@ -386,7 +390,7 @@ impl KopipeConfig {
             .map(|t| t.trim().to_ascii_lowercase())
             .collect();
         let lower_refs: Vec<&str> = lower.iter().map(String::as_str).collect();
-        if lower_refs == LEGACY_11 || lower_refs == LEGACY_10 {
+        if lower_refs == LEGACY_12 || lower_refs == LEGACY_11 || lower_refs == LEGACY_10 {
             self.ui.tabs = ALL_TAB_IDS.iter().map(|s| (*s).to_string()).collect();
         }
     }

@@ -211,6 +211,36 @@ pub fn detect_secret(text: &str, custom_patterns: &[String]) -> Option<SecretMat
     None
 }
 
+/// Inspect OCR text extracted from a screenshot for secrets (API keys, tokens)
+/// or PII (email addresses). Returns human-readable warning labels.
+pub fn detect_sensitive_in_ocr(text: &str) -> Vec<String> {
+    let mut findings = Vec::new();
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        if let Some(m) = detect_secret(trimmed, &[]) {
+            if !findings.contains(&m.label) {
+                findings.push(m.label);
+            }
+        }
+        for tok in trimmed.split_whitespace() {
+            let clean = tok.trim_matches(|c: char| !c.is_alphanumeric() && !matches!(c, '@' | '.' | '_' | '-' | '+'));
+            if let Some((local, domain)) = clean.split_once('@')
+                && !local.is_empty()
+                && domain.contains('.')
+                && !domain.starts_with('.')
+                && !domain.ends_with('.')
+                && !findings.iter().any(|f| f == "Email Address")
+            {
+                findings.push("Email Address".to_string());
+            }
+        }
+    }
+    findings
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

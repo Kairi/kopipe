@@ -1,6 +1,7 @@
 use gpui_kit::*;
 use kopipe_core::{
-    ImageEditOp, ImageExportFormat, NormalizedRect, apply_image_edits, export_image_format,
+    ImageEditOp, ImageExportFormat, NormalizedRect, apply_image_edits,
+    export_image_format_with_quality,
 };
 use std::cell::Cell;
 use std::path::PathBuf;
@@ -40,6 +41,10 @@ pub struct ImageEditorState {
     pub drag_start: Option<(f32, f32)>,
     pub drag_current: Option<(f32, f32)>,
     pub canvas_bounds: Rc<Cell<Bounds<Pixels>>>,
+    pub export_format: ImageExportFormat,
+    pub jpeg_quality: u8,
+    pub resize_percent: u8,
+    pub estimated_bytes: u64,
 }
 
 impl Drop for ImageEditorState {
@@ -53,6 +58,7 @@ impl ImageEditorState {
         let session_id = Ulid::new();
         let initial = apply_image_edits(&bytes, &[])?;
         let preview_path = Self::path_for(session_id, 0);
+        let estimated_bytes = initial.png_bytes.len() as u64;
         std::fs::write(&preview_path, &initial.png_bytes)?;
 
         Ok(Self {
@@ -67,6 +73,10 @@ impl ImageEditorState {
             drag_start: None,
             drag_current: None,
             canvas_bounds: Rc::new(Cell::new(Bounds::default())),
+            export_format: ImageExportFormat::Png,
+            jpeg_quality: 85,
+            resize_percent: 100,
+            estimated_bytes,
         })
     }
 
@@ -119,9 +129,42 @@ impl ImageEditorState {
     }
 
     pub fn reset(&mut self) {
+        self.resize_percent = 100;
         if !self.ops.is_empty() {
             self.ops.clear();
             let _ = self.rebuild_preview();
+        }
+    }
+
+    pub fn set_resize_percent(&mut self, pct: u8) {
+        let clamped = pct.clamp(10, 100);
+        self.resize_percent = clamped;
+        self.ops.retain(|op| !matches!(op, ImageEditOp::ResizePercent(_)));
+        if clamped < 100 {
+            self.ops.push(ImageEditOp::ResizePercent(clamped));
+        }
+        let _ = self.rebuild_preview();
+    }
+
+    pub fn set_export_format(&mut self, fmt: ImageExportFormat) {
+        self.export_format = fmt;
+        self.refresh_estimated_bytes();
+    }
+
+    pub fn set_jpeg_quality(&mut self, quality: u8) {
+        self.jpeg_quality = quality.clamp(30, 100);
+        self.refresh_estimated_bytes();
+    }
+
+    fn refresh_estimated_bytes(&mut self) {
+        if let Ok(png_bytes) = std::fs::read(&self.preview_path) {
+            if self.export_format == ImageExportFormat::Png {
+                self.estimated_bytes = png_bytes.len() as u64;
+            } else if let Ok(encoded) =
+                export_image_format_with_quality(&png_bytes, self.export_format, self.jpeg_quality)
+            {
+                self.estimated_bytes = encoded.len() as u64;
+            }
         }
     }
 
@@ -175,7 +218,7 @@ impl ImageEditorState {
         fmt: ImageExportFormat,
     ) -> anyhow::Result<(PathBuf, usize)> {
         let png_bytes = std::fs::read(&self.preview_path)?;
-        let encoded = export_image_format(&png_bytes, fmt)?;
+        let encoded = export_image_format_with_quality(&png_bytes, fmt, self.jpeg_quality)?;
         std::fs::create_dir_all(dir)?;
         let short_id = &self.session_id.to_string()[..8];
         let out_path = dir.join(format!("kopipe-{short_id}.{}", fmt.ext()));
@@ -193,6 +236,7 @@ impl ImageEditorState {
         self.preview_path = next_path;
         self.width = edited.width;
         self.height = edited.height;
+        self.refresh_estimated_bytes();
         Ok(())
     }
 }

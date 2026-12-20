@@ -578,6 +578,47 @@ pub fn spawn_color_picker_and_reopen() {
     }
 }
 
+/// Spawn screen region OCR grabber to copy unselectable text from anywhere on screen.
+pub fn spawn_unselectable_text_grabber() {
+    if let Ok(exe) = std::env::current_exe() {
+        let _ = Command::new(exe).arg("ocr").spawn();
+    }
+}
+
+pub fn create_context_bundle(
+    name: String,
+    item_ids: Vec<Ulid>,
+    combined_text: String,
+) -> Option<kopipe_core::ContextBundle> {
+    let sock = default_socket_path();
+    let req = IpcRequest::CreateContextBundle {
+        name: name.clone(),
+        item_ids: item_ids.clone(),
+        combined_text: combined_text.clone(),
+    };
+    if let Ok(IpcResponse::ContextBundle { bundle }) = send_request(&sock, &req) {
+        return bundle;
+    }
+    Store::open_default()
+        .ok()?
+        .create_context_bundle(name, item_ids, combined_text)
+        .ok()
+}
+
+pub fn save_image_ocr_text(id: Ulid, ocr_text: String) {
+    let sock = default_socket_path();
+    let req = IpcRequest::SetImageOcrText {
+        id,
+        ocr_text: ocr_text.clone(),
+    };
+    if matches!(send_request(&sock, &req), Ok(IpcResponse::Ok)) {
+        return;
+    }
+    if let Ok(store) = Store::open_default() {
+        let _ = store.set_image_ocr_text(id, &ocr_text);
+    }
+}
+
 pub fn paste_image_file(
     png_path: String,
     strategy: PasteStrategy,

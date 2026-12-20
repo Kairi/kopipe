@@ -1,8 +1,8 @@
 use anyhow::Result;
 use kopipe_core::{
-    ClipboardBackend, ClipboardPayload, ContentKind, HistoryItem, HistoryQuery, KopipeConfig,
-    NewHistoryEntry, SecretItem, SecretSummary, SnippetBundle, StatsSummary, WindowContext,
-    classify_text, extract_custom_placeholders,
+    ClipboardBackend, ClipboardPayload, ContentKind, ContextBundle, HistoryItem, HistoryQuery,
+    KopipeConfig, NewHistoryEntry, SecretItem, SecretSummary, SnippetBundle, StatsSummary,
+    WindowContext, classify_text, extract_custom_placeholders,
 };
 use kopipe_ipc::{
     IpcRequest, IpcResponse, default_socket_path, send_request, send_request_with_timeout,
@@ -44,6 +44,13 @@ pub trait McpBackend {
         reason: Option<String>,
     ) -> Result<Result<(SecretItem, String), String>>;
     fn stats(&self) -> Result<StatsSummary>;
+    fn get_latest_bundle(&self) -> Result<Option<ContextBundle>>;
+    fn create_bundle(
+        &self,
+        name: String,
+        item_ids: Vec<Ulid>,
+        combined_text: String,
+    ) -> Result<ContextBundle>;
 }
 
 pub struct LiveMcpBackend {
@@ -239,6 +246,36 @@ impl McpBackend for LiveMcpBackend {
         }
         Store::open_default()?.stats()
     }
+
+    fn get_latest_bundle(&self) -> Result<Option<ContextBundle>> {
+        if let Ok(IpcResponse::ContextBundle { bundle }) =
+            send_request(&self.socket_path, &IpcRequest::GetLatestContextBundle)
+        {
+            return Ok(bundle);
+        }
+        Store::open_default()?.latest_context_bundle()
+    }
+
+    fn create_bundle(
+        &self,
+        name: String,
+        item_ids: Vec<Ulid>,
+        combined_text: String,
+    ) -> Result<ContextBundle> {
+        if let Ok(IpcResponse::ContextBundle {
+            bundle: Some(bundle),
+        }) = send_request(
+            &self.socket_path,
+            &IpcRequest::CreateContextBundle {
+                name: name.clone(),
+                item_ids: item_ids.clone(),
+                combined_text: combined_text.clone(),
+            },
+        ) {
+            return Ok(bundle);
+        }
+        Store::open_default()?.create_context_bundle(name, item_ids, combined_text)
+    }
 }
 
 pub struct McpServer<B: McpBackend> {
@@ -361,6 +398,14 @@ impl<B: McpBackend> McpServer<B> {
                 }
             }),
             json!({
+                "name": "clipboard_get_bundle",
+                "description": "Retrieve the latest curated Agent Context Bundle created by the user in Kopipe (multiple clipboard items bundled together for agent consumption).",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {}
+                }
+            }),
+            json!({
                 "name": "clipboard_stats",
                 "description": "Get Atuin-style clipboard history statistics (total items, pinned count, top source apps, sync record count).",
                 "inputSchema": {
@@ -454,6 +499,18 @@ impl<B: McpBackend> McpServer<B> {
                     }
                 }
             }));
+            tools.push(json!({
+                "name": "clipboard_create_bundle",
+                "description": "Save a curated Agent Context Bundle combining text or clipboard item excerpts for reuse across agents.",
+                "inputSchema": {
+                    "type": "object",
+                    "required": ["name", "text"],
+                    "properties": {
+                        "name": { "type": "string", "description": "Short label for the context bundle" },
+                        "text": { "type": "string", "description": "Combined context text" }
+                    }
+                }
+            }));
         }
 
         tools
@@ -480,6 +537,8 @@ impl<B: McpBackend> McpServer<B> {
             "secret_list" => self.tool_secret_list(&args),
             "secret_get" => self.tool_secret_get(&args),
             "clipboard_stats" => self.tool_clipboard_stats(),
+            "clipboard_get_bundle" => self.tool_clipboard_get_bundle(),
+            "clipboard_create_bundle" => self.tool_clipboard_create_bundle(&args),
             other => Err(anyhow::anyhow!("Unknown tool: {other}")),
         };
 
@@ -725,6 +784,40 @@ impl<B: McpBackend> McpServer<B> {
         Ok(vec![json!({
             "type": "text",
             "text": serde_json::to_string_pretty(&stats)?
+        })])
+    }
+
+    fn tool_clipboard_get_bundle(&self) -> Result<Vec<Value>> {
+        match self.backend.get_latest_bundle()? {
+            Some(bundle) => Ok(vec![json!({
+                "type": "text",
+                "text": serde_json::to_string_pretty(&bundle)?
+            })]),
+            None => Ok(vec![json!({
+                "type": "text",
+                "text": "{\"bundle\": null, \"message\": \"No active context bundle yet. Multi-select items in Kopipe UI and press Ctrl+B to create one.\"}"
+            })]),
+        }
+    }
+
+    fn tool_clipboard_create_bundle(&self, args: &Value) -> Result<Vec<Value>> {
+        if self.read_only {
+            anyhow::bail!("kopipe mcp is running in --read-only mode");
+        }
+        let name = args
+            .get("name")
+            .and_then(|v| v.as_str())
+            .unwrap_or("Agent Bundle")
+            .to_string();
+        let text = args
+            .get("text")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| anyhow::anyhow!("missing required parameter 'text'"))?
+            .to_string();
+        let bundle = self.backend.create_bundle(name, Vec::new(), text)?;
+        Ok(vec![json!({
+            "type": "text",
+            "text": serde_json::to_string_pretty(&bundle)?
         })])
     }
 
@@ -1128,6 +1221,20 @@ mod tests {
         fn stats(&self) -> Result<StatsSummary> {
             self.store.lock().unwrap().stats()
         }
+        fn get_latest_bundle(&self) -> Result<Option<ContextBundle>> {
+            self.store.lock().unwrap().latest_context_bundle()
+        }
+        fn create_bundle(
+            &self,
+            name: String,
+            item_ids: Vec<Ulid>,
+            combined_text: String,
+        ) -> Result<ContextBundle> {
+            self.store
+                .lock()
+                .unwrap()
+                .create_context_bundle(name, item_ids, combined_text)
+        }
     }
 
     #[test]
@@ -1202,9 +1309,11 @@ mod tests {
             .handle_line(r#"{"jsonrpc":"2.0","id":5,"method":"tools/list"}"#)
             .unwrap();
         let list = tools["result"]["tools"].as_array().unwrap();
-        assert_eq!(list.len(), 7);
+        assert_eq!(list.len(), 8);
         assert!(!list.iter().any(|t| t["name"] == "clipboard_write"));
+        assert!(!list.iter().any(|t| t["name"] == "clipboard_create_bundle"));
         assert!(!list.iter().any(|t| t["name"] == "snippet_delete"));
+        assert!(list.iter().any(|t| t["name"] == "clipboard_get_bundle"));
         assert!(list.iter().any(|t| t["name"] == "secret_list"));
         assert!(list.iter().any(|t| t["name"] == "secret_get"));
         assert!(list.iter().any(|t| t["name"] == "shell_history_search"));

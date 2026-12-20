@@ -16,7 +16,7 @@ use kopipe_store::Store;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, RwLock, mpsc};
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 use std::thread;
 
 struct DaemonState {
@@ -26,6 +26,8 @@ struct DaemonState {
     ignore_hash: Mutex<Option<String>>,
     pending_approvals: Mutex<HashMap<String, mpsc::Sender<String>>>,
     session_secret_grants: Mutex<HashSet<String>>,
+    timed_secret_grants: Mutex<HashMap<String, Instant>>,
+    command_secret_grants: Mutex<HashSet<String>>,
     clipboard: PlatformClipboardBackend,
 }
 
@@ -68,6 +70,8 @@ pub fn run_daemon() -> Result<()> {
         ignore_hash: Mutex::new(None),
         pending_approvals: Mutex::new(HashMap::new()),
         session_secret_grants: Mutex::new(HashSet::new()),
+        timed_secret_grants: Mutex::new(HashMap::new()),
+        command_secret_grants: Mutex::new(HashSet::new()),
         clipboard: PlatformClipboardBackend,
     });
 
@@ -147,6 +151,23 @@ pub fn run_daemon() -> Result<()> {
                             app = item.source_app.as_deref().unwrap_or("unknown"),
                             "recorded clipboard item"
                         );
+                        if item.kind == ContentKind::Image
+                            && let Some(hash) = item.blob_hash.clone()
+                        {
+                            let blob_path = kopipe_store::BlobStore::blob_path_in(
+                                &kopipe_core::default_data_dir().join("blobs"),
+                                &hash,
+                            );
+                            let item_id = item.id;
+                            let ocr_state = ingest_state.clone();
+                            thread::spawn(move || {
+                                if let Some(text) = run_background_tesseract(&blob_path)
+                                    && let Ok(st) = ocr_state.store.lock()
+                                {
+                                    let _ = st.set_image_ocr_text(item_id, &text);
+                                }
+                            });
+                        }
                         let _ = store.enforce_retention(
                             cfg.history.max_history_items,
                             cfg.history.retention_days,
@@ -541,6 +562,51 @@ fn dispatch_request(state: &DaemonState, req: IpcRequest) -> IpcResponse {
             requester,
             reason,
         } => handle_request_secret_access(state, id, requester, reason),
+        IpcRequest::CreateContextBundle {
+            name,
+            item_ids,
+            combined_text,
+        } => {
+            let Ok(store) = state.store.lock() else {
+                return IpcResponse::Error {
+                    message: "store lock poisoned".to_string(),
+                };
+            };
+            match store.create_context_bundle(name, item_ids, combined_text) {
+                Ok(bundle) => IpcResponse::ContextBundle {
+                    bundle: Some(bundle),
+                },
+                Err(err) => IpcResponse::Error {
+                    message: err.to_string(),
+                },
+            }
+        }
+        IpcRequest::GetLatestContextBundle => {
+            let Ok(store) = state.store.lock() else {
+                return IpcResponse::Error {
+                    message: "store lock poisoned".to_string(),
+                };
+            };
+            match store.latest_context_bundle() {
+                Ok(bundle) => IpcResponse::ContextBundle { bundle },
+                Err(err) => IpcResponse::Error {
+                    message: err.to_string(),
+                },
+            }
+        }
+        IpcRequest::SetImageOcrText { id, ocr_text } => {
+            let Ok(store) = state.store.lock() else {
+                return IpcResponse::Error {
+                    message: "store lock poisoned".to_string(),
+                };
+            };
+            match store.set_image_ocr_text(id, &ocr_text) {
+                Ok(_) => IpcResponse::Ok,
+                Err(err) => IpcResponse::Error {
+                    message: err.to_string(),
+                },
+            }
+        }
         IpcRequest::ListSecretAudits { limit } => {
             let Ok(store) = state.store.lock() else {
                 return IpcResponse::Error {
@@ -1083,6 +1149,38 @@ fn handle_request_secret_access(
         };
     }
 
+    // Check active 15-minute timed grants (scoped by secret_id + requester)
+    let timed_key = format!("{}:{req_lower}", item.id);
+    if let Ok(mut timed) = state.timed_secret_grants.lock() {
+        if let Some(&expires) = timed.get(&timed_key) {
+            if Instant::now() < expires {
+                record_audit("approved_15m");
+                return IpcResponse::SecretAccessGranted {
+                    item,
+                    decision: "approved_15m".to_string(),
+                };
+            } else {
+                timed.remove(&timed_key);
+            }
+        }
+    }
+
+    // Check command-scoped grants (scoped by secret_id + requester + reason/command)
+    let cmd_scope = reason
+        .as_deref()
+        .map(|r| r.trim().to_ascii_lowercase())
+        .filter(|r| !r.is_empty());
+    if let Some(ref scope) = cmd_scope
+        && let Ok(cmd_grants) = state.command_secret_grants.lock()
+        && cmd_grants.contains(&format!("{}:{req_lower}:{scope}", item.id))
+    {
+        record_audit("approved_command");
+        return IpcResponse::SecretAccessGranted {
+            item,
+            decision: "approved_command".to_string(),
+        };
+    }
+
     // Interactive Just-in-Time approval via resident GPUI overlay
     let request_id = ulid::Ulid::new().to_string();
     let (tx, rx) = mpsc::channel::<String>();
@@ -1126,6 +1224,28 @@ fn handle_request_secret_access(
                 decision: "approved_once".to_string(),
             }
         }
+        "15m" => {
+            if let Ok(mut timed) = state.timed_secret_grants.lock() {
+                timed.insert(timed_key, Instant::now() + Duration::from_secs(15 * 60));
+            }
+            record_audit("approved_15m");
+            IpcResponse::SecretAccessGranted {
+                item,
+                decision: "approved_15m".to_string(),
+            }
+        }
+        "command" => {
+            if let Some(scope) = cmd_scope
+                && let Ok(mut cmd_grants) = state.command_secret_grants.lock()
+            {
+                cmd_grants.insert(format!("{}:{req_lower}:{scope}", item.id));
+            }
+            record_audit("approved_command");
+            IpcResponse::SecretAccessGranted {
+                item,
+                decision: "approved_command".to_string(),
+            }
+        }
         "session" => {
             if let Ok(mut grants) = state.session_secret_grants.lock() {
                 grants.insert(req_lower);
@@ -1149,6 +1269,24 @@ fn handle_request_secret_access(
             }
         }
     }
+}
+
+fn run_background_tesseract(path: &std::path::Path) -> Option<String> {
+    for lang in ["jpn+eng", "eng"] {
+        if let Ok(out) = std::process::Command::new("tesseract")
+            .arg(path)
+            .arg("stdout")
+            .args(["-l", lang, "--psm", "6"])
+            .output()
+            && out.status.success()
+        {
+            let text = String::from_utf8_lossy(&out.stdout).trim().to_string();
+            if !text.is_empty() {
+                return Some(text);
+            }
+        }
+    }
+    None
 }
 
 #[cfg(test)]

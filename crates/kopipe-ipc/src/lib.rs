@@ -1,7 +1,7 @@
 use anyhow::{Context, Result};
 use kopipe_core::{
-    HistoryItem, HistoryQuery, PasteStrategy, SecretAuditRecord, SecretItem, SecretSummary,
-    Snippet, SnippetBundle, StatsSummary, WindowContext,
+    ContextBundle, HistoryItem, HistoryQuery, PasteStrategy, SecretAuditRecord, SecretItem,
+    SecretSummary, Snippet, SnippetBundle, StatsSummary, WindowContext,
 };
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -131,6 +131,16 @@ pub enum IpcRequest {
     ListSecretAudits {
         limit: usize,
     },
+    CreateContextBundle {
+        name: String,
+        item_ids: Vec<Ulid>,
+        combined_text: String,
+    },
+    GetLatestContextBundle,
+    SetImageOcrText {
+        id: Ulid,
+        ocr_text: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -196,6 +206,9 @@ pub enum IpcResponse {
     },
     SecretAuditList {
         records: Vec<SecretAuditRecord>,
+    },
+    ContextBundle {
+        bundle: Option<ContextBundle>,
     },
     Ok,
     Error {

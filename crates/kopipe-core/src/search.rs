@@ -220,16 +220,16 @@ fn normalize_japanese_ime_nn(term: &str) -> Option<String> {
 }
 
 #[derive(Debug, Clone, Copy)]
-enum LengthFilter {
+enum NumericFilter {
     Gt(usize),
     Ge(usize),
     Lt(usize),
     Le(usize),
 }
 
-impl LengthFilter {
-    fn parse(token: &str) -> Option<Self> {
-        let rest = token.strip_prefix("len:")?;
+impl NumericFilter {
+    fn parse_with_prefix(token: &str, prefix: &str) -> Option<Self> {
+        let rest = token.strip_prefix(prefix)?;
         if let Some(n) = rest.strip_prefix(">=") {
             Some(Self::Ge(n.parse().ok()?))
         } else if let Some(n) = rest.strip_prefix("<=") {
@@ -243,22 +243,55 @@ impl LengthFilter {
         }
     }
 
-    fn matches(self, len: usize) -> bool {
+    fn matches(self, val: usize) -> bool {
         match self {
-            Self::Gt(n) => len > n,
-            Self::Ge(n) => len >= n,
-            Self::Lt(n) => len < n,
-            Self::Le(n) => len <= n,
+            Self::Gt(n) => val > n,
+            Self::Ge(n) => val >= n,
+            Self::Lt(n) => val < n,
+            Self::Le(n) => val <= n,
         }
     }
 }
 
+fn parse_after_filter_ms(token: &str) -> Option<i64> {
+    let rest = token.strip_prefix("after:")?.trim().to_ascii_lowercase();
+    let delta_ms: i64 = match rest.as_str() {
+        "today" => 24 * 3_600 * 1_000,
+        "yesterday" => 48 * 3_600 * 1_000,
+        "week" => 7 * 24 * 3_600 * 1_000,
+        _ => {
+            let (num_str, mult_ms) = if let Some(s) = rest.strip_suffix('m') {
+                (s, 60 * 1_000i64)
+            } else if let Some(s) = rest.strip_suffix('h') {
+                (s, 3_600 * 1_000i64)
+            } else if let Some(s) = rest.strip_suffix('d') {
+                (s, 24 * 3_600 * 1_000i64)
+            } else if let Some(s) = rest.strip_suffix('w') {
+                (s, 7 * 24 * 3_600 * 1_000i64)
+            } else {
+                return None;
+            };
+            let n: i64 = num_str.parse().ok()?;
+            n.saturating_mul(mult_ms)
+        }
+    };
+    let now_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0);
+    Some(now_ms.saturating_sub(delta_ms))
+}
+
 /// Multi-term incremental search matcher with CJK romanized search
 /// (Japanese Romaji -> Kanji/Kana, Chinese Pinyin -> Hanzi, Korean Romaja -> Hangul)
-/// and inline length filters (`len:>100`, `len:<50`).
+/// and structured filters (`len:>100`, `uses:>2`, `app:firefox`, `after:24h`, `kind:url`).
 pub struct KopipeMatcher<'a> {
     terms: Vec<TermQuery<'a>>,
-    length_filters: Vec<LengthFilter>,
+    length_filters: Vec<NumericFilter>,
+    uses_filters: Vec<NumericFilter>,
+    app_filters: Vec<String>,
+    kind_filters: Vec<crate::model::ContentKind>,
+    after_ms_filters: Vec<i64>,
 }
 
 impl<'a> KopipeMatcher<'a> {
@@ -269,9 +302,26 @@ impl<'a> KopipeMatcher<'a> {
     pub fn with_romaji(query: &'a str, romaji_search: bool) -> Self {
         let mut terms = Vec::new();
         let mut length_filters = Vec::new();
+        let mut uses_filters = Vec::new();
+        let mut app_filters = Vec::new();
+        let mut kind_filters = Vec::new();
+        let mut after_ms_filters = Vec::new();
         for tok in query.split_whitespace().filter(|t| !t.is_empty()) {
-            if let Some(lf) = LengthFilter::parse(tok) {
+            if let Some(lf) = NumericFilter::parse_with_prefix(tok, "len:") {
                 length_filters.push(lf);
+            } else if let Some(uf) = NumericFilter::parse_with_prefix(tok, "uses:") {
+                uses_filters.push(uf);
+            } else if let Some(app) = tok.strip_prefix("app:").filter(|s| !s.is_empty()) {
+                app_filters.push(app.to_ascii_lowercase());
+            } else if let Some(kind_raw) = tok.strip_prefix("kind:").filter(|s| !s.is_empty()) {
+                let low = kind_raw.to_ascii_lowercase();
+                if matches!(low.as_str(), "text" | "url" | "code" | "image" | "file" | "color") {
+                    kind_filters.push(crate::model::ContentKind::parse(&low));
+                } else {
+                    terms.push(TermQuery::new(tok, romaji_search));
+                }
+            } else if let Some(after_ms) = parse_after_filter_ms(tok) {
+                after_ms_filters.push(after_ms);
             } else {
                 terms.push(TermQuery::new(tok, romaji_search));
             }
@@ -279,11 +329,20 @@ impl<'a> KopipeMatcher<'a> {
         Self {
             terms,
             length_filters,
+            uses_filters,
+            app_filters,
+            kind_filters,
+            after_ms_filters,
         }
     }
 
     pub fn is_empty(&self) -> bool {
-        self.terms.is_empty() && self.length_filters.is_empty()
+        self.terms.is_empty()
+            && self.length_filters.is_empty()
+            && self.uses_filters.is_empty()
+            && self.app_filters.is_empty()
+            && self.kind_filters.is_empty()
+            && self.after_ms_filters.is_empty()
     }
 
     pub fn matches_text(&self, haystack: &str) -> bool {
@@ -309,6 +368,33 @@ impl<'a> KopipeMatcher<'a> {
             if !self.length_filters.iter().all(|f| f.matches(char_len)) {
                 return false;
             }
+        }
+        if !self.uses_filters.is_empty() {
+            let uses = item.use_count as usize;
+            if !self.uses_filters.iter().all(|f| f.matches(uses)) {
+                return false;
+            }
+        }
+        if !self.app_filters.is_empty() {
+            let app_lower = item
+                .source_app
+                .as_deref()
+                .unwrap_or("")
+                .to_ascii_lowercase();
+            if !self.app_filters.iter().all(|a| app_lower.contains(a)) {
+                return false;
+            }
+        }
+        if !self.kind_filters.is_empty() && !self.kind_filters.contains(&item.kind) {
+            return false;
+        }
+        if !self.after_ms_filters.is_empty()
+            && !self
+                .after_ms_filters
+                .iter()
+                .all(|&cutoff| item.last_used_at_ms >= cutoff)
+        {
+            return false;
         }
         if self.terms.is_empty() {
             return true;

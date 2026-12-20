@@ -347,6 +347,79 @@ fn extract_xml_tag(block: &str, tag: &str) -> Option<String> {
     )
 }
 
+/// Convert a captured AI prompt into a reusable `(title, template_body)` snippet,
+/// automatically extracting URLs and file paths into `{{url}}` / `{{file}}` placeholders.
+pub fn promote_prompt_to_snippet_template(prompt: &str) -> (String, String) {
+    let trimmed = prompt.trim();
+    let first_line = trimmed
+        .lines()
+        .map(str::trim)
+        .find(|l| !l.is_empty())
+        .unwrap_or("Prompt Snippet");
+    let mut title: String = first_line.chars().take(44).collect();
+    if first_line.chars().count() > 44 {
+        title.push_str("...");
+    }
+
+    let mut url_idx = 0usize;
+    let mut file_idx = 0usize;
+    let mut out_lines = Vec::new();
+    for line in trimmed.lines() {
+        let mut out_tokens = Vec::new();
+        for tok in line.split(' ') {
+            let leading: String = tok
+                .chars()
+                .take_while(|c| matches!(c, '(' | '[' | '"' | '\'' | '`'))
+                .collect();
+            let rest = &tok[leading.len()..];
+            let trailing_len = rest
+                .chars()
+                .rev()
+                .take_while(|c| matches!(c, ')' | ']' | '"' | '\'' | '`' | ',' | ';' | ':'))
+                .map(char::len_utf8)
+                .sum::<usize>();
+            let core = &rest[..rest.len().saturating_sub(trailing_len)];
+            let trailing = &rest[rest.len().saturating_sub(trailing_len)..];
+
+            if core.starts_with("http://") || core.starts_with("https://") {
+                url_idx += 1;
+                let var = if url_idx == 1 {
+                    "{{url}}".to_string()
+                } else {
+                    format!("{{{{url_{url_idx}}}}}")
+                };
+                out_tokens.push(format!("{leading}{var}{trailing}"));
+            } else if looks_like_file_path(core) {
+                file_idx += 1;
+                let var = if file_idx == 1 {
+                    "{{file}}".to_string()
+                } else {
+                    format!("{{{{file_{file_idx}}}}}")
+                };
+                out_tokens.push(format!("{leading}{var}{trailing}"));
+            } else {
+                out_tokens.push(tok.to_string());
+            }
+        }
+        out_lines.push(out_tokens.join(" "));
+    }
+
+    (title, out_lines.join("\n"))
+}
+
+fn looks_like_file_path(token: &str) -> bool {
+    if token.len() < 4 || token.contains("://") || token.starts_with("{{") {
+        return false;
+    }
+    let has_ext = [
+        ".rs", ".ts", ".tsx", ".js", ".jsx", ".py", ".go", ".toml", ".json", ".yaml", ".yml",
+        ".md", ".html", ".css", ".sql", ".sh", ".ps1",
+    ]
+    .iter()
+    .any(|ext| token.ends_with(ext));
+    has_ext || (token.contains('/') && token.chars().all(|c| !c.is_whitespace()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

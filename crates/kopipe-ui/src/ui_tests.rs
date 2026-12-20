@@ -397,12 +397,16 @@ fn ctrl_d_moves_item_to_trash_and_ctrl_0_minus_equals_switch_later_tabs(cx: &mut
         assert!(!view.read(cx).items.iter().any(|i| i.text_content.as_deref() == Some("unique-trash-target")));
         assert_eq!(view.read(cx).trashed_items.len(), 1);
 
-        // Ctrl+0, Ctrl+-, Ctrl+= reach tabs 10, 11, 12 (Colors, Secrets, Trash).
+        // Ctrl+0, Ctrl+-, Ctrl+= reach tabs 10, 11, 12 (Shell, Colors, Secrets) and Tab reaches Trash.
+        window.press("ctrl-5", cx);
+        assert_eq!(view.read(cx).category, CategoryTab::Timeline);
         window.press("ctrl-0", cx);
-        assert_eq!(view.read(cx).category, CategoryTab::Colors);
+        assert_eq!(view.read(cx).category, CategoryTab::Shell);
         window.press("ctrl--", cx);
-        assert_eq!(view.read(cx).category, CategoryTab::Secrets);
+        assert_eq!(view.read(cx).category, CategoryTab::Colors);
         window.press("ctrl-=", cx);
+        assert_eq!(view.read(cx).category, CategoryTab::Secrets);
+        window.press("tab", cx);
         assert_eq!(view.read(cx).category, CategoryTab::Trash);
 
         // Search inside Trash finds the deleted item.
@@ -448,4 +452,57 @@ fn toggles_and_renders_keybind_help_overlay(cx: &mut TestAppContext) {
         assert!(!view.read(cx).keybind_overlay_open);
     })
     .expect("keybind overlay test succeeded");
+}
+
+#[gpui_kit::test]
+fn supports_one_hand_cycle_agent_bundle_and_prompt_promotion(cx: &mut TestAppContext) {
+    let env = TempKopipeEnv::new("agent-features");
+    env.seed_sample_store();
+
+    let (handle, view) = open_test_kopipe_window(cx, CategoryTab::All);
+
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.render_frame(cx);
+
+        // One-hand Alt+V arms one-hand paste and advances selection.
+        assert!(!view.read(cx).one_hand_paste_armed);
+        assert_eq!(view.read(cx).selected_idx, 0);
+        window.click("kopipe-search-input", cx);
+        window.press("alt-v", cx);
+        window.render_frame(cx);
+        assert!(view.read(cx).one_hand_paste_armed);
+        assert_eq!(view.read(cx).selected_idx, 1);
+
+        // Reset armed state and test Ctrl+B Agent Context Bundle creation.
+        view.update(cx, |this, _| this.one_hand_paste_armed = false);
+        window.press("ctrl-b", cx);
+        window.render_frame(cx);
+        assert!(
+            view.read(cx)
+                .toast
+                .as_deref()
+                .is_some_and(|t| t.contains("Bundled"))
+        );
+
+        // Ctrl+T promotes selected text with URL/file path into a templated NewSnippetForm.
+        view.update(cx, |this, cx| {
+            this.items.insert(
+                0,
+                sample_history_item(
+                    "Review crates/kopipe-ui/src/lib.rs and https://github.com/Kairi/kopipe",
+                    ContentKind::Text,
+                ),
+            );
+            this.selected_idx = 0;
+            cx.notify();
+        });
+        window.render_frame(cx);
+        window.press("ctrl-t", cx);
+        window.render_frame(cx);
+        assert!(matches!(
+            view.read(cx).right_mode,
+            RightPaneMode::NewSnippetForm { .. }
+        ));
+    })
+    .expect("agent features UI test succeeded");
 }

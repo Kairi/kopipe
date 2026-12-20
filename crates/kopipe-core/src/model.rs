@@ -80,6 +80,17 @@ pub struct StatsSummary {
     pub top_apps: Vec<(String, u64)>,
 }
 
+/// A curated bundle of clipboard/context items shared with AI agents via MCP.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ContextBundle {
+    pub id: Ulid,
+    pub name: String,
+    pub item_ids: Vec<Ulid>,
+    pub combined_text: String,
+    pub created_at_ms: i64,
+    pub updated_at_ms: i64,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WindowContext {
     pub address: Option<String>,

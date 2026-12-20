@@ -221,6 +221,18 @@ impl Store {
 
             CREATE INDEX IF NOT EXISTS idx_secret_audit_created
                 ON secret_audit_logs(created_at_ms DESC);
+
+            CREATE TABLE IF NOT EXISTS context_bundles (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                item_ids TEXT NOT NULL,
+                combined_text TEXT NOT NULL,
+                created_at_ms INTEGER NOT NULL,
+                updated_at_ms INTEGER NOT NULL
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_context_bundles_updated
+                ON context_bundles(updated_at_ms DESC);
             "#,
         )?;
         Ok(())
@@ -1176,6 +1188,95 @@ impl Store {
             })?
             .collect::<std::result::Result<Vec<_>, _>>()?;
         Ok(rows)
+    }
+
+    pub fn set_image_ocr_text(&self, id: Ulid, ocr_text: &str) -> Result<bool> {
+        let trimmed = ocr_text.trim();
+        if trimmed.is_empty() {
+            return Ok(false);
+        }
+        let now = now_ms();
+        let updated = self.conn.execute(
+            r#"
+            UPDATE history_items
+            SET text_content = ?1, updated_at_ms = ?2
+            WHERE id = ?3 AND kind = 'image' AND deleted_at_ms IS NULL
+            "#,
+            params![trimmed, now, id.to_string()],
+        )?;
+        Ok(updated > 0)
+    }
+
+    pub fn create_context_bundle(
+        &self,
+        name: String,
+        item_ids: Vec<Ulid>,
+        combined_text: String,
+    ) -> Result<kopipe_core::ContextBundle> {
+        let id = Ulid::new();
+        let now = now_ms();
+        let ids_json = serde_json::to_string(
+            &item_ids.iter().map(Ulid::to_string).collect::<Vec<_>>(),
+        )?;
+        self.conn.execute(
+            r#"
+            INSERT INTO context_bundles (id, name, item_ids, combined_text, created_at_ms, updated_at_ms)
+            VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+            "#,
+            params![id.to_string(), name, ids_json, combined_text, now, now],
+        )?;
+        Ok(kopipe_core::ContextBundle {
+            id,
+            name,
+            item_ids,
+            combined_text,
+            created_at_ms: now,
+            updated_at_ms: now,
+        })
+    }
+
+    pub fn latest_context_bundle(&self) -> Result<Option<kopipe_core::ContextBundle>> {
+        let mut list = self.list_context_bundles(1)?;
+        Ok(list.pop())
+    }
+
+    pub fn list_context_bundles(&self, limit: usize) -> Result<Vec<kopipe_core::ContextBundle>> {
+        let mut stmt = self.conn.prepare(
+            r#"
+            SELECT id, name, item_ids, combined_text, created_at_ms, updated_at_ms
+            FROM context_bundles
+            ORDER BY updated_at_ms DESC
+            LIMIT ?1
+            "#,
+        )?;
+        let rows = stmt
+            .query_map(params![limit.max(1) as i64], |row| {
+                let id_s: String = row.get(0)?;
+                let ids_json: String = row.get(2)?;
+                let parsed_ids: Vec<String> = serde_json::from_str(&ids_json).unwrap_or_default();
+                let item_ids = parsed_ids
+                    .into_iter()
+                    .filter_map(|s| Ulid::from_string(&s).ok())
+                    .collect();
+                Ok(kopipe_core::ContextBundle {
+                    id: Ulid::from_string(&id_s).unwrap_or_else(|_| Ulid::new()),
+                    name: row.get(1)?,
+                    item_ids,
+                    combined_text: row.get(3)?,
+                    created_at_ms: row.get(4)?,
+                    updated_at_ms: row.get(5)?,
+                })
+            })?
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        Ok(rows)
+    }
+
+    pub fn delete_context_bundle(&self, id: Ulid) -> Result<bool> {
+        let deleted = self.conn.execute(
+            "DELETE FROM context_bundles WHERE id = ?1",
+            params![id.to_string()],
+        )?;
+        Ok(deleted > 0)
     }
 
     fn find_active_by_content_hash(&self, hash: &str) -> Result<Option<HistoryItem>> {
