@@ -39,6 +39,25 @@ trap 'rm -rf "${TMP_DIR}"' EXIT
 
 echo "==> Installing kopipe (${OS_TAG}/${ARCH_TAG}) to ${BIN_DIR}/kopipe"
 if command -v curl >/dev/null 2>&1 && curl -fsSL "${URL}" -o "${TMP_DIR}/${ASSET}" 2>/dev/null; then
+  if curl -fsSL "${URL}.sha256" -o "${TMP_DIR}/${ASSET}.sha256" 2>/dev/null; then
+    EXPECTED_SHA="$(awk '{print $1}' "${TMP_DIR}/${ASSET}.sha256" | tr 'A-F' 'a-f')"
+    if command -v sha256sum >/dev/null 2>&1; then
+      ACTUAL_SHA="$(sha256sum "${TMP_DIR}/${ASSET}" | awk '{print $1}')"
+    elif command -v shasum >/dev/null 2>&1; then
+      ACTUAL_SHA="$(shasum -a 256 "${TMP_DIR}/${ASSET}" | awk '{print $1}')"
+    else
+      ACTUAL_SHA=""
+    fi
+    if [ -n "${ACTUAL_SHA}" ] && [ "${EXPECTED_SHA}" != "${ACTUAL_SHA}" ]; then
+      echo "Checksum verification failed for ${ASSET}!" >&2
+      echo "  expected: ${EXPECTED_SHA}" >&2
+      echo "  actual:   ${ACTUAL_SHA}" >&2
+      exit 1
+    fi
+    if [ -n "${ACTUAL_SHA}" ]; then
+      echo "==> Verified SHA-256 checksum"
+    fi
+  fi
   tar -xzf "${TMP_DIR}/${ASSET}" -C "${TMP_DIR}"
   install -m755 "${TMP_DIR}/kopipe" "${BIN_DIR}/kopipe"
 else

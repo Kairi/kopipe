@@ -1,6 +1,6 @@
 use super::{
-    CategoryTab, KopipeWindow, NewSnippet, RightPaneMode, SecretApprovalPrompt, bind_kopipe_keys,
-    filter_history_items, settings_view::SettingsSection,
+    CategoryTab, EditSelected, KopipeWindow, NewSnippet, RightPaneMode, SecretApprovalPrompt,
+    bind_kopipe_keys, filter_history_items, settings_view::SettingsSection,
 };
 use gpui_kit::base::Root;
 use gpui_kit::test::TestWindowExt;
@@ -20,6 +20,7 @@ struct TempKopipeEnv {
     root: PathBuf,
     prev_data: Option<std::ffi::OsString>,
     prev_config: Option<std::ffi::OsString>,
+    prev_runtime: Option<std::ffi::OsString>,
 }
 
 impl TempKopipeEnv {
@@ -28,15 +29,19 @@ impl TempKopipeEnv {
         let root = std::env::temp_dir().join(format!("kopipe-ui-test-{name}-{}", Ulid::new()));
         let data_home = root.join("data");
         let config_home = root.join("config");
+        let runtime_dir = root.join("runtime");
         std::fs::create_dir_all(&data_home).expect("create temp data dir");
         std::fs::create_dir_all(&config_home).expect("create temp config dir");
+        std::fs::create_dir_all(&runtime_dir).expect("create temp runtime dir");
 
         let prev_data = std::env::var_os("XDG_DATA_HOME");
         let prev_config = std::env::var_os("XDG_CONFIG_HOME");
+        let prev_runtime = std::env::var_os("XDG_RUNTIME_DIR");
         // SAFETY: Serialized by ENV_LOCK across all UI tests in this binary.
         unsafe {
             std::env::set_var("XDG_DATA_HOME", &data_home);
             std::env::set_var("XDG_CONFIG_HOME", &config_home);
+            std::env::set_var("XDG_RUNTIME_DIR", &runtime_dir);
         }
 
         Self {
@@ -44,6 +49,7 @@ impl TempKopipeEnv {
             root,
             prev_data,
             prev_config,
+            prev_runtime,
         }
     }
 
@@ -128,6 +134,10 @@ impl Drop for TempKopipeEnv {
             match &self.prev_config {
                 Some(v) => std::env::set_var("XDG_CONFIG_HOME", v),
                 None => std::env::remove_var("XDG_CONFIG_HOME"),
+            }
+            match &self.prev_runtime {
+                Some(v) => std::env::set_var("XDG_RUNTIME_DIR", v),
+                None => std::env::remove_var("XDG_RUNTIME_DIR"),
             }
         }
         let _ = std::fs::remove_dir_all(&self.root);
@@ -299,8 +309,16 @@ fn renders_inline_editor_new_snippet_and_secret_approval_modal(cx: &mut TestAppC
         });
         window.render_frame(cx);
 
-        // Inline text editor.
-        window.press("ctrl-e", cx);
+        // Inline text editor (dispatch action directly since macOS Input intercepts ctrl-e as EndOfLine).
+        window.click("kopipe-search-input", cx);
+        window.dispatch_action(Box::new(EditSelected), cx);
+    })
+    .expect("dispatch EditSelected succeeded");
+
+    cx.run_until_parked();
+
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.render_frame(cx);
         assert!(matches!(
             view.read(cx).right_mode,
             RightPaneMode::InlineTextEdit { .. }

@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "kairi.kopipe",
   "name": "kopipe",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "author": "kairi",
   "license": "MIT",
   "description": "Fast Rust + GPUI clipboard manager bar widget for kopipe.",

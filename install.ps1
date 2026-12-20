@@ -23,10 +23,30 @@ try {
     try {
         $ZipPath = Join-Path $TmpDir $Asset
         Invoke-WebRequest -Uri $Url -OutFile $ZipPath -UseBasicParsing
+        $ShaUrl = "$Url.sha256"
+        $ShaPath = Join-Path $TmpDir "$Asset.sha256"
+        $HasSha = $false
+        try {
+            Invoke-WebRequest -Uri $ShaUrl -OutFile $ShaPath -UseBasicParsing
+            $HasSha = $true
+        } catch {
+            $HasSha = $false
+        }
+        if ($HasSha) {
+            $ExpectedSha = ((Get-Content $ShaPath -Raw).Trim() -split "\s+")[0].ToLower()
+            $ActualSha = (Get-FileHash $ZipPath -Algorithm SHA256).Hash.ToLower()
+            if ($ExpectedSha -ne $ActualSha) {
+                throw "Checksum verification failed for $Asset (expected $ExpectedSha, got $ActualSha)"
+            }
+            Write-Host "==> Verified SHA-256 checksum"
+        }
         Expand-Archive -Path $ZipPath -DestinationPath $TmpDir -Force
         Copy-Item -Path (Join-Path $TmpDir "kopipe.exe") -Destination $DestExe -Force
         $Downloaded = $true
     } catch {
+        if ($_.Exception.Message -like "Checksum verification failed*") {
+            throw
+        }
         $Downloaded = $false
     }
 

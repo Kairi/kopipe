@@ -79,6 +79,7 @@ cd kopipe
 | `Ctrl+N` / `Ctrl+P` or `↓` / `↑` | Move selection |
 | `Shift+↓` / `Shift+↑` | Multi-select items for batch paste (`Enter` joins with newline) |
 | `Tab` / `Shift+Tab` | Switch category tab (order & visibility customizable) |
+| `Ctrl+1` .. `Ctrl+9` | Jump directly to tab 1–9 |
 | `Ctrl+F` | Cycle Atuin-style scope (`Global` → `App` → `Host`) |
 | `Ctrl+S` | Pin/unpin item or secret (or Save & Paste in edit mode) |
 | `Ctrl+E` | Inline edit (text editor or image editor with Crop/Arrow/Highlight/Mosaic/JPEG/WebP) |
@@ -99,11 +100,12 @@ cd kopipe
 # Core (all query/mutation commands support `--json`)
 kopipe daemon                               # Start background clipboard watcher & IPC server
 kopipe toggle                               # Toggle GPUI overlay (bind to Super+Ctrl+V)
-kopipe ui [--tab all|snippets|shell|secrets|colors|files]
+kopipe ui [--tab all|snippets|prompts|shell|secrets|colors|files]
 kopipe status [--json]                      # Show daemon status & counts
 kopipe pause | resume                       # Toggle incognito mode
 kopipe search <query> [--json]              # Search history (Japanese Romaji, Chinese Pinyin, Korean Romaja)
 kopipe get [id] [--json]                    # Read latest or specific clipboard item
+kopipe export [id] [output] [--json]        # Export text or image item directly to a file
 kopipe write <text> [--no-record] [--json]  # Write text to clipboard
 kopipe pin <id> [--json]                    # Toggle pin state
 kopipe shell-history [query] [--json]       # Search bash / zsh / fish command history
