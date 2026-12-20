@@ -190,12 +190,17 @@ fn spawn_warm_ui_server() {
         }
     }
     if let Ok(exe) = std::env::current_exe() {
-        let _ = std::process::Command::new(exe)
-            .args(["ui", "--background"])
+        let mut cmd = std::process::Command::new(exe);
+        cmd.args(["ui", "--background"])
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .spawn();
+            .stderr(std::process::Stdio::null());
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+        }
+        let _ = cmd.spawn();
     }
 }
 
@@ -828,7 +833,11 @@ fn handle_record_color(state: &DaemonState, hex: String) -> IpcResponse {
     let entry = kopipe_core::NewHistoryEntry {
         source: Some(WindowContext {
             address: None,
-            app_class: "hyprpicker".to_string(),
+            app_class: if cfg!(target_os = "linux") {
+                "hyprpicker".to_string()
+            } else {
+                "color-picker".to_string()
+            },
             title: "Color Picker".to_string(),
         }),
         kind: ContentKind::Color,

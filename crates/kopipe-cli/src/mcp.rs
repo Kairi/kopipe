@@ -830,8 +830,7 @@ impl<B: McpBackend> McpServer<B> {
 }
 
 pub fn install_mcp_config(target: &str, read_only: bool) -> Result<()> {
-    let home = std::env::var("HOME").unwrap_or_else(|_| "/tmp".to_string());
-    let home_dir = PathBuf::from(home);
+    let home_dir = kopipe_core::user_home_dir().unwrap_or_else(std::env::temp_dir);
     let exe = std::env::current_exe()
         .ok()
         .map(|p| p.to_string_lossy().to_string())

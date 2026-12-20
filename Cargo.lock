@@ -4038,6 +4038,7 @@ dependencies = [
  "kopipe-core",
  "kopipe-platform-linux",
  "kopipe-platform-macos",
+ "kopipe-platform-windows",
  "serde",
 ]
 
@@ -4067,6 +4068,19 @@ dependencies = [
  "anyhow",
  "blake3",
  "kopipe-core",
+]
+
+[[package]]
+name = "kopipe-platform-windows"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "blake3",
+ "image",
+ "imagesize",
+ "kopipe-core",
+ "tracing",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

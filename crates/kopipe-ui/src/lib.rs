@@ -1161,8 +1161,8 @@ impl KopipeWindow {
         match res {
             Ok(path) => {
                 let display = path.display().to_string();
-                let short = if let Ok(home) = std::env::var("HOME")
-                    && let Some(rest) = display.strip_prefix(&home)
+                let short = if let Some(home) = kopipe_core::user_home_dir()
+                    && let Some(rest) = display.strip_prefix(&home.display().to_string())
                 {
                     format!("~{rest}")
                 } else {
@@ -1204,11 +1204,16 @@ impl KopipeWindow {
             return;
         }
 
+        let default_editor = if cfg!(target_os = "windows") {
+            "notepad"
+        } else {
+            "nvim"
+        };
         let editor_cmd = std::env::var("VISUAL")
             .ok()
             .filter(|s| !s.trim().is_empty())
             .or_else(|| std::env::var("EDITOR").ok().filter(|s| !s.trim().is_empty()))
-            .unwrap_or_else(|| "nvim".to_string());
+            .unwrap_or_else(|| default_editor.to_string());
         let original = text;
         let target_window = self.target_window.clone();
 
@@ -1216,23 +1221,36 @@ impl KopipeWindow {
             let bin = editor_cmd
                 .split_whitespace()
                 .next()
-                .unwrap_or("nvim")
+                .unwrap_or(default_editor)
                 .to_ascii_lowercase();
+            let base = bin
+                .rsplit(['/', '\\'])
+                .next()
+                .unwrap_or(bin.as_str())
+                .trim_end_matches(".exe");
             let is_tui = matches!(
-                bin.rsplit('/').next().unwrap_or(bin.as_str()),
+                base,
                 "nvim" | "vim" | "vi" | "nano" | "hx" | "helix" | "micro" | "emacs"
             );
 
             let status = if is_tui {
-                // Launch TUI editor inside an available Wayland/Linux terminal emulator.
-                let mut launched = None;
-                for (term, flag) in [
+                // Launch TUI editor inside an available terminal emulator.
+                #[cfg(target_os = "windows")]
+                let terminals: &[(&str, &str)] = &[
+                    ("wt.exe", "--"),
+                    ("alacritty.exe", "-e"),
+                    ("wezterm-gui.exe", "start"),
+                ];
+                #[cfg(not(target_os = "windows"))]
+                let terminals: &[(&str, &str)] = &[
                     ("ghostty", "-e"),
                     ("alacritty", "-e"),
                     ("kitty", "-e"),
                     ("foot", "-e"),
                     ("wezterm", "start"),
-                ] {
+                ];
+                let mut launched = None;
+                for (term, flag) in terminals {
                     let mut cmd = std::process::Command::new(term);
                     cmd.arg(flag);
                     for part in editor_cmd.split_whitespace() {
@@ -1247,7 +1265,7 @@ impl KopipeWindow {
                 launched
             } else {
                 let mut parts = editor_cmd.split_whitespace();
-                let prog = parts.next().unwrap_or("code");
+                let prog = parts.next().unwrap_or(default_editor);
                 let mut cmd = std::process::Command::new(prog);
                 for arg in parts {
                     cmd.arg(arg);
@@ -4663,12 +4681,20 @@ fn open_kopipe_window(
     #[cfg(not(target_os = "linux"))]
     let kind = WindowKind::PopUp;
 
+    #[cfg(target_os = "windows")]
+    let initial_bounds = kopipe_platform::resolve_popup_position(&cfg.ui.position, win_w, win_h)
+        .map(|pos| {
+            Bounds::new(
+                Point::new(px(pos.left), px(pos.top)),
+                size(px(win_w), px(win_h)),
+            )
+        })
+        .unwrap_or_else(|| Bounds::centered(None, size(px(win_w), px(win_h)), cx));
+    #[cfg(not(target_os = "windows"))]
+    let initial_bounds = Bounds::centered(None, size(px(win_w), px(win_h)), cx);
+
     let overlay_options = WindowOptions {
-        window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
-            None,
-            size(px(win_w), px(win_h)),
-            cx,
-        ))),
+        window_bounds: Some(WindowBounds::Windowed(initial_bounds)),
         titlebar: None,
         window_background: WindowBackgroundAppearance::Blurred,
         focus: true,
@@ -5006,23 +5032,33 @@ pub fn run_ui_server(
 }
 
 fn configure_system_fonts(cx: &mut App) {
-    // Run both fc-match queries in parallel with font enumeration to cut cold-start latency.
-    let sans_handle = thread::spawn(|| fc_match_family("sans-serif"));
-    let mono_handle = thread::spawn(|| fc_match_family("monospace"));
+    #[cfg(target_os = "linux")]
+    let (preferred_sans, preferred_mono) = {
+        // Run both fc-match queries in parallel with font enumeration to cut cold-start latency.
+        let sans_handle = thread::spawn(|| fc_match_family("sans-serif"));
+        let mono_handle = thread::spawn(|| fc_match_family("monospace"));
+        (
+            sans_handle.join().ok().flatten(),
+            mono_handle.join().ok().flatten(),
+        )
+    };
+    #[cfg(not(target_os = "linux"))]
+    let (preferred_sans, preferred_mono): (Option<String>, Option<String>) = (None, None);
 
     let available = cx.text_system().all_font_names();
     if available.is_empty() {
         return;
     }
 
-    let preferred_sans = sans_handle.join().ok().flatten();
-    let preferred_mono = mono_handle.join().ok().flatten();
-
     let ui_font = pick_installed_font(
         &available,
         preferred_sans.as_deref(),
         &[
             "Inter",
+            "Segoe UI",
+            "Yu Gothic UI",
+            "Meiryo UI",
+            "SF Pro Text",
             "Noto Sans CJK JP",
             "Noto Sans",
             "Liberation Sans",
@@ -5035,6 +5071,9 @@ fn configure_system_fonts(cx: &mut App) {
         &[
             "JetBrainsMono Nerd Font",
             "JetBrains Mono",
+            "Cascadia Mono",
+            "Cascadia Code",
+            "Consolas",
             "OpenMono Nerd",
             "CaskaydiaMono Nerd Font",
             "Noto Sans Mono",
@@ -5051,6 +5090,7 @@ fn configure_system_fonts(cx: &mut App) {
     }
 }
 
+#[cfg(target_os = "linux")]
 fn fc_match_family(pattern: &str) -> Option<String> {
     let output = std::process::Command::new("fc-match")
         .args(["-f", "%{family}", pattern])

@@ -16,21 +16,42 @@ pub struct RecentFile {
 }
 
 pub fn expand_tilde(raw: &str) -> PathBuf {
-    if let Some(rest) = raw.strip_prefix("~/")
-        && let Ok(home) = std::env::var("HOME")
+    if let Some(rest) = raw.strip_prefix("~/").or_else(|| raw.strip_prefix("~\\"))
+        && let Some(home) = kopipe_core::user_home_dir()
     {
-        return PathBuf::from(home).join(rest);
+        return home.join(rest);
+    }
+    if raw == "~"
+        && let Some(home) = kopipe_core::user_home_dir()
+    {
+        return home;
     }
     PathBuf::from(raw)
 }
 
 pub fn path_to_file_uri(path: &Path) -> String {
     let raw = path.to_string_lossy();
-    let mut encoded = String::with_capacity(raw.len() + 16);
-    encoded.push_str("file://");
-    for byte in raw.as_bytes() {
+    let stripped = raw.strip_prefix(r"\\?\").unwrap_or(&raw);
+    let is_windows_drive = stripped.len() >= 2
+        && stripped.as_bytes()[0].is_ascii_alphabetic()
+        && stripped.as_bytes()[1] == b':';
+    let normalized = if is_windows_drive || stripped.contains('\\') {
+        stripped.replace('\\', "/")
+    } else {
+        stripped.to_string()
+    };
+
+    let mut encoded = String::with_capacity(normalized.len() + 16);
+    if is_windows_drive {
+        encoded.push_str("file:///");
+    } else {
+        encoded.push_str("file://");
+    }
+    for byte in normalized.as_bytes() {
         let b = *byte;
-        let is_unreserved = b.is_ascii_alphanumeric() || matches!(b, b'/' | b'-' | b'.' | b'_' | b'~');
+        let is_unreserved = b.is_ascii_alphanumeric()
+            || matches!(b, b'/' | b'-' | b'.' | b'_' | b'~')
+            || (is_windows_drive && b == b':');
         if is_unreserved {
             encoded.push(b as char);
         } else {
@@ -139,6 +160,9 @@ mod tests {
         assert!(uri.starts_with("file:///home/kairi/Downloads/"));
         assert!(uri.contains("%2001.png"));
         assert!(!uri.contains(' '));
+
+        let win_uri = path_to_file_uri(Path::new(r"\\?\C:\Users\kairi\Downloads\shot 01.png"));
+        assert_eq!(win_uri, "file:///C:/Users/kairi/Downloads/shot%2001.png");
     }
 
     #[test]

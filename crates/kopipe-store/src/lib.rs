@@ -1307,13 +1307,22 @@ fn load_or_create_host_id(path: &PathBuf) -> Result<String> {
 }
 
 fn detect_hostname() -> String {
+    #[cfg(unix)]
     if let Ok(raw) = fs::read_to_string("/etc/hostname") {
         let trimmed = raw.trim();
         if !trimmed.is_empty() {
             return trimmed.to_string();
         }
     }
-    std::env::var("HOSTNAME").unwrap_or_else(|_| "localhost".to_string())
+    for key in ["HOSTNAME", "COMPUTERNAME"] {
+        if let Ok(val) = std::env::var(key) {
+            let trimmed = val.trim();
+            if !trimmed.is_empty() {
+                return trimmed.to_string();
+            }
+        }
+    }
+    "localhost".to_string()
 }
 
 pub fn now_ms() -> i64 {

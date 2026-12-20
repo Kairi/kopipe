@@ -1,0 +1,61 @@
+$ErrorActionPreference = "Stop"
+
+$Repo = if ($env:KOPIPE_REPO) { $env:KOPIPE_REPO } else { "Kairi/kopipe" }
+$BinDir = if ($env:KOPIPE_BIN_DIR) { $env:KOPIPE_BIN_DIR } else { Join-Path $env:LOCALAPPDATA "kopipe\bin" }
+$Version = if ($env:KOPIPE_VERSION) { $env:KOPIPE_VERSION } else { "latest" }
+$Asset = "kopipe-windows-x86_64.zip"
+
+$Url = if ($Version -eq "latest") {
+    "https://github.com/$Repo/releases/latest/download/$Asset"
+} else {
+    "https://github.com/$Repo/releases/download/$Version/$Asset"
+}
+
+New-Item -ItemType Directory -Force -Path $BinDir | Out-Null
+$TmpDir = Join-Path ([System.IO.Path]::GetTempPath()) ("kopipe-install-" + [System.Guid]::NewGuid().ToString("N"))
+New-Item -ItemType Directory -Force -Path $TmpDir | Out-Null
+
+try {
+    $DestExe = Join-Path $BinDir "kopipe.exe"
+    Write-Host "==> Installing kopipe (windows/x86_64) to $DestExe"
+
+    $Downloaded = $false
+    try {
+        $ZipPath = Join-Path $TmpDir $Asset
+        Invoke-WebRequest -Uri $Url -OutFile $ZipPath -UseBasicParsing
+        Expand-Archive -Path $ZipPath -DestinationPath $TmpDir -Force
+        Copy-Item -Path (Join-Path $TmpDir "kopipe.exe") -Destination $DestExe -Force
+        $Downloaded = $true
+    } catch {
+        $Downloaded = $false
+    }
+
+    if (-not $Downloaded) {
+        $ScriptDir = if ($PSScriptRoot) { $PSScriptRoot } else { (Get-Location).Path }
+        $CargoToml = Join-Path $ScriptDir "Cargo.toml"
+        if ((Test-Path $CargoToml) -and (Get-Command cargo -ErrorAction SilentlyContinue)) {
+            Write-Host "==> Release archive not available yet; building locally with cargo..."
+            & cargo build --release --bin kopipe --manifest-path $CargoToml
+            if ($LASTEXITCODE -ne 0) {
+                throw "cargo build failed with exit code $LASTEXITCODE"
+            }
+            Copy-Item -Path (Join-Path $ScriptDir "target\release\kopipe.exe") -Destination $DestExe -Force
+        } else {
+            throw "Failed to download $Url and no local Cargo.toml found. Clone https://github.com/$Repo and run .\install.ps1."
+        }
+    }
+
+    $UserPath = [Environment]::GetEnvironmentVariable("Path", "User")
+    $PathParts = if ($UserPath) { $UserPath -split ";" } else { @() }
+    if ($PathParts -notcontains $BinDir) {
+        $NewPath = if ($UserPath) { "$UserPath;$BinDir" } else { $BinDir }
+        [Environment]::SetEnvironmentVariable("Path", $NewPath, "User")
+        $env:Path = "$env:Path;$BinDir"
+        Write-Host "==> Added $BinDir to user PATH"
+    }
+
+    Write-Host "==> Running kopipe setup..."
+    & $DestExe setup @args
+} finally {
+    Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $TmpDir
+}

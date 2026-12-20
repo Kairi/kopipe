@@ -23,6 +23,13 @@ pub use kopipe_platform_macos::{
     MacosWindowBackend as PlatformWindowBackend,
 };
 
+#[cfg(target_os = "windows")]
+pub use kopipe_platform_windows::{
+    WindowsClipboardBackend as PlatformClipboardBackend,
+    WindowsColorPickerBackend as PlatformColorPickerBackend,
+    WindowsWindowBackend as PlatformWindowBackend,
+};
+
 pub fn run_clipboard_watcher(
     config: Arc<RwLock<KopipeConfig>>,
     paused: Arc<AtomicBool>,
@@ -36,6 +43,10 @@ pub fn run_clipboard_watcher(
     {
         kopipe_platform_macos::run_macos_clipboard_watcher(config, paused, tx)
     }
+    #[cfg(target_os = "windows")]
+    {
+        kopipe_platform_windows::run_windows_clipboard_watcher(config, paused, tx)
+    }
 }
 
 pub fn load_platform_theme() -> ThemePalette {
@@ -46,6 +57,10 @@ pub fn load_platform_theme() -> ThemePalette {
     #[cfg(target_os = "macos")]
     {
         kopipe_platform_macos::load_macos_theme()
+    }
+    #[cfg(target_os = "windows")]
+    {
+        kopipe_platform_windows::load_windows_theme()
     }
 }
 
@@ -70,6 +85,15 @@ pub fn resolve_popup_position(mode: &str, win_w: f32, win_h: f32) -> Option<Popu
         let _ = (mode, win_w, win_h);
         None
     }
+    #[cfg(target_os = "windows")]
+    {
+        kopipe_platform_windows::resolve_popup_position(mode, win_w, win_h).map(|p| {
+            PopupAnchorPosition {
+                left: p.left,
+                top: p.top,
+            }
+        })
+    }
 }
 
 pub fn is_gui_session_available() -> bool {
@@ -77,7 +101,7 @@ pub fn is_gui_session_available() -> bool {
     {
         std::env::var_os("WAYLAND_DISPLAY").is_some_and(|v| !v.is_empty())
     }
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
     {
         true
     }

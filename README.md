@@ -1,6 +1,6 @@
 # kopipe
 
-**A Human-first, Agentic Clipboard Manager for Linux (Wayland / Hyprland / Omarchy) & macOS.**
+**A Human-first, Agentic Clipboard Manager for Linux (Wayland / Hyprland / Omarchy), macOS, & Windows.**
 
 > **Why "kopipe"?** *kopipe* is the Romaji spelling of Japanese **コピペ** (*kopipe*), the everyday Japanese shorthand for **copy & paste**.
 
@@ -18,6 +18,7 @@ Built in **Rust + GPUI**, `kopipe` combines a fast, keyboard-first clipboard ove
 - **Fast & Native**:
   - **Linux (Hyprland / Omarchy first-class)**: Native Wayland `ext-data-control-v1` / `zwlr-data-control-v1` watcher, non-intrusive LayerShell overlay, smart auto-paste (`Ctrl+Shift+V` for terminals, `Ctrl+V` for GUI apps), Omarchy live theme sync & bar widget.
   - **macOS**: Native `pbcopy`/`pbpaste` watcher, floating GPUI overlay, `Cmd+V` auto-paste, color picker, and LaunchAgent auto-start.
+  - **Windows**: Native Win32 clipboard watcher (text, PNG/DIB images, `CF_HDROP` files, and Windows password-manager privacy flags), floating GPUI overlay anchored near caret/cursor, `SendInput` auto-paste (`Ctrl+Shift+V` for Windows Terminal / `Ctrl+V` for GUI apps), PowerShell PSReadLine history tab, Windows Dark/Light theme sync, and Registry login auto-start.
 - **CJK Romanized Search & Power Features**: Type Latin letters with IME off to search **Japanese** (`kensaku` → `検索`), **Chinese Pinyin** (`zhongwen` / `zw` → `中文`), and **Korean Romaja** (`hangugeo` / `keullipbodeu` → `한국어` / `클립보드`). Plus Snippets with custom/choice variables (`{{env|dev|stg|prod}}`), Shell History tab (`bash`/`zsh`/`fish`), Recent Files tab, inline Text & Image Editor (Crop / Highlight / Mosaic / Resize), and Color Picker (HEX / RGB / HSL / OKLCH).
 
 ---
@@ -30,7 +31,13 @@ Built in **Rust + GPUI**, `kopipe` combines a fast, keyboard-first clipboard ove
 curl -fsSL https://raw.githubusercontent.com/Kairi/kopipe/main/install.sh | bash
 ```
 
-This downloads the pre-built release binary for your platform, installs it to `~/.local/bin/kopipe`, and runs `kopipe setup` (config, shell completions, systemd/LaunchAgent service, and Hyprland bindings).
+### 1b. One-liner (Windows PowerShell)
+
+```powershell
+irm https://raw.githubusercontent.com/Kairi/kopipe/main/install.ps1 | iex
+```
+
+This downloads the pre-built release binary for your platform, installs it to `~/.local/bin/kopipe` (or `%LOCALAPPDATA%\kopipe\bin\kopipe.exe` on Windows), and runs `kopipe setup` (config, shell completions, systemd/LaunchAgent/Windows startup service, and Hyprland bindings).
 
 To connect your AI coding agents, pick either (or both):
 

@@ -27,7 +27,7 @@ use tracing_subscriber::EnvFilter;
 #[derive(Debug, Parser)]
 #[command(
     name = "kopipe",
-    about = "Human-first, Agentic Rust + GPUI clipboard manager for Linux (Wayland / Hyprland / Omarchy) & macOS"
+    about = "Human-first, Agentic Rust + GPUI clipboard manager for Linux, macOS, and Windows"
 )]
 struct Cli {
     /// Output structured JSON to stdout (for scripts and AI coding agents)
@@ -385,7 +385,7 @@ fn main() -> Result<()> {
     }
 
     // MCP uses stdout exclusively for JSON-RPC 2.0 frames, so route logs to stderr.
-    let default_filter = "kopipe=info,kopipe_core=info,kopipe_platform_linux=info,kopipe_store=info,kopipe_ui=info,gpui=error,gpui_component=error,gpui_renderer_wgpu=error,gpui_platform_linux=error";
+    let default_filter = "kopipe=info,kopipe_core=info,kopipe_platform_linux=info,kopipe_platform_macos=info,kopipe_platform_windows=info,kopipe_store=info,kopipe_ui=info,gpui=error,gpui_component=error,gpui_renderer_wgpu=error,gpui_platform_linux=error,gpui_platform_windows=error";
     tracing_subscriber::fmt()
         .with_writer(std::io::stderr)
         .with_env_filter(
@@ -1126,11 +1126,16 @@ fn handle_config_cli(sock: &std::path::Path, action: ConfigAction, as_json: bool
             if !path.exists() {
                 KopipeConfig::default().save()?;
             }
+            let default_editor = if cfg!(target_os = "windows") {
+                "notepad"
+            } else {
+                "vi"
+            };
             let editor = std::env::var("VISUAL")
                 .or_else(|_| std::env::var("EDITOR"))
-                .unwrap_or_else(|_| "vi".to_string());
+                .unwrap_or_else(|_| default_editor.to_string());
             let mut parts = editor.split_whitespace();
-            let bin = parts.next().unwrap_or("vi");
+            let bin = parts.next().unwrap_or(default_editor);
             let args: Vec<&str> = parts.collect();
             let status = Command::new(bin).args(args).arg(&path).status()?;
             if !status.success() {
@@ -1241,22 +1246,43 @@ fn toggle_ui() -> Result<()> {
     if let Ok(raw) = fs::read_to_string(&pid_path)
         && let Ok(pid) = raw.trim().parse::<u32>()
     {
-        let proc_dir = format!("/proc/{pid}");
-        if std::path::Path::new(&proc_dir).exists() {
-            let _ = Command::new("kill").arg(pid.to_string()).status();
+        #[cfg(unix)]
+        {
+            let proc_dir = format!("/proc/{pid}");
+            if std::path::Path::new(&proc_dir).exists() {
+                let _ = Command::new("kill").arg(pid.to_string()).status();
+                let _ = fs::remove_file(&pid_path);
+                return Ok(());
+            }
+        }
+        #[cfg(windows)]
+        {
+            let status = Command::new("taskkill")
+                .args(["/PID", &pid.to_string(), "/F"])
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .status();
             let _ = fs::remove_file(&pid_path);
-            return Ok(());
+            if status.is_ok_and(|s| s.success()) {
+                return Ok(());
+            }
         }
     }
 
     // Cold start: spawn `kopipe ui` which opens immediately and stays resident.
     let exe = std::env::current_exe()?;
-    Command::new(exe)
-        .arg("ui")
+    let mut cmd = Command::new(exe);
+    cmd.arg("ui")
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .spawn()?;
+        .stderr(std::process::Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    cmd.spawn()?;
     Ok(())
 }
 
@@ -1273,7 +1299,11 @@ fn handle_pick_color(sock: &std::path::Path, fmt: ColorFormat, reopen_ui: bool) 
         let _ = store.record_history(NewHistoryEntry {
             source: Some(WindowContext {
                 address: None,
-                app_class: "hyprpicker".to_string(),
+                app_class: if cfg!(target_os = "linux") {
+                    "hyprpicker".to_string()
+                } else {
+                    "color-picker".to_string()
+                },
                 title: "Color Picker".to_string(),
             }),
             kind: ContentKind::Color,
@@ -1326,7 +1356,22 @@ fn handle_ocr(
                 return Ok(());
             }
         }
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(target_os = "windows")]
+        {
+            let ps_script = format!(
+                "Add-Type -AssemblyName System.Windows.Forms; $img = [System.Windows.Forms.Clipboard]::GetImage(); if ($null -eq $img) {{ exit 1 }}; $img.Save('{}', [System.Drawing.Imaging.ImageFormat]::Png)",
+                tmp.display().to_string().replace('\'', "''")
+            );
+            let status = Command::new("powershell")
+                .args(["-NoProfile", "-NonInteractive", "-Command", &ps_script])
+                .status();
+            if !status.is_ok_and(|s| s.success()) || !tmp.exists() {
+                anyhow::bail!(
+                    "no image in clipboard for OCR (capture a region with Win+Shift+S first, or pass `kopipe ocr --file <image.png>`)"
+                );
+            }
+        }
+        #[cfg(all(not(target_os = "macos"), not(target_os = "windows")))]
         {
             let slurp = Command::new("slurp").output().map_err(|e| {
                 anyhow::anyhow!("slurp not found (install slurp & grim for screen OCR): {e}")

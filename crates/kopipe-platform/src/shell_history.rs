@@ -54,6 +54,15 @@ pub fn scan_shell_history(limit: usize) -> Vec<ShellHistoryEntry> {
         }
     }
 
+    for path in candidate_powershell_paths() {
+        if let Some(canon) = canonical_if_file(&path)
+            && visited.insert(canon)
+            && let Ok(bytes) = fs::read(&path)
+        {
+            parse_powershell_history(&bytes, &mut raw, &mut seq);
+        }
+    }
+
     deduplicate_and_sort(raw, limit)
 }
 
@@ -65,7 +74,7 @@ fn canonical_if_file(path: &Path) -> Option<PathBuf> {
 }
 
 fn home_dir() -> Option<PathBuf> {
-    std::env::var_os("HOME").map(PathBuf::from)
+    kopipe_core::user_home_dir()
 }
 
 fn candidate_zsh_paths() -> Vec<PathBuf> {
@@ -126,6 +135,67 @@ fn candidate_fish_paths() -> Vec<PathBuf> {
         paths.push(home.join(".local/share/fish/fish_history"));
     }
     paths
+}
+
+fn candidate_powershell_paths() -> Vec<PathBuf> {
+    let mut paths = Vec::new();
+    if let Some(appdata) = std::env::var_os("APPDATA").filter(|s| !s.is_empty()) {
+        paths.push(
+            PathBuf::from(appdata)
+                .join("Microsoft")
+                .join("Windows")
+                .join("PowerShell")
+                .join("PSReadLine")
+                .join("ConsoleHost_history.txt"),
+        );
+    }
+    if let Some(xdg_data) = std::env::var_os("XDG_DATA_HOME").filter(|s| !s.is_empty()) {
+        paths.push(
+            PathBuf::from(xdg_data)
+                .join("powershell")
+                .join("PSReadLine")
+                .join("ConsoleHost_history.txt"),
+        );
+    } else if let Some(home) = home_dir() {
+        paths.push(
+            home.join(".local")
+                .join("share")
+                .join("powershell")
+                .join("PSReadLine")
+                .join("ConsoleHost_history.txt"),
+        );
+    }
+    paths
+}
+
+fn parse_powershell_history(bytes: &[u8], out: &mut Vec<RawEntry>, seq: &mut usize) {
+    let text = String::from_utf8_lossy(bytes);
+    let mut current = String::new();
+    let mut in_continuation = false;
+
+    for line in text.lines() {
+        if in_continuation {
+            current.push('\n');
+            if let Some(stripped) = line.strip_suffix('`') {
+                current.push_str(stripped);
+            } else {
+                current.push_str(line);
+                push_entry(out, seq, "powershell", None, std::mem::take(&mut current));
+                in_continuation = false;
+            }
+            continue;
+        }
+        if let Some(stripped) = line.strip_suffix('`') {
+            current.clear();
+            current.push_str(stripped);
+            in_continuation = true;
+        } else {
+            push_entry(out, seq, "powershell", None, line.to_string());
+        }
+    }
+    if in_continuation && !current.is_empty() {
+        push_entry(out, seq, "powershell", None, current);
+    }
 }
 
 /// Zsh metafies bytes >= 0x80 (and some control chars) by prefixing 0x83 and XORing with 0x20.
@@ -219,10 +289,10 @@ fn parse_fish_history(bytes: &[u8], out: &mut Vec<RawEntry>, seq: &mut usize) {
             }
             pending_cmd = Some(unescape_fish_cmd(cmd_raw));
             pending_ts = None;
-        } else if let Some(when_raw) = line.trim_start().strip_prefix("when: ") {
-            if let Ok(secs) = when_raw.trim().parse::<i64>() {
-                pending_ts = Some(secs * 1000);
-            }
+        } else if let Some(when_raw) = line.trim_start().strip_prefix("when: ")
+            && let Ok(secs) = when_raw.trim().parse::<i64>()
+        {
+            pending_ts = Some(secs * 1000);
         }
     }
 
@@ -383,5 +453,20 @@ mod tests {
         assert_eq!(entries[0].command, "git diff");
         assert_eq!(entries[0].shell, "fish");
         assert_eq!(entries[1].command, "echo a\nb");
+    }
+
+    #[test]
+    fn parses_powershell_history_with_backtick_continuations() {
+        let data = b"git status\r\nGet-ChildItem `\r\n  -Recurse\r\ngit status\r\n";
+        let mut raw = Vec::new();
+        let mut seq = 0;
+        parse_powershell_history(data, &mut raw, &mut seq);
+        let entries = deduplicate_and_sort(raw, 20);
+
+        assert_eq!(entries.len(), 2);
+        assert_eq!(entries[0].command, "git status");
+        assert_eq!(entries[0].shell, "powershell");
+        assert_eq!(entries[0].frequency, 2);
+        assert_eq!(entries[1].command, "Get-ChildItem \n  -Recurse");
     }
 }

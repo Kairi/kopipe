@@ -5,14 +5,37 @@ use kopipe_ipc::{
     send_request, send_ui_command,
 };
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
 
 fn has_cmd(bin: &str) -> bool {
-    Command::new("sh")
-        .args(["-c", &format!("command -v {bin} >/dev/null 2>&1")])
-        .status()
-        .is_ok_and(|s| s.success())
+    let Some(path_var) = std::env::var_os("PATH") else {
+        return false;
+    };
+    #[cfg(windows)]
+    let exts: Vec<String> = std::env::var("PATHEXT")
+        .unwrap_or_else(|_| ".EXE;.CMD;.BAT;.COM".to_string())
+        .split(';')
+        .filter(|s| !s.is_empty())
+        .map(|s| s.to_string())
+        .collect();
+
+    for dir in std::env::split_paths(&path_var) {
+        let direct = dir.join(bin);
+        if direct.is_file() {
+            return true;
+        }
+        #[cfg(windows)]
+        {
+            for ext in &exts {
+                let with_ext = dir.join(format!("{bin}{ext}"));
+                if with_ext.is_file() {
+                    return true;
+                }
+            }
+        }
+    }
+    false
 }
 
 pub fn run_doctor() -> Result<()> {
@@ -56,6 +79,21 @@ pub fn run_doctor() -> Result<()> {
                 println!("[ OK ] {bin:<12} ({role})");
             } else {
                 println!("[MISS] {bin:<12} ({role})");
+            }
+        }
+    }
+
+    #[cfg(target_os = "windows")]
+    {
+        println!("[ OK ] Platform: Windows (native Win32 clipboard, SendInput, and theme sync)");
+        for (bin, role) in [
+            ("tesseract", "OCR text extraction (`kopipe ocr`)"),
+            ("curl", "URL title/description preview metadata"),
+        ] {
+            if has_cmd(bin) {
+                println!("[ OK ] {bin:<12} ({role})");
+            } else {
+                println!("[WARN] {bin:<12} ({role}) — optional");
             }
         }
     }
@@ -118,7 +156,7 @@ pub fn run_doctor() -> Result<()> {
     }
 
     // 5. MCP client registrations
-    let home = PathBuf::from(std::env::var("HOME").unwrap_or_else(|_| "/tmp".to_string()));
+    let home = kopipe_core::user_home_dir().unwrap_or_else(std::env::temp_dir);
     let mut found_mcp = Vec::new();
     for (name, rel) in [
         ("Claude Code", ".claude.json"),
@@ -148,7 +186,7 @@ pub fn run_doctor() -> Result<()> {
 
 pub fn run_setup(install_mcp: bool, no_service: bool, no_bindings: bool) -> Result<()> {
     let exe = std::env::current_exe().context("resolve current kopipe binary path")?;
-    let home = PathBuf::from(std::env::var("HOME").unwrap_or_else(|_| "/tmp".to_string()));
+    let home = kopipe_core::user_home_dir().unwrap_or_else(std::env::temp_dir);
 
     // 1. Ensure config.toml exists
     let cfg_path = kopipe_core::default_config_path();
@@ -162,13 +200,16 @@ pub fn run_setup(install_mcp: bool, no_service: bool, no_bindings: bool) -> Resu
     // 2. Install shell completions
     install_completions(&exe, &home);
 
-    // 3. Background service (systemd on Linux, LaunchAgent on macOS)
+    // 3. Background service (systemd on Linux, LaunchAgent on macOS, Registry Run on Windows)
     if !no_service {
         #[cfg(target_os = "linux")]
         install_linux_systemd_service(&exe, &home)?;
 
         #[cfg(target_os = "macos")]
         install_macos_launch_agent(&exe, &home)?;
+
+        #[cfg(target_os = "windows")]
+        install_windows_autostart(&exe)?;
     }
 
     // 4. Hyprland keybindings (Linux)
@@ -193,28 +234,96 @@ pub fn run_setup(install_mcp: bool, no_service: bool, no_bindings: bool) -> Resu
 }
 
 fn install_completions(exe: &Path, home: &Path) {
-    let data_dir = std::env::var("XDG_DATA_HOME")
-        .ok()
-        .filter(|s| !s.is_empty())
-        .map(PathBuf::from)
-        .unwrap_or_else(|| home.join(".local/share"));
-
-    let targets = [
-        ("bash", data_dir.join("bash-completion/completions/kopipe")),
-        ("zsh", data_dir.join("zsh/site-functions/_kopipe")),
-        ("fish", data_dir.join("fish/vendor_completions.d/kopipe.fish")),
-    ];
-
-    for (shell, dest) in targets {
+    #[cfg(target_os = "windows")]
+    {
+        let dest = kopipe_core::default_data_dir()
+            .join("completions")
+            .join("kopipe.ps1");
         if let Some(parent) = dest.parent()
             && fs::create_dir_all(parent).is_ok()
-            && let Ok(out) = Command::new(exe).args(["completion", shell]).output()
+            && let Ok(out) = Command::new(exe)
+                .args(["completion", "powershell"])
+                .output()
             && out.status.success()
         {
             let _ = fs::write(&dest, out.stdout);
+            println!(
+                "==> Installed PowerShell completion script: {} (dot-source in $PROFILE)",
+                dest.display()
+            );
         }
+        let _ = home;
+        return;
     }
-    println!("==> Installed shell completions (bash, zsh, fish)");
+
+    #[cfg(not(target_os = "windows"))]
+    {
+        let data_dir = std::env::var("XDG_DATA_HOME")
+            .ok()
+            .filter(|s| !s.is_empty())
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| home.join(".local/share"));
+
+        let targets = [
+            ("bash", data_dir.join("bash-completion/completions/kopipe")),
+            ("zsh", data_dir.join("zsh/site-functions/_kopipe")),
+            ("fish", data_dir.join("fish/vendor_completions.d/kopipe.fish")),
+        ];
+
+        for (shell, dest) in targets {
+            if let Some(parent) = dest.parent()
+                && fs::create_dir_all(parent).is_ok()
+                && let Ok(out) = Command::new(exe).args(["completion", shell]).output()
+                && out.status.success()
+            {
+                let _ = fs::write(&dest, out.stdout);
+            }
+        }
+        println!("==> Installed shell completions (bash, zsh, fish)");
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn install_windows_autostart(exe: &Path) -> Result<()> {
+    use std::os::windows::process::CommandExt;
+
+    let cmd_value = format!("\"{}\" daemon", exe.display());
+    let status = Command::new("reg")
+        .args([
+            "add",
+            r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run",
+            "/v",
+            "kopipe",
+            "/t",
+            "REG_SZ",
+            "/d",
+            &cmd_value,
+            "/f",
+        ])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .creation_flags(0x0800_0000)
+        .status()
+        .context("register kopipe in Windows startup registry")?;
+    if status.success() {
+        println!("==> Registered Windows login auto-start (HKCU\\...\\Run\\kopipe)");
+    } else {
+        println!("==> Warning: could not update Windows startup registry key");
+    }
+
+    // Start the background daemon immediately if not already running.
+    if send_request(&default_socket_path(), &IpcRequest::Ping).is_err() {
+        let _ = Command::new(exe)
+            .arg("daemon")
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .creation_flags(0x0800_0000)
+            .spawn();
+        println!("==> Started kopipe daemon in background");
+    }
+    Ok(())
 }
 
 #[cfg(target_os = "linux")]

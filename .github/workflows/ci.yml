@@ -42,3 +42,22 @@ jobs:
           -p kopipe-cli
       - name: Build release binary (macOS)
         run: cargo build --release --bin kopipe
+
+  test-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Run tests (Windows)
+        run: >
+          cargo test
+          -p kopipe-core
+          -p kopipe-store
+          -p kopipe-ipc
+          -p kopipe-platform-windows
+          -p kopipe-platform
+          -p kopipe-ui
+          -p kopipe-cli
+      - name: Build release binary (Windows)
+        run: cargo build --release --bin kopipe

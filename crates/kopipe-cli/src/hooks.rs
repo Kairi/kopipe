@@ -8,7 +8,7 @@ use kopipe_platform::PlatformClipboardBackend;
 use serde_json::{Value, json};
 use std::fs;
 use std::io::Read;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HookKind {
@@ -300,11 +300,16 @@ fn extract_content_text(val: &Value) -> Option<String> {
 }
 
 pub fn install_agent_hooks(target: &str) -> Result<()> {
-    let home = PathBuf::from(std::env::var("HOME").unwrap_or_else(|_| "/tmp".to_string()));
-    let exe = std::env::current_exe()
+    let home = kopipe_core::user_home_dir().unwrap_or_else(std::env::temp_dir);
+    let exe_raw = std::env::current_exe()
         .ok()
         .map(|p| p.to_string_lossy().to_string())
         .unwrap_or_else(|| "kopipe".to_string());
+    let exe = if exe_raw.contains(char::is_whitespace) {
+        format!("\"{exe_raw}\"")
+    } else {
+        exe_raw
+    };
 
     let targets: Vec<&str> = if target.eq_ignore_ascii_case("all") {
         vec!["claude", "antigravity"]

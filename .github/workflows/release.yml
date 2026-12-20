@@ -23,6 +23,9 @@ jobs:
           - os: macos-13
             target: x86_64-apple-darwin
             asset: kopipe-macos-x86_64.tar.gz
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            asset: kopipe-windows-x86_64.zip
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -37,12 +40,22 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Build release binary
         run: cargo build --release --target ${{ matrix.target }} --bin kopipe
-      - name: Package archive
+      - name: Package archive (Unix)
+        if: runner.os != 'Windows'
         run: |
           mkdir -p dist
           cp target/${{ matrix.target }}/release/kopipe dist/kopipe
           tar -czf "${{ matrix.asset }}" -C dist kopipe
           shasum -a 256 "${{ matrix.asset }}" > "${{ matrix.asset }}.sha256"
+      - name: Package archive (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Copy-Item "target/${{ matrix.target }}/release/kopipe.exe" "dist/kopipe.exe"
+          Compress-Archive -Path "dist/kopipe.exe" -DestinationPath "${{ matrix.asset }}" -Force
+          $hash = (Get-FileHash "${{ matrix.asset }}" -Algorithm SHA256).Hash.ToLower()
+          "$hash  ${{ matrix.asset }}" | Out-File -Encoding ascii "${{ matrix.asset }}.sha256"
       - name: Upload release asset
         uses: softprops/action-gh-release@v2
         with:

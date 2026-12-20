@@ -6,6 +6,9 @@ use kopipe_core::{
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
+#[cfg(windows)]
+use std::net::{TcpListener, TcpStream};
+#[cfg(unix)]
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -220,34 +223,132 @@ pub enum UiResponse {
     },
 }
 
-pub fn default_socket_path() -> PathBuf {
-    if let Ok(runtime_dir) = std::env::var("XDG_RUNTIME_DIR")
-        && !runtime_dir.is_empty()
+fn default_runtime_dir() -> PathBuf {
+    #[cfg(unix)]
     {
-        return PathBuf::from(runtime_dir).join("kopipe.sock");
+        if let Ok(runtime_dir) = std::env::var("XDG_RUNTIME_DIR")
+            && !runtime_dir.is_empty()
+        {
+            return PathBuf::from(runtime_dir);
+        }
+        std::env::temp_dir()
     }
-    PathBuf::from("/tmp/kopipe.sock")
+    #[cfg(windows)]
+    {
+        kopipe_core::default_data_dir().join("run")
+    }
+}
+
+pub fn default_socket_path() -> PathBuf {
+    default_runtime_dir().join("kopipe.sock")
 }
 
 pub fn default_ui_socket_path() -> PathBuf {
-    if let Ok(runtime_dir) = std::env::var("XDG_RUNTIME_DIR")
-        && !runtime_dir.is_empty()
-    {
-        return PathBuf::from(runtime_dir).join("kopipe-ui.sock");
-    }
-    PathBuf::from("/tmp/kopipe-ui.sock")
+    default_runtime_dir().join("kopipe-ui.sock")
 }
 
 pub fn default_ui_pid_path() -> PathBuf {
-    if let Ok(runtime_dir) = std::env::var("XDG_RUNTIME_DIR")
-        && !runtime_dir.is_empty()
-    {
-        return PathBuf::from(runtime_dir).join("kopipe-ui.pid");
-    }
-    PathBuf::from("/tmp/kopipe-ui.pid")
+    default_runtime_dir().join("kopipe-ui.pid")
 }
 
-pub fn bind_listener(socket_path: &Path) -> Result<UnixListener> {
+pub struct IpcStream {
+    #[cfg(unix)]
+    inner: UnixStream,
+    #[cfg(windows)]
+    inner: TcpStream,
+    #[cfg(windows)]
+    expected_token: String,
+}
+
+pub struct IpcListener {
+    #[cfg(unix)]
+    inner: UnixListener,
+    #[cfg(windows)]
+    inner: TcpListener,
+    #[cfg(windows)]
+    token: String,
+    #[cfg(windows)]
+    endpoint_path: PathBuf,
+}
+
+#[cfg(windows)]
+impl Drop for IpcListener {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.endpoint_path);
+    }
+}
+
+impl IpcListener {
+    pub fn accept(&self) -> std::io::Result<IpcStream> {
+        #[cfg(unix)]
+        {
+            let (stream, _) = self.inner.accept()?;
+            Ok(IpcStream { inner: stream })
+        }
+        #[cfg(windows)]
+        {
+            let (stream, _) = self.inner.accept()?;
+            Ok(IpcStream {
+                inner: stream,
+                expected_token: self.token.clone(),
+            })
+        }
+    }
+
+    pub fn incoming(&self) -> IpcIncoming<'_> {
+        IpcIncoming { listener: self }
+    }
+}
+
+pub struct IpcIncoming<'a> {
+    listener: &'a IpcListener,
+}
+
+impl Iterator for IpcIncoming<'_> {
+    type Item = std::io::Result<IpcStream>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        Some(self.listener.accept())
+    }
+}
+
+#[cfg(windows)]
+fn parse_windows_endpoint(path: &Path) -> Result<(String, String)> {
+    let raw = fs::read_to_string(path)
+        .with_context(|| format!("read kopipe IPC endpoint at {}", path.display()))?;
+    let mut lines = raw.lines();
+    let addr = lines
+        .next()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .with_context(|| format!("missing IPC address in {}", path.display()))?;
+    let token = lines
+        .next()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .with_context(|| format!("missing IPC token in {}", path.display()))?;
+    Ok((addr.to_string(), token.to_string()))
+}
+
+#[cfg(windows)]
+fn bind_windows_endpoint(socket_path: &Path, label: &str) -> Result<IpcListener> {
+    let listener = TcpListener::bind("127.0.0.1:0")
+        .with_context(|| format!("bind local {label} TCP listener"))?;
+    let addr = listener.local_addr()?;
+    let token = format!("{}{}", Ulid::new(), Ulid::new());
+    let tmp_path = socket_path.with_extension(format!("tmp.{}", Ulid::new()));
+    fs::write(&tmp_path, format!("{addr}\n{token}\n"))
+        .with_context(|| format!("write temporary {label} endpoint {}", tmp_path.display()))?;
+    fs::rename(&tmp_path, socket_path)
+        .with_context(|| format!("publish {label} endpoint {}", socket_path.display()))?;
+    Ok(IpcListener {
+        inner: listener,
+        token,
+        endpoint_path: socket_path.to_path_buf(),
+    })
+}
+
+pub fn bind_listener(socket_path: &Path) -> Result<IpcListener> {
     if let Some(parent) = socket_path.parent() {
         fs::create_dir_all(parent)?;
     }
@@ -258,11 +359,17 @@ pub fn bind_listener(socket_path: &Path) -> Result<UnixListener> {
         }
         let _ = fs::remove_file(socket_path);
     }
-    let listener = UnixListener::bind(socket_path)
-        .with_context(|| format!("bind unix socket at {}", socket_path.display()))?;
     #[cfg(unix)]
-    fs::set_permissions(socket_path, fs::Permissions::from_mode(0o600))?;
-    Ok(listener)
+    {
+        let listener = UnixListener::bind(socket_path)
+            .with_context(|| format!("bind unix socket at {}", socket_path.display()))?;
+        fs::set_permissions(socket_path, fs::Permissions::from_mode(0o600))?;
+        Ok(IpcListener { inner: listener })
+    }
+    #[cfg(windows)]
+    {
+        bind_windows_endpoint(socket_path, "daemon")
+    }
 }
 
 pub fn send_request(socket_path: &Path, req: &IpcRequest) -> Result<IpcResponse> {
@@ -274,12 +381,26 @@ pub fn send_request_with_timeout(
     req: &IpcRequest,
     timeout: Duration,
 ) -> Result<IpcResponse> {
+    #[cfg(unix)]
     let mut stream = UnixStream::connect(socket_path)
         .with_context(|| format!("connect to kopipe daemon at {}", socket_path.display()))?;
+    #[cfg(windows)]
+    let (mut stream, token) = {
+        let (addr, token) = parse_windows_endpoint(socket_path)?;
+        let stream = TcpStream::connect(&addr)
+            .with_context(|| format!("connect to kopipe daemon at {addr}"))?;
+        (stream, token)
+    };
     stream.set_read_timeout(Some(timeout))?;
     stream.set_write_timeout(Some(Duration::from_secs(5)))?;
 
-    let mut line = serde_json::to_string(req)?;
+    let mut line = String::new();
+    #[cfg(windows)]
+    {
+        line.push_str(&token);
+        line.push('\n');
+    }
+    line.push_str(&serde_json::to_string(req)?);
     line.push('\n');
     stream.write_all(line.as_bytes())?;
     stream.flush()?;
@@ -294,10 +415,9 @@ pub fn send_request_with_timeout(
 
 const MAX_IPC_LINE_BYTES: u64 = 16 * 1024 * 1024;
 
-fn read_bounded_line<R: Read>(stream: R) -> Result<Option<String>> {
-    let mut reader = BufReader::new(stream.take(MAX_IPC_LINE_BYTES + 1));
+fn read_bounded_line<R: BufRead>(reader: &mut R) -> Result<Option<String>> {
     let mut line = String::new();
-    let n = reader.read_line(&mut line)?;
+    let n = reader.take(MAX_IPC_LINE_BYTES + 1).read_line(&mut line)?;
     if n == 0 {
         return Ok(None);
     }
@@ -307,13 +427,29 @@ fn read_bounded_line<R: Read>(stream: R) -> Result<Option<String>> {
     Ok(Some(line))
 }
 
-pub fn handle_connection<F>(mut stream: UnixStream, handler: F) -> Result<()>
+pub fn handle_connection<F>(mut stream: IpcStream, handler: F) -> Result<()>
 where
     F: FnOnce(IpcRequest) -> IpcResponse,
 {
-    let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
-    let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
-    let Some(line) = read_bounded_line(stream.try_clone()?)? else {
+    let _ = stream.inner.set_read_timeout(Some(Duration::from_secs(5)));
+    let _ = stream.inner.set_write_timeout(Some(Duration::from_secs(5)));
+    let mut reader = BufReader::new(stream.inner.try_clone()?);
+    #[cfg(windows)]
+    {
+        let Some(auth_line) = read_bounded_line(&mut reader)? else {
+            return Ok(());
+        };
+        if auth_line.trim() != stream.expected_token {
+            let mut out = serde_json::to_string(&IpcResponse::Error {
+                message: "unauthorized IPC client".to_string(),
+            })?;
+            out.push('\n');
+            stream.inner.write_all(out.as_bytes())?;
+            stream.inner.flush()?;
+            return Ok(());
+        }
+    }
+    let Some(line) = read_bounded_line(&mut reader)? else {
         return Ok(());
     };
     let response = match serde_json::from_str::<IpcRequest>(line.trim()) {
@@ -324,12 +460,12 @@ where
     };
     let mut out = serde_json::to_string(&response)?;
     out.push('\n');
-    stream.write_all(out.as_bytes())?;
-    stream.flush()?;
+    stream.inner.write_all(out.as_bytes())?;
+    stream.inner.flush()?;
     Ok(())
 }
 
-pub fn bind_ui_listener(socket_path: &Path) -> Result<UnixListener> {
+pub fn bind_ui_listener(socket_path: &Path) -> Result<IpcListener> {
     if let Some(parent) = socket_path.parent() {
         fs::create_dir_all(parent)?;
     }
@@ -342,20 +478,40 @@ pub fn bind_ui_listener(socket_path: &Path) -> Result<UnixListener> {
         }
         let _ = fs::remove_file(socket_path);
     }
-    let listener = UnixListener::bind(socket_path)
-        .with_context(|| format!("bind UI unix socket at {}", socket_path.display()))?;
     #[cfg(unix)]
-    fs::set_permissions(socket_path, fs::Permissions::from_mode(0o600))?;
-    Ok(listener)
+    {
+        let listener = UnixListener::bind(socket_path)
+            .with_context(|| format!("bind UI unix socket at {}", socket_path.display()))?;
+        fs::set_permissions(socket_path, fs::Permissions::from_mode(0o600))?;
+        Ok(IpcListener { inner: listener })
+    }
+    #[cfg(windows)]
+    {
+        bind_windows_endpoint(socket_path, "UI")
+    }
 }
 
 pub fn send_ui_command(socket_path: &Path, cmd: &UiCommand) -> Result<UiResponse> {
+    #[cfg(unix)]
     let mut stream = UnixStream::connect(socket_path)
         .with_context(|| format!("connect to kopipe UI server at {}", socket_path.display()))?;
+    #[cfg(windows)]
+    let (mut stream, token) = {
+        let (addr, token) = parse_windows_endpoint(socket_path)?;
+        let stream = TcpStream::connect(&addr)
+            .with_context(|| format!("connect to kopipe UI server at {addr}"))?;
+        (stream, token)
+    };
     stream.set_read_timeout(Some(Duration::from_secs(2)))?;
     stream.set_write_timeout(Some(Duration::from_secs(2)))?;
 
-    let mut line = serde_json::to_string(cmd)?;
+    let mut line = String::new();
+    #[cfg(windows)]
+    {
+        line.push_str(&token);
+        line.push('\n');
+    }
+    line.push_str(&serde_json::to_string(cmd)?);
     line.push('\n');
     stream.write_all(line.as_bytes())?;
     stream.flush()?;
@@ -368,13 +524,29 @@ pub fn send_ui_command(socket_path: &Path, cmd: &UiCommand) -> Result<UiResponse
     Ok(resp)
 }
 
-pub fn handle_ui_connection<F>(mut stream: UnixStream, handler: F) -> Result<()>
+pub fn handle_ui_connection<F>(mut stream: IpcStream, handler: F) -> Result<()>
 where
     F: FnOnce(UiCommand) -> UiResponse,
 {
-    let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
-    let _ = stream.set_write_timeout(Some(Duration::from_secs(2)));
-    let Some(line) = read_bounded_line(stream.try_clone()?)? else {
+    let _ = stream.inner.set_read_timeout(Some(Duration::from_secs(2)));
+    let _ = stream.inner.set_write_timeout(Some(Duration::from_secs(2)));
+    let mut reader = BufReader::new(stream.inner.try_clone()?);
+    #[cfg(windows)]
+    {
+        let Some(auth_line) = read_bounded_line(&mut reader)? else {
+            return Ok(());
+        };
+        if auth_line.trim() != stream.expected_token {
+            let mut out = serde_json::to_string(&UiResponse::Error {
+                message: "unauthorized UI IPC client".to_string(),
+            })?;
+            out.push('\n');
+            stream.inner.write_all(out.as_bytes())?;
+            stream.inner.flush()?;
+            return Ok(());
+        }
+    }
+    let Some(line) = read_bounded_line(&mut reader)? else {
         return Ok(());
     };
     let response = match serde_json::from_str::<UiCommand>(line.trim()) {
@@ -385,8 +557,8 @@ where
     };
     let mut out = serde_json::to_string(&response)?;
     out.push('\n');
-    stream.write_all(out.as_bytes())?;
-    stream.flush()?;
+    stream.inner.write_all(out.as_bytes())?;
+    stream.inner.flush()?;
     Ok(())
 }
 
@@ -407,7 +579,7 @@ mod tests {
         }
 
         let server = thread::spawn(move || {
-            let (stream, _) = listener.accept().expect("accept");
+            let stream = listener.accept().expect("accept");
             handle_connection(stream, |req| match req {
                 IpcRequest::Ping => IpcResponse::Pong,
                 _ => IpcResponse::Ok,
@@ -428,7 +600,7 @@ mod tests {
 
         let server = thread::spawn(move || {
             for _ in 0..2 {
-                let (stream, _) = listener.accept().expect("accept");
+                let stream = listener.accept().expect("accept");
                 handle_ui_connection(stream, |cmd| match cmd {
                     UiCommand::Toggle => UiResponse::Ok,
                     UiCommand::Open { tab } if tab == "colors" => UiResponse::Ok,

@@ -122,15 +122,17 @@ impl UiConfig {
     pub fn resolved_export_dir(&self) -> PathBuf {
         let raw = self.export_dir.trim();
         let effective = if raw.is_empty() { "~/Downloads" } else { raw };
-        if let Some(rest) = effective.strip_prefix("~/")
-            && let Ok(home) = std::env::var("HOME")
+        if let Some(rest) = effective
+            .strip_prefix("~/")
+            .or_else(|| effective.strip_prefix("~\\"))
+            && let Some(home) = user_home_dir()
         {
-            return PathBuf::from(home).join(rest);
+            return home.join(rest);
         }
         if effective == "~"
-            && let Ok(home) = std::env::var("HOME")
+            && let Some(home) = user_home_dir()
         {
-            return PathBuf::from(home);
+            return home;
         }
         PathBuf::from(effective)
     }
@@ -235,6 +237,10 @@ impl Default for PasteConfig {
                 "com.apple.Terminal".to_string(),
                 "com.googlecode.iterm2".to_string(),
                 "dev.warp.Warp-Stable".to_string(),
+                "WindowsTerminal.exe".to_string(),
+                "wezterm-gui.exe".to_string(),
+                "alacritty.exe".to_string(),
+                "mintty.exe".to_string(),
             ],
             app_paste_overrides: BTreeMap::new(),
         }
@@ -568,32 +574,74 @@ fn parse_value_matching_type(raw: &str, existing: &toml::Value) -> Result<toml::
     }
 }
 
+pub fn user_home_dir() -> Option<PathBuf> {
+    if let Some(home) = std::env::var_os("HOME").filter(|s| !s.is_empty()) {
+        return Some(PathBuf::from(home));
+    }
+    if let Some(profile) = std::env::var_os("USERPROFILE").filter(|s| !s.is_empty()) {
+        return Some(PathBuf::from(profile));
+    }
+    if let (Some(drive), Some(path)) = (
+        std::env::var_os("HOMEDRIVE").filter(|s| !s.is_empty()),
+        std::env::var_os("HOMEPATH").filter(|s| !s.is_empty()),
+    ) {
+        let mut combined = drive;
+        combined.push(path);
+        return Some(PathBuf::from(combined));
+    }
+    None
+}
+
 pub fn default_data_dir() -> PathBuf {
     if let Ok(xdg) = std::env::var("XDG_DATA_HOME")
         && !xdg.is_empty()
     {
         return PathBuf::from(xdg).join("kopipe");
     }
+    #[cfg(target_os = "windows")]
+    {
+        if let Some(local) = std::env::var_os("LOCALAPPDATA").filter(|s| !s.is_empty()) {
+            return PathBuf::from(local).join("kopipe");
+        }
+        if let Some(roaming) = std::env::var_os("APPDATA").filter(|s| !s.is_empty()) {
+            return PathBuf::from(roaming).join("kopipe");
+        }
+        if let Some(home) = user_home_dir() {
+            return home.join("AppData").join("Local").join("kopipe");
+        }
+    }
     #[cfg(target_os = "macos")]
-    if let Ok(home) = std::env::var("HOME") {
-        return PathBuf::from(home).join("Library/Application Support/kopipe");
+    if let Some(home) = user_home_dir() {
+        return home.join("Library/Application Support/kopipe");
     }
-    if let Ok(home) = std::env::var("HOME") {
-        return PathBuf::from(home).join(".local/share/kopipe");
+    if let Some(home) = user_home_dir() {
+        return home.join(".local/share/kopipe");
     }
-    PathBuf::from("/tmp/kopipe")
+    std::env::temp_dir().join("kopipe")
 }
 
 pub fn default_config_path() -> PathBuf {
     if let Ok(xdg) = std::env::var("XDG_CONFIG_HOME")
         && !xdg.is_empty()
     {
-        return PathBuf::from(xdg).join("kopipe/config.toml");
+        return PathBuf::from(xdg).join("kopipe").join("config.toml");
     }
-    if let Ok(home) = std::env::var("HOME") {
-        return PathBuf::from(home).join(".config/kopipe/config.toml");
+    #[cfg(target_os = "windows")]
+    {
+        if let Some(home) = user_home_dir() {
+            let dot_cfg = home.join(".config").join("kopipe").join("config.toml");
+            if dot_cfg.exists() {
+                return dot_cfg;
+            }
+        }
+        if let Some(appdata) = std::env::var_os("APPDATA").filter(|s| !s.is_empty()) {
+            return PathBuf::from(appdata).join("kopipe").join("config.toml");
+        }
     }
-    PathBuf::from("/tmp/kopipe-config.toml")
+    if let Some(home) = user_home_dir() {
+        return home.join(".config").join("kopipe").join("config.toml");
+    }
+    std::env::temp_dir().join("kopipe-config.toml")
 }
 
 pub fn is_agent_prompt_or_response(source_app: Option<&str>) -> bool {
