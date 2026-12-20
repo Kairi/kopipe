@@ -2139,49 +2139,169 @@ impl KopipeWindow {
 
     fn render_keybind_overlay(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let palette = &self.palette;
-        let sections: [(&str, &[(&str, &str)]); 4] = [
+        let (ctx_title, ctx_rows): (&str, Vec<(&str, &str)>) = if self.settings_open {
+            (
+                "Current Mode: Settings",
+                vec![
+                    ("Click sidebar", "Switch settings section"),
+                    ("Ctrl+, / Esc", "Close Settings"),
+                    ("Save & Apply", "Persist to ~/.config/kopipe/config.toml"),
+                ],
+            )
+        } else {
+            match &self.right_mode {
+                RightPaneMode::InlineTextEdit { .. } => (
+                    "Current Mode: Inline Text Editor",
+                    vec![
+                        ("Enter", "Insert newline"),
+                        ("Ctrl+Enter", "Paste edited text"),
+                        ("Ctrl+S", "Save edit to history & paste"),
+                        ("Ctrl+Shift+E", "Open in external $EDITOR"),
+                        ("Ctrl+Shift+S", "Export text to file"),
+                        ("Esc", "Cancel and return to preview"),
+                    ],
+                ),
+                RightPaneMode::InlineImageEdit(_) => (
+                    "Current Mode: Inline Image Editor",
+                    vec![
+                        ("1 / 2 / 3 / 4", "Crop / Highlight / Mosaic / Arrow tool"),
+                        ("Drag on image", "Apply selected tool to region"),
+                        ("Ctrl+Z", "Undo last edit"),
+                        ("Resize & Format", "25%–100% (±10%), PNG / JPEG (Q60–Q95) / WebP"),
+                        ("Ctrl+Enter", "Paste edited image"),
+                        ("Esc", "Cancel and return to preview"),
+                    ],
+                ),
+                RightPaneMode::NewHistoryForm { .. } => (
+                    "Current Mode: Add History Record (Multi-line)",
+                    vec![
+                        ("Enter", "Insert newline"),
+                        ("Ctrl+Enter / Ctrl+S", "Save record to History"),
+                        ("As Snippet / As Secret", "Switch record type in header"),
+                        ("Esc", "Cancel and return"),
+                    ],
+                ),
+                RightPaneMode::NewSnippetForm { .. } => (
+                    "Current Mode: New Snippet Template",
+                    vec![
+                        ("{{name:default}}", "Define fillable text placeholder"),
+                        ("{{env|dev|stg|prod}}", "Define selectable dropdown placeholder"),
+                        ("Ctrl+Enter / Ctrl+S", "Save snippet"),
+                        ("Esc", "Cancel and return"),
+                    ],
+                ),
+                RightPaneMode::NewSecretForm { .. } => (
+                    "Current Mode: Add Secret to Vault",
+                    vec![
+                        ("Tab", "Move between Label and Secret Value"),
+                        ("Ctrl+Enter / Ctrl+S", "Store encrypted/isolated in Vault"),
+                        ("Esc", "Cancel and return"),
+                    ],
+                ),
+                RightPaneMode::SnippetVariableForm { .. } => (
+                    "Current Mode: Fill Snippet Variables",
+                    vec![
+                        ("Tab / Shift+Tab", "Move between template placeholders"),
+                        ("Enter / Ctrl+Enter", "Expand template & paste"),
+                        ("Esc", "Cancel and return"),
+                    ],
+                ),
+                RightPaneMode::Preview => match self.category {
+                    CategoryTab::Trash => (
+                        "Current Tab: Trash (Soft-Deleted Items)",
+                        vec![
+                            ("Restore button", "Move item back to active history"),
+                            ("Ctrl+D", "Permanently purge selected item"),
+                            ("Enter / ⇧Enter", "Paste / Copy without restoring"),
+                        ],
+                    ),
+                    CategoryTab::Secrets => (
+                        "Current Tab: Secrets Vault (Isolated)",
+                        vec![
+                            ("Ctrl+A", "Add new secret manually to Vault"),
+                            ("Ctrl+S", "Pin secret (never expires after 24h)"),
+                            ("Ctrl+D", "Delete secret from Vault"),
+                            ("Enter", "Copy/paste secret (masked by default)"),
+                        ],
+                    ),
+                    CategoryTab::Prompts => (
+                        "Current Tab: AI Agent Prompts & Responses",
+                        vec![
+                            ("Ctrl+T", "Promote prompt to {{file}}/{{url}} Snippet"),
+                            ("Ctrl+B", "Bundle selected items for Agent (MCP)"),
+                            ("Enter / ⇧Enter", "Paste / Copy prompt"),
+                        ],
+                    ),
+                    CategoryTab::Timeline => (
+                        "Current Tab: Unified Timeline (CLIP × PROMPT × SHELL)",
+                        vec![
+                            ("Type to filter", "Search across clipboard, prompts & shell"),
+                            ("↑/↓ or Ctrl+P/N", "Walk chronological working memory"),
+                            ("Enter / ⇧Enter", "Paste / Copy selected timeline entry"),
+                        ],
+                    ),
+                    CategoryTab::Snippets => (
+                        "Current Tab: Reusable Snippets",
+                        vec![
+                            ("Ctrl+A", "Create new Snippet template"),
+                            ("Enter", "Fill {{placeholders}} & paste"),
+                            ("Ctrl+D", "Delete selected snippet"),
+                        ],
+                    ),
+                    CategoryTab::Images => (
+                        "Current Tab: Images & Screenshots",
+                        vec![
+                            ("Ctrl+E", "Open Image Editor (Mosaic / Crop / Resize / JPG)"),
+                            ("OCR Extract Text", "Index & copy text from screenshot"),
+                            ("Ctrl+Shift+O", "Grab unselectable text from screen"),
+                        ],
+                    ),
+                    _ => (
+                        "Current Tab: Clipboard History",
+                        vec![
+                            ("Enter / ⇧Enter", "Auto-paste / Copy only"),
+                            ("Alt+V (hold Alt)", "One-hand cycle & release Alt to paste"),
+                            ("Shift+↑/↓ + Ctrl+B", "Multi-select & Bundle for Agent (MCP)"),
+                            ("Ctrl+A / Ctrl+E", "Add multi-line record / Edit selected"),
+                            ("Ctrl+S / Ctrl+D", "Pin item / Move to Trash"),
+                        ],
+                    ),
+                },
+            }
+        };
+
+        let sections: [(&str, &[(&str, &str)]); 3] = [
             (
                 "Navigation & Paste",
                 &[
                     ("↑ / ↓ or Ctrl+P/N", "Move selection"),
                     ("Shift+↑ / ↓", "Multi-select items"),
-                    ("Enter", "Paste selected"),
-                    ("Shift+Enter", "Copy only (no paste)"),
+                    ("Enter / ⇧Enter", "Paste / Copy only"),
                     ("Alt+1 .. 9", "Quick paste Nth item"),
+                    ("Alt+V (hold Alt)", "One-hand cycle & paste"),
                     ("Esc", "Back / Close overlay"),
                 ],
             ),
             (
-                "Tabs & Search",
+                "Tabs & Bidirectional Search",
                 &[
                     ("Tab / Shift+Tab", "Next / Previous tab"),
-                    ("Ctrl+1 .. 9", "Jump to tabs 1–9 (5 = Timeline)"),
-                    ("Ctrl+0 / - / =", "Jump to Shell / Colors / Secrets"),
-                    ("Ctrl+F", "Cycle scope (Global / App)"),
-                    ("app: / uses:> / after:", "Structured search filters"),
-                    ("Romaji / Pinyin", "Type Latin to match CJK"),
+                    ("Ctrl+1 .. 9", "Tabs 1–9 (5 = Timeline)"),
+                    ("Ctrl+0 / - / =", "Shell / Colors / Secrets"),
+                    ("Ctrl+F", "Scope: Global / App"),
+                    ("CJK ↔ EN", "Romaji/Pinyin + reverse IME-on"),
+                    ("app: / uses:> / after:", "Structured filters"),
                 ],
             ),
             (
-                "Item & Agent Actions",
+                "Agent, Edit & Tools",
                 &[
-                    ("Ctrl+E", "Inline edit text / image"),
-                    ("Ctrl+Shift+E", "Open in external $EDITOR"),
-                    ("Ctrl+B", "Bundle selected for Agent (MCP)"),
-                    ("Ctrl+T", "Promote prompt to {{template}}"),
-                    ("Ctrl+S / Ctrl+D", "Pin / Move to Trash"),
-                    ("Ctrl+Shift+S", "Export item to file"),
-                ],
-            ),
-            (
-                "Tools & Modes",
-                &[
-                    ("Alt+V (hold Alt)", "One-hand cycle & release to paste"),
-                    ("Ctrl+Shift+O", "Grab unselectable screen text (OCR)"),
-                    ("Ctrl+A / Ctrl+K", "Add record / Color picker"),
-                    ("Ctrl+/ / Ctrl+L", "Compact mode / Expand preview"),
-                    ("Ctrl+,", "Open Settings"),
-                    ("Hold Ctrl", "Show / hide this guide"),
+                    ("Ctrl+B", "Agent Context Bundle (MCP)"),
+                    ("Ctrl+T", "Promote Prompt -> Template"),
+                    ("Ctrl+A", "Add Record (Hist / Snip / Sec)"),
+                    ("Ctrl+E / Ctrl+⇧E", "Inline edit / $EDITOR"),
+                    ("Ctrl+Shift+O / Ctrl+K", "Screen OCR / Color picker"),
+                    ("Ctrl+/ · Ctrl+L · Ctrl+,", "Compact · Expand · Settings"),
                 ],
             ),
         ];
@@ -2190,10 +2310,11 @@ impl KopipeWindow {
             .id("keybind-help-backdrop")
             .absolute()
             .inset_0()
+            .p_4()
             .flex()
             .items_center()
             .justify_center()
-            .bg(rgba(0x00000099))
+            .bg(rgba(0x000000B8))
             .on_click(cx.listener(|this, _, _, cx| {
                 this.keybind_overlay_open = false;
                 this.keybind_overlay_pinned = false;
@@ -2203,10 +2324,12 @@ impl KopipeWindow {
                 div()
                     .id("keybind-help-card")
                     .v_flex()
-                    .w(px(740.0))
+                    .w(px(900.0))
                     .max_w_full()
-                    .p_4()
-                    .gap_3()
+                    .max_h_full()
+                    .overflow_y_scroll()
+                    .p_5()
+                    .gap_4()
                     .rounded_xl()
                     .bg(rgb(palette.background))
                     .border_1()
@@ -2222,9 +2345,25 @@ impl KopipeWindow {
                             .justify_between()
                             .child(
                                 div()
-                                    .text_sm()
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .child("Keyboard Shortcuts"),
+                                    .h_flex()
+                                    .items_center()
+                                    .gap_2()
+                                    .child(
+                                        div()
+                                            .text_base()
+                                            .font_weight(FontWeight::BOLD)
+                                            .child("kopipe Keyboard Guide"),
+                                    )
+                                    .child(
+                                        div()
+                                            .px_2()
+                                            .py_0p5()
+                                            .rounded_md()
+                                            .bg(rgb(palette.surface))
+                                            .text_xs()
+                                            .text_color(rgb(palette.accent))
+                                            .child("Hold Ctrl (500ms) or click ?"),
+                                    ),
                             )
                             .child(
                                 div()
@@ -2237,6 +2376,59 @@ impl KopipeWindow {
                                     }),
                             ),
                     )
+                    // Highlighted context-aware section for current tab / edit mode
+                    .child(
+                        div()
+                            .v_flex()
+                            .p_3()
+                            .gap_2()
+                            .rounded_lg()
+                            .bg(rgb(palette.surface))
+                            .border_1()
+                            .border_color(rgb(palette.accent))
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .font_weight(FontWeight::BOLD)
+                                    .text_color(rgb(palette.accent))
+                                    .child(ctx_title),
+                            )
+                            .child(
+                                div()
+                                    .h_flex()
+                                    .flex_wrap()
+                                    .gap_2()
+                                    .children(ctx_rows.into_iter().map(|(key, desc)| {
+                                        div()
+                                            .h_flex()
+                                            .items_center()
+                                            .gap_1p5()
+                                            .px_2()
+                                            .py_1()
+                                            .rounded_md()
+                                            .bg(rgb(palette.background))
+                                            .text_xs()
+                                            .child(
+                                                div()
+                                                    .px_1p5()
+                                                    .py_0p5()
+                                                    .rounded_sm()
+                                                    .bg(rgb(palette.surface))
+                                                    .border_1()
+                                                    .border_color(rgb(palette.border))
+                                                    .font_weight(FontWeight::SEMIBOLD)
+                                                    .text_color(rgb(palette.foreground))
+                                                    .child(key),
+                                            )
+                                            .child(
+                                                div()
+                                                    .text_color(rgb(palette.muted))
+                                                    .child(desc),
+                                            )
+                                    })),
+                            ),
+                    )
+                    // Full 3-column structured reference
                     .child(
                         div()
                             .h_flex()
@@ -2245,9 +2437,10 @@ impl KopipeWindow {
                             .children(sections.into_iter().map(|(title, rows)| {
                                 div()
                                     .v_flex()
-                                    .w(px(340.0))
-                                    .p_2p5()
-                                    .gap_1p5()
+                                    .flex_1()
+                                    .min_w(px(260.0))
+                                    .p_3()
+                                    .gap_2()
                                     .rounded_lg()
                                     .bg(rgb(palette.surface))
                                     .child(
@@ -3083,7 +3276,7 @@ impl KopipeWindow {
                                 .text_xs()
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(rgb(palette.accent))
-                                .child("Add History Record (Ctrl+Enter to save)"),
+                                .child("Add History Record — Multi-line (Enter for newline · Ctrl+Enter to save)"),
                         )
                         .child(
                             div()
@@ -3104,7 +3297,7 @@ impl KopipeWindow {
                                 ),
                         ),
                 )
-                .child(div().flex_1().min_h_0().child(Textarea::new(body_input)))
+                .child(div().flex_1().min_h_0().child(Textarea::new(body_input).h_full()))
                 .child(
                     div()
                         .h_flex()
@@ -5671,7 +5864,9 @@ impl Render for KopipeWindow {
                     self.compact_mode && matches!(self.right_mode, RightPaneMode::Preview);
                 let hide_left = matches!(
                     self.right_mode,
-                    RightPaneMode::InlineImageEdit(_) | RightPaneMode::InlineTextEdit { .. }
+                    RightPaneMode::InlineImageEdit(_)
+                        | RightPaneMode::InlineTextEdit { .. }
+                        | RightPaneMode::NewHistoryForm { .. }
                 ) || (self.expanded_preview && matches!(self.right_mode, RightPaneMode::Preview));
                 el.when(self.multi_selected.len() > 1, |el| {
                     let n = self.multi_selected.len();
@@ -5758,72 +5953,23 @@ impl Render for KopipeWindow {
                         }),
                 )
             })
-            // Keycap footer + inline toast
-            .child(
-                div()
-                    .h_flex()
-                    .items_center()
-                    .justify_between()
-                    .gap_2()
-                    .text_xs()
-                    .text_color(rgb(palette.muted))
-                    .child(
-                        div()
-                            .h_flex()
-                            .items_center()
-                            .gap_2()
-                            .children(
-                                [
-                                    ("Enter", "Paste"),
-                                    ("⇧Enter", "Copy"),
-                                    ("Ctrl+E", "Edit"),
-                                    ("Ctrl+S", "Pin"),
-                                    ("Ctrl+/", "Compact"),
-                                    ("Ctrl+,", "Settings"),
-                                    ("Hold Ctrl", "All Keys"),
-                                    ("Esc", "Close"),
-                                ]
-                                .into_iter()
-                                .map(|(key, label)| {
-                                    div()
-                                        .h_flex()
-                                        .items_center()
-                                        .gap_1()
-                                        .child(
-                                            div()
-                                                .px_1p5()
-                                                .py_0p5()
-                                                .rounded_sm()
-                                                .bg(rgb(palette.surface))
-                                                .border_1()
-                                                .border_color(rgb(palette.border))
-                                                .text_color(rgb(palette.foreground))
-                                                .child(key),
-                                        )
-                                        .child(label)
-                                }),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .h_flex()
-                            .items_center()
-                            .gap_2()
-                            .when_some(self.toast.clone(), |el, msg| {
-                                el.child(
-                                    div()
-                                        .px_2()
-                                        .py_0p5()
-                                        .rounded_sm()
-                                        .bg(rgb(palette.accent))
-                                        .text_color(rgb(palette.background))
-                                        .font_weight(FontWeight::MEDIUM)
-                                        .child(msg),
-                                )
-                            })
-                            .child(format!("{visible_len} items")),
-                    ),
-            )
+            // Floating toast notification (bottom-right, no permanent keycap footer row)
+            .when_some(self.toast.clone(), |el, msg| {
+                el.child(
+                    div()
+                        .absolute()
+                        .bottom_3()
+                        .right_3()
+                        .px_2p5()
+                        .py_1()
+                        .rounded_md()
+                        .bg(rgb(palette.accent))
+                        .text_color(rgb(palette.background))
+                        .text_xs()
+                        .font_weight(FontWeight::MEDIUM)
+                        .child(msg),
+                )
+            })
             .when(self.keybind_overlay_open, |el| {
                 el.child(self.render_keybind_overlay(cx))
             })

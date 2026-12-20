@@ -3,15 +3,15 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>kopipe — Human-first, Agentic Clipboard Manager</title>
+    <title>kopipe — Shared Working Memory &amp; Context Bus for Humans and Coding Agents</title>
     <meta
       name="description"
-      content="kopipe (from Japanese コピペ, copy & paste): a fast Rust + GPUI human-first, agentic clipboard manager for Linux (Wayland / Hyprland / Omarchy), macOS, & Windows with CJK romanized search, Secret Vault, Agent CLI + Skill, Hooks, and MCP."
+      content="More than a clipboard manager — kopipe is a local Shared Context Bus for humans and AI coding agents (Claude Code, Antigravity, Cursor, Codex): Context Bundles via MCP, JIT Zero-Knowledge Secret Vault, Unified Timeline, Auto-OCR Blur Guard, and Bidirectional CJK search."
     />
-    <meta property="og:title" content="kopipe — Human-first, Agentic Clipboard Manager" />
+    <meta property="og:title" content="kopipe — Shared Working Memory for Humans & Coding Agents" />
     <meta
       property="og:description"
-      content="Fast Rust + GPUI clipboard manager with CJK romanized search, zero-knowledge Secret Vault, Agent-First CLI, Auto-Capture Hooks, and MCP."
+      content="Not just a clipboard manager: a local Shared Context Bus with MCP Context Bundles, JIT Zero-Knowledge Secret Vault, Unified Timeline, Auto-OCR Blur Guard, and Bidirectional CJK search."
     />
     <meta property="og:type" content="website" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -42,13 +42,16 @@
       <main>
         <section class="hero">
           <div class="pill">
-            <strong>Rust + GPUI</strong>
-            <span>Linux (Wayland / Hyprland / Omarchy), macOS, &amp; Windows</span>
+            <strong>Shared Context Bus · Rust + GPUI</strong>
+            <span>Linux · macOS · Windows · Claude Code · Antigravity · Cursor · Codex</span>
           </div>
-          <h1>The <span class="grad">Human-first, Agentic</span> Clipboard Manager.</h1>
+          <h1>The <span class="grad">Shared Working Memory</span> for Humans &amp; Coding Agents.</h1>
           <p class="sub">
-            A fast, keyboard-first clipboard overlay with CJK romanized search, an isolated Secret
-            Vault, Agent-First CLI + Skill, auto-capture hooks, and a built-in MCP server.
+            More than a clipboard manager — <strong>kopipe</strong> is a local
+            <strong>Shared Context Bus</strong> connecting your desktop and AI coding agents.
+            Bundle multi-item context via MCP (<code>Ctrl+B</code>), run secrets zero-knowledge
+            with Just-in-Time approval, correlate clipboard × prompts × shell on one timeline, and
+            search bidirectionally across CJK &amp; English.
           </p>
           <p class="etymology">
             Named after Japanese <code>コピペ</code> (<em>kopipe</em> — Romaji for
@@ -148,20 +151,20 @@
 
           <div class="highlights-row">
             <div class="highlight-pill">
+              <strong>Shared Context Bus</strong>
+              <span><code>Ctrl+B</code> Bundle → MCP <code>clipboard_get_bundle</code></span>
+            </div>
+            <div class="highlight-pill">
+              <strong>JIT Zero-Knowledge Vault</strong>
+              <span>Allow Once / 15m / Command via <code>secret exec</code></span>
+            </div>
+            <div class="highlight-pill">
               <strong>Bidirectional CJK ↔ EN</strong>
-              <span>IME-Off Romaji &amp; IME-On Reverse</span>
+              <span>IME-Off Romaji &amp; IME-On Reverse (JA/ZH/KO)</span>
             </div>
             <div class="highlight-pill">
-              <strong>Edit Before Paste + OCR</strong>
-              <span>Inline Text, Arrow/Mosaic &amp; OCR</span>
-            </div>
-            <div class="highlight-pill">
-              <strong>Caret-Anchored Glass</strong>
-              <span>Opens at your typing cursor + blur</span>
-            </div>
-            <div class="highlight-pill">
-              <strong>Agent CLI, MCP &amp; Vault</strong>
-              <span>Auto-capture hooks + <code>secret exec</code></span>
+              <strong>Unified Agent Timeline</strong>
+              <span>Clipboard × Prompts × Shell + Auto-OCR Guard</span>
             </div>
           </div>
 
@@ -245,12 +248,44 @@
           </div>
         </section>
 
+        <!-- Coding Agent Shared Context Bus Section -->
+        <section id="agent-bus">
+          <h2>Not just a clipboard — a Shared Context Bus for Coding Agents</h2>
+          <p class="section-sub">
+            When you work alongside Claude Code, Antigravity, Cursor, or Codex, your clipboard is
+            the bridge between browser, terminal, screenshots, and the agent. kopipe turns that
+            bridge into a structured, safe, searchable working memory.
+          </p>
+          <div class="flow-steps">
+            <div class="flow-step">
+              <span class="flow-num">01 · BUNDLE</span>
+              <strong>Curate once, feed any agent</strong>
+              <p>Multi-select error logs, file paths, and PR URLs → <code>Ctrl+B</code>. Your agent pulls the full bundle in 1 MCP call (<code>clipboard_get_bundle</code>).</p>
+            </div>
+            <div class="flow-step">
+              <span class="flow-num">02 · VAULT</span>
+              <strong>Run secrets without leaking</strong>
+              <p>API keys stay quarantined. Agents call <code>kopipe secret exec</code>; you grant <strong>Once / 15m / Command</strong> while plaintext never touches LLM context.</p>
+            </div>
+            <div class="flow-step">
+              <span class="flow-num">03 · TIMELINE</span>
+              <strong>One chronological memory</strong>
+              <p>Hooks archive prompts &amp; auto-copy replies. Press <code>Ctrl+5</code> to inspect <strong>Clipboard × Prompts × Shell</strong> together.</p>
+            </div>
+            <div class="flow-step">
+              <span class="flow-num">04 · GUARD</span>
+              <strong>Auto-OCR &amp; redaction before share</strong>
+              <p>Screenshots are OCR-indexed automatically and warn if keys/emails appear — blur in 1 click before handing to a Vision agent.</p>
+            </div>
+          </div>
+        </section>
+
         <!-- Feature Pillars -->
         <section id="features">
-          <h2>Built for humans and coding agents</h2>
+          <h2>Every function, built for humans and coding agents</h2>
           <p class="section-sub">
-            Fast enough to replace your daily clipboard manager, safe enough to connect to Claude
-            Code, Antigravity, Codex, and Cursor.
+            Click any card below to watch its step-by-step workflow video and exact shortcuts on the
+            <a href="functions.html">Functions</a> page.
           </p>
           <div class="grid">
             <a class="card card-link" href="functions.html#context-bundles">
