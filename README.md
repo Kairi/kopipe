@@ -12,6 +12,41 @@
 
 `kopipe` turns your clipboard, terminal history, snippets, OCR captures, and AI prompts into a fast, keyboard-first working memory shared cleanly between **you** and **your coding agents** — via an Agent-First CLI (`--json` + `SKILL.md`), a built-in **Model Context Protocol (MCP)** server, and an isolated **Secret Vault** with Just-in-Time approval.
 
+<p align="center">
+  <img src="site/assets/kopipe-preview.gif" alt="kopipe GPUI desktop UI live demo — bidirectional CJK ↔ English search" width="880" />
+</p>
+
+---
+
+## Native Desktop UI (Rust + GPUI)
+
+`kopipe` ships with a fast, frosted-glass native desktop overlay built with **Rust + GPUI** — not just a CLI tool.
+
+| Main Overlay & Multilingual History | Inline Image Editor (`Ctrl+E`) & Auto-OCR |
+| :---: | :---: |
+| <img src="site/assets/kopipe-main.png" alt="kopipe Main Overlay" width="430" /> | <img src="site/assets/kopipe-image-editor.png" alt="kopipe Inline Image Editor" width="430" /> |
+| **Isolated Secret Vault & JIT Approval** | **Colors & Interactive HSL / OKLCH Adjuster** |
+| <img src="site/assets/kopipe-secrets.png" alt="kopipe Secret Vault" width="430" /> | <img src="site/assets/kopipe-colors.png" alt="kopipe Colors and OKLCH" width="430" /> |
+
+<details>
+<summary><strong>More UI Screenshots &amp; Workflow Demo Videos (Snippets, Shell, Settings, Agent Flows)</strong></summary>
+
+| Snippets & Variables | Shell History (`bash`/`zsh`/`fish`/`PS`) |
+| :---: | :---: |
+| <img src="site/assets/kopipe-snippets.png" alt="kopipe Snippets Tab" width="430" /> | <img src="site/assets/kopipe-shell.png" alt="kopipe Shell History Tab" width="430" /> |
+| **Images &amp; One-Click OCR** | **Built-in Settings &amp; 4-Language UI (`Ctrl+,`)** |
+| <img src="site/assets/kopipe-images.png" alt="kopipe Images and OCR" width="430" /> | <img src="site/assets/kopipe-settings.png" alt="kopipe Settings View" width="430" /> |
+
+#### Full Workflow Videos (MP4)
+- [Full UI Showcase (`kopipe-showcase.mp4`)](site/assets/kopipe-showcase.mp4)
+- [Bidirectional CJK ↔ English Search (`kopipe-cjk-search.mp4`)](site/assets/kopipe-cjk-search.mp4)
+- [Agent Context Bundles &amp; Prompt Templates (`fn-context-bundles.mp4`)](site/assets/fn-context-bundles.mp4)
+- [JIT Zero-Knowledge Secret Vault (`fn-jit-vault.mp4`)](site/assets/fn-jit-vault.mp4)
+- [Auto-OCR &amp; Sensitive Blur Guard (`fn-ocr-blur-guard.mp4`)](site/assets/fn-ocr-blur-guard.mp4)
+- [Unified Timeline &amp; Self-Explanatory Guide (`fn-timeline-guide.mp4`)](site/assets/fn-timeline-guide.mp4)
+
+</details>
+
 ---
 
 ## Testing & Quality Assurance
