@@ -239,44 +239,43 @@
           </div>
         </section>
 
-        <!-- 05. 4-Language Romaji + Structured Search & Inspector -->
+        <!-- 05. Bidirectional CJK <-> English + Structured Search & Inspector -->
         <section id="romaji-search">
-          <h2>05. 4-Language Romaji + Structured Search &amp; Inspector</h2>
+          <h2>05. Bidirectional CJK ↔ English + Structured Search</h2>
           <p class="section-sub">
-            Keep your IME off while coding. Match English, Japanese Kanji/Kana (Romaji), Chinese
-            Hanzi (Pinyin), and Korean Hangul (Romaja) in one query — combined with Atuin-inspired
-            structured filters and a rich metadata inspector (`filtered/total` counter, App, Window,
-            MIME, hash, and use count).
+            Whether your IME is <strong>OFF</strong> or accidentally <strong>ON</strong>, kopipe
+            finds what you meant across English, Japanese, Chinese, and Korean — combined with
+            Atuin-inspired structured filters and a live <code>filtered/total</code> counter.
           </p>
           <div class="media-frame">
             <div class="media-bar">
-              <span>Live UI Demo — IME-Off Search across EN · 日本語 · 中文 · 한국어 + Structured Filters</span>
-              <span>ROMAJI · PINYIN · APP: · AFTER:</span>
+              <span>Workflow Video — IME-Off (Romaji/Pinyin/Romaja) &amp; IME-On Reverse (JA Kana · KO 2-Beolsik · ZH Pinyin/Zhuyin)</span>
+              <span>BIDIRECTIONAL CJK ↔ EN</span>
             </div>
-            <video autoplay loop muted playsinline controls poster="assets/kopipe-main.png">
+            <video autoplay loop muted playsinline controls>
               <source src="assets/kopipe-cjk-search.mp4" type="video/mp4" />
             </video>
           </div>
           <div class="flow-steps">
             <div class="flow-step">
               <span class="flow-num">STEP 01</span>
-              <strong>Type with IME off</strong>
-              <p>Type <code>gijiroku</code>, <code>beijing</code>, or <code>seoul</code> to hit CJK entries instantly.</p>
+              <strong>IME-Off → CJK</strong>
+              <p>Type <code>gijiroku</code> → 議事録, <code>beijing</code> → 北京, or <code>seoul</code> → 서울 without switching IME.</p>
             </div>
             <div class="flow-step">
               <span class="flow-num">STEP 02</span>
-              <strong>Add structured filters</strong>
-              <p>Narrow by <code>app:firefox</code>, <code>uses:&gt;2</code>, <code>after:24h</code>, <code>kind:url</code>, or <code>len:&gt;100</code>.</p>
+              <strong>IME-On (JA/KO/ZH) → EN</strong>
+              <p>Accidentally typed <code>へっぉ</code>, <code>ふぃね</code>, <code>ㅗ디ㅣㅐ</code>, <code>和llo</code>, or <code>ㄘㄍㄠㄠㄟ</code>? Still matches <code>hello</code> / <code>fine</code>!</p>
             </div>
             <div class="flow-step">
               <span class="flow-num">STEP 03</span>
-              <strong>Check <code>filtered/total</code></strong>
-              <p>See live hit counts (e.g. <code>3/48</code>) and full App/Window/MIME/Uses metadata.</p>
+              <strong>Structured filters</strong>
+              <p>Combine with <code>app:firefox</code>, <code>uses:&gt;2</code>, <code>after:24h</code>, <code>kind:url</code>, or <code>len:&gt;100</code>.</p>
             </div>
             <div class="flow-step">
               <span class="flow-num">STEP 04</span>
-              <strong>Scope with <code>Ctrl+F</code></strong>
-              <p>Toggle between <code>Global</code> and <code>Current App</code> in a single keypress.</p>
+              <strong>Live <code>filtered/total</code></strong>
+              <p>Shows instant hit counts (e.g. <code>2/48</code>) and full App/Window/MIME/Uses metadata.</p>
             </div>
           </div>
         </section>

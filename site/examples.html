@@ -42,32 +42,35 @@
           </p>
         </div>
 
-        <!-- 1. 4-Language Romaji Search -->
+        <!-- 1. Bidirectional CJK <-> English Search -->
         <section id="cjk-search">
-          <h2>1. 4-Language Romaji Search (IME-Off)</h2>
+          <h2>1. Bidirectional CJK ↔ English Search (IME-Off &amp; IME-On)</h2>
           <div class="media-frame">
             <div class="media-bar">
-              <span>Live UI Demo — Type in Romaji to search EN · 日本語 · 中文 · 한국어</span>
-              <span>deploy · gijiroku · beijing · seoul</span>
+              <span>Live Demo — Forward Romaji/Pinyin/Romaja &amp; Reverse JA Kana · KO 2-Beolsik · ZH Pinyin/Zhuyin</span>
+              <span>gijiroku · へっぉ · ㅗ디ㅣㅐ · git胡b</span>
             </div>
-            <video autoplay loop muted playsinline controls poster="assets/kopipe-main.png">
+            <video autoplay loop muted playsinline controls>
               <source src="assets/kopipe-cjk-search.mp4" type="video/mp4" />
             </video>
           </div>
           <p class="section-sub">
-            Keep your keyboard IME off and search across <strong>English</strong>,
-            <strong>Japanese Romaji</strong> (<code>gijiroku</code> → 議事録),
-            <strong>Chinese Pinyin</strong> (<code>beijing</code> → 北京), and
-            <strong>Korean Romaja</strong> (<code>seoul</code> → 서울) in a single query. Combine
-            with length filters (<code>len:&gt;100</code>) and press <code>Alt+1..9</code> or
-            <code>Shift+↓</code> batch paste.
+            Search effortlessly whether your IME is <strong>OFF</strong> or <strong>ON</strong>:
+            type Latin Romaji/Pinyin/Romaja (<code>gijiroku</code> → 議事録,
+            <code>beijing</code> → 北京, <code>seoul</code> → 서울), or type with Japanese,
+            Korean 2-Beolsik, or Chinese Pinyin/Zhuyin IME still ON (<code>へっぉ</code> /
+            <code>ㅗ디ㅣㅐ</code> / <code>和llo</code> / <code>ㄘㄍㄠㄠㄟ</code> →
+            <code>hello</code>, <code>ふぃね</code> / <code>랴ㅜㄷ</code> → <code>fine</code>).
+            Combine with structured filters (<code>app:</code>, <code>uses:&gt;2</code>,
+            <code>after:24h</code>, <code>len:&gt;100</code>).
           </p>
           <div class="code-box">
-            <div class="code-box-head">Same CJK engine works in CLI &amp; Agent queries</div>
+            <div class="code-box-head">Same bidirectional engine works in UI, CLI &amp; Agent MCP queries</div>
             <pre><span class="c-green">$</span> kopipe search "gijiroku" --json      <span class="c-dim"># Japanese Romaji -> 議事録</span>
-<span class="c-green">$</span> kopipe search "beijing" --json       <span class="c-dim"># Chinese Pinyin  -> 北京</span>
-<span class="c-green">$</span> kopipe search "seoul" --json         <span class="c-dim"># Korean Romaja   -> 서울</span>
-<span class="c-green">$</span> kopipe search "len:&gt;100 rust" --json <span class="c-dim"># Length filter + keyword</span></pre>
+<span class="c-green">$</span> kopipe search "へっぉ" --json         <span class="c-dim"># Japanese IME-on -> hello</span>
+<span class="c-green">$</span> kopipe search "ㅗ디ㅣㅐ" --json       <span class="c-dim"># Korean 2-Beolsik -> hello</span>
+<span class="c-green">$</span> kopipe search "git胡b" --json        <span class="c-dim"># Chinese Hanzi/Pinyin -> github</span>
+<span class="c-green">$</span> kopipe search "app:firefox after:24h" --json</pre>
           </div>
         </section>
 
