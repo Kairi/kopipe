@@ -4044,6 +4044,7 @@ impl Render for KopipeWindow {
                     .child(
                         div()
                             .flex_1()
+                            .key_context("KopipeSearchInput")
                             .child(Input::new(&self.search_input).id("kopipe-search-input")),
                     )
                     .when(
@@ -4611,7 +4612,10 @@ fn bind_kopipe_keys(cx: &mut App) {
         KeyBinding::new("ctrl-s", TogglePin, Some("KopipePopup")),
         KeyBinding::new("ctrl-d", DeleteSelected, Some("KopipePopup")),
         KeyBinding::new("ctrl-e", EditSelected, Some("KopipePopup")),
+        KeyBinding::new("ctrl-e", EditSelected, Some("KopipeSearchInput && Input")),
         KeyBinding::new("ctrl-a", NewSnippet, Some("KopipePopup")),
+        #[cfg(target_os = "macos")]
+        KeyBinding::new("ctrl-a", NewSnippet, Some("KopipeSearchInput && Input")),
         KeyBinding::new("ctrl-k", PickColor, Some("KopipePopup")),
         KeyBinding::new("ctrl-,", OpenSettings, Some("KopipePopup")),
         KeyBinding::new("ctrl-/", ToggleCompactMode, Some("KopipePopup")),
@@ -4648,6 +4652,22 @@ fn bind_kopipe_keys(cx: &mut App) {
     ]);
 }
 
+fn fit_popup_size_to_display(
+    requested_w: f32,
+    requested_h: f32,
+    display_size: Option<gpui_kit::Size<Pixels>>,
+) -> (f32, f32) {
+    let mut w = requested_w.clamp(640.0, 1600.0);
+    let mut h = requested_h.clamp(420.0, 1200.0);
+    if let Some(disp) = display_size {
+        let max_w = (f32::from(disp.width) - 32.0).max(480.0);
+        let max_h = (f32::from(disp.height) - 80.0).max(360.0);
+        w = w.min(max_w);
+        h = h.min(max_h);
+    }
+    (w, h)
+}
+
 fn open_kopipe_window(
     palette: ThemePalette,
     target_window: Option<WindowContext>,
@@ -4657,8 +4677,8 @@ fn open_kopipe_window(
     cx: &mut App,
 ) {
     let cfg = KopipeConfig::load_or_default();
-    let win_w = cfg.ui.width.clamp(640.0, 1600.0);
-    let win_h = cfg.ui.height.clamp(420.0, 1200.0);
+    let display_size = cx.primary_display().map(|d| d.bounds().size);
+    let (win_w, win_h) = fit_popup_size_to_display(cfg.ui.width, cfg.ui.height, display_size);
     #[cfg(target_os = "linux")]
     let kind = {
         let anchor_pos = kopipe_platform::resolve_popup_position(
@@ -4742,7 +4762,7 @@ fn open_kopipe_window(
                 let fallback_options = WindowOptions {
                     window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
                         None,
-                        size(px(920.0), px(600.0)),
+                        size(px(win_w), px(win_h)),
                         cx,
                     ))),
                     titlebar: None,

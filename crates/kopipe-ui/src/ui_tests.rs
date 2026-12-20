@@ -1,6 +1,6 @@
 use super::{
-    CategoryTab, EditSelected, KopipeWindow, NewSnippet, RightPaneMode, SecretApprovalPrompt,
-    bind_kopipe_keys, filter_history_items, settings_view::SettingsSection,
+    CategoryTab, KopipeWindow, NewSnippet, RightPaneMode, SecretApprovalPrompt, bind_kopipe_keys,
+    filter_history_items, fit_popup_size_to_display, settings_view::SettingsSection,
 };
 use gpui_kit::base::Root;
 use gpui_kit::test::TestWindowExt;
@@ -309,16 +309,10 @@ fn renders_inline_editor_new_snippet_and_secret_approval_modal(cx: &mut TestAppC
         });
         window.render_frame(cx);
 
-        // Inline text editor (dispatch action directly since macOS Input intercepts ctrl-e as EndOfLine).
+        // Inline text editor via real Ctrl+E keystroke while search input is focused
+        // (verifies KopipeSearchInput && Input overrides macOS Emacs ctrl-e MoveEnd).
         window.click("kopipe-search-input", cx);
-        window.dispatch_action(Box::new(EditSelected), cx);
-    })
-    .expect("dispatch EditSelected succeeded");
-
-    cx.run_until_parked();
-
-    cx.update_window(handle.into(), |_, window, cx| {
-        window.render_frame(cx);
+        window.press("ctrl-e", cx);
         assert!(matches!(
             view.read(cx).right_mode,
             RightPaneMode::InlineTextEdit { .. }
@@ -360,4 +354,22 @@ fn renders_inline_editor_new_snippet_and_secret_approval_modal(cx: &mut TestAppC
         assert!(view.read(cx).pending_approval.is_some());
     })
     .expect("window update succeeded");
+}
+
+#[test]
+fn clamps_popup_size_to_narrow_display() {
+    // On a 1024x768 display (e.g. Windows CI / small laptop), a 1040x680 popup clamps within margins.
+    let (w, h) = fit_popup_size_to_display(1040.0, 720.0, Some(size(px(1024.0), px(768.0))));
+    assert_eq!(w, 992.0);
+    assert_eq!(h, 688.0);
+
+    // On a 1920x1080 display, requested dimensions within bounds are preserved.
+    let (w, h) = fit_popup_size_to_display(1040.0, 680.0, Some(size(px(1920.0), px(1080.0))));
+    assert_eq!(w, 1040.0);
+    assert_eq!(h, 680.0);
+
+    // Without display info, standard config clamps apply.
+    let (w, h) = fit_popup_size_to_display(1040.0, 680.0, None);
+    assert_eq!(w, 1040.0);
+    assert_eq!(h, 680.0);
 }
