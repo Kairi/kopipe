@@ -1,0 +1,338 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Functions &amp; Agent Workflows — kopipe</title>
+    <meta
+      name="description"
+      content="Explore every Agent-era function of kopipe with live workflow videos and step-by-step flows: Context Bundles, JIT Zero-Knowledge Secret Vault, Auto-OCR Blur Guard, Unified Timeline, Hold-Ctrl Shortcuts, and 4-Language Romaji Search."
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <div class="glow" aria-hidden="true"></div>
+    <div class="wrap">
+      <header>
+        <a class="brand" href="index.html">
+          <span>kopipe</span>
+          <span class="brand-badge">v1.0</span>
+        </a>
+        <nav>
+          <a href="index.html">Home</a>
+          <a href="functions.html" class="active">Functions</a>
+          <a href="examples.html">Examples</a>
+          <a href="manual.html">Manual</a>
+          <a href="https://github.com/Kairi/kopipe" target="_blank" rel="noreferrer">GitHub</a>
+        </nav>
+      </header>
+
+      <main>
+        <div class="page-head">
+          <h1>Functions &amp; Agent-Era Workflows</h1>
+          <p>
+            kopipe is more than clipboard history — it is a <strong>shared working memory</strong>
+            between you and your coding agents (Claude Code, Antigravity, Cursor, Codex). Watch
+            each workflow video and follow the exact step-by-step flow below.
+          </p>
+        </div>
+
+        <nav class="fn-toc" aria-label="Jump to function">
+          <a href="#context-bundles">01. Context Bundles &amp; Templates</a>
+          <a href="#jit-vault">02. JIT Secret Vault</a>
+          <a href="#image-ocr-guard">03. Auto-OCR &amp; Blur Guard</a>
+          <a href="#timeline-guide">04. Timeline, Hold Ctrl &amp; Alt+V</a>
+          <a href="#romaji-search">05. 4-Lang Romaji + Filters</a>
+          <a href="#agent-mcp">06. 13-Tool MCP &amp; CLI Skill</a>
+        </nav>
+
+        <!-- 01. Agent Context Bundles & Prompt Templates -->
+        <section id="context-bundles">
+          <h2>01. Agent Context Bundles &amp; Prompt Templates</h2>
+          <p class="section-sub">
+            Stop copy-pasting stack traces, file paths, and PR links one by one into your AI chat.
+            Bundle multiple clipboard items into a single curated context block that any MCP-enabled
+            agent reads in one call — and turn winning prompts into reusable templates with one key.
+          </p>
+          <div class="media-frame">
+            <div class="media-bar">
+              <span>Workflow Video — Shift+↓ Multi-Select → Ctrl+B Bundle → MCP clipboard_get_bundle → Ctrl+T Template</span>
+              <span>CTRL+B · CTRL+T · MCP</span>
+            </div>
+            <video autoplay loop muted playsinline controls>
+              <source src="assets/fn-context-bundles.mp4" type="video/mp4" />
+            </video>
+          </div>
+          <div class="flow-steps">
+            <div class="flow-step">
+              <span class="flow-num">STEP 01</span>
+              <strong>Multi-select context</strong>
+              <p>Highlight an error log, source file path, and PR link with <code>Shift+↓</code>.</p>
+            </div>
+            <div class="flow-step">
+              <span class="flow-num">STEP 02</span>
+              <strong>Press <code>Ctrl+B</code></strong>
+              <p>Saves a formatted Markdown bundle to SQLite and copies it to your clipboard.</p>
+            </div>
+            <div class="flow-step">
+              <span class="flow-num">STEP 03</span>
+              <strong>Agent reads 1 tool</strong>
+              <p>Claude Code / Antigravity calls <code>clipboard_get_bundle</code> and gets all context at once.</p>
+            </div>
+            <div class="flow-step">
+              <span class="flow-num">STEP 04</span>
+              <strong>Promote with <code>Ctrl+T</code></strong>
+              <p>Auto-extracts URLs &amp; file paths into <code>{{url}}</code> / <code>{{file}}</code> snippet templates.</p>
+            </div>
+          </div>
+          <div class="code-box">
+            <div class="code-box-head">Shortcuts &amp; MCP Tools</div>
+            <pre><span class="c-accent">Shift+↓</span>  Multi-select items   ·   <span class="c-accent">Ctrl+B</span>  Create Agent Context Bundle
+<span class="c-accent">Ctrl+T</span>   Promote prompt/text to reusable Snippet with auto-extracted {{file}} / {{url}}
+
+<span class="c-dim"># MCP tool called automatically by Claude Code / Antigravity / Cursor / Codex:</span>
+<span class="c-green">kopipe.clipboard_get_bundle()</span>        <span class="c-dim"># Fetches the latest curated bundle</span>
+<span class="c-green">kopipe.clipboard_create_bundle(...)</span>  <span class="c-dim"># Saves a new bundle from an agent workflow</span></pre>
+          </div>
+        </section>
+
+        <!-- 02. JIT Zero-Knowledge Secret Vault -->
+        <section id="jit-vault">
+          <h2>02. JIT Zero-Knowledge Secret Vault</h2>
+          <p class="section-sub">
+            Never leak an API key into LLM prompt history again. kopipe automatically quarantines
+            detected secrets out of normal clipboard history and lets coding agents run commands with
+            scoped Just-in-Time approval — without ever seeing the plaintext secret.
+          </p>
+          <div class="media-frame">
+            <div class="media-bar">
+              <span>Workflow Video — Auto-Quarantine → secret exec → Allow Once / 15m / Command → Audit Log</span>
+              <span>ZERO-KNOWLEDGE · JIT</span>
+            </div>
+            <video autoplay loop muted playsinline controls>
+              <source src="assets/fn-jit-vault.mp4" type="video/mp4" />
+            </video>
+          </div>
+          <div class="flow-steps">
+            <div class="flow-step">
+              <span class="flow-num">STEP 01</span>
+              <strong>Auto-quarantine</strong>
+              <p>Copied API keys, JWTs, and PEM keys are routed straight into the isolated Secrets Vault.</p>
+            </div>
+            <div class="flow-step">
+              <span class="flow-num">STEP 02</span>
+              <strong>Agent requests exec</strong>
+              <p>Agent runs <code>kopipe secret exec --env KEY=&lt;ULID&gt; -- &lt;cmd&gt;</code> using only the masked ULID.</p>
+            </div>
+            <div class="flow-step">
+              <span class="flow-num">STEP 03</span>
+              <strong>Scoped JIT approval</strong>
+              <p>Approve via overlay: <strong>Allow Once</strong>, <strong>Allow 15m</strong>, <strong>Allow Command</strong>, or <strong>Deny</strong>.</p>
+            </div>
+            <div class="flow-step">
+              <span class="flow-num">STEP 04</span>
+              <strong>Inject &amp; audit</strong>
+              <p>Secret is injected directly into the child process env; every grant is logged in <code>secret audit</code>.</p>
+            </div>
+          </div>
+          <div class="code-box">
+            <div class="code-box-head">Zero-Knowledge Execution &amp; Audit CLI</div>
+            <pre><span class="c-green">$</span> kopipe secret list --json
+<span class="c-green">$</span> kopipe secret exec --env OPENAI_API_KEY=&lt;ULID&gt; --requester claude --reason "smoke test" -- curl ...
+<span class="c-green">$</span> kopipe secret audit -n 10 --json   <span class="c-dim"># Shows approved_once / approved_15m / approved_command / denied</span></pre>
+          </div>
+        </section>
+
+        <!-- 03. Auto-OCR, Sensitive Blur Guard & Image Export -->
+        <section id="image-ocr-guard">
+          <h2>03. Auto-OCR, Sensitive Blur Guard &amp; Image Export</h2>
+          <p class="section-sub">
+            Screenshots are indexed in the background with Tesseract OCR so you can search text
+            inside images in English or Japanese Romaji. If an API key or email appears in a
+            screenshot, kopipe warns you and opens the Mosaic blur editor in one click — then lets
+            you resize and compress to PNG, JPEG, or WebP with live output size estimation.
+          </p>
+          <div class="media-frame">
+            <div class="media-bar">
+              <span>Workflow Video — Background OCR → Sensitive Blur Warning → Resize 50% / JPEG Q75 → Ctrl+Shift+O Grab</span>
+              <span>OCR · BLUR · RESIZE</span>
+            </div>
+            <video autoplay loop muted playsinline controls>
+              <source src="assets/fn-ocr-blur-guard.mp4" type="video/mp4" />
+            </video>
+          </div>
+          <div class="flow-steps">
+            <div class="flow-step">
+              <span class="flow-num">STEP 01</span>
+              <strong>Auto-OCR on copy</strong>
+              <p>Daemon runs background OCR on new screenshots so image text is instantly searchable.</p>
+            </div>
+            <div class="flow-step">
+              <span class="flow-num">STEP 02</span>
+              <strong>1-click Blur Guard</strong>
+              <p>Detects API keys or emails in OCR text and jumps straight into the <strong>Mosaic</strong> redaction tool.</p>
+            </div>
+            <div class="flow-step">
+              <span class="flow-num">STEP 03</span>
+              <strong>Resize &amp; convert</strong>
+              <p>Pick <code>25%–100%</code> (or <code>±10%</code>), <code>PNG / JPEG (Q60–Q95) / WebP</code> with live KB estimate.</p>
+            </div>
+            <div class="flow-step">
+              <span class="flow-num">STEP 04</span>
+              <strong>Grab screen text</strong>
+              <p>Press <code>Ctrl+Shift+O</code> (or <strong>OCR</strong> button) to copy unselectable text from any window.</p>
+            </div>
+          </div>
+          <div class="code-box">
+            <div class="code-box-head">Image Editor &amp; Screen Text Grabber Shortcuts</div>
+            <pre><span class="c-accent">Ctrl+E</span>        Open Inline Image Editor (1:Crop · 2:Highlight · 3:Mosaic · 4:Arrow · Resize · PNG/JPG/WebP)
+<span class="c-accent">Ctrl+Shift+O</span>  Drag-select any screen region -> OCR -> copy unselectable text to clipboard
+<span class="c-green">$</span> kopipe ocr --file screenshot.png --json</pre>
+          </div>
+        </section>
+
+        <!-- 04. Self-Explanatory UI, Unified Timeline, One-Hand Paste & Ctrl+A -->
+        <section id="timeline-guide">
+          <h2>04. Self-Explanatory UI, Timeline, One-Hand Paste &amp; Trash</h2>
+          <p class="section-sub">
+            Zero memorization required. Hold <code>Ctrl</code> for 500ms anywhere to reveal the live
+            keybinding overlay (smartly suppressed when pressing combos like <code>Ctrl+N</code>),
+            correlate Clipboard × AI Prompts × Shell in the unified <strong>Timeline</strong> tab,
+            paste one-handed with <code>Alt+V</code>, and add records directly with <code>Ctrl+A</code>.
+          </p>
+          <div class="media-frame">
+            <div class="media-bar">
+              <span>Workflow Video — Hold Ctrl (500ms) Guide → Ctrl+5 Timeline → Alt+V One-Hand Paste → Ctrl+A / Trash</span>
+              <span>HOLD CTRL · TIMELINE · ALT+V</span>
+            </div>
+            <video autoplay loop muted playsinline controls>
+              <source src="assets/fn-timeline-guide.mp4" type="video/mp4" />
+            </video>
+          </div>
+          <div class="flow-steps">
+            <div class="flow-step">
+              <span class="flow-num">STEP 01</span>
+              <strong>Hold <code>Ctrl</code> (500ms)</strong>
+              <p>Shows categorized shortcuts on demand; auto-suppressed on <code>Ctrl+N/P</code> combos.</p>
+            </div>
+            <div class="flow-step">
+              <span class="flow-num">STEP 02</span>
+              <strong>Unified <code>Timeline</code></strong>
+              <p><code>Ctrl+5</code> merges <code>CLIP</code>, <code>PROMPT</code>, and <code>SHELL</code> on one chronological stream.</p>
+            </div>
+            <div class="flow-step">
+              <span class="flow-num">STEP 03</span>
+              <strong>One-hand <code>Alt+V</code></strong>
+              <p>Hold <code>Alt</code>, tap <code>V</code> to cycle history, and release <code>Alt</code> to paste immediately.</p>
+            </div>
+            <div class="flow-step">
+              <span class="flow-num">STEP 04</span>
+              <strong><code>Ctrl+A</code> &amp; <code>Trash</code></strong>
+              <p>Add History/Snippet/Secret records with <code>Ctrl+A</code>; soft-delete &amp; restore via <code>Trash</code>.</p>
+            </div>
+          </div>
+        </section>
+
+        <!-- 05. 4-Language Romaji + Structured Search & Inspector -->
+        <section id="romaji-search">
+          <h2>05. 4-Language Romaji + Structured Search &amp; Inspector</h2>
+          <p class="section-sub">
+            Keep your IME off while coding. Match English, Japanese Kanji/Kana (Romaji), Chinese
+            Hanzi (Pinyin), and Korean Hangul (Romaja) in one query — combined with Atuin-inspired
+            structured filters and a rich metadata inspector (`filtered/total` counter, App, Window,
+            MIME, hash, and use count).
+          </p>
+          <div class="media-frame">
+            <div class="media-bar">
+              <span>Live UI Demo — IME-Off Search across EN · 日本語 · 中文 · 한국어 + Structured Filters</span>
+              <span>ROMAJI · PINYIN · APP: · AFTER:</span>
+            </div>
+            <video autoplay loop muted playsinline controls poster="assets/kopipe-main.png">
+              <source src="assets/kopipe-cjk-search.mp4" type="video/mp4" />
+            </video>
+          </div>
+          <div class="flow-steps">
+            <div class="flow-step">
+              <span class="flow-num">STEP 01</span>
+              <strong>Type with IME off</strong>
+              <p>Type <code>gijiroku</code>, <code>beijing</code>, or <code>seoul</code> to hit CJK entries instantly.</p>
+            </div>
+            <div class="flow-step">
+              <span class="flow-num">STEP 02</span>
+              <strong>Add structured filters</strong>
+              <p>Narrow by <code>app:firefox</code>, <code>uses:&gt;2</code>, <code>after:24h</code>, <code>kind:url</code>, or <code>len:&gt;100</code>.</p>
+            </div>
+            <div class="flow-step">
+              <span class="flow-num">STEP 03</span>
+              <strong>Check <code>filtered/total</code></strong>
+              <p>See live hit counts (e.g. <code>3/48</code>) and full App/Window/MIME/Uses metadata.</p>
+            </div>
+            <div class="flow-step">
+              <span class="flow-num">STEP 04</span>
+              <strong>Scope with <code>Ctrl+F</code></strong>
+              <p>Toggle between <code>Global</code> and <code>Current App</code> in a single keypress.</p>
+            </div>
+          </div>
+        </section>
+
+        <!-- 06. Agent-First CLI + Skill & 13-Tool MCP -->
+        <section id="agent-mcp">
+          <h2>06. Agent-First CLI + Skill &amp; 13-Tool MCP</h2>
+          <p class="section-sub">
+            Connect kopipe to Claude Code, Antigravity, Codex, Cursor, or Claude Desktop in one
+            command. Use the zero-token Agent Skill (<code>--json</code> CLI) or the built-in
+            13-tool stdio MCP server with native image blocks and Auto-Capture Hooks.
+          </p>
+          <div class="media-frame">
+            <div class="media-bar">
+              <span>Agent + MCP Demo — Claude Code / Antigravity calling kopipe MCP &amp; Auto-Capture Hooks</span>
+              <span>13 MCP TOOLS · HOOKS</span>
+            </div>
+            <video autoplay loop muted playsinline controls poster="assets/kopipe-main.png">
+              <source src="assets/demo-agent-mcp.mp4" type="video/mp4" />
+            </video>
+          </div>
+          <div class="flow-steps">
+            <div class="flow-step">
+              <span class="flow-num">STEP 01</span>
+              <strong>1-command install</strong>
+              <p>Run <code>kopipe setup --mcp</code> and <code>kopipe hook install --target all</code>.</p>
+            </div>
+            <div class="flow-step">
+              <span class="flow-num">STEP 02</span>
+              <strong>Zero-token Skill</strong>
+              <p>Install <code>npx skills add Kairi/kopipe</code> so agents call <code>kopipe --json</code> directly.</p>
+            </div>
+            <div class="flow-step">
+              <span class="flow-num">STEP 03</span>
+              <strong>Auto-capture hooks</strong>
+              <p>Every prompt you send is archived and every agent reply is auto-copied to your clipboard.</p>
+            </div>
+            <div class="flow-step">
+              <span class="flow-num">STEP 04</span>
+              <strong>Cross-platform</strong>
+              <p>Native GPUI + SQLite + IPC tested across Linux, macOS, and Windows in CI.</p>
+            </div>
+          </div>
+        </section>
+      </main>
+
+      <footer>
+        <div><strong>kopipe</strong> — MIT Licensed · Built with Rust + GPUI</div>
+        <div>
+          <a href="index.html">Home</a> &nbsp;·&nbsp;
+          <a href="functions.html">Functions</a> &nbsp;·&nbsp;
+          <a href="examples.html">Examples</a> &nbsp;·&nbsp;
+          <a href="manual.html">Manual</a> &nbsp;·&nbsp;
+          <a href="https://github.com/Kairi/kopipe" target="_blank" rel="noreferrer">GitHub</a>
+        </div>
+      </footer>
+    </div>
+  </body>
+</html>

@@ -32,6 +32,7 @@
         </a>
         <nav>
           <a href="index.html" class="active">Home</a>
+          <a href="functions.html">Functions</a>
           <a href="examples.html">Examples</a>
           <a href="manual.html">Manual</a>
           <a href="https://github.com/Kairi/kopipe" target="_blank" rel="noreferrer">GitHub</a>
@@ -165,7 +166,8 @@
           </div>
 
           <div class="cta-row">
-            <a class="btn primary" href="examples.html">Watch Feature Demos →</a>
+            <a class="btn primary" href="functions.html">Explore Functions &amp; Flows →</a>
+            <a class="btn" href="examples.html">Watch UI Demos</a>
             <a class="btn" href="manual.html">Read the Manual</a>
           </div>
         </section>
@@ -251,61 +253,81 @@
             Code, Antigravity, Codex, and Cursor.
           </p>
           <div class="grid">
-            <div class="card">
-              <h3>4-Language Romaji + Structured Search</h3>
-              <p>
-                Keep your IME off and find anything instantly: English (<code>deploy</code>),
-                Japanese Romaji (<code>gijiroku</code> → 議事録), Chinese Pinyin
-                (<code>beijing</code> → 北京), and Korean Romaja (<code>seoul</code> → 서울), plus
-                structured filters (<code>app:</code>, <code>uses:&gt;2</code>,
-                <code>after:24h</code>, <code>len:&gt;100</code>) and <code>Alt+V</code>
-                one-handed paste.
-              </p>
-            </div>
-            <div class="card">
-              <h3>Self-Explanatory Glass UI &amp; Timeline</h3>
-              <p>
-                Hold <code>Ctrl</code> (500ms) anywhere to reveal the live shortcut guide. Switch
-                to the unified <strong>Timeline</strong> tab (<code>Ctrl+5</code>) to correlate
-                clipboard copies, AI prompts, and shell commands chronologically, with
-                <code>Trash</code> soft-delete recovery.
-              </p>
-            </div>
-            <div class="card">
-              <h3>Agent Context Bundles &amp; Prompt Templates</h3>
-              <p>
-                Multi-select logs, code, and URLs and press <code>Ctrl+B</code> to create a
-                shared <strong>Context Bundle</strong> readable by Claude Code, Antigravity,
-                Cursor, and Codex via MCP (<code>clipboard_get_bundle</code>). Promote any prompt
-                to a reusable <code>{{placeholder}}</code> template with <code>Ctrl+T</code>.
-              </p>
-            </div>
-            <div class="card">
-              <h3>JIT Zero-Knowledge Secret Vault</h3>
-              <p>
-                API keys, JWTs, and PEM keys are auto-quarantined away from normal history. Grant
-                scoped Just-in-Time approvals (<strong>Once</strong>, <strong>15m</strong>,
-                <strong>Command</strong>, or <strong>Session</strong>) and inject via
-                <code>kopipe secret exec</code> without exposing plaintext to LLM context.
-              </p>
-            </div>
-            <div class="card">
-              <h3>Agent-First CLI + Skill &amp; 13-Tool MCP</h3>
-              <p>
-                Pass <code>--json</code> to any command with zero token overhead via
-                <code>npx skills add Kairi/kopipe</code>, or run <code>kopipe mcp</code> for
-                Claude Desktop, native image blocks, and shared agent context bundles.
-              </p>
-            </div>
-            <div class="card">
-              <h3>Image Editor, Auto-OCR &amp; Blur Guard</h3>
-              <p>
-                Screenshots are auto-OCR indexed in the background and warn if API keys or emails
-                appear—jump straight into <strong>Mosaic Blur</strong>, resize (25%–100%), convert
-                <code>PNG / JPEG (Q60–Q95) / WebP</code> with live size preview, or grab
-                unselectable screen text (<code>Ctrl+Shift+O</code>).
-              </p>
-            </div>
+            <a class="card card-link" href="functions.html#context-bundles">
+              <div>
+                <h3>Agent Context Bundles &amp; Prompt Templates</h3>
+                <p>
+                  Multi-select logs, code, and URLs and press <code>Ctrl+B</code> to create a
+                  shared <strong>Context Bundle</strong> readable by Claude Code, Antigravity,
+                  Cursor, and Codex via MCP (<code>clipboard_get_bundle</code>). Promote any prompt
+                  to a reusable <code>{{placeholder}}</code> template with <code>Ctrl+T</code>.
+                </p>
+              </div>
+              <span class="card-cta">Watch workflow video &amp; flow →</span>
+            </a>
+            <a class="card card-link" href="functions.html#jit-vault">
+              <div>
+                <h3>JIT Zero-Knowledge Secret Vault</h3>
+                <p>
+                  API keys, JWTs, and PEM keys are auto-quarantined away from normal history. Grant
+                  scoped Just-in-Time approvals (<strong>Once</strong>, <strong>15m</strong>,
+                  <strong>Command</strong>, or <strong>Session</strong>) and inject via
+                  <code>kopipe secret exec</code> without exposing plaintext to LLM context.
+                </p>
+              </div>
+              <span class="card-cta">Watch workflow video &amp; flow →</span>
+            </a>
+            <a class="card card-link" href="functions.html#image-ocr-guard">
+              <div>
+                <h3>Image Editor, Auto-OCR &amp; Blur Guard</h3>
+                <p>
+                  Screenshots are auto-OCR indexed in the background and warn if API keys or emails
+                  appear—jump straight into <strong>Mosaic Blur</strong>, resize (25%–100%), convert
+                  <code>PNG / JPEG (Q60–Q95) / WebP</code> with live size preview, or grab
+                  unselectable screen text (<code>Ctrl+Shift+O</code>).
+                </p>
+              </div>
+              <span class="card-cta">Watch workflow video &amp; flow →</span>
+            </a>
+            <a class="card card-link" href="functions.html#timeline-guide">
+              <div>
+                <h3>Self-Explanatory Glass UI &amp; Timeline</h3>
+                <p>
+                  Hold <code>Ctrl</code> (500ms) anywhere to reveal the live shortcut guide. Switch
+                  to the unified <strong>Timeline</strong> tab (<code>Ctrl+5</code>) to correlate
+                  clipboard copies, AI prompts, and shell commands chronologically, with
+                  <code>Alt+V</code> one-hand paste and <code>Trash</code> recovery.
+                </p>
+              </div>
+              <span class="card-cta">Watch workflow video &amp; flow →</span>
+            </a>
+            <a class="card card-link" href="functions.html#romaji-search">
+              <div>
+                <h3>4-Language Romaji + Structured Search</h3>
+                <p>
+                  Keep your IME off and find anything instantly: English (<code>deploy</code>),
+                  Japanese Romaji (<code>gijiroku</code> → 議事録), Chinese Pinyin
+                  (<code>beijing</code> → 北京), and Korean Romaja (<code>seoul</code> → 서울), plus
+                  structured filters (<code>app:</code>, <code>uses:&gt;2</code>,
+                  <code>after:24h</code>, <code>len:&gt;100</code>).
+                </p>
+              </div>
+              <span class="card-cta">Watch workflow video &amp; flow →</span>
+            </a>
+            <a class="card card-link" href="functions.html#agent-mcp">
+              <div>
+                <h3>Agent-First CLI + Skill &amp; 13-Tool MCP</h3>
+                <p>
+                  Pass <code>--json</code> to any command with zero token overhead via
+                  <code>npx skills add Kairi/kopipe</code>, or run <code>kopipe mcp</code> for
+                  Claude Desktop, native image blocks, and shared agent context bundles.
+                </p>
+              </div>
+              <span class="card-cta">Watch workflow video &amp; flow →</span>
+            </a>
+          </div>
+          <div class="cta-row" style="margin-top: 28px">
+            <a class="btn primary" href="functions.html">View All Functions &amp; Step-by-Step Flows →</a>
           </div>
         </section>
       </main>
@@ -314,6 +336,7 @@
         <div><strong>kopipe</strong> — MIT Licensed · Built with Rust + GPUI</div>
         <div>
           <a href="index.html">Home</a> &nbsp;·&nbsp;
+          <a href="functions.html">Functions</a> &nbsp;·&nbsp;
           <a href="examples.html">Examples</a> &nbsp;·&nbsp;
           <a href="manual.html">Manual</a> &nbsp;·&nbsp;
           <a href="https://github.com/Kairi/kopipe" target="_blank" rel="noreferrer">GitHub</a>
