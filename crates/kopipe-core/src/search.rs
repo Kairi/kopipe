@@ -1,7 +1,9 @@
 use crate::model::HistoryItem;
 use ib_matcher::matcher::{IbMatcher, PinyinMatchConfig, RomajiMatchConfig};
-use ib_matcher::pinyin::PinyinNotation;
+use ib_matcher::pinyin::{PinyinData, PinyinNotation};
 use std::sync::LazyLock;
+
+static PINYIN_DATA: LazyLock<PinyinData> = LazyLock::new(|| PinyinData::new(PinyinNotation::Ascii));
 
 static ROMAJI_CONFIG: LazyLock<RomajiMatchConfig<'static>> = LazyLock::new(|| {
     RomajiMatchConfig::builder()
@@ -21,6 +23,7 @@ static PINYIN_CONFIG: LazyLock<PinyinMatchConfig<'static>> = LazyLock::new(|| {
 pub fn warm_romaji_dictionary() {
     let _ = &*ROMAJI_CONFIG;
     let _ = &*PINYIN_CONFIG;
+    let _ = &*PINYIN_DATA;
 }
 
 struct TermQuery<'a> {
@@ -37,7 +40,7 @@ impl<'a> TermQuery<'a> {
             (
                 Some(Self::build_matcher(term)),
                 normalize_japanese_ime_nn(term),
-                kana_to_romaji_candidates(term),
+                reverse_cjk_to_latin_candidates(term),
             )
         } else {
             (None, None, Vec::new())
@@ -234,6 +237,245 @@ fn normalize_japanese_ime_nn(term: &str) -> Option<String> {
     }
 
     changed.then_some(out)
+}
+
+/// Collects reverse CJK-to-Latin candidates for Japanese (Kana -> Romaji),
+/// Korean (2-Beolsik Hangul -> QWERTY & Revised Romanization), and Chinese
+/// (Hanzi -> Pinyin & Bopomofo/Zhuyin -> QWERTY).
+fn reverse_cjk_to_latin_candidates(term: &str) -> Vec<String> {
+    let mut out = kana_to_romaji_candidates(term);
+
+    if let Some(ko_qwerty) = hangul_to_qwerty(term) {
+        out.push(ko_qwerty);
+    }
+    if contains_hangul(term) {
+        let romaja = romanize_korean_hangul(term, true);
+        if !romaja.is_empty() && romaja != term.to_lowercase() {
+            out.push(romaja);
+        }
+    }
+    if let Some(zhuyin_qwerty) = bopomofo_to_qwerty(term) {
+        out.push(zhuyin_qwerty);
+    }
+    out.extend(hanzi_to_pinyin_candidates(term));
+
+    out.retain(|s| !s.is_empty());
+    out.sort();
+    out.dedup();
+    out
+}
+
+/// Converts Korean 2-Beolsik (두벌식) Hangul syllables and compatibility Jamo
+/// typed with Korean IME accidentally ON back into QWERTY Latin keystrokes
+/// (e.g. `ㅗ디ㅣㅐ` -> `hello`, `랴ㅜㄷ` -> `fine`, `햣ㅗㅕㅠ` -> `github`, `견ㅅ` -> `rust`).
+fn hangul_to_qwerty(term: &str) -> Option<String> {
+    const INITIAL_KEYS: [&str; 19] = [
+        "r", "r", "s", "e", "e", "f", "a", "q", "q", "t", "t", "d", "w", "w", "c", "z", "x", "v",
+        "g",
+    ];
+    const MEDIAL_KEYS: [&str; 21] = [
+        "k", "o", "i", "o", "j", "p", "u", "p", "h", "hk", "ho", "hl", "y", "n", "nj", "np", "nl",
+        "b", "m", "ml", "l",
+    ];
+    const FINAL_KEYS: [&str; 28] = [
+        "", "r", "r", "rt", "s", "sw", "sg", "e", "f", "fr", "fa", "fq", "ft", "fx", "fv", "fg",
+        "a", "q", "qt", "t", "t", "d", "w", "c", "z", "x", "v", "g",
+    ];
+
+    let has_korean = term.chars().any(|c| {
+        let u = c as u32;
+        (0xAC00..=0xD7A3).contains(&u) || (0x3131..=0x3163).contains(&u)
+    });
+    if !has_korean {
+        return None;
+    }
+
+    let mut out = String::with_capacity(term.len() * 2);
+    for ch in term.chars() {
+        let u = ch as u32;
+        if (0xAC00..=0xD7A3).contains(&u) {
+            let offset = (u - 0xAC00) as usize;
+            let initial = offset / (21 * 28);
+            let medial = (offset % (21 * 28)) / 28;
+            let final_jamo = offset % 28;
+            out.push_str(INITIAL_KEYS[initial]);
+            out.push_str(MEDIAL_KEYS[medial]);
+            out.push_str(FINAL_KEYS[final_jamo]);
+        } else if let Some(key) = compat_jamo_to_qwerty(ch) {
+            out.push_str(key);
+        } else if (0xFF01..=0xFF5E).contains(&u) {
+            if let Some(hw) = char::from_u32(u - 0xFEE0) {
+                out.push(hw.to_ascii_lowercase());
+            }
+        } else {
+            for lc in ch.to_lowercase() {
+                out.push(lc);
+            }
+        }
+    }
+    (!out.is_empty()).then_some(out)
+}
+
+fn compat_jamo_to_qwerty(ch: char) -> Option<&'static str> {
+    Some(match ch {
+        'ㄱ' | 'ㄲ' => "r",
+        'ㄳ' => "rt",
+        'ㄴ' => "s",
+        'ㄵ' => "sw",
+        'ㄶ' => "sg",
+        'ㄷ' | 'ㄸ' => "e",
+        'ㄹ' => "f",
+        'ㄺ' => "fr",
+        'ㄻ' => "fa",
+        'ㄼ' => "fq",
+        'ㄽ' => "ft",
+        'ㄾ' => "fx",
+        'ㄿ' => "fv",
+        'ㅀ' => "fg",
+        'ㅁ' => "a",
+        'ㅂ' | 'ㅃ' => "q",
+        'ㅄ' => "qt",
+        'ㅅ' | 'ㅆ' => "t",
+        'ㅇ' => "d",
+        'ㅈ' | 'ㅉ' => "w",
+        'ㅊ' => "c",
+        'ㅋ' => "z",
+        'ㅌ' => "x",
+        'ㅍ' => "v",
+        'ㅎ' => "g",
+        'ㅏ' => "k",
+        'ㅐ' | 'ㅒ' => "o",
+        'ㅑ' => "i",
+        'ㅓ' => "j",
+        'ㅔ' | 'ㅖ' => "p",
+        'ㅕ' => "u",
+        'ㅗ' => "h",
+        'ㅘ' => "hk",
+        'ㅙ' => "ho",
+        'ㅚ' => "hl",
+        'ㅛ' => "y",
+        'ㅜ' => "n",
+        'ㅝ' => "nj",
+        'ㅞ' => "np",
+        'ㅟ' => "nl",
+        'ㅠ' => "b",
+        'ㅡ' => "m",
+        'ㅢ' => "ml",
+        'ㅣ' => "l",
+        _ => return None,
+    })
+}
+
+/// Converts Taiwan standard Bopomofo/Zhuyin (`ㄅ`..`ㄩ`) typed with Zhuyin IME
+/// accidentally ON back into QWERTY Latin keystrokes (e.g. `ㄘㄍㄠㄠㄟ` -> `hello`).
+fn bopomofo_to_qwerty(term: &str) -> Option<String> {
+    let has_bopomofo = term
+        .chars()
+        .any(|c| (0x3105..=0x3129).contains(&(c as u32)));
+    if !has_bopomofo {
+        return None;
+    }
+    let mut out = String::with_capacity(term.len());
+    for ch in term.chars() {
+        let mapped = match ch {
+            'ㄅ' => Some('1'),
+            'ㄆ' => Some('q'),
+            'ㄇ' => Some('a'),
+            'ㄈ' => Some('z'),
+            'ㄉ' => Some('2'),
+            'ㄊ' => Some('w'),
+            'ㄋ' => Some('s'),
+            'ㄌ' => Some('x'),
+            'ㄍ' => Some('e'),
+            'ㄎ' => Some('d'),
+            'ㄏ' => Some('c'),
+            'ㄐ' => Some('r'),
+            'ㄑ' => Some('f'),
+            'ㄒ' => Some('v'),
+            'ㄓ' => Some('5'),
+            'ㄔ' => Some('t'),
+            'ㄕ' => Some('g'),
+            'ㄖ' => Some('b'),
+            'ㄗ' => Some('y'),
+            'ㄘ' => Some('h'),
+            'ㄙ' => Some('n'),
+            'ㄧ' => Some('u'),
+            'ㄨ' => Some('j'),
+            'ㄩ' => Some('m'),
+            'ㄚ' => Some('8'),
+            'ㄛ' => Some('i'),
+            'ㄜ' => Some('k'),
+            'ㄝ' => Some(','),
+            'ㄞ' => Some('9'),
+            'ㄟ' => Some('o'),
+            'ㄠ' => Some('l'),
+            'ㄡ' => Some('.'),
+            'ㄢ' => Some('0'),
+            'ㄣ' => Some('p'),
+            'ㄤ' => Some(';'),
+            'ㄥ' => Some('/'),
+            'ㄦ' => Some('-'),
+            _ => None,
+        };
+        if let Some(m) = mapped {
+            out.push(m);
+        } else {
+            for lc in ch.to_lowercase() {
+                out.push(lc);
+            }
+        }
+    }
+    (!out.is_empty()).then_some(out)
+}
+
+/// Converts Chinese Hanzi (or mixed Hanzi+ASCII) queries into Pinyin Latin candidates
+/// using `ib-matcher`'s embedded Pinyin dictionary (e.g. `北京` -> `beijing`,
+/// `和llo` -> `hello`, `git胡b` -> `github`, `润` -> `run`).
+fn hanzi_to_pinyin_candidates(term: &str) -> Vec<String> {
+    let has_hanzi = term.chars().any(|c| {
+        let u = c as u32;
+        (0x4E00..=0x9FFF).contains(&u) || (0x3400..=0x4DBF).contains(&u)
+    });
+    if !has_hanzi {
+        return Vec::new();
+    }
+
+    const MAX_CANDIDATES: usize = 24;
+    let data = &*PINYIN_DATA;
+    let mut results: Vec<String> = vec![String::new()];
+
+    for ch in term.chars() {
+        let u = ch as u32;
+        if (0x4E00..=0x9FFF).contains(&u) || (0x3400..=0x4DBF).contains(&u) {
+            let mut opts: Vec<&str> = Vec::new();
+            for py in data.get_pinyins(ch) {
+                if let Some(s) = py.notation(PinyinNotation::Ascii)
+                    && !opts.contains(&s)
+                {
+                    opts.push(s);
+                }
+            }
+            if !opts.is_empty() {
+                expand_candidates(&mut results, &opts, MAX_CANDIDATES);
+                continue;
+            }
+        }
+        let mut buf = [0u8; 4];
+        let lc = if (0xFF01..=0xFF5E).contains(&u) {
+            char::from_u32(u - 0xFEE0)
+                .unwrap_or(ch)
+                .to_ascii_lowercase()
+        } else {
+            ch.to_ascii_lowercase()
+        };
+        let s = lc.encode_utf8(&mut buf);
+        for r in &mut results {
+            r.push_str(s);
+        }
+    }
+
+    results.retain(|s| !s.is_empty());
+    results
 }
 
 /// Converts Japanese Kana (and fullwidth Latin) queries typed with IME accidentally ON
@@ -873,5 +1115,59 @@ mod tests {
         }
         assert!(!KopipeMatcher::new("ふぃね").matches_text("hello world"));
         assert!(!KopipeMatcher::with_romaji("ふぃね", false).matches_text("fine"));
+    }
+
+    #[test]
+    fn reverse_korean_and_chinese_queries_match_english_text() {
+        // Korean 2-Beolsik QWERTY IME-on typos -> English
+        let ko_qwerty_cases = [
+            ("ㅗ디ㅣㅐ", "Hello, world!"),
+            ("랴ㅜㄷ", "Everything is fine"),
+            ("햣ㅗㅕㅠ", "https://github.com/Kairi/kopipe"),
+            ("견ㅅ", "Written in Rust"),
+            ("ㅊㅁㄱ해", "cargo test --workspace"),
+            ("ㅇ데ㅣㅐㅛ", "deploy to production"),
+            ("해ㅐ히ㄷ", "https://google.com"),
+            ("ㅁㅔㅔㅣㄷ", "Apple Silicon"),
+            ("ㅅㄷㄴㅅ", "Run unit tests"),
+            ("ㅏㅐㅔㅑㅔㄷ", "kopipe clipboard manager"),
+            // Korean Hangul -> Revised Romanization English text
+            ("서울", "Welcome to Seoul"),
+            ("한글", "Hangeul support"),
+        ];
+        for (query, text) in ko_qwerty_cases {
+            let matcher = KopipeMatcher::new(query);
+            assert!(
+                matcher.matches_text(text),
+                "expected reverse-Korean query '{query}' to match '{text}'"
+            );
+        }
+
+        // Chinese Hanzi -> Pinyin & mixed Hanzi+Latin IME-on typos -> English
+        let zh_cases = [
+            ("北京", "Beijing 2026"),
+            ("上海", "Shanghai office"),
+            ("中文", "Zhongwen search"),
+            ("和llo", "Hello, world!"),
+            ("git胡b", "https://github.com/Kairi/kopipe"),
+            ("润", "run cargo test"),
+            ("品", "pin clipboard item"),
+            // Taiwan Bopomofo/Zhuyin QWERTY IME-on typos -> English
+            ("ㄘㄍㄠㄠㄟ", "Hello, world!"),
+            ("ㄑㄛㄙㄍ", "Everything is fine"),
+            ("ㄕㄛㄔㄘㄧㄖ", "https://github.com/Kairi/kopipe"),
+            ("ㄐㄧㄋㄔ", "Written in Rust"),
+        ];
+        for (query, text) in zh_cases {
+            let matcher = KopipeMatcher::new(query);
+            assert!(
+                matcher.matches_text(text),
+                "expected reverse-Chinese query '{query}' to match '{text}'"
+            );
+        }
+
+        assert!(!KopipeMatcher::new("ㅗ디ㅣㅐ").matches_text("cargo test"));
+        assert!(!KopipeMatcher::new("北京").matches_text("Tokyo"));
+        assert!(!KopipeMatcher::with_romaji("ㅗ디ㅣㅐ", false).matches_text("hello"));
     }
 }
