@@ -12,3 +12,6 @@ kopipe-ipc = { path = "../kopipe-ipc" }
 kopipe-platform = { path = "../kopipe-platform" }
 kopipe-store = { path = "../kopipe-store" }
 ulid.workspace = true
+
+[dev-dependencies]
+gpui-kit = { workspace = true, features = ["test-support"] }

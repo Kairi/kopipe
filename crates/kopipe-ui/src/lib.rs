@@ -1,6 +1,8 @@
 mod backend;
 mod image_editor;
 mod settings_view;
+#[cfg(test)]
+mod ui_tests;
 
 use backend::{DaemonStatus, load_initial_data};
 use gpui_kit::component::input::{
@@ -4039,7 +4041,11 @@ impl Render for KopipeWindow {
                     .h_flex()
                     .items_center()
                     .gap_2()
-                    .child(div().flex_1().child(Input::new(&self.search_input)))
+                    .child(
+                        div()
+                            .flex_1()
+                            .child(Input::new(&self.search_input).id("kopipe-search-input")),
+                    )
                     .when(
                         !matches!(
                             self.category,

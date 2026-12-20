@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 env:
   CARGO_TERM_COLOR: always
@@ -13,16 +14,67 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Install Linux build dependencies
+      - name: Install Linux build and UI smoke dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y pkg-config libwayland-dev libxkbcommon-dev libfontconfig1-dev libvulkan-dev
+          sudo apt-get install -y \
+            pkg-config \
+            libwayland-dev \
+            libxcb1-dev \
+            libxkbcommon-dev \
+            libxkbcommon-x11-dev \
+            libfontconfig1-dev \
+            libvulkan-dev \
+            xvfb \
+            mesa-vulkan-drivers \
+            imagemagick \
+            fonts-noto-cjk
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Run workspace tests (Linux)
         run: cargo test --workspace
       - name: Build release binary (Linux)
         run: cargo build --release --bin kopipe
+      - name: UI smoke test & screenshot (Linux)
+        run: |
+          set -euo pipefail
+          TMP_ROOT="$(mktemp -d)"
+          export XDG_DATA_HOME="$TMP_ROOT/data"
+          export XDG_CONFIG_HOME="$TMP_ROOT/config"
+          mkdir -p "$XDG_DATA_HOME" "$XDG_CONFIG_HOME" artifacts
+
+          BIN="./target/release/kopipe"
+          "$BIN" hook prompt --agent claude --text "日本語のクリップボード検索テスト"
+          "$BIN" hook response --agent claude --no-copy --text "https://github.com/Kairi/kopipe"
+          "$BIN" hook response --agent claude --no-copy --text "#89B4FA"
+          "$BIN" hook response --agent claude --no-copy --text 'fn main() { println!("hello kopipe"); }'
+          "$BIN" snippet add --folder Work --title Greeting --body "Hello {{name}}, welcome to Kopipe!"
+          "$BIN" secret add --label "OpenAI Demo Key" --value "sk-demo-1234567890abcdef1234567890"
+
+          xvfb-run -a -s "-screen 0 1280x800x24" bash -c '
+            set -euo pipefail
+            export LIBGL_ALWAYS_SOFTWARE=1
+            "$1" ui --tab all > artifacts/ui-linux.log 2>&1 &
+            UI_PID=$!
+            sleep 4
+            if ! kill -0 "$UI_PID" 2>/dev/null; then
+              echo "::error::kopipe UI exited prematurely on Linux"
+              cat artifacts/ui-linux.log || true
+              exit 1
+            fi
+            import -window root artifacts/ui-linux.png || true
+            "$1" toggle
+            sleep 1
+            kill "$UI_PID" 2>/dev/null || true
+            wait "$UI_PID" 2>/dev/null || true
+          ' _ "$BIN"
+      - name: Upload Linux UI screenshot & log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui-smoke-linux
+          path: artifacts/
+          if-no-files-found: warn
 
   test-macos:
     runs-on: macos-latest
@@ -42,6 +94,42 @@ jobs:
           -p kopipe-cli
       - name: Build release binary (macOS)
         run: cargo build --release --bin kopipe
+      - name: UI smoke test & screenshot (macOS)
+        run: |
+          set -euo pipefail
+          TMP_ROOT="$(mktemp -d)"
+          export XDG_DATA_HOME="$TMP_ROOT/data"
+          export XDG_CONFIG_HOME="$TMP_ROOT/config"
+          mkdir -p "$XDG_DATA_HOME" "$XDG_CONFIG_HOME" artifacts
+
+          BIN="./target/release/kopipe"
+          "$BIN" hook prompt --agent claude --text "日本語のクリップボード検索テスト"
+          "$BIN" hook response --agent claude --no-copy --text "https://github.com/Kairi/kopipe"
+          "$BIN" hook response --agent claude --no-copy --text "#89B4FA"
+          "$BIN" hook response --agent claude --no-copy --text 'fn main() { println!("hello kopipe"); }'
+          "$BIN" snippet add --folder Work --title Greeting --body "Hello {{name}}, welcome to Kopipe!"
+          "$BIN" secret add --label "OpenAI Demo Key" --value "sk-demo-1234567890abcdef1234567890"
+
+          "$BIN" ui --tab all > artifacts/ui-macos.log 2>&1 &
+          UI_PID=$!
+          sleep 4
+          if ! kill -0 "$UI_PID" 2>/dev/null; then
+            echo "::error::kopipe UI exited prematurely on macOS"
+            cat artifacts/ui-macos.log || true
+            exit 1
+          fi
+          screencapture -x artifacts/ui-macos.png || echo "screencapture unavailable in headless macOS runner"
+          "$BIN" toggle
+          sleep 1
+          kill "$UI_PID" 2>/dev/null || true
+          wait "$UI_PID" 2>/dev/null || true
+      - name: Upload macOS UI screenshot & log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui-smoke-macos
+          path: artifacts/
+          if-no-files-found: warn
 
   test-windows:
     runs-on: windows-latest
@@ -61,3 +149,58 @@ jobs:
           -p kopipe-cli
       - name: Build release binary (Windows)
         run: cargo build --release --bin kopipe
+      - name: UI smoke test & screenshot (Windows)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $tmpRoot = Join-Path $env:RUNNER_TEMP ("kopipe-ui-smoke-" + [guid]::NewGuid().ToString("N"))
+          $env:XDG_DATA_HOME = Join-Path $tmpRoot "data"
+          $env:XDG_CONFIG_HOME = Join-Path $tmpRoot "config"
+          New-Item -ItemType Directory -Force -Path $env:XDG_DATA_HOME, $env:XDG_CONFIG_HOME, "artifacts" | Out-Null
+
+          $bin = (Resolve-Path ".\target\release\kopipe.exe").Path
+          & $bin hook prompt --agent claude --text "日本語のクリップボード検索テスト"
+          & $bin hook response --agent claude --no-copy --text "https://github.com/Kairi/kopipe"
+          & $bin hook response --agent claude --no-copy --text "#89B4FA"
+          & $bin hook response --agent claude --no-copy --text 'fn main() { println!("hello kopipe"); }'
+          & $bin snippet add --folder Work --title Greeting --body "Hello {{name}}, welcome to Kopipe!"
+          & $bin secret add --label "OpenAI Demo Key" --value "sk-demo-1234567890abcdef1234567890"
+
+          $stdoutLog = (Resolve-Path "artifacts").Path + "\ui-windows-stdout.log"
+          $stderrLog = (Resolve-Path "artifacts").Path + "\ui-windows-stderr.log"
+          $proc = Start-Process -FilePath $bin -ArgumentList "ui", "--tab", "all" -PassThru -RedirectStandardOutput $stdoutLog -RedirectStandardError $stderrLog
+          Start-Sleep -Seconds 5
+          if ($proc.HasExited) {
+            Write-Error "kopipe UI exited prematurely on Windows with code $($proc.ExitCode)"
+            if (Test-Path $stderrLog) { Get-Content $stderrLog }
+            exit 1
+          }
+
+          try {
+            Add-Type -AssemblyName System.Windows.Forms
+            Add-Type -AssemblyName System.Drawing
+            $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $bmp = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height
+            $gfx = [System.Drawing.Graphics]::FromImage($bmp)
+            $gfx.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
+            $pngPath = Join-Path (Resolve-Path "artifacts").Path "ui-windows.png"
+            $bmp.Save($pngPath, [System.Drawing.Imaging.ImageFormat]::Png)
+            $gfx.Dispose()
+            $bmp.Dispose()
+            Write-Host "Saved Windows UI screenshot to $pngPath ($($bounds.Width)x$($bounds.Height))"
+          } catch {
+            Write-Warning "Failed to capture Windows screenshot: $_"
+          }
+
+          & $bin toggle
+          Start-Sleep -Seconds 1
+          if (-not $proc.HasExited) {
+            Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
+          }
+      - name: Upload Windows UI screenshot & log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui-smoke-windows
+          path: artifacts/
+          if-no-files-found: warn

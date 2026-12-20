@@ -1,0 +1,345 @@
+use super::{
+    CategoryTab, KopipeWindow, NewSnippet, RightPaneMode, SecretApprovalPrompt, bind_kopipe_keys,
+    filter_history_items, settings_view::SettingsSection,
+};
+use gpui_kit::base::Root;
+use gpui_kit::test::TestWindowExt;
+use gpui_kit::{App, AppContext, Context, Entity, TestAppContext, WindowHandle, px, size};
+use kopipe_core::{
+    ContentKind, HistoryItem, NewHistoryEntry, ThemePalette, WindowContext, classify_text,
+};
+use kopipe_store::{Store, now_ms};
+use std::path::PathBuf;
+use std::sync::{Mutex, MutexGuard};
+use ulid::Ulid;
+
+static ENV_LOCK: Mutex<()> = Mutex::new(());
+
+struct TempKopipeEnv {
+    _guard: MutexGuard<'static, ()>,
+    root: PathBuf,
+    prev_data: Option<std::ffi::OsString>,
+    prev_config: Option<std::ffi::OsString>,
+}
+
+impl TempKopipeEnv {
+    fn new(name: &str) -> Self {
+        let guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let root = std::env::temp_dir().join(format!("kopipe-ui-test-{name}-{}", Ulid::new()));
+        let data_home = root.join("data");
+        let config_home = root.join("config");
+        std::fs::create_dir_all(&data_home).expect("create temp data dir");
+        std::fs::create_dir_all(&config_home).expect("create temp config dir");
+
+        let prev_data = std::env::var_os("XDG_DATA_HOME");
+        let prev_config = std::env::var_os("XDG_CONFIG_HOME");
+        // SAFETY: Serialized by ENV_LOCK across all UI tests in this binary.
+        unsafe {
+            std::env::set_var("XDG_DATA_HOME", &data_home);
+            std::env::set_var("XDG_CONFIG_HOME", &config_home);
+        }
+
+        Self {
+            _guard: guard,
+            root,
+            prev_data,
+            prev_config,
+        }
+    }
+
+    fn seed_sample_store(&self) {
+        let store = Store::open_default().expect("open temp store");
+        let samples = [
+            (
+                "日本語のクリップボード検索テスト",
+                "ghostty",
+                "terminal",
+            ),
+            (
+                "https://github.com/Kairi/kopipe",
+                "firefox",
+                "GitHub",
+            ),
+            ("#89B4FA", "hyprpicker", "Color Picker"),
+            (
+                "fn main() {\n    println!(\"hello kopipe\");\n}",
+                "zed",
+                "main.rs",
+            ),
+            (
+                "Review the Windows CI workflow and verify UI rendering",
+                "claude-code",
+                "Prompt",
+            ),
+        ];
+
+        for (text, app, title) in samples {
+            let kind = classify_text(text);
+            let content_hash = format!("test-hash-{text}");
+            store
+                .record_history(NewHistoryEntry {
+                    source: Some(WindowContext {
+                        address: None,
+                        app_class: app.to_string(),
+                        title: title.to_string(),
+                    }),
+                    kind,
+                    mime_types: vec!["text/plain;charset=utf-8".to_string()],
+                    text_content: Some(text.to_string()),
+                    blob_bytes: None,
+                    image_width: None,
+                    image_height: None,
+                    content_hash,
+                    byte_size: text.len() as u64,
+                })
+                .expect("record sample item");
+        }
+
+        store
+            .upsert_snippet(
+                None,
+                Some("Work"),
+                "Greeting".to_string(),
+                "Hello {{name}}, welcome to Kopipe!".to_string(),
+                Some("greet".to_string()),
+            )
+            .expect("insert sample snippet");
+
+        store
+            .record_secret(
+                "OpenAI Test Key".to_string(),
+                "openai".to_string(),
+                "sk-test-1234567890abcdef1234567890".to_string(),
+                Some("ghostty".to_string()),
+                24,
+            )
+            .expect("insert sample secret");
+    }
+}
+
+impl Drop for TempKopipeEnv {
+    fn drop(&mut self) {
+        // SAFETY: Serialized by ENV_LOCK across all UI tests in this binary.
+        unsafe {
+            match &self.prev_data {
+                Some(v) => std::env::set_var("XDG_DATA_HOME", v),
+                None => std::env::remove_var("XDG_DATA_HOME"),
+            }
+            match &self.prev_config {
+                Some(v) => std::env::set_var("XDG_CONFIG_HOME", v),
+                None => std::env::remove_var("XDG_CONFIG_HOME"),
+            }
+        }
+        let _ = std::fs::remove_dir_all(&self.root);
+    }
+}
+
+fn open_test_kopipe_window(
+    cx: &mut TestAppContext,
+    initial_tab: CategoryTab,
+) -> (WindowHandle<Root>, Entity<KopipeWindow>) {
+    cx.update(|cx: &mut App| {
+        gpui_kit::init(cx);
+        bind_kopipe_keys(cx);
+    });
+
+    let mut content = None;
+    let window = cx.open_window(size(px(960.), px(620.)), |window, cx: &mut Context<Root>| {
+        let view = cx.new(|cx| {
+            KopipeWindow::new(
+                ThemePalette::default_dark(),
+                None,
+                initial_tab,
+                true,
+                window,
+                cx,
+            )
+        });
+        content = Some(view.clone());
+        Root::new(view, window, cx)
+    });
+    (window, content.expect("KopipeWindow created"))
+}
+
+fn sample_history_item(text: &str, kind: ContentKind) -> HistoryItem {
+    let now = now_ms();
+    HistoryItem {
+        id: Ulid::new(),
+        host_id: "test-host".to_string(),
+        hostname: "test-machine".to_string(),
+        source_app: Some("ghostty".to_string()),
+        source_title: Some("shell".to_string()),
+        kind,
+        mime_types: vec!["text/plain;charset=utf-8".to_string()],
+        text_content: Some(text.to_string()),
+        blob_hash: None,
+        byte_size: text.len() as u64,
+        image_width: None,
+        image_height: None,
+        content_hash: format!("hash-{text}"),
+        pinned: false,
+        use_count: 0,
+        created_at_ms: now,
+        last_used_at_ms: now,
+        updated_at_ms: now,
+        deleted_at_ms: None,
+    }
+}
+
+#[gpui_kit::test]
+fn renders_main_window_and_cycles_all_tabs(cx: &mut TestAppContext) {
+    let env = TempKopipeEnv::new("tabs");
+    env.seed_sample_store();
+
+    let (handle, view) = open_test_kopipe_window(cx, CategoryTab::All);
+
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.render_frame(cx);
+
+        let visible_tabs = CategoryTab::visible_tabs_from_config(&view.read(cx).config);
+        assert!(visible_tabs.len() >= 3);
+        assert_eq!(view.read(cx).category, CategoryTab::All);
+        assert!(view.read(cx).items.len() >= 5);
+
+        // Cycle forward through every visible tab and render each one.
+        for expected in visible_tabs.iter().skip(1) {
+            window.press("tab", cx);
+            assert_eq!(view.read(cx).category, *expected);
+        }
+
+        // Cycle back to the first tab.
+        window.press("tab", cx);
+        assert_eq!(view.read(cx).category, visible_tabs[0]);
+
+        // Direct Ctrl+2 / Ctrl+1 tab shortcuts.
+        window.press("ctrl-2", cx);
+        assert_eq!(view.read(cx).category, visible_tabs[1]);
+        window.press("ctrl-1", cx);
+        assert_eq!(view.read(cx).category, visible_tabs[0]);
+    })
+    .expect("window update succeeded");
+}
+
+#[gpui_kit::test]
+fn searches_with_romaji_navigates_and_renders_settings(cx: &mut TestAppContext) {
+    let env = TempKopipeEnv::new("search-settings");
+    env.seed_sample_store();
+
+    let (handle, view) = open_test_kopipe_window(cx, CategoryTab::All);
+
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.render_frame(cx);
+
+        // Selection navigation.
+        assert_eq!(view.read(cx).selected_idx, 0);
+        window.press("down", cx);
+        assert_eq!(view.read(cx).selected_idx, 1);
+        window.press("up", cx);
+        assert_eq!(view.read(cx).selected_idx, 0);
+
+        // Romaji search narrows results to the Japanese entry.
+        window.click("kopipe-search-input", cx);
+        window.input("kurippu", cx);
+    })
+    .expect("search input update succeeded");
+
+    cx.run_until_parked();
+
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.render_frame(cx);
+        {
+            let state = view.read(cx);
+            assert_eq!(state.query, "kurippu");
+            assert_eq!(
+                filter_history_items(&state.items, state.category, &state.query, None, None).len(),
+                1
+            );
+        }
+
+        // Toggle compact mode and expanded preview.
+        let initial_compact = view.read(cx).compact_mode;
+        window.press("ctrl-/", cx);
+        assert_ne!(view.read(cx).compact_mode, initial_compact);
+
+        let initial_expanded = view.read(cx).expanded_preview;
+        window.press("ctrl-l", cx);
+        assert_ne!(view.read(cx).expanded_preview, initial_expanded);
+
+        // Open settings and render every settings section.
+        window.press("ctrl-,", cx);
+        assert!(view.read(cx).settings_open);
+        for section in SettingsSection::ALL {
+            view.update(cx, |this, cx| {
+                this.settings_section = section;
+                cx.notify();
+            });
+            window.render_frame(cx);
+        }
+
+        // Close settings via Ctrl+, shortcut.
+        window.press("ctrl-,", cx);
+        assert!(!view.read(cx).settings_open);
+    })
+    .expect("window update succeeded");
+}
+
+#[gpui_kit::test]
+fn renders_inline_editor_new_snippet_and_secret_approval_modal(cx: &mut TestAppContext) {
+    let env = TempKopipeEnv::new("modals");
+    env.seed_sample_store();
+
+    let (handle, view) = open_test_kopipe_window(cx, CategoryTab::All);
+
+    cx.update_window(handle.into(), |_, window, cx| {
+        // Ensure a text item is first so Ctrl+E opens InlineTextEdit deterministically.
+        view.update(cx, |this, cx| {
+            this.items.insert(0, sample_history_item("editable text", ContentKind::Text));
+            this.selected_idx = 0;
+            cx.notify();
+        });
+        window.render_frame(cx);
+
+        // Inline text editor.
+        window.press("ctrl-e", cx);
+        assert!(matches!(
+            view.read(cx).right_mode,
+            RightPaneMode::InlineTextEdit { .. }
+        ));
+        window.press("escape", cx);
+        assert!(matches!(view.read(cx).right_mode, RightPaneMode::Preview));
+
+        // New snippet form (focus search input inside KopipePopup, then dispatch NewSnippet action).
+        window.click("kopipe-search-input", cx);
+        window.dispatch_action(Box::new(NewSnippet), cx);
+    })
+    .expect("dispatch NewSnippet succeeded");
+
+    cx.run_until_parked();
+
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.render_frame(cx);
+        assert!(matches!(
+            view.read(cx).right_mode,
+            RightPaneMode::NewSnippetForm { .. }
+        ));
+        window.press("escape", cx);
+        assert!(matches!(view.read(cx).right_mode, RightPaneMode::Preview));
+
+        // Secret approval prompt overlay.
+        view.update(cx, |this, cx| {
+            this.pending_approval = Some(SecretApprovalPrompt {
+                request_id: "req-test-1".to_string(),
+                secret_id: Ulid::new(),
+                secret_label: "OpenAI Test Key".to_string(),
+                masked_preview: "sk-****7890".to_string(),
+                requester: "mcp-client".to_string(),
+                reason: Some("CI UI render verification".to_string()),
+                close_after: false,
+            });
+            cx.notify();
+        });
+        window.render_frame(cx);
+        assert!(view.read(cx).pending_approval.is_some());
+    })
+    .expect("window update succeeded");
+}
