@@ -1,4 +1,5 @@
 mod backend;
+mod i18n;
 mod image_editor;
 mod settings_view;
 #[cfg(test)]
@@ -263,10 +264,10 @@ impl SearchScope {
         }
     }
 
-    pub fn label(self, app_class: Option<&str>, _hostname: &str) -> String {
+    pub fn label_l10n(self, app_class: Option<&str>, t: i18n::L10n) -> String {
         match self {
-            Self::Global => "Scope: Global".to_string(),
-            Self::CurrentApp => format!("Scope: App ({})", app_class.unwrap_or("any")),
+            Self::Global => t.scope_global().to_string(),
+            Self::CurrentApp => format!("{} ({})", t.scope_app_prefix(), app_class.unwrap_or("any")),
         }
     }
 }
@@ -390,9 +391,11 @@ impl KopipeWindow {
             thread::spawn(kopipe_core::warm_romaji_dictionary);
         }
 
+        let config = KopipeConfig::load_or_default();
+        let init_l10n = i18n::L10n(kopipe_core::UiLanguage::resolve(&config.ui.language));
         let search_input = cx.new(|cx| {
             InputState::new(window, cx)
-                .placeholder("Search history & snippets (Romaji supported)...")
+                .placeholder(init_l10n.search_placeholder())
                 .clean_on_escape()
         });
         window.focus(&search_input.focus_handle(cx), cx);
@@ -466,7 +469,6 @@ impl KopipeWindow {
         })
         .detach();
 
-        let config = KopipeConfig::load_or_default();
         let palette = ThemePalette::resolve_with_preset(&config.theme.preset, palette);
         let preview_opacity = config.theme.opacity.clamp(0.55, 1.0);
         let visible_tabs = CategoryTab::visible_tabs_from_config(&config);
@@ -526,6 +528,15 @@ impl KopipeWindow {
             one_hand_paste_armed: false,
             _subscriptions: vec![sub, keystroke_sub],
         }
+    }
+
+    pub(crate) fn l10n(&self) -> i18n::L10n {
+        let raw = if self.settings_open {
+            &self.settings_draft.ui.language
+        } else {
+            &self.config.ui.language
+        };
+        i18n::L10n(kopipe_core::UiLanguage::resolve(raw))
     }
 
     pub(crate) fn bg_alpha(&self) -> Rgba {
@@ -2270,9 +2281,10 @@ impl KopipeWindow {
             }
         };
 
+        let t = self.l10n();
         let sections: [(&str, &[(&str, &str)]); 3] = [
             (
-                "Navigation & Paste",
+                t.help_sec_nav(),
                 &[
                     ("↑ / ↓ or Ctrl+P/N", "Move selection"),
                     ("Shift+↑ / ↓", "Multi-select items"),
@@ -2283,7 +2295,7 @@ impl KopipeWindow {
                 ],
             ),
             (
-                "Tabs & Bidirectional Search",
+                t.help_sec_search(),
                 &[
                     ("Tab / Shift+Tab", "Next / Previous tab"),
                     ("Ctrl+1 .. 9", "Tabs 1–9 (5 = Timeline)"),
@@ -2294,7 +2306,7 @@ impl KopipeWindow {
                 ],
             ),
             (
-                "Agent, Edit & Tools",
+                t.help_sec_agent(),
                 &[
                     ("Ctrl+B", "Agent Context Bundle (MCP)"),
                     ("Ctrl+T", "Promote Prompt -> Template"),
@@ -2352,7 +2364,7 @@ impl KopipeWindow {
                                         div()
                                             .text_base()
                                             .font_weight(FontWeight::BOLD)
-                                            .child("kopipe Keyboard Guide"),
+                                            .child(t.help_title()),
                                     )
                                     .child(
                                         div()
@@ -2362,7 +2374,7 @@ impl KopipeWindow {
                                             .bg(rgb(palette.surface))
                                             .text_xs()
                                             .text_color(rgb(palette.accent))
-                                            .child("Hold Ctrl (500ms) or click ?"),
+                                            .child(t.help_hint()),
                                     ),
                             )
                             .child(
@@ -2370,9 +2382,9 @@ impl KopipeWindow {
                                     .text_xs()
                                     .text_color(rgb(palette.muted))
                                     .child(if self.keybind_overlay_pinned {
-                                        "Click outside or press Esc to close"
+                                        t.help_close_pinned()
                                     } else {
-                                        "Release Ctrl to close"
+                                        t.help_close_release()
                                     }),
                             ),
                     )
@@ -3261,7 +3273,9 @@ impl KopipeWindow {
                     )
                     .into_any_element()
             }
-            RightPaneMode::NewHistoryForm { body_input } => div()
+            RightPaneMode::NewHistoryForm { body_input } => {
+                let t = self.l10n();
+                div()
                 .v_flex()
                 .flex_1()
                 .min_h_0()
@@ -3276,7 +3290,7 @@ impl KopipeWindow {
                                 .text_xs()
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(rgb(palette.accent))
-                                .child("Add History Record — Multi-line (Enter for newline · Ctrl+Enter to save)"),
+                                .child(t.add_history_header()),
                         )
                         .child(
                             div()
@@ -3305,19 +3319,20 @@ impl KopipeWindow {
                         .gap_2()
                         .text_xs()
                         .child(
-                            action_button("Cancel (Esc)", false, palette, "new-hist-cancel")
+                            action_button(t.cancel_esc(), false, palette, "new-hist-cancel")
                                 .on_click(cx.listener(|this, _, window, cx| {
                                     this.exit_right_mode(window, cx);
                                 })),
                         )
                         .child(
-                            action_button("Save Record", true, palette, "new-hist-save")
+                            action_button(t.save_record(), true, palette, "new-hist-save")
                                 .on_click(cx.listener(|this, _, window, cx| {
                                     this.save_new_history_form(window, cx);
                                 })),
                         ),
                 )
-                .into_any_element(),
+                .into_any_element()
+            }
             RightPaneMode::NewSecretForm {
                 label_input,
                 value_input,
@@ -4537,7 +4552,7 @@ impl KopipeWindow {
                                         })
                                         .child(
                                             action_button(
-                                                "Save File",
+                                                self.l10n().save_file(),
                                                 false,
                                                 palette,
                                                 "quick-save-file",
@@ -4548,7 +4563,7 @@ impl KopipeWindow {
                                         )
                                         .child(
                                             action_button(
-                                                "Copy Single-line",
+                                                self.l10n().copy_single_line(),
                                                 false,
                                                 palette,
                                                 "quick-single-line",
@@ -4569,7 +4584,7 @@ impl KopipeWindow {
                                             |el| {
                                                 el.child(
                                                     action_button(
-                                                        "Promote Template",
+                                                        self.l10n().promote_template(),
                                                         false,
                                                         palette,
                                                         "quick-promote-prompt",
@@ -4588,7 +4603,7 @@ impl KopipeWindow {
                                         )
                                         .child(
                                             action_button(
-                                                "Bundle (Ctrl+B)",
+                                                self.l10n().bundle_btn(),
                                                 false,
                                                 palette,
                                                 "quick-bundle-agent",
@@ -4694,12 +4709,13 @@ impl Render for KopipeWindow {
             DaemonStatus::Paused | DaemonStatus::Offline => rgb(palette.muted),
         };
 
+        let t = self.l10n();
         let target_app = self
             .target_window
             .as_ref()
             .map(|w| w.app_class.as_str())
             .filter(|s| !s.is_empty());
-        let scope_label = self.scope.label(target_app, &self.hostname);
+        let scope_label = self.scope.label_l10n(target_app, t);
         if is_history_tab
             && let Some(&item_idx) = history_indices.get(selected_idx)
             && self.active_history_slice()[item_idx].kind == ContentKind::Url
@@ -5504,7 +5520,7 @@ impl Render for KopipeWindow {
                                 .text_color(rgb(palette.background))
                                 .text_xs()
                                 .font_weight(FontWeight::SEMIBOLD)
-                                .child("Release Alt to paste"),
+                                .child(t.release_alt_to_paste()),
                         )
                     })
                     .child(
@@ -5678,7 +5694,7 @@ impl Render for KopipeWindow {
                                                 cx.notify();
                                             }
                                         }))
-                                        .child("Allow Once"),
+                                        .child(t.allow_once()),
                                 )
                                 .child(
                                     div()
@@ -5704,7 +5720,7 @@ impl Render for KopipeWindow {
                                                 cx.notify();
                                             }
                                         }))
-                                        .child("Allow 15m"),
+                                        .child(t.allow_15m()),
                                 )
                                 .when(has_reason, |el| {
                                     el.child(
@@ -5731,7 +5747,7 @@ impl Render for KopipeWindow {
                                                     cx.notify();
                                                 }
                                             }))
-                                            .child("Allow Command"),
+                                            .child(t.allow_command()),
                                     )
                                 })
                                 .child(
@@ -5758,7 +5774,7 @@ impl Render for KopipeWindow {
                                                 cx.notify();
                                             }
                                         }))
-                                        .child("Allow Session"),
+                                        .child(t.allow_session()),
                                 )
                                 .child(
                                     div()
@@ -5784,7 +5800,7 @@ impl Render for KopipeWindow {
                                                 cx.notify();
                                             }
                                         }))
-                                        .child("Deny"),
+                                        .child(t.deny()),
                                 ),
                         ),
                 )
@@ -5846,7 +5862,7 @@ impl Render for KopipeWindow {
                                     el.child(div().text_xs().opacity(0.55).child(badge))
                                 })
                                 .when(tab == CategoryTab::Pinned, |el| el.child(pin_icon(fg)))
-                                .child(tab.label())
+                                .child(t.tab_label(tab.as_str()))
                                 .when(count > 0, |el| {
                                     el.child(
                                         div()

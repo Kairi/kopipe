@@ -535,3 +535,42 @@ fn supports_one_hand_cycle_agent_bundle_and_prompt_promotion(cx: &mut TestAppCon
     })
     .expect("agent features UI test succeeded");
 }
+
+#[gpui_kit::test]
+fn renders_ui_and_settings_in_all_four_languages(cx: &mut TestAppContext) {
+    let env = TempKopipeEnv::new("i18n-four-languages");
+    env.seed_sample_store();
+
+    let (handle, view) = open_test_kopipe_window(cx, CategoryTab::All);
+
+    cx.update_window(handle.into(), |_, window, cx| {
+        for (code, expected_settings_title) in [
+            ("en", "Settings"),
+            ("ja", "設定"),
+            ("zh", "设置"),
+            ("ko", "설정"),
+        ] {
+            view.update(cx, |this, cx| {
+                this.config.ui.language = code.to_string();
+                this.settings_draft.ui.language = code.to_string();
+                this.settings_open = false;
+                this.keybind_overlay_open = true;
+                this.keybind_overlay_pinned = true;
+                cx.notify();
+            });
+            assert_eq!(view.read(cx).l10n().settings_title(), expected_settings_title);
+            window.render_frame(cx);
+
+            // Render Settings view with live language preview
+            view.update(cx, |this, cx| {
+                this.keybind_overlay_open = false;
+                this.settings_open = true;
+                this.settings_section = SettingsSection::Appearance;
+                cx.notify();
+            });
+            assert_eq!(view.read(cx).l10n().settings_title(), expected_settings_title);
+            window.render_frame(cx);
+        }
+    })
+    .expect("4-language UI test succeeded");
+}

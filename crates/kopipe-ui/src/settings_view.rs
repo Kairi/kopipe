@@ -28,17 +28,6 @@ impl SettingsSection {
         Self::HistoryAndPaste,
     ];
 
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Appearance => "Appearance & Theme",
-            Self::TabsAndLayout => "Tabs & Layout",
-            Self::Features => "Features",
-            Self::PrivacyAndSecrets => "Privacy & Secrets",
-            Self::AgentAndMcp => "Agent & MCP",
-            Self::HistoryAndPaste => "History & Paste",
-        }
-    }
-
     pub fn subtitle(self) -> &'static str {
         match self {
             Self::Appearance => "Choose a color theme preset and background translucency (blur/opacity).",
@@ -235,6 +224,7 @@ fn setting_choice_card(
 impl KopipeWindow {
     pub(crate) fn render_settings_view(&self, cx: &mut Context<Self>) -> AnyElement {
         let palette = &self.palette;
+        let t = self.l10n();
         let section = self.settings_section;
         let has_changes = self.settings_draft != self.config;
 
@@ -274,7 +264,7 @@ impl KopipeWindow {
                                     .text_base()
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(rgb(palette.foreground))
-                                    .child("Settings"),
+                                    .child(t.settings_title()),
                             )
                             .child(
                                 div()
@@ -297,7 +287,7 @@ impl KopipeWindow {
                                         .bg(rgb(palette.surface))
                                         .text_xs()
                                         .text_color(rgb(palette.accent))
-                                        .child("Unsaved changes"),
+                                        .child(t.unsaved_changes()),
                                 )
                             })
                             .when_some(self.settings_status.clone(), |el, msg| {
@@ -373,7 +363,7 @@ impl KopipeWindow {
                                         this.settings_section = sec;
                                         cx.notify();
                                     }))
-                                    .child(sec.label())
+                                    .child(t.settings_section_label(sec as usize))
                             })),
                     )
                     // Right detail scroll pane (strictly bounded so it scrolls instead of overflowing)
@@ -407,7 +397,7 @@ impl KopipeWindow {
                                                             .text_base()
                                                             .font_weight(FontWeight::SEMIBOLD)
                                                             .text_color(rgb(palette.foreground))
-                                                            .child(section.label()),
+                                                            .child(t.settings_section_label(section as usize)),
                                                     )
                                                     .child(
                                                         div()
@@ -471,7 +461,7 @@ impl KopipeWindow {
                                         );
                                         cx.notify();
                                     }))
-                                    .child("Reset Defaults"),
+                                    .child(t.reset_defaults()),
                             ),
                     )
                     .child(
@@ -493,7 +483,7 @@ impl KopipeWindow {
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.close_settings_discard_preview(cx);
                                     }))
-                                    .child("Close (Esc)"),
+                                    .child(format!("{} (Esc)", t.close())),
                             )
                             .child(
                                 div()
@@ -522,7 +512,7 @@ impl KopipeWindow {
                                         }
                                         cx.notify();
                                     }))
-                                    .child("Save & Apply"),
+                                    .child(t.save_and_apply()),
                             ),
                     ),
             )
@@ -531,7 +521,16 @@ impl KopipeWindow {
 
     fn render_settings_appearance_section(&self, cx: &mut Context<Self>) -> AnyElement {
         let palette = &self.palette;
+        let t = self.l10n();
         let draft = &self.settings_draft;
+        let current_lang = draft.ui.language.trim().to_ascii_lowercase();
+        let lang_options: [(&str, &str); 5] = [
+            ("auto", "Auto (OS)"),
+            ("en", "English"),
+            ("ja", "日本語"),
+            ("zh", "中文"),
+            ("ko", "한국어"),
+        ];
         let current_preset = draft.theme.preset.to_ascii_lowercase();
         let current_opacity = draft.theme.opacity;
         let opacity_steps: [(f32, &str); 5] = [
@@ -547,6 +546,84 @@ impl KopipeWindow {
             .v_flex()
             .w_full()
             .gap_3()
+            // Language selector card (EN / JA / ZH / KO + Auto)
+            .child(
+                div()
+                    .flex_shrink_0()
+                    .v_flex()
+                    .gap_2()
+                    .p_3()
+                    .rounded_lg()
+                    .bg(self.surface_alpha())
+                    .border_1()
+                    .border_color(rgb(palette.border))
+                    .child(
+                        div()
+                            .v_flex()
+                            .gap_0p5()
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(rgb(palette.foreground))
+                                    .child(t.language_title()),
+                            )
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(rgb(palette.muted))
+                                    .child(t.language_desc()),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .h_flex()
+                            .flex_wrap()
+                            .gap_1p5()
+                            .children(lang_options.into_iter().enumerate().map(
+                                |(li, (code, label))| {
+                                    let active = if code == "auto" {
+                                        current_lang.is_empty() || current_lang == "auto"
+                                    } else {
+                                        current_lang == code
+                                    };
+                                    div()
+                                        .id(("lang-opt", li))
+                                        .px_2p5()
+                                        .py_1()
+                                        .rounded_md()
+                                        .bg(if active {
+                                            rgb(palette.accent)
+                                        } else {
+                                            rgb(palette.background)
+                                        })
+                                        .border_1()
+                                        .border_color(if active {
+                                            rgb(palette.accent)
+                                        } else {
+                                            rgb(palette.border)
+                                        })
+                                        .text_color(if active {
+                                            rgb(palette.background)
+                                        } else {
+                                            rgb(palette.foreground)
+                                        })
+                                        .text_xs()
+                                        .font_weight(if active {
+                                            FontWeight::SEMIBOLD
+                                        } else {
+                                            FontWeight::NORMAL
+                                        })
+                                        .cursor_pointer()
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            this.settings_draft.ui.language = code.to_string();
+                                            cx.notify();
+                                        }))
+                                        .child(label)
+                                },
+                            )),
+                    ),
+            )
             // Opacity selector card
             .child(
                 div()

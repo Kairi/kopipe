@@ -88,9 +88,66 @@ impl SecretAccessPolicy {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum UiLanguage {
+    #[default]
+    En,
+    Ja,
+    Zh,
+    Ko,
+}
+
+impl UiLanguage {
+    pub fn from_code(code: &str) -> Option<Self> {
+        let low = code.trim().to_ascii_lowercase();
+        if low.starts_with("ja") || low == "jp" {
+            Some(Self::Ja)
+        } else if low.starts_with("zh") || low == "cn" {
+            Some(Self::Zh)
+        } else if low.starts_with("ko") || low == "kr" {
+            Some(Self::Ko)
+        } else if low.starts_with("en") {
+            Some(Self::En)
+        } else {
+            None
+        }
+    }
+
+    pub fn detect_system() -> Self {
+        for var in ["LC_ALL", "LC_MESSAGES", "LANG", "LANGUAGE"] {
+            if let Ok(val) = std::env::var(var)
+                && let Some(lang) = Self::from_code(&val)
+            {
+                return lang;
+            }
+        }
+        Self::En
+    }
+
+    pub fn resolve(setting: &str) -> Self {
+        let low = setting.trim().to_ascii_lowercase();
+        if low.is_empty() || low == "auto" {
+            Self::detect_system()
+        } else {
+            Self::from_code(&low).unwrap_or(Self::En)
+        }
+    }
+
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::En => "en",
+            Self::Ja => "ja",
+            Self::Zh => "zh",
+            Self::Ko => "ko",
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct UiConfig {
+    /// UI display language: "auto", "en", "ja", "zh", or "ko".
+    pub language: String,
     pub tabs: Vec<String>,
     pub default_tab: String,
     pub width: f32,
@@ -106,6 +163,7 @@ pub struct UiConfig {
 impl Default for UiConfig {
     fn default() -> Self {
         Self {
+            language: "auto".to_string(),
             tabs: ALL_TAB_IDS.iter().map(|s| (*s).to_string()).collect(),
             default_tab: "all".to_string(),
             width: 1060.0,
@@ -807,5 +865,16 @@ tabs = ["all", "pinned", "snippets", "prompts", "text", "images", "links", "file
         let loaded = KopipeConfig::load_from(&tmp).unwrap();
         assert!(loaded.ui.tabs.iter().any(|t| t == "trash"));
         let _ = fs::remove_file(&tmp);
+    }
+
+    #[test]
+    fn resolves_ui_language_codes() {
+        assert_eq!(UiLanguage::resolve("en"), UiLanguage::En);
+        assert_eq!(UiLanguage::resolve("ja"), UiLanguage::Ja);
+        assert_eq!(UiLanguage::resolve("ja_JP.UTF-8"), UiLanguage::Ja);
+        assert_eq!(UiLanguage::resolve("zh"), UiLanguage::Zh);
+        assert_eq!(UiLanguage::resolve("zh_CN"), UiLanguage::Zh);
+        assert_eq!(UiLanguage::resolve("ko"), UiLanguage::Ko);
+        assert_eq!(UiLanguage::resolve("ko_KR.UTF-8"), UiLanguage::Ko);
     }
 }
