@@ -852,7 +852,7 @@ impl KopipeWindow {
             .child(setting_choice_card(
                 "layout-position",
                 "Popup Position",
-                "Open kopipe near your active typing caret (via AT-SPI2, with mouse fallback), at the mouse pointer, or centered on screen.",
+                "Anchor kopipe to the corner closest to your active caret or pointer (automatically flipping bottom-to-top near the bottom edge), or center on screen.",
                 pos_label.to_string(),
                 surf,
                 palette,

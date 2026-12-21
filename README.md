@@ -2,7 +2,7 @@
 
 [![CI (Linux · macOS · Windows)](https://github.com/Kairi/kopipe/actions/workflows/ci.yml/badge.svg)](https://github.com/Kairi/kopipe/actions/workflows/ci.yml)
 ![Platforms: Linux | macOS | Windows](https://img.shields.io/badge/platforms-Linux%20%7C%20macOS%20%7C%20Windows-blue)
-![Tests: 79 across 9 crates + Headless GPUI UI](https://img.shields.io/badge/tests-79%20automated%20(incl.%20headless%20GPUI)-brightgreen)
+![Tests: 85 across 9 crates + Headless GPUI UI](https://img.shields.io/badge/tests-85%20automated%20(incl.%20headless%20GPUI)-brightgreen)
 ![Languages: EN | JA | ZH | KO](https://img.shields.io/badge/UI%20languages-EN%20%7C%20JA%20%7C%20ZH%20%7C%20KO-purple)
 [![License: MIT](https://img.shields.io/badge/license-MIT-informational)](LICENSE)
 
@@ -60,16 +60,16 @@
 | **Release Binary Build** (`cargo build --release`) | ✅ | ✅ | ✅ |
 | **Live UI Smoke Test & Screenshot Capture** | ✅ (`xvfb` + software Vulkan) | ✅ (`screencapture`) | ✅ (Win32 screen capture) |
 
-### Automated Test Suite (79 Tests across 9 Crates)
+### Automated Test Suite (85 Tests across 9 Crates)
 
 | Crate | Tests | What Is Tested |
 | --- | :---: | --- |
-| `kopipe-core` | **28** | Bidirectional CJK ↔ EN search (Romaji, Pinyin, Korean Romaja, reverse IME-on Kana / 2-Beolsik / Zhuyin), color parsing & HSL adjustment, image crop/highlight/mosaic/arrow/resize/export, secret detection & masking, snippet placeholders & Clipy import, config roundtrip & legacy tab migration, 4-language locale resolution |
-| `kopipe-ui` | **11** | **Headless GPUI UI tests**: main window rendering & all-tab cycling, Romaji search & navigation, Settings view across all sections, 4-language UI rendering (`en`/`ja`/`zh`/`ko`), keyboard-only Reader View (`Ctrl+R`) & Command Palette (`Ctrl+Shift+P`), inline editors & multi-line add forms (`Ctrl+A`/`Ctrl+E`), Trash move (`Ctrl+D`), one-hand paste (`Alt+V`), Agent Context Bundle (`Ctrl+B`), Prompt promotion (`Ctrl+T`), JIT Secret Approval modal, Ctrl-hold Keyboard Guide, narrow-display popup clamping |
+| `kopipe-core` | **32** | Bidirectional CJK ↔ EN search (Romaji, Pinyin, Korean Romaja, reverse IME-on Kana / 2-Beolsik / Zhuyin), color parsing & HSL adjustment, image crop/highlight/mosaic/arrow/resize/export, secret detection & masking, snippet placeholders & Clipy import, config roundtrip & legacy tab migration, 4-language locale resolution, non-overlapping corner anchoring & adaptive height placement |
+| `kopipe-ui` | **12** | **Headless GPUI UI tests**: main window rendering & all-tab cycling, Romaji search & navigation, bottom-to-top reversed layout & vertical navigation, Settings view across all sections, 4-language UI rendering (`en`/`ja`/`zh`/`ko`), keyboard-only Reader View (`Ctrl+R`) & Command Palette (`Ctrl+Shift+P`), inline editors & multi-line add forms (`Ctrl+A`/`Ctrl+E`), Trash move (`Ctrl+D`), one-hand paste (`Alt+V`), Agent Context Bundle (`Ctrl+B`), Prompt promotion (`Ctrl+T`), JIT Secret Approval modal, Ctrl-hold Keyboard Guide, narrow-display popup clamping |
 | `kopipe-cli` | **11** | Daemon secret quarantine & password-manager MIME policies, Claude Code & Antigravity hook extraction, MCP JSON-RPC (`initialize` / `search` / `write` / image base64 / `--read-only` guard), idempotent config setup & rollback, shell completion generation |
-| `kopipe-platform-linux` | **9** | Hyprland `activewindow` parsing, Wayland MIME priority & text classification, caret-anchored popup clamping, Omarchy `colors.toml` theme sync |
+| `kopipe-platform-linux` | **10** | Hyprland `activewindow` parsing, Wayland MIME priority & text classification, caret & Rex terminal cursor placement, HiDPI/fractional-scale normalization & Hyprland reserved bar work-area clamping, Omarchy `colors.toml` theme sync |
 | `kopipe-platform` | **6** | Shell history parsers (`bash`, `zsh` extended/metafied UTF-8, `fish`, PowerShell backtick continuations), recent file scanning & Japanese URI encoding |
-| `kopipe-platform-windows` | **5** | Win32 PNG ↔ `CF_DIB` roundtrip, `CF_HDROP` file URIs, work-area clamping, `COLORREF` conversion, HWND & exe extraction |
+| `kopipe-platform-windows` | **5** | Win32 PNG ↔ `CF_DIB` roundtrip, `CF_HDROP` file URIs, work-area corner anchoring, `COLORREF` conversion, HWND & exe extraction |
 | `kopipe-store` | **5** | SQLite persistence, deduplication, concurrent connection safety, Romaji search, separate Secret Vault + audit logs, `0600` blob permissions & orphan GC |
 | `kopipe-ipc` | **2** | Unix socket IPC roundtrip with `0600` permissions, UI toggle/open control socket |
 | `kopipe-platform-macos` | **2** | macOS active window parsing & 16-bit color picker parsing |
@@ -104,9 +104,9 @@ cargo test -p kopipe-ui
   - Structured filters: `app:`, `uses:>`, `after:`, `kind:`, `len:`.
 - **4-Language UI (`Auto` / `English` / `日本語` / `中文` / `한국어`) & Unified Configuration**: Switch UI language live from Settings (`Ctrl+,`), Command Palette, `~/.config/kopipe/config.toml`, or `kopipe config set ui.language ja`.
 - **Fast & Native Across Desktops**:
-  - **Linux (Hyprland / Omarchy first-class)**: Native Wayland `ext-data-control-v1` / `zwlr-data-control-v1` watcher, non-intrusive LayerShell overlay, smart auto-paste (`Ctrl+Shift+V` for terminals, `Ctrl+V` for GUI apps), Omarchy live theme sync & bar widget.
+  - **Linux (Hyprland / Omarchy first-class)**: Native Wayland `ext-data-control-v1` / `zwlr-data-control-v1` watcher, caret/cursor corner-anchored LayerShell overlay (auto-flips bottom-to-top near the bottom edge so the search bar and newest items stay next to your cursor), smart auto-paste (`Ctrl+Shift+V` for terminals, `Ctrl+V` for GUI apps), Omarchy live theme sync & bar widget.
   - **macOS**: Native `pbcopy`/`pbpaste` watcher, floating GPUI overlay, `Cmd+V` auto-paste, color picker, and LaunchAgent auto-start.
-  - **Windows**: Native Win32 clipboard watcher (text, PNG/DIB images, `CF_HDROP` files, and Windows password-manager privacy flags), floating GPUI overlay anchored near caret/cursor, `SendInput` auto-paste (`Ctrl+Shift+V` for Windows Terminal / `Ctrl+V` for GUI apps), PowerShell PSReadLine history tab, Windows Dark/Light theme sync, and Registry login auto-start.
+  - **Windows**: Native Win32 clipboard watcher (text, PNG/DIB images, `CF_HDROP` files, and Windows password-manager privacy flags), floating GPUI overlay corner-anchored near caret/cursor (with automatic bottom-to-top flip near the bottom edge), `SendInput` auto-paste (`Ctrl+Shift+V` for Windows Terminal / `Ctrl+V` for GUI apps), PowerShell PSReadLine history tab, Windows Dark/Light theme sync, and Registry login auto-start.
 
 ---
 
@@ -166,7 +166,7 @@ Hold **`Ctrl` (500ms)** anywhere in the popup (or click **`?`**) to display the 
 | `Enter` / `Shift+Enter` | Paste selected item / Copy only |
 | `Alt+1` .. `Alt+9` | Quick paste item 1–9 |
 | `Alt+V` (hold `Alt`) | One-hand cycle & release `Alt` to paste |
-| `Ctrl+N` / `Ctrl+P` or `↓` / `↑` | Move selection |
+| `Ctrl+N` / `Ctrl+P` or `↓` / `↑` | Move selection (follows visual order when flipped bottom-to-top) |
 | `Shift+↓` / `Shift+↑` | Multi-select items for batch paste or Agent Bundle |
 | `Tab` / `Shift+Tab` | Switch category tab (order & visibility customizable) |
 | `Ctrl+1` .. `Ctrl+9`, `0`, `-`, `=` | Jump directly to tab 1–12 (`Ctrl+5` = Timeline) |

@@ -77,7 +77,7 @@ kopipe mcp install --target all           <span class="c-dim"># MCP server (Clau
             <tbody>
               <tr>
                 <td><code>Super+Ctrl+V</code></td>
-                <td>Toggle centered <code>kopipe</code> overlay (Hyprland default binding)</td>
+                <td>Toggle <code>kopipe</code> overlay anchored at your active caret/cursor (auto-flips bottom-to-top near the bottom edge; Hyprland default binding)</td>
               </tr>
               <tr>
                 <td><code>Enter</code></td>
@@ -101,7 +101,7 @@ kopipe mcp install --target all           <span class="c-dim"># MCP server (Clau
               </tr>
               <tr>
                 <td><code>↓</code> / <code>↑</code> or <code>Ctrl+N</code> / <code>Ctrl+P</code></td>
-                <td>Move selection (auto-scrolls smoothly)</td>
+                <td>Move selection (auto-scrolls smoothly; follows visual order when flipped bottom-to-top)</td>
               </tr>
               <tr>
                 <td><code>Shift+↓</code> / <code>Shift+↑</code></td>
@@ -280,6 +280,7 @@ kopipe mcp install --target all           <span class="c-dim"># MCP server (Clau
             <pre><span class="c-accent">[ui]</span>
 tabs = [<span class="c-amber">"all"</span>, <span class="c-amber">"pinned"</span>, <span class="c-amber">"snippets"</span>, <span class="c-amber">"prompts"</span>, <span class="c-amber">"timeline"</span>, <span class="c-amber">"text"</span>, <span class="c-amber">"images"</span>, <span class="c-amber">"links"</span>, <span class="c-amber">"files"</span>, <span class="c-amber">"shell"</span>, <span class="c-amber">"colors"</span>, <span class="c-amber">"secrets"</span>, <span class="c-amber">"trash"</span>]
 default_tab = <span class="c-amber">"all"</span>
+position = <span class="c-amber">"cursor"</span>  <span class="c-dim"># cursor (caret corner anchor + bottom-to-top flip) | mouse | center</span>
 width = 1060.0
 height = 680.0
 default_scope = <span class="c-amber">"global"</span>

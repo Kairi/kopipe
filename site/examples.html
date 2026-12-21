@@ -206,9 +206,11 @@
           </div>
           <p class="section-sub">
             Switch theme presets and frosted-glass window opacity live from
-            <code>Ctrl+,</code> Settings or the CLI. On Wayland/Hyprland, kopipe opens right at
-            your active typing caret via <code>AT-SPI2</code> (falling back to mouse cursor or
-            screen center).
+            <code>Ctrl+,</code> Settings or the CLI. On Wayland/Hyprland and Windows, kopipe
+            anchors the closest window corner right next to your active typing caret via
+            <code>AT-SPI2</code> / Win32 caret tracking (with mouse fallback) and automatically
+            reverses the UI bottom-to-top near the bottom edge so the search bar and newest items
+            always sit closest to your cursor.
           </p>
           <div class="code-box">
             <div class="code-box-head">Theme, translucency &amp; caret positioning via CLI or config.toml</div>

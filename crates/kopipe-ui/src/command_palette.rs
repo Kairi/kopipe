@@ -473,7 +473,7 @@ impl KopipeWindow {
                 self.reader_view = None;
                 self.category = tab;
                 self.selected_idx = 0;
-                self.list_scroll.scroll_to_item(0);
+                self.scroll_list_to_selected();
                 cx.notify();
             }
             PaletteCommandId::SetLanguage(code) => {

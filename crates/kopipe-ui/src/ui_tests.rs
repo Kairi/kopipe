@@ -6,7 +6,8 @@ use gpui_kit::base::Root;
 use gpui_kit::test::TestWindowExt;
 use gpui_kit::{App, AppContext, Context, Entity, TestAppContext, WindowHandle, px, size};
 use kopipe_core::{
-    ContentKind, HistoryItem, NewHistoryEntry, ThemePalette, WindowContext, classify_text,
+    ContentKind, HistoryItem, NewHistoryEntry, PopupLayoutDirection, ThemePalette, WindowContext,
+    classify_text,
 };
 use kopipe_store::{Store, now_ms};
 use std::path::PathBuf;
@@ -148,6 +149,14 @@ fn open_test_kopipe_window(
     cx: &mut TestAppContext,
     initial_tab: CategoryTab,
 ) -> (WindowHandle<Root>, Entity<KopipeWindow>) {
+    open_test_kopipe_window_with_layout(cx, initial_tab, PopupLayoutDirection::TopToBottom)
+}
+
+fn open_test_kopipe_window_with_layout(
+    cx: &mut TestAppContext,
+    initial_tab: CategoryTab,
+    layout_direction: PopupLayoutDirection,
+) -> (WindowHandle<Root>, Entity<KopipeWindow>) {
     cx.update(|cx: &mut App| {
         gpui_kit::init(cx);
         bind_kopipe_keys(cx);
@@ -160,6 +169,7 @@ fn open_test_kopipe_window(
                 ThemePalette::default_dark(),
                 None,
                 initial_tab,
+                layout_direction,
                 true,
                 window,
                 cx,
@@ -693,4 +703,120 @@ fn keyboard_only_reader_view_and_command_palette_work(cx: &mut TestAppContext) {
         assert!(view.read(cx).reader_view.is_some());
     })
     .expect("reader view and command palette test succeeded");
+}
+
+#[gpui_kit::test]
+fn bottom_to_top_layout_renders_and_reverses_vertical_navigation(cx: &mut TestAppContext) {
+    let env = TempKopipeEnv::new("bottom-to-top");
+    env.seed_sample_store();
+
+    let (handle, view) =
+        open_test_kopipe_window_with_layout(cx, CategoryTab::All, PopupLayoutDirection::BottomToTop);
+
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.render_frame(cx);
+
+        let len = view.read(cx).visible_len();
+        assert!(len >= 5);
+        assert_eq!(view.read(cx).selected_idx, 0);
+        // Logical index 0 sits at the bottom child (after child 0 spacer); last item sits at child 1.
+        assert_eq!(view.read(cx).list_scroll_child_index(0), Some(len));
+        assert_eq!(view.read(cx).list_scroll_child_index(len - 1), Some(1));
+
+        // Rendered layout bounds confirm bottom-to-top reversal on screen:
+        // category tabs sit below the main list pane, and item 0 sits below the oldest item.
+        let list_bounds = view.read(cx).list_scroll.bounds();
+        let tabs_bounds = view.read(cx).tabs_scroll.bounds();
+        assert!(
+            tabs_bounds.origin.y >= list_bounds.bottom(),
+            "expected category tabs ({:?}) below main list ({:?}) in BottomToTop layout",
+            tabs_bounds,
+            list_bounds,
+        );
+        let item0_bounds = view
+            .read(cx)
+            .list_scroll
+            .bounds_for_item(len)
+            .expect("item 0 rendered bounds");
+        let oldest_bounds = view
+            .read(cx)
+            .list_scroll
+            .bounds_for_item(1)
+            .expect("oldest item rendered bounds");
+        assert!(
+            item0_bounds.origin.y > oldest_bounds.origin.y,
+            "expected newest item ({:?}) rendered below oldest item ({:?}) in BottomToTop layout",
+            item0_bounds,
+            oldest_bounds,
+        );
+
+        // Visual Up (SelectPrev) walks away from the bottom search bar: 0 -> 1 -> 2.
+        window.press("up", cx);
+        assert_eq!(view.read(cx).selected_idx, 1);
+        window.press("ctrl-p", cx);
+        assert_eq!(view.read(cx).selected_idx, 2);
+
+        // Visual Down (SelectNext) walks back toward the bottom search bar and wraps: 2 -> 1 -> 0 -> len-1.
+        window.press("down", cx);
+        assert_eq!(view.read(cx).selected_idx, 1);
+        window.press("ctrl-n", cx);
+        assert_eq!(view.read(cx).selected_idx, 0);
+        window.press("down", cx);
+        assert_eq!(view.read(cx).selected_idx, len - 1);
+        window.press("up", cx);
+        assert_eq!(view.read(cx).selected_idx, 0);
+
+        // Shift+Up extends multi-selection upward (0 -> 1 -> 2); Shift+Down walks back and clamps at 0.
+        window.press("shift-up", cx);
+        assert_eq!(view.read(cx).selected_idx, 1);
+        assert!(view.read(cx).multi_selected.contains(&0));
+        assert!(view.read(cx).multi_selected.contains(&1));
+        window.press("shift-up", cx);
+        assert_eq!(view.read(cx).selected_idx, 2);
+        assert!(view.read(cx).multi_selected.contains(&2));
+        window.press("shift-down", cx);
+        assert_eq!(view.read(cx).selected_idx, 1);
+        window.press("shift-down", cx);
+        assert_eq!(view.read(cx).selected_idx, 0);
+        window.press("shift-down", cx);
+        assert_eq!(view.read(cx).selected_idx, 0);
+
+        // Alt+V (OneHandCycle) preserves logical forward cycling 0 -> 1 -> 2.
+        window.click("kopipe-search-input", cx);
+        window.press("alt-v", cx);
+        assert_eq!(view.read(cx).selected_idx, 1);
+        window.press("alt-v", cx);
+        assert_eq!(view.read(cx).selected_idx, 2);
+        view.update(cx, |this, _| this.one_hand_paste_armed = false);
+
+        // Render across visible tabs and Settings in BottomToTop layout without panic.
+        let visible_tabs = CategoryTab::visible_tabs_from_config(&view.read(cx).config);
+        for _ in 0..visible_tabs.len() {
+            window.press("tab", cx);
+            window.render_frame(cx);
+        }
+
+        window.press("ctrl-,", cx);
+        assert!(view.read(cx).settings_open);
+        for section in SettingsSection::ALL {
+            view.update(cx, |this, cx| {
+                this.settings_section = section;
+                cx.notify();
+            });
+            window.render_frame(cx);
+        }
+        window.press("ctrl-,", cx);
+        assert!(!view.read(cx).settings_open);
+
+        // Empty list returns None for list_scroll_child_index.
+        view.update(cx, |this, cx| {
+            this.query = "no-such-item-xyz-99999".to_string();
+            cx.notify();
+        });
+        assert_eq!(view.read(cx).list_scroll_child_index(0), None);
+        window.render_frame(cx);
+    })
+    .expect("bottom-to-top layout test succeeded");
+
+    cx.run_until_parked();
 }

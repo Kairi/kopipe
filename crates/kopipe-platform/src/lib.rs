@@ -5,6 +5,7 @@ pub use files::{RecentFile, scan_recent_files};
 pub use shell_history::{ShellHistoryEntry, scan_shell_history};
 
 use anyhow::Result;
+pub use kopipe_core::{PopupAnchorCorner, PopupLayoutDirection, PopupPlacement, WorkAreaRect};
 use kopipe_core::{KopipeConfig, NewHistoryEntry, ThemePalette};
 use std::sync::atomic::AtomicBool;
 use std::sync::mpsc::Sender;
@@ -64,21 +65,10 @@ pub fn load_platform_theme() -> ThemePalette {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct PopupAnchorPosition {
-    pub left: f32,
-    pub top: f32,
-}
-
-pub fn resolve_popup_position(mode: &str, win_w: f32, win_h: f32) -> Option<PopupAnchorPosition> {
+pub fn resolve_popup_position(mode: &str, win_w: f32, win_h: f32) -> Option<PopupPlacement> {
     #[cfg(target_os = "linux")]
     {
-        kopipe_platform_linux::resolve_popup_position(mode, win_w, win_h).map(|p| {
-            PopupAnchorPosition {
-                left: p.left,
-                top: p.top,
-            }
-        })
+        kopipe_platform_linux::resolve_popup_position(mode, win_w, win_h)
     }
     #[cfg(target_os = "macos")]
     {
@@ -87,12 +77,7 @@ pub fn resolve_popup_position(mode: &str, win_w: f32, win_h: f32) -> Option<Popu
     }
     #[cfg(target_os = "windows")]
     {
-        kopipe_platform_windows::resolve_popup_position(mode, win_w, win_h).map(|p| {
-            PopupAnchorPosition {
-                left: p.left,
-                top: p.top,
-            }
-        })
+        kopipe_platform_windows::resolve_popup_position(mode, win_w, win_h)
     }
 }
 

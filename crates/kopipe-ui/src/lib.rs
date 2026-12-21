@@ -19,9 +19,10 @@ use gpui_kit::*;
 use image_editor::{ImageEditTool, ImageEditorState};
 use kopipe_core::{
     BuiltinContext, ColorFormat, ContentKind, CustomPlaceholder, HistoryItem,
-    ImageExportFormat, KopipeConfig, KopipeMatcher, PasteStrategy, PlaceholderKind, SecretSummary,
-    Snippet, SnippetBundle, ThemePalette, WindowContext, WindowContextBackend, expand_template,
-    extract_custom_placeholders, matches_snippet, parse_color,
+    ImageExportFormat, KopipeConfig, KopipeMatcher, PasteStrategy, PlaceholderKind,
+    PopupLayoutDirection, SecretSummary, Snippet, SnippetBundle, ThemePalette, WindowContext,
+    WindowContextBackend, expand_template, extract_custom_placeholders, matches_snippet,
+    parse_color,
 };
 use kopipe_ipc::{
     UiCommand, UiResponse, bind_ui_listener, default_ui_socket_path, handle_ui_connection,
@@ -358,6 +359,7 @@ pub struct KopipeWindow {
     target_window: Option<WindowContext>,
     blobs_dir: PathBuf,
     right_mode: RightPaneMode,
+    layout_direction: PopupLayoutDirection,
     resident: bool,
     pub(crate) config: KopipeConfig,
     pub(crate) settings_open: bool,
@@ -389,6 +391,7 @@ impl KopipeWindow {
         palette: ThemePalette,
         target_window: Option<WindowContext>,
         initial_tab: CategoryTab,
+        layout_direction: PopupLayoutDirection,
         resident: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -417,6 +420,7 @@ impl KopipeWindow {
                 InputEvent::Change => {
                     this.query = state.read(cx).value().to_string();
                     this.selected_idx = 0;
+                    this.scroll_list_to_selected();
                     cx.notify();
                 }
                 InputEvent::PressEnter { shift, .. } => {
@@ -446,6 +450,9 @@ impl KopipeWindow {
                 .await;
             let _ = this.update(cx, |this, cx| {
                 this.recent_files = files;
+                if this.category == CategoryTab::Files {
+                    this.scroll_list_to_selected();
+                }
                 cx.notify();
             });
         })
@@ -458,6 +465,9 @@ impl KopipeWindow {
                 .await;
             let _ = this.update(cx, |this, cx| {
                 this.shell_history = shell_history;
+                if matches!(this.category, CategoryTab::Shell | CategoryTab::Timeline) {
+                    this.scroll_list_to_selected();
+                }
                 cx.notify();
             });
         })
@@ -470,6 +480,9 @@ impl KopipeWindow {
                 .await;
             let _ = this.update(cx, |this, cx| {
                 this.secrets = secrets;
+                if this.category == CategoryTab::Secrets {
+                    this.scroll_list_to_selected();
+                }
                 cx.notify();
             });
         })
@@ -489,7 +502,7 @@ impl KopipeWindow {
         };
 
         let compact_mode = config.ui.compact_mode;
-        Self {
+        let window_state = Self {
             palette,
             preview_opacity,
             ui_font,
@@ -511,6 +524,7 @@ impl KopipeWindow {
             target_window,
             blobs_dir,
             right_mode: RightPaneMode::Preview,
+            layout_direction,
             resident,
             settings_draft: config.clone(),
             config,
@@ -535,7 +549,9 @@ impl KopipeWindow {
             reader_view: None,
             command_palette: None,
             _subscriptions: vec![sub, keystroke_sub],
-        }
+        };
+        window_state.scroll_list_to_selected();
+        window_state
     }
 
     pub(crate) fn l10n(&self) -> i18n::L10n {
@@ -681,11 +697,15 @@ impl KopipeWindow {
             return;
         }
         self.multi_selected.insert(self.selected_idx);
-        let next = (self.selected_idx + 1).min(len - 1);
+        let next = if self.layout_direction.is_reversed() {
+            self.selected_idx.saturating_sub(1)
+        } else {
+            (self.selected_idx + 1).min(len - 1)
+        };
         self.multi_selected.insert(next);
         self.selected_idx = next;
         self.color_adjust = (0.0, 0.0, 0.0);
-        self.list_scroll.scroll_to_item(self.selected_idx);
+        self.scroll_list_to_selected();
         cx.notify();
     }
 
@@ -703,11 +723,15 @@ impl KopipeWindow {
             return;
         }
         self.multi_selected.insert(self.selected_idx);
-        let prev = self.selected_idx.saturating_sub(1);
+        let prev = if self.layout_direction.is_reversed() {
+            (self.selected_idx + 1).min(len - 1)
+        } else {
+            self.selected_idx.saturating_sub(1)
+        };
         self.multi_selected.insert(prev);
         self.selected_idx = prev;
         self.color_adjust = (0.0, 0.0, 0.0);
-        self.list_scroll.scroll_to_item(self.selected_idx);
+        self.scroll_list_to_selected();
         cx.notify();
     }
 
@@ -786,6 +810,7 @@ impl KopipeWindow {
         if !visible.contains(&self.category) {
             self.category = visible[0];
             self.selected_idx = 0;
+            self.scroll_list_to_selected();
         }
     }
 
@@ -977,6 +1002,30 @@ impl KopipeWindow {
             CategoryTab::Secrets => self.visible_secrets().len(),
             CategoryTab::Timeline => self.visible_timeline().len(),
             _ => self.visible_history().len(),
+        }
+    }
+
+    fn rendered_list_len(&self) -> usize {
+        self.visible_len().min(120)
+    }
+
+    pub(crate) fn list_scroll_child_index(&self, logical_idx: usize) -> Option<usize> {
+        let len = self.rendered_list_len();
+        if len == 0 {
+            return None;
+        }
+        let clamped = logical_idx.min(len - 1);
+        if self.layout_direction.is_reversed() {
+            // Child 0 is the flex-1 spacer that keeps short lists hugging the bottom edge.
+            Some(len - clamped)
+        } else {
+            Some(clamped)
+        }
+    }
+
+    pub(crate) fn scroll_list_to_selected(&self) {
+        if let Some(child_idx) = self.list_scroll_child_index(self.selected_idx) {
+            self.list_scroll.scroll_to_item(child_idx);
         }
     }
 
@@ -1243,7 +1292,7 @@ impl KopipeWindow {
             self.category = tab;
             self.selected_idx = 0;
             self.multi_selected.clear();
-            self.list_scroll.scroll_to_item(0);
+            self.scroll_list_to_selected();
             self.tabs_scroll.scroll_to_item(idx);
             if !matches!(self.right_mode, RightPaneMode::Preview) {
                 self.exit_right_mode(window, cx);
@@ -1688,8 +1737,12 @@ impl KopipeWindow {
         if len > 0 {
             self.multi_selected.clear();
             self.color_adjust = (0.0, 0.0, 0.0);
-            self.selected_idx = (self.selected_idx + 1) % len;
-            self.list_scroll.scroll_to_item(self.selected_idx);
+            self.selected_idx = if self.layout_direction.is_reversed() {
+                (self.selected_idx + len - 1) % len
+            } else {
+                (self.selected_idx + 1) % len
+            };
+            self.scroll_list_to_selected();
             cx.notify();
         }
     }
@@ -1711,8 +1764,12 @@ impl KopipeWindow {
         if len > 0 {
             self.multi_selected.clear();
             self.color_adjust = (0.0, 0.0, 0.0);
-            self.selected_idx = (self.selected_idx + len - 1) % len;
-            self.list_scroll.scroll_to_item(self.selected_idx);
+            self.selected_idx = if self.layout_direction.is_reversed() {
+                (self.selected_idx + 1) % len
+            } else {
+                (self.selected_idx + len - 1) % len
+            };
+            self.scroll_list_to_selected();
             cx.notify();
         }
     }
@@ -1724,6 +1781,7 @@ impl KopipeWindow {
         let tabs = self.visible_tabs();
         self.category = self.category.next_in(&tabs);
         self.selected_idx = 0;
+        self.scroll_list_to_selected();
         if let Some(idx) = tabs.iter().position(|&t| t == self.category) {
             self.tabs_scroll.scroll_to_item(idx);
         }
@@ -1737,6 +1795,7 @@ impl KopipeWindow {
         let tabs = self.visible_tabs();
         self.category = self.category.prev_in(&tabs);
         self.selected_idx = 0;
+        self.scroll_list_to_selected();
         if let Some(idx) = tabs.iter().position(|&t| t == self.category) {
             self.tabs_scroll.scroll_to_item(idx);
         }
@@ -1749,6 +1808,7 @@ impl KopipeWindow {
         }
         self.scope = self.scope.next();
         self.selected_idx = 0;
+        self.scroll_list_to_selected();
         cx.notify();
     }
 
@@ -1904,6 +1964,7 @@ impl KopipeWindow {
         } else if self.selected_idx >= new_len {
             self.selected_idx = new_len - 1;
         }
+        self.scroll_list_to_selected();
         cx.notify();
     }
 
@@ -1976,7 +2037,7 @@ impl KopipeWindow {
             self.selected_idx = (self.selected_idx + 1) % len;
         }
         self.multi_selected.clear();
-        self.list_scroll.scroll_to_item(self.selected_idx);
+        self.scroll_list_to_selected();
         cx.notify();
     }
 
@@ -4828,7 +4889,8 @@ impl Render for KopipeWindow {
         };
         let right_pane_content = self.render_right_pane(now, selected_history_item, cx);
 
-        let left_rows: Vec<AnyElement> = if self.category == CategoryTab::Snippets {
+        let is_reversed = self.layout_direction.is_reversed();
+        let mut left_rows: Vec<AnyElement> = if self.category == CategoryTab::Snippets {
             self.visible_snippets()
                 .iter()
                 .take(120)
@@ -5311,6 +5373,639 @@ impl Render for KopipeWindow {
                 })
                 .collect()
         };
+        if is_reversed {
+            left_rows.reverse();
+        }
+
+        let search_bar: AnyElement = div()
+            .h_flex()
+            .items_center()
+            .gap_2()
+            .child(
+                div()
+                    .flex_1()
+                    .key_context("KopipeSearchInput")
+                    .child(Input::new(&self.search_input).id("kopipe-search-input")),
+            )
+            .when(
+                !matches!(
+                    self.category,
+                    CategoryTab::Snippets | CategoryTab::Files | CategoryTab::Shell
+                ),
+                |el| {
+                    el.child(
+                        div()
+                            .id("scope-pill")
+                            .px_2()
+                            .py_1()
+                            .rounded_md()
+                            .bg(rgb(palette.surface))
+                            .text_color(if self.scope == SearchScope::Global {
+                                rgb(palette.muted)
+                            } else {
+                                rgb(palette.accent)
+                            })
+                            .text_xs()
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.scope = this.scope.next();
+                                this.selected_idx = 0;
+                                this.scroll_list_to_selected();
+                                cx.notify();
+                            }))
+                            .child(scope_label),
+                    )
+                },
+            )
+            .when(self.category == CategoryTab::Colors, |el| {
+                el.child(
+                    div()
+                        .id("pick-color-btn")
+                        .px_2()
+                        .py_1()
+                        .rounded_md()
+                        .bg(rgb(palette.accent))
+                        .text_color(rgb(palette.background))
+                        .text_xs()
+                        .cursor_pointer()
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            backend::spawn_color_picker_and_reopen();
+                            this.close_popup(window, cx);
+                        }))
+                        .child("+ Pick Color"),
+                )
+            })
+            .when(self.category == CategoryTab::Snippets, |el| {
+                el.child(
+                    div()
+                        .id("new-snippet-btn")
+                        .px_2()
+                        .py_1()
+                        .rounded_md()
+                        .bg(rgb(palette.accent))
+                        .text_color(rgb(palette.background))
+                        .text_xs()
+                        .cursor_pointer()
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.open_new_snippet_form(window, cx);
+                        }))
+                        .child("+ New"),
+                )
+            })
+            .child({
+                let tab_total = self.tab_item_count(self.category);
+                div()
+                    .px_2()
+                    .py_1()
+                    .rounded_md()
+                    .bg(rgb(palette.surface))
+                    .text_color(rgb(palette.muted))
+                    .text_xs()
+                    .child(format!("{visible_len}/{tab_total}"))
+            })
+            .child(
+                div()
+                    .id("toggle-expand-btn")
+                    .px_2()
+                    .py_1()
+                    .rounded_md()
+                    .bg(if self.expanded_preview {
+                        rgb(palette.accent)
+                    } else {
+                        rgb(palette.surface)
+                    })
+                    .text_color(if self.expanded_preview {
+                        rgb(palette.background)
+                    } else {
+                        rgb(palette.muted)
+                    })
+                    .text_xs()
+                    .cursor_pointer()
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.toggle_expand_preview(&ToggleExpandPreview, window, cx);
+                    }))
+                    .child("⤢"),
+            )
+            .child(
+                div()
+                    .id("toggle-compact-btn")
+                    .px_2()
+                    .py_1()
+                    .rounded_md()
+                    .bg(if self.compact_mode {
+                        rgb(palette.accent)
+                    } else {
+                        rgb(palette.surface)
+                    })
+                    .text_color(if self.compact_mode {
+                        rgb(palette.background)
+                    } else {
+                        rgb(palette.muted)
+                    })
+                    .text_xs()
+                    .cursor_pointer()
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.toggle_compact_mode(&ToggleCompactMode, window, cx);
+                    }))
+                    .child("◫"),
+            )
+            .when(self.one_hand_paste_armed, |el| {
+                el.child(
+                    div()
+                        .px_2()
+                        .py_1()
+                        .rounded_md()
+                        .bg(rgb(palette.accent))
+                        .text_color(rgb(palette.background))
+                        .text_xs()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(t.release_alt_to_paste()),
+                )
+            })
+            .child(
+                div()
+                    .id("grab-screen-text-btn")
+                    .px_2()
+                    .py_1()
+                    .rounded_md()
+                    .bg(rgb(palette.surface))
+                    .text_color(rgb(palette.muted))
+                    .text_xs()
+                    .cursor_pointer()
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.grab_screen_text_action(&GrabScreenText, window, cx);
+                    }))
+                    .child("OCR"),
+            )
+            .child(
+                div()
+                    .id("open-palette-btn")
+                    .px_2()
+                    .py_1()
+                    .rounded_md()
+                    .bg(if self.command_palette.is_some() {
+                        rgb(palette.accent)
+                    } else {
+                        rgb(palette.surface)
+                    })
+                    .text_color(if self.command_palette.is_some() {
+                        rgb(palette.background)
+                    } else {
+                        rgb(palette.muted)
+                    })
+                    .text_xs()
+                    .cursor_pointer()
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.open_command_palette(window, cx);
+                    }))
+                    .child("⌘"),
+            )
+            .child(
+                div()
+                    .id("open-help-btn")
+                    .px_2()
+                    .py_1()
+                    .rounded_md()
+                    .bg(if self.keybind_overlay_open {
+                        rgb(palette.accent)
+                    } else {
+                        rgb(palette.surface)
+                    })
+                    .text_color(if self.keybind_overlay_open {
+                        rgb(palette.background)
+                    } else {
+                        rgb(palette.muted)
+                    })
+                    .text_xs()
+                    .cursor_pointer()
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.toggle_keybind_overlay(cx);
+                    }))
+                    .child("?"),
+            )
+            .child(
+                div()
+                    .id("open-settings-btn")
+                    .px_2()
+                    .py_1()
+                    .rounded_md()
+                    .bg(if self.settings_open {
+                        rgb(palette.accent)
+                    } else {
+                        rgb(palette.surface)
+                    })
+                    .text_color(if self.settings_open {
+                        rgb(palette.background)
+                    } else {
+                        rgb(palette.muted)
+                    })
+                    .text_xs()
+                    .cursor_pointer()
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.toggle_settings(&OpenSettings, window, cx);
+                    }))
+                    .child("⚙"),
+            )
+            .child(
+                div()
+                    .id("daemon-status-pill")
+                    .px_2()
+                    .py_1()
+                    .rounded_md()
+                    .bg(rgb(palette.surface))
+                    .text_color(status_badge)
+                    .text_xs()
+                    .cursor_pointer()
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        let currently_paused = this.daemon_status == DaemonStatus::Paused;
+                        if let Some(now_paused) = backend::toggle_daemon_pause(currently_paused) {
+                            this.daemon_status = if now_paused {
+                                DaemonStatus::Paused
+                            } else {
+                                DaemonStatus::Live
+                            };
+                            this.show_toast(
+                                if now_paused {
+                                    "Incognito mode: recording paused"
+                                } else {
+                                    "Recording resumed"
+                                },
+                                cx,
+                            );
+                        }
+                    }))
+                    .child(format!("kopipe · {}", self.daemon_status.label())),
+            )
+            .into_any_element();
+
+        let approval_banner: Option<AnyElement> = self.pending_approval.clone().map(|req| {
+            let req_once = req.request_id.clone();
+            let req_15m = req.request_id.clone();
+            let req_cmd = req.request_id.clone();
+            let req_sess = req.request_id.clone();
+            let req_deny = req.request_id.clone();
+            let has_reason = req.reason.as_deref().is_some_and(|r| !r.trim().is_empty());
+            let close_after = req.close_after;
+            let reason_text = req
+                .reason
+                .clone()
+                .unwrap_or_else(|| "No reason provided".to_string());
+            div()
+                .v_flex()
+                .gap_2()
+                .p_3()
+                .rounded_lg()
+                .bg(rgb(palette.surface))
+                .border_1()
+                .border_color(rgb(palette.accent))
+                .child(
+                    div()
+                        .h_flex()
+                        .items_center()
+                        .justify_between()
+                        .child(
+                            div()
+                                .text_xs()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(rgb(palette.accent))
+                                .child(format!(
+                                    "MCP Secret Access Request · requester: {}",
+                                    req.requester
+                                )),
+                        )
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(rgb(palette.muted))
+                                .child(req.masked_preview.clone()),
+                        ),
+                )
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(rgb(palette.foreground))
+                        .child(format!("Secret: {} — {}", req.secret_label, reason_text)),
+                )
+                .child(
+                    div()
+                        .h_flex()
+                        .gap_2()
+                        .child(
+                            div()
+                                .id("approve-once-btn")
+                                .px_2p5()
+                                .py_1()
+                                .rounded_md()
+                                .bg(rgb(palette.accent))
+                                .text_color(rgb(palette.background))
+                                .text_xs()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .cursor_pointer()
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    backend::submit_secret_approval(req_once.clone(), "once");
+                                    this.pending_approval = None;
+                                    if close_after {
+                                        this.close_popup(window, cx);
+                                    } else {
+                                        cx.notify();
+                                    }
+                                }))
+                                .child(t.allow_once()),
+                        )
+                        .child(
+                            div()
+                                .id("approve-15m-btn")
+                                .px_2p5()
+                                .py_1()
+                                .rounded_md()
+                                .bg(rgb(palette.background))
+                                .border_1()
+                                .border_color(rgb(palette.accent))
+                                .text_color(rgb(palette.accent))
+                                .text_xs()
+                                .cursor_pointer()
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    backend::submit_secret_approval(req_15m.clone(), "15m");
+                                    this.pending_approval = None;
+                                    if close_after {
+                                        this.close_popup(window, cx);
+                                    } else {
+                                        cx.notify();
+                                    }
+                                }))
+                                .child(t.allow_15m()),
+                        )
+                        .when(has_reason, |el| {
+                            el.child(
+                                div()
+                                    .id("approve-cmd-btn")
+                                    .px_2p5()
+                                    .py_1()
+                                    .rounded_md()
+                                    .bg(rgb(palette.background))
+                                    .border_1()
+                                    .border_color(rgb(palette.accent))
+                                    .text_color(rgb(palette.accent))
+                                    .text_xs()
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                        backend::submit_secret_approval(req_cmd.clone(), "command");
+                                        this.pending_approval = None;
+                                        if close_after {
+                                            this.close_popup(window, cx);
+                                        } else {
+                                            cx.notify();
+                                        }
+                                    }))
+                                    .child(t.allow_command()),
+                            )
+                        })
+                        .child(
+                            div()
+                                .id("approve-session-btn")
+                                .px_2p5()
+                                .py_1()
+                                .rounded_md()
+                                .bg(rgb(palette.background))
+                                .border_1()
+                                .border_color(rgb(palette.accent))
+                                .text_color(rgb(palette.accent))
+                                .text_xs()
+                                .cursor_pointer()
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    backend::submit_secret_approval(req_sess.clone(), "session");
+                                    this.pending_approval = None;
+                                    if close_after {
+                                        this.close_popup(window, cx);
+                                    } else {
+                                        cx.notify();
+                                    }
+                                }))
+                                .child(t.allow_session()),
+                        )
+                        .child(
+                            div()
+                                .id("deny-secret-btn")
+                                .px_2p5()
+                                .py_1()
+                                .rounded_md()
+                                .bg(rgb(palette.background))
+                                .border_1()
+                                .border_color(rgb(palette.border))
+                                .text_color(rgb(palette.muted))
+                                .text_xs()
+                                .cursor_pointer()
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    backend::submit_secret_approval(req_deny.clone(), "deny");
+                                    this.pending_approval = None;
+                                    if close_after {
+                                        this.close_popup(window, cx);
+                                    } else {
+                                        cx.notify();
+                                    }
+                                }))
+                                .child(t.deny()),
+                        ),
+                )
+                .into_any_element()
+        });
+
+        let mut body_sections: Vec<AnyElement> = Vec::with_capacity(5);
+        if self.settings_open {
+            let settings_panel = self.render_settings_view(cx);
+            if is_reversed {
+                body_sections.push(settings_panel);
+                if let Some(banner) = approval_banner {
+                    body_sections.push(banner);
+                }
+                body_sections.push(search_bar);
+            } else {
+                body_sections.push(search_bar);
+                if let Some(banner) = approval_banner {
+                    body_sections.push(banner);
+                }
+                body_sections.push(settings_panel);
+            }
+        } else {
+            let visible_tabs = self.visible_tabs();
+            let category_tabs: AnyElement = div()
+                .id("cat-tabs-scroll")
+                .track_scroll(&self.tabs_scroll)
+                .h_flex()
+                .flex_wrap()
+                .gap_1()
+                .text_xs()
+                .children(visible_tabs.into_iter().enumerate().map(|(tab_idx, tab)| {
+                    let active = tab == self.category;
+                    let count = self.tab_item_count(tab);
+                    let shortcut_badge = match tab_idx {
+                        0..=8 => Some(format!("{}", tab_idx + 1)),
+                        9 => Some("0".to_string()),
+                        10 => Some("-".to_string()),
+                        11 => Some("=".to_string()),
+                        _ => None,
+                    };
+                    let (bg, fg) = if active {
+                        (rgb(palette.accent), rgb(palette.background))
+                    } else {
+                        (rgb(palette.surface), rgb(palette.muted))
+                    };
+                    div()
+                        .id(("cat-tab", tab as usize))
+                        .h_flex()
+                        .flex_shrink_0()
+                        .items_center()
+                        .gap_1()
+                        .px_2()
+                        .py_1()
+                        .rounded_md()
+                        .bg(bg)
+                        .text_color(fg)
+                        .cursor_pointer()
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.category = tab;
+                            this.selected_idx = 0;
+                            this.scroll_list_to_selected();
+                            this.tabs_scroll.scroll_to_item(tab_idx);
+                            if !matches!(this.right_mode, RightPaneMode::Preview) {
+                                this.exit_right_mode(window, cx);
+                            } else {
+                                cx.notify();
+                            }
+                        }))
+                        .when_some(shortcut_badge, |el, badge| {
+                            el.child(div().text_xs().opacity(0.55).child(badge))
+                        })
+                        .when(tab == CategoryTab::Pinned, |el| el.child(pin_icon(fg)))
+                        .child(t.tab_label(tab.as_str()))
+                        .when(count > 0, |el| {
+                            el.child(
+                                div()
+                                    .text_xs()
+                                    .opacity(0.75)
+                                    .child(format!("{count}")),
+                            )
+                        })
+                }))
+                .into_any_element();
+
+            let multi_select_banner: Option<AnyElement> = (self.multi_selected.len() > 1).then(|| {
+                let n = self.multi_selected.len();
+                div()
+                    .h_flex()
+                    .items_center()
+                    .justify_between()
+                    .px_3()
+                    .py_1()
+                    .rounded_md()
+                    .bg(rgb(palette.surface))
+                    .border_1()
+                    .border_color(rgb(palette.accent))
+                    .text_xs()
+                    .child(
+                        div()
+                            .text_color(rgb(palette.accent))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(format!(
+                                "{n} items selected — press Enter to batch paste (Esc to clear)"
+                            )),
+                    )
+                    .into_any_element()
+            });
+
+            let hide_right =
+                self.compact_mode && matches!(self.right_mode, RightPaneMode::Preview);
+            let hide_left = matches!(
+                self.right_mode,
+                RightPaneMode::InlineImageEdit(_)
+                    | RightPaneMode::InlineTextEdit { .. }
+                    | RightPaneMode::NewHistoryForm { .. }
+            ) || (self.expanded_preview && matches!(self.right_mode, RightPaneMode::Preview));
+
+            let main_panes: AnyElement = div()
+                .h_flex()
+                .flex_1()
+                .min_h_0()
+                .gap_3()
+                .when(!hide_left, |el| {
+                    el.child(
+                        div()
+                            .id("left-list-scroll")
+                            .track_scroll(&self.list_scroll)
+                            .v_flex()
+                            .when(hide_right, |el| el.flex_1())
+                            .when(!hide_right, |el| el.w(px(400.0)))
+                            .h_full()
+                            .rounded_lg()
+                            .bg(self.surface_alpha())
+                            .border_1()
+                            .border_color(rgb(palette.border))
+                            .p_1p5()
+                            .gap_1()
+                            .overflow_y_scroll()
+                            .when(visible_len == 0, |el| {
+                                let msg = if self.category == CategoryTab::Snippets {
+                                    "No snippets yet. Press Ctrl+A to add one."
+                                } else if self.items.is_empty()
+                                    && self.daemon_status == DaemonStatus::Offline
+                                {
+                                    "No items yet. Run `kopipe daemon` to record copies."
+                                } else {
+                                    "No matching items."
+                                };
+                                el.items_center().justify_center().child(
+                                    div()
+                                        .text_sm()
+                                        .text_color(rgb(palette.muted))
+                                        .child(msg),
+                                )
+                            })
+                            .when(visible_len > 0 && is_reversed, |el| {
+                                el.child(div().flex_1().min_h_0())
+                            })
+                            .children(left_rows),
+                    )
+                })
+                // Right preview / edit / variable pane
+                .when(!hide_right, |el| {
+                    el.child(
+                        div()
+                            .v_flex()
+                            .flex_1()
+                            .h_full()
+                            .rounded_lg()
+                            .bg(self.surface_alpha())
+                            .border_1()
+                            .border_color(rgb(palette.border))
+                            .p_3()
+                            .overflow_hidden()
+                            .child(right_pane_content),
+                    )
+                })
+                .into_any_element();
+
+            if is_reversed {
+                body_sections.push(main_panes);
+                if let Some(banner) = multi_select_banner {
+                    body_sections.push(banner);
+                }
+                body_sections.push(category_tabs);
+                if let Some(banner) = approval_banner {
+                    body_sections.push(banner);
+                }
+                body_sections.push(search_bar);
+            } else {
+                body_sections.push(search_bar);
+                if let Some(banner) = approval_banner {
+                    body_sections.push(banner);
+                }
+                body_sections.push(category_tabs);
+                if let Some(banner) = multi_select_banner {
+                    body_sections.push(banner);
+                }
+                body_sections.push(main_panes);
+            }
+        }
 
         div()
             .key_context("KopipePopup")
@@ -5480,627 +6175,14 @@ impl Render for KopipeWindow {
             .text_color(rgb(palette.foreground))
             .p_3()
             .gap_2p5()
-            // Top search bar + scope + status
-            .child(
-                div()
-                    .h_flex()
-                    .items_center()
-                    .gap_2()
-                    .child(
-                        div()
-                            .flex_1()
-                            .key_context("KopipeSearchInput")
-                            .child(Input::new(&self.search_input).id("kopipe-search-input")),
-                    )
-                    .when(
-                        !matches!(
-                            self.category,
-                            CategoryTab::Snippets | CategoryTab::Files | CategoryTab::Shell
-                        ),
-                        |el| {
-                            el.child(
-                                div()
-                                    .id("scope-pill")
-                                    .px_2()
-                                    .py_1()
-                                    .rounded_md()
-                                    .bg(rgb(palette.surface))
-                                    .text_color(if self.scope == SearchScope::Global {
-                                        rgb(palette.muted)
-                                    } else {
-                                        rgb(palette.accent)
-                                    })
-                                    .text_xs()
-                                    .cursor_pointer()
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.scope = this.scope.next();
-                                        this.selected_idx = 0;
-                                        cx.notify();
-                                    }))
-                                    .child(scope_label),
-                            )
-                        },
-                    )
-                    .when(self.category == CategoryTab::Colors, |el| {
-                        el.child(
-                            div()
-                                .id("pick-color-btn")
-                                .px_2()
-                                .py_1()
-                                .rounded_md()
-                                .bg(rgb(palette.accent))
-                                .text_color(rgb(palette.background))
-                                .text_xs()
-                                .cursor_pointer()
-                                .on_click(cx.listener(|this, _, window, cx| {
-                                    backend::spawn_color_picker_and_reopen();
-                                    this.close_popup(window, cx);
-                                }))
-                                .child("+ Pick Color"),
-                        )
-                    })
-                    .when(self.category == CategoryTab::Snippets, |el| {
-                        el.child(
-                            div()
-                                .id("new-snippet-btn")
-                                .px_2()
-                                .py_1()
-                                .rounded_md()
-                                .bg(rgb(palette.accent))
-                                .text_color(rgb(palette.background))
-                                .text_xs()
-                                .cursor_pointer()
-                                .on_click(cx.listener(|this, _, window, cx| {
-                                    this.open_new_snippet_form(window, cx);
-                                }))
-                                .child("+ New"),
-                        )
-                    })
-                    .child({
-                        let tab_total = self.tab_item_count(self.category);
-                        div()
-                            .px_2()
-                            .py_1()
-                            .rounded_md()
-                            .bg(rgb(palette.surface))
-                            .text_color(rgb(palette.muted))
-                            .text_xs()
-                            .child(format!("{visible_len}/{tab_total}"))
-                    })
-                    .child(
-                        div()
-                            .id("toggle-expand-btn")
-                            .px_2()
-                            .py_1()
-                            .rounded_md()
-                            .bg(if self.expanded_preview {
-                                rgb(palette.accent)
-                            } else {
-                                rgb(palette.surface)
-                            })
-                            .text_color(if self.expanded_preview {
-                                rgb(palette.background)
-                            } else {
-                                rgb(palette.muted)
-                            })
-                            .text_xs()
-                            .cursor_pointer()
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.toggle_expand_preview(&ToggleExpandPreview, window, cx);
-                            }))
-                            .child("⤢"),
-                    )
-                    .child(
-                        div()
-                            .id("toggle-compact-btn")
-                            .px_2()
-                            .py_1()
-                            .rounded_md()
-                            .bg(if self.compact_mode {
-                                rgb(palette.accent)
-                            } else {
-                                rgb(palette.surface)
-                            })
-                            .text_color(if self.compact_mode {
-                                rgb(palette.background)
-                            } else {
-                                rgb(palette.muted)
-                            })
-                            .text_xs()
-                            .cursor_pointer()
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.toggle_compact_mode(&ToggleCompactMode, window, cx);
-                            }))
-                            .child("◫"),
-                    )
-                    .when(self.one_hand_paste_armed, |el| {
-                        el.child(
-                            div()
-                                .px_2()
-                                .py_1()
-                                .rounded_md()
-                                .bg(rgb(palette.accent))
-                                .text_color(rgb(palette.background))
-                                .text_xs()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .child(t.release_alt_to_paste()),
-                        )
-                    })
-                    .child(
-                        div()
-                            .id("grab-screen-text-btn")
-                            .px_2()
-                            .py_1()
-                            .rounded_md()
-                            .bg(rgb(palette.surface))
-                            .text_color(rgb(palette.muted))
-                            .text_xs()
-                            .cursor_pointer()
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.grab_screen_text_action(&GrabScreenText, window, cx);
-                            }))
-                            .child("OCR"),
-                    )
-                    .child(
-                        div()
-                            .id("open-palette-btn")
-                            .px_2()
-                            .py_1()
-                            .rounded_md()
-                            .bg(if self.command_palette.is_some() {
-                                rgb(palette.accent)
-                            } else {
-                                rgb(palette.surface)
-                            })
-                            .text_color(if self.command_palette.is_some() {
-                                rgb(palette.background)
-                            } else {
-                                rgb(palette.muted)
-                            })
-                            .text_xs()
-                            .cursor_pointer()
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.open_command_palette(window, cx);
-                            }))
-                            .child("⌘"),
-                    )
-                    .child(
-                        div()
-                            .id("open-help-btn")
-                            .px_2()
-                            .py_1()
-                            .rounded_md()
-                            .bg(if self.keybind_overlay_open {
-                                rgb(palette.accent)
-                            } else {
-                                rgb(palette.surface)
-                            })
-                            .text_color(if self.keybind_overlay_open {
-                                rgb(palette.background)
-                            } else {
-                                rgb(palette.muted)
-                            })
-                            .text_xs()
-                            .cursor_pointer()
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.toggle_keybind_overlay(cx);
-                            }))
-                            .child("?"),
-                    )
-                    .child(
-                        div()
-                            .id("open-settings-btn")
-                            .px_2()
-                            .py_1()
-                            .rounded_md()
-                            .bg(if self.settings_open {
-                                rgb(palette.accent)
-                            } else {
-                                rgb(palette.surface)
-                            })
-                            .text_color(if self.settings_open {
-                                rgb(palette.background)
-                            } else {
-                                rgb(palette.muted)
-                            })
-                            .text_xs()
-                            .cursor_pointer()
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.toggle_settings(&OpenSettings, window, cx);
-                            }))
-                            .child("⚙"),
-                    )
-                    .child(
-                        div()
-                            .id("daemon-status-pill")
-                            .px_2()
-                            .py_1()
-                            .rounded_md()
-                            .bg(rgb(palette.surface))
-                            .text_color(status_badge)
-                            .text_xs()
-                            .cursor_pointer()
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                let currently_paused = this.daemon_status == DaemonStatus::Paused;
-                                if let Some(now_paused) =
-                                    backend::toggle_daemon_pause(currently_paused)
-                                {
-                                    this.daemon_status = if now_paused {
-                                        DaemonStatus::Paused
-                                    } else {
-                                        DaemonStatus::Live
-                                    };
-                                    this.show_toast(
-                                        if now_paused {
-                                            "Incognito mode: recording paused"
-                                        } else {
-                                            "Recording resumed"
-                                        },
-                                        cx,
-                                    );
-                                }
-                            }))
-                            .child(format!("kopipe · {}", self.daemon_status.label())),
-                    ),
-            )
-            // Pending MCP Secret Access Approval banner (Just-in-Time Permission)
-            .when_some(self.pending_approval.clone(), |el, req| {
-                let req_once = req.request_id.clone();
-                let req_15m = req.request_id.clone();
-                let req_cmd = req.request_id.clone();
-                let req_sess = req.request_id.clone();
-                let req_deny = req.request_id.clone();
-                let has_reason = req.reason.as_deref().is_some_and(|r| !r.trim().is_empty());
-                let close_after = req.close_after;
-                let reason_text = req
-                    .reason
-                    .clone()
-                    .unwrap_or_else(|| "No reason provided".to_string());
-                el.child(
-                    div()
-                        .v_flex()
-                        .gap_2()
-                        .p_3()
-                        .rounded_lg()
-                        .bg(rgb(palette.surface))
-                        .border_1()
-                        .border_color(rgb(palette.accent))
-                        .child(
-                            div()
-                                .h_flex()
-                                .items_center()
-                                .justify_between()
-                                .child(
-                                    div()
-                                        .text_xs()
-                                        .font_weight(FontWeight::SEMIBOLD)
-                                        .text_color(rgb(palette.accent))
-                                        .child(format!(
-                                            "MCP Secret Access Request · requester: {}",
-                                            req.requester
-                                        )),
-                                )
-                                .child(
-                                    div()
-                                        .text_xs()
-                                        .text_color(rgb(palette.muted))
-                                        .child(req.masked_preview.clone()),
-                                ),
-                        )
-                        .child(
-                            div()
-                                .text_xs()
-                                .text_color(rgb(palette.foreground))
-                                .child(format!("Secret: {} — {}", req.secret_label, reason_text)),
-                        )
-                        .child(
-                            div()
-                                .h_flex()
-                                .gap_2()
-                                .child(
-                                    div()
-                                        .id("approve-once-btn")
-                                        .px_2p5()
-                                        .py_1()
-                                        .rounded_md()
-                                        .bg(rgb(palette.accent))
-                                        .text_color(rgb(palette.background))
-                                        .text_xs()
-                                        .font_weight(FontWeight::SEMIBOLD)
-                                        .cursor_pointer()
-                                        .on_click(cx.listener(move |this, _, window, cx| {
-                                            backend::submit_secret_approval(
-                                                req_once.clone(),
-                                                "once",
-                                            );
-                                            this.pending_approval = None;
-                                            if close_after {
-                                                this.close_popup(window, cx);
-                                            } else {
-                                                cx.notify();
-                                            }
-                                        }))
-                                        .child(t.allow_once()),
-                                )
-                                .child(
-                                    div()
-                                        .id("approve-15m-btn")
-                                        .px_2p5()
-                                        .py_1()
-                                        .rounded_md()
-                                        .bg(rgb(palette.background))
-                                        .border_1()
-                                        .border_color(rgb(palette.accent))
-                                        .text_color(rgb(palette.accent))
-                                        .text_xs()
-                                        .cursor_pointer()
-                                        .on_click(cx.listener(move |this, _, window, cx| {
-                                            backend::submit_secret_approval(
-                                                req_15m.clone(),
-                                                "15m",
-                                            );
-                                            this.pending_approval = None;
-                                            if close_after {
-                                                this.close_popup(window, cx);
-                                            } else {
-                                                cx.notify();
-                                            }
-                                        }))
-                                        .child(t.allow_15m()),
-                                )
-                                .when(has_reason, |el| {
-                                    el.child(
-                                        div()
-                                            .id("approve-cmd-btn")
-                                            .px_2p5()
-                                            .py_1()
-                                            .rounded_md()
-                                            .bg(rgb(palette.background))
-                                            .border_1()
-                                            .border_color(rgb(palette.accent))
-                                            .text_color(rgb(palette.accent))
-                                            .text_xs()
-                                            .cursor_pointer()
-                                            .on_click(cx.listener(move |this, _, window, cx| {
-                                                backend::submit_secret_approval(
-                                                    req_cmd.clone(),
-                                                    "command",
-                                                );
-                                                this.pending_approval = None;
-                                                if close_after {
-                                                    this.close_popup(window, cx);
-                                                } else {
-                                                    cx.notify();
-                                                }
-                                            }))
-                                            .child(t.allow_command()),
-                                    )
-                                })
-                                .child(
-                                    div()
-                                        .id("approve-session-btn")
-                                        .px_2p5()
-                                        .py_1()
-                                        .rounded_md()
-                                        .bg(rgb(palette.background))
-                                        .border_1()
-                                        .border_color(rgb(palette.accent))
-                                        .text_color(rgb(palette.accent))
-                                        .text_xs()
-                                        .cursor_pointer()
-                                        .on_click(cx.listener(move |this, _, window, cx| {
-                                            backend::submit_secret_approval(
-                                                req_sess.clone(),
-                                                "session",
-                                            );
-                                            this.pending_approval = None;
-                                            if close_after {
-                                                this.close_popup(window, cx);
-                                            } else {
-                                                cx.notify();
-                                            }
-                                        }))
-                                        .child(t.allow_session()),
-                                )
-                                .child(
-                                    div()
-                                        .id("deny-secret-btn")
-                                        .px_2p5()
-                                        .py_1()
-                                        .rounded_md()
-                                        .bg(rgb(palette.background))
-                                        .border_1()
-                                        .border_color(rgb(palette.border))
-                                        .text_color(rgb(palette.muted))
-                                        .text_xs()
-                                        .cursor_pointer()
-                                        .on_click(cx.listener(move |this, _, window, cx| {
-                                            backend::submit_secret_approval(
-                                                req_deny.clone(),
-                                                "deny",
-                                            );
-                                            this.pending_approval = None;
-                                            if close_after {
-                                                this.close_popup(window, cx);
-                                            } else {
-                                                cx.notify();
-                                            }
-                                        }))
-                                        .child(t.deny()),
-                                ),
-                        ),
-                )
-            })
-            // When Settings view is open, render settings instead of main tabs/list
-            .when(self.settings_open, |el| {
-                el.child(self.render_settings_view(cx))
-            })
-            // Category pills (with count badges & horizontal scroll)
-            .when(!self.settings_open, |el| {
-                let visible_tabs = self.visible_tabs();
-                el.child(
-                    div()
-                        .id("cat-tabs-scroll")
-                        .track_scroll(&self.tabs_scroll)
-                        .h_flex()
-                        .flex_wrap()
-                        .gap_1()
-                        .text_xs()
-                        .children(visible_tabs.into_iter().enumerate().map(|(tab_idx, tab)| {
-                            let active = tab == self.category;
-                            let count = self.tab_item_count(tab);
-                            let shortcut_badge = match tab_idx {
-                                0..=8 => Some(format!("{}", tab_idx + 1)),
-                                9 => Some("0".to_string()),
-                                10 => Some("-".to_string()),
-                                11 => Some("=".to_string()),
-                                _ => None,
-                            };
-                            let (bg, fg) = if active {
-                                (rgb(palette.accent), rgb(palette.background))
-                            } else {
-                                (rgb(palette.surface), rgb(palette.muted))
-                            };
-                            div()
-                                .id(("cat-tab", tab as usize))
-                                .h_flex()
-                                .flex_shrink_0()
-                                .items_center()
-                                .gap_1()
-                                .px_2()
-                                .py_1()
-                                .rounded_md()
-                                .bg(bg)
-                                .text_color(fg)
-                                .cursor_pointer()
-                                .on_click(cx.listener(move |this, _, window, cx| {
-                                    this.category = tab;
-                                    this.selected_idx = 0;
-                                    this.list_scroll.scroll_to_item(0);
-                                    this.tabs_scroll.scroll_to_item(tab_idx);
-                                    if !matches!(this.right_mode, RightPaneMode::Preview) {
-                                        this.exit_right_mode(window, cx);
-                                    } else {
-                                        cx.notify();
-                                    }
-                                }))
-                                .when_some(shortcut_badge, |el, badge| {
-                                    el.child(div().text_xs().opacity(0.55).child(badge))
-                                })
-                                .when(tab == CategoryTab::Pinned, |el| el.child(pin_icon(fg)))
-                                .child(t.tab_label(tab.as_str()))
-                                .when(count > 0, |el| {
-                                    el.child(
-                                        div()
-                                            .text_xs()
-                                            .opacity(0.75)
-                                            .child(format!("{count}")),
-                                    )
-                                })
-                        })),
-                )
-            })
-            // Main 2-pane (or Compact 1-pane / Expanded Preview / Full-width Editor) area
-            .when(!self.settings_open, |el| {
-                let hide_right =
-                    self.compact_mode && matches!(self.right_mode, RightPaneMode::Preview);
-                let hide_left = matches!(
-                    self.right_mode,
-                    RightPaneMode::InlineImageEdit(_)
-                        | RightPaneMode::InlineTextEdit { .. }
-                        | RightPaneMode::NewHistoryForm { .. }
-                ) || (self.expanded_preview && matches!(self.right_mode, RightPaneMode::Preview));
-                el.when(self.multi_selected.len() > 1, |el| {
-                    let n = self.multi_selected.len();
-                    el.child(
-                        div()
-                            .h_flex()
-                            .items_center()
-                            .justify_between()
-                            .px_3()
-                            .py_1()
-                            .rounded_md()
-                            .bg(rgb(palette.surface))
-                            .border_1()
-                            .border_color(rgb(palette.accent))
-                            .text_xs()
-                            .child(
-                                div()
-                                    .text_color(rgb(palette.accent))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .child(format!(
-                                        "{n} items selected — press Enter to batch paste (Esc to clear)"
-                                    )),
-                            ),
-                    )
-                })
-                .child(
-                    div()
-                        .h_flex()
-                        .flex_1()
-                        .min_h_0()
-                        .gap_3()
-                        .when(!hide_left, |el| {
-                                el.child(
-                                    div()
-                                        .id("left-list-scroll")
-                                        .track_scroll(&self.list_scroll)
-                                        .v_flex()
-                                        .when(hide_right, |el| el.flex_1())
-                                        .when(!hide_right, |el| el.w(px(400.0)))
-                                        .h_full()
-                                        .rounded_lg()
-                                        .bg(self.surface_alpha())
-                                        .border_1()
-                                        .border_color(rgb(palette.border))
-                                        .p_1p5()
-                                        .gap_1()
-                                        .overflow_y_scroll()
-                                        .when(visible_len == 0, |el| {
-                                            let msg = if self.category == CategoryTab::Snippets {
-                                                "No snippets yet. Press Ctrl+A to add one."
-                                            } else if self.items.is_empty()
-                                                && self.daemon_status == DaemonStatus::Offline
-                                            {
-                                                "No items yet. Run `kopipe daemon` to record copies."
-                                            } else {
-                                                "No matching items."
-                                            };
-                                            el.items_center().justify_center().child(
-                                                div()
-                                                    .text_sm()
-                                                    .text_color(rgb(palette.muted))
-                                                    .child(msg),
-                                            )
-                                        })
-                                        .children(left_rows),
-                                )
-                            },
-                        )
-                        // Right preview / edit / variable pane
-                        .when(!hide_right, |el| {
-                            el.child(
-                                div()
-                                    .v_flex()
-                                    .flex_1()
-                                    .h_full()
-                                    .rounded_lg()
-                                    .bg(self.surface_alpha())
-                                    .border_1()
-                                    .border_color(rgb(palette.border))
-                                    .p_3()
-                                    .overflow_hidden()
-                                    .child(right_pane_content),
-                            )
-                        }),
-                )
-            })
-            // Floating toast notification (bottom-right, no permanent keycap footer row)
+            .children(body_sections)
+            // Floating toast notification (opposite the search bar, no permanent keycap footer row)
             .when_some(self.toast.clone(), |el, msg| {
                 el.child(
                     div()
                         .absolute()
-                        .bottom_3()
+                        .when(is_reversed, |el| el.top_3())
+                        .when(!is_reversed, |el| el.bottom_3())
                         .right_3()
                         .px_2p5()
                         .py_1()
@@ -6262,26 +6344,30 @@ fn open_kopipe_window(
     let cfg = KopipeConfig::load_or_default();
     let display_size = cx.primary_display().map(|d| d.bounds().size);
     let (win_w, win_h) = fit_popup_size_to_display(cfg.ui.width, cfg.ui.height, display_size);
+    let placement = kopipe_platform::resolve_popup_position(&cfg.ui.position, win_w, win_h);
+    let (placed_w, placed_h) = placement
+        .map(|p| (p.width, p.height))
+        .unwrap_or((win_w, win_h));
+    let layout_direction = placement
+        .map(|p| p.layout_direction())
+        .unwrap_or(PopupLayoutDirection::TopToBottom);
+
     #[cfg(target_os = "linux")]
     let kind = {
-        let anchor_pos = kopipe_platform::resolve_popup_position(
-            &cfg.ui.position,
-            win_w + 40.0,
-            win_h + 40.0,
-        );
-        let (anchor, margin) = if let Some(pos) = anchor_pos {
+        let (anchor, margin, exclusive_zone) = if let Some(pos) = placement {
             (
                 Anchor::TOP | Anchor::LEFT,
                 Some((px(pos.top), px(0.0), px(0.0), px(pos.left))),
+                Some(px(-1.0)),
             )
         } else {
-            (Anchor::empty(), None)
+            (Anchor::empty(), None, None)
         };
         WindowKind::LayerShell(LayerShellOptions {
             namespace: "kopipe".to_string(),
             layer: Layer::Overlay,
             anchor,
-            exclusive_zone: None,
+            exclusive_zone,
             exclusive_edge: None,
             margin,
             keyboard_interactivity: KeyboardInteractivity::Exclusive,
@@ -6291,16 +6377,16 @@ fn open_kopipe_window(
     let kind = WindowKind::PopUp;
 
     #[cfg(target_os = "windows")]
-    let initial_bounds = kopipe_platform::resolve_popup_position(&cfg.ui.position, win_w, win_h)
+    let initial_bounds = placement
         .map(|pos| {
             Bounds::new(
                 Point::new(px(pos.left), px(pos.top)),
-                size(px(win_w), px(win_h)),
+                size(px(placed_w), px(placed_h)),
             )
         })
         .unwrap_or_else(|| Bounds::centered(None, size(px(win_w), px(win_h)), cx));
     #[cfg(not(target_os = "windows"))]
-    let initial_bounds = Bounds::centered(None, size(px(win_w), px(win_h)), cx);
+    let initial_bounds = Bounds::centered(None, size(px(placed_w), px(placed_h)), cx);
 
     let overlay_options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(initial_bounds)),
@@ -6321,6 +6407,7 @@ fn open_kopipe_window(
                 palette.clone(),
                 target_window.clone(),
                 initial_tab,
+                layout_direction,
                 resident,
                 window,
                 cx,
@@ -6362,6 +6449,7 @@ fn open_kopipe_window(
                             fallback_palette.clone(),
                             fallback_target.clone(),
                             initial_tab,
+                            PopupLayoutDirection::TopToBottom,
                             resident,
                             window,
                             cx,

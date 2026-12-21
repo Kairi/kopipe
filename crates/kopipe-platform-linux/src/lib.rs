@@ -4,7 +4,7 @@ pub mod color_picker;
 pub mod hyprland;
 pub mod omarchy_theme;
 
-pub use caret::{PopupAnchorPosition, resolve_popup_position};
+pub use caret::{PopupPlacement, resolve_popup_position};
 pub use clipboard::{WaylandClipboardBackend, run_wayland_clipboard_watcher};
 pub use color_picker::HyprpickerBackend;
 pub use hyprland::HyprlandBackend;

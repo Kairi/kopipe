@@ -1,20 +1,15 @@
 use anyhow::Result;
 use image::{DynamicImage, ImageFormat, RgbaImage};
+pub use kopipe_core::PopupPlacement;
 use kopipe_core::{
     ClipboardBackend, ClipboardPayload, ColorPickerBackend, ColorValue, KopipeConfig,
     NewHistoryEntry, PasteBackend, PasteStrategy, ThemePalette, WindowContext,
-    WindowContextBackend,
+    WindowContextBackend, WorkAreaRect, compute_popup_placement,
 };
 use std::io::Cursor;
 use std::sync::atomic::AtomicBool;
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, RwLock};
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct PopupAnchorPosition {
-    pub left: f32,
-    pub top: f32,
-}
 
 #[derive(Debug, Default, Clone)]
 pub struct WindowsClipboardBackend;
@@ -260,7 +255,7 @@ pub fn dib_to_png(dib: &[u8]) -> Option<(Vec<u8>, u32, u32)> {
     Some((png, w, h))
 }
 
-/// Clamp popup top-left coordinates inside a Windows monitor work area `(left, top, right, bottom)`.
+/// Compute clamped popup placement inside a Windows monitor work area `(left, top, right, bottom)`.
 pub fn clamp_popup_in_work_area(
     anchor_x: f32,
     anchor_y: f32,
@@ -271,33 +266,20 @@ pub fn clamp_popup_in_work_area(
     work_top: f32,
     work_right: f32,
     work_bottom: f32,
-) -> PopupAnchorPosition {
-    const EDGE_PAD: f32 = 16.0;
-    const GAP: f32 = 8.0;
-
-    let min_left = work_left + EDGE_PAD;
-    let max_left = (work_right - win_w - EDGE_PAD).max(min_left);
-    let min_top = work_top + EDGE_PAD;
-    let max_top = (work_bottom - win_h - EDGE_PAD).max(min_top);
-
-    let left = (anchor_x - 32.0).clamp(min_left, max_left);
-    let below_top = anchor_y + caret_height + GAP;
-    let above_top = anchor_y - win_h - GAP;
-    let top = if below_top + win_h + EDGE_PAD <= work_bottom {
-        below_top.clamp(min_top, max_top)
-    } else if above_top >= min_top {
-        above_top.clamp(min_top, max_top)
-    } else {
-        let space_below = work_bottom - (anchor_y + caret_height);
-        let space_above = anchor_y - work_top;
-        if space_above > space_below {
-            above_top.clamp(min_top, max_top)
-        } else {
-            below_top.clamp(min_top, max_top)
-        }
-    };
-
-    PopupAnchorPosition { left, top }
+) -> PopupPlacement {
+    compute_popup_placement(
+        anchor_x,
+        anchor_y,
+        caret_height,
+        win_w,
+        win_h,
+        WorkAreaRect {
+            left: work_left,
+            top: work_top,
+            right: work_right,
+            bottom: work_bottom,
+        },
+    )
 }
 
 pub fn windows_light_palette() -> ThemePalette {
@@ -947,7 +929,7 @@ mod win32 {
         mode: &str,
         win_w: f32,
         win_h: f32,
-    ) -> Option<PopupAnchorPosition> {
+    ) -> Option<PopupPlacement> {
         if mode.eq_ignore_ascii_case("center") {
             return None;
         }
@@ -968,7 +950,7 @@ mod win32 {
                             y: gti.rcCaret.top,
                         };
                         if ClientToScreen(gti.hwndCaret, &mut pt) != 0 {
-                            let h = (gti.rcCaret.bottom - gti.rcCaret.top).max(16) as f32;
+                            let h = (gti.rcCaret.bottom - gti.rcCaret.top).clamp(12, 32) as f32;
                             anchor = Some((pt.x as f32, pt.y as f32, h));
                         }
                     }
@@ -978,7 +960,7 @@ mod win32 {
             if anchor.is_none() {
                 let mut pt = POINT { x: 0, y: 0 };
                 if GetCursorPos(&mut pt) != 0 {
-                    anchor = Some((pt.x as f32, pt.y as f32, 16.0));
+                    anchor = Some((pt.x as f32, pt.y as f32 - 10.0, 20.0));
                 }
             }
 
@@ -1096,7 +1078,7 @@ pub fn load_windows_theme() -> ThemePalette {
     }
 }
 
-pub fn resolve_popup_position(mode: &str, win_w: f32, win_h: f32) -> Option<PopupAnchorPosition> {
+pub fn resolve_popup_position(mode: &str, win_w: f32, win_h: f32) -> Option<PopupPlacement> {
     #[cfg(target_os = "windows")]
     {
         win32::resolve_popup_position(mode, win_w, win_h)
@@ -1172,8 +1154,11 @@ mod tests {
 
     #[test]
     fn clamps_popup_within_windows_work_area() {
+        use kopipe_core::{PopupAnchorCorner, PopupLayoutDirection};
         let pos = clamp_popup_in_work_area(1850.0, 980.0, 20.0, 800.0, 500.0, 0.0, 0.0, 1920.0, 1040.0);
-        assert_eq!(pos.left, 1920.0 - 800.0 - 16.0);
-        assert_eq!(pos.top, 980.0 - 500.0 - 8.0);
+        assert_eq!(pos.corner, PopupAnchorCorner::BottomRight);
+        assert_eq!(pos.layout_direction(), PopupLayoutDirection::BottomToTop);
+        assert_eq!(pos.left, 1850.0 - 800.0);
+        assert_eq!(pos.top, 980.0 - 500.0 - 10.0);
     }
 }
