@@ -16,7 +16,7 @@ use kopipe_ipc::{
 };
 use kopipe_platform::{
     PlatformClipboardBackend, PlatformColorPickerBackend, PlatformWindowBackend,
-    scan_shell_history,
+    record_shell_command, scan_shell_history, shell_init_script, shorten_display_dir,
 };
 use kopipe_ui::CategoryTab;
 use serde_json::json;
@@ -171,14 +171,34 @@ enum CommandArg {
         /// ULID of the clipboard item
         id: String,
     },
-    /// Search recent shell command history (bash, zsh, fish)
+    /// Search recent shell command history (bash, zsh, fish, powershell, atuin)
     ShellHistory {
-        /// Optional substring filter
+        /// Optional search query (supports `dir:<path>`, `after:24h`, `before:1d`)
         #[arg(default_value = "")]
         query: String,
+        /// Filter by working directory substring
+        #[arg(short = 'd', long)]
+        dir: Option<String>,
         /// Maximum commands to return
         #[arg(short = 'n', long, default_value_t = 30)]
         limit: usize,
+    },
+    /// Print a lightweight shell hook script that records commands with their working directory (`$PWD`)
+    ShellInit {
+        /// Target shell (zsh, bash, fish, powershell)
+        shell: String,
+    },
+    /// Record a shell command and working directory into kopipe's local shell history log
+    ShellRecord {
+        /// Shell name (zsh, bash, fish, powershell)
+        #[arg(long, default_value = "shell")]
+        shell: String,
+        /// Working directory where the command ran
+        #[arg(long)]
+        cwd: Option<String>,
+        /// Command line text
+        #[arg(long)]
+        cmd: String,
     },
     /// Show Atuin-style clipboard statistics
     Stats,
@@ -760,28 +780,56 @@ fn main() -> Result<()> {
                 );
             }
         }
-        CommandArg::ShellHistory { query, limit } => {
+        CommandArg::ShellHistory { query, dir, limit } => {
             let cfg = KopipeConfig::load_or_default();
             let all = scan_shell_history(cfg.sources.shell_history_limit.max(limit));
-            let q = query.trim().to_lowercase();
+            let combined_query = match dir.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                Some(d) if query.trim().is_empty() => format!("dir:{d}"),
+                Some(d) => format!("dir:{d} {}", query.trim()),
+                None => query,
+            };
+            let matcher = kopipe_core::KopipeMatcher::with_romaji(
+                &combined_query,
+                cfg.features.romaji_search,
+            );
             let entries: Vec<_> = all
                 .into_iter()
-                .filter(|e| q.is_empty() || e.command.to_lowercase().contains(&q))
+                .filter(|e| {
+                    matcher.is_empty()
+                        || matcher.matches_shell_entry(
+                            &e.command,
+                            &e.shell,
+                            e.cwd.as_deref(),
+                            e.timestamp_ms,
+                        )
+                })
                 .take(limit)
                 .collect();
             if as_json {
                 println!("{}", serde_json::to_string_pretty(&entries)?);
             } else {
                 for (idx, e) in entries.iter().enumerate() {
+                    let cwd_part = e
+                        .cwd
+                        .as_deref()
+                        .map(|d| format!(" [{}]", shorten_display_dir(d)))
+                        .unwrap_or_default();
                     println!(
-                        "{:>2}. [{}] ({}x) {}",
+                        "{:>2}. [{}]{} ({}x) {}",
                         idx + 1,
                         e.shell,
+                        cwd_part,
                         e.frequency,
                         e.command
                     );
                 }
             }
+        }
+        CommandArg::ShellInit { shell } => {
+            print!("{}", shell_init_script(&shell)?);
+        }
+        CommandArg::ShellRecord { shell, cwd, cmd } => {
+            record_shell_command(&cmd, &shell, cwd.as_deref())?;
         }
         CommandArg::Stats => {
             let summary = match send_request(&sock, &IpcRequest::Stats) {

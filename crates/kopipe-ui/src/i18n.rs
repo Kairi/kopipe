@@ -16,10 +16,10 @@ impl L10n {
 
     pub fn search_placeholder(self) -> &'static str {
         self.pick(
-            "Search history & snippets (Romaji / Pinyin / Romaja & reverse IME)...",
-            "履歴・スニペットを検索（ローマ字・逆変換・app: フィルタ対応）...",
-            "搜索历史与片段（支持拼音 / 反向匹配 / app: 筛选）...",
-            "기록 및 스니펫 검색 (로마자·두벌식 역변환·app: 필터 지원)...",
+            "Search... (Romaji/Pinyin · after:24h · before:2026-12-20 · app: · kind: · dir:)",
+            "検索...（ローマ字・日時 after:24h / before:・app:・kind:・dir: 対応）",
+            "搜索...（拼音 · after:24h · before: · app: · kind: · dir:）",
+            "검색... (로마자 · after:24h · before: · app: · kind: · dir:)",
         )
     }
 
@@ -59,6 +59,23 @@ impl L10n {
     }
 
     // Toolbar tooltips
+    pub fn tip_search_filters(self) -> &'static str {
+        self.pick(
+            "Search Filters & Date Syntax (after:, before:, app:, kind:, dir:, len:)",
+            "検索フィルタ・日時検索ガイド (after:, before:, app:, kind:, dir:, len:)",
+            "搜索筛选与日期语法 (after:, before:, app:, kind:, dir:, len:)",
+            "검색 필터 및 날짜 문법 (after:, before:, app:, kind:, dir:, len:)",
+        )
+    }
+
+    pub fn search_filters_label(self) -> &'static str {
+        self.pick("Filters:", "検索構文:", "筛选:", "필터:")
+    }
+
+    pub fn all_dirs_label(self) -> &'static str {
+        self.pick("All dirs", "全ディレクトリ", "全部目录", "모든 디렉토리")
+    }
+
     pub fn tip_scope(self) -> &'static str {
         self.pick(
             "Toggle Scope: Global / Active App (Ctrl+F)",
@@ -255,6 +272,14 @@ impl L10n {
         self.pick("OCR Extract Text", "OCR 文字抽出", "OCR 提取文字", "OCR 텍스트 추출")
     }
 
+    pub fn copy_ocr_btn(self) -> &'static str {
+        self.pick("Copy OCR", "OCR コピー", "复制 OCR", "OCR 복사")
+    }
+
+    pub fn paste_ocr_btn(self) -> &'static str {
+        self.pick("Paste OCR", "OCR 貼付", "粘贴 OCR", "OCR 붙여넣기")
+    }
+
     pub fn inline_edit_title(self) -> &'static str {
         self.pick("Inline Edit", "インライン編集", "行内编辑", "인라인 편집")
     }
@@ -369,10 +394,10 @@ impl L10n {
                 "자동 수집된 AI 에이전트 프롬프트 및 응답",
             ),
             "timeline" => self.pick(
-                "Unified chronological timeline of clipboard, prompts, and shell commands",
-                "クリップボード・プロンプト・シェル履歴を時系列で統合表示",
-                "按时间顺序聚合剪贴板、提示词与终端命令",
-                "클립보드·프롬프트·셸 명령을 시간순으로 통합 표시",
+                "Unified chronological timeline of clipboard and shell commands",
+                "クリップボードとシェル履歴を時系列で統合表示",
+                "按时间顺序聚合剪贴板与终端命令",
+                "클립보드와 셸 명령을 시간순으로 통합 표시",
             ),
             "text" => self.pick(
                 "Plain text and code snippets",

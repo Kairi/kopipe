@@ -761,6 +761,95 @@ pub fn is_agent_prompt_or_response(source_app: Option<&str>) -> bool {
     lower.ends_with(":prompt") || lower.ends_with(":response")
 }
 
+/// Strip agent wrapper XML tags (such as `<USER_REQUEST>...</USER_REQUEST>`,
+/// `<ADDITIONAL_METADATA>...</ADDITIONAL_METADATA>`, `<system-reminder>...</system-reminder>`,
+/// `<ide_opened_file>...</ide_opened_file>`, etc.) so captured prompts store and display
+/// only the text the user actually typed.
+pub fn clean_agent_prompt_text(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return String::new();
+    }
+
+    // 1. If wrapped in `<USER_REQUEST>...</USER_REQUEST>` (case-insensitive), extract its body directly.
+    if let Some(inner) = extract_xml_tag_inner(trimmed, "user_request") {
+        let cleaned = strip_known_agent_xml_blocks(&inner);
+        let t = cleaned.trim();
+        if !t.is_empty() {
+            return t.to_string();
+        }
+    }
+
+    // 2. Otherwise strip known agent metadata / IDE context XML blocks.
+    let cleaned = strip_known_agent_xml_blocks(trimmed);
+    let t = cleaned.trim();
+    if t.is_empty() {
+        trimmed.to_string()
+    } else {
+        t.to_string()
+    }
+}
+
+fn extract_xml_tag_inner(text: &str, tag_lower: &str) -> Option<String> {
+    let open = format!("<{tag_lower}>");
+    let close = format!("</{tag_lower}>");
+    let lower = text.to_ascii_lowercase();
+    let start_tag = lower.find(&open)?;
+    let content_start = start_tag + open.len();
+    let content_end = lower[content_start..].find(&close)? + content_start;
+    if text.is_char_boundary(content_start) && text.is_char_boundary(content_end) {
+        Some(text[content_start..content_end].to_string())
+    } else {
+        None
+    }
+}
+
+fn strip_known_agent_xml_blocks(input: &str) -> String {
+    const SYSTEM_TAGS: &[&str] = &[
+        "additional_metadata",
+        "user_settings_change",
+        "system-reminder",
+        "ide_opened_file",
+        "ide_selection",
+        "local-command-caveat",
+        "environment_details",
+        "command-message",
+        "command-name",
+        "command-args",
+    ];
+
+    let mut current = input.to_string();
+    for &tag in SYSTEM_TAGS {
+        let open = format!("<{tag}");
+        let close = format!("</{tag}>");
+        loop {
+            let lower = current.to_ascii_lowercase();
+            let Some(start) = lower.find(&open) else {
+                break;
+            };
+            // Verify tag boundary (`>` or whitespace after tag name)
+            let after_name = start + open.len();
+            let valid_open = lower
+                .as_bytes()
+                .get(after_name)
+                .is_some_and(|&b| b == b'>' || b.is_ascii_whitespace() || b == b'/');
+            if !valid_open {
+                break;
+            }
+            let Some(rel_end) = lower[after_name..].find(&close) else {
+                break;
+            };
+            let end = after_name + rel_end + close.len();
+            if current.is_char_boundary(start) && current.is_char_boundary(end) {
+                current.replace_range(start..end, "");
+            } else {
+                break;
+            }
+        }
+    }
+    current
+}
+
 /// Infer a clean file extension for exported clipboard text (`json`, `md`, or `txt`).
 pub fn infer_text_extension(text: &str) -> &'static str {
     let trimmed = text.trim();

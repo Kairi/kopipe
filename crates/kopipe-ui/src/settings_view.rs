@@ -486,11 +486,42 @@ impl KopipeWindow {
         self.set_preview_window_size(w, h, window, cx);
     }
 
+    fn settings_section_modified(&self, sec: SettingsSection) -> bool {
+        let d = &self.settings_draft;
+        let c = &self.config;
+        match sec {
+            SettingsSection::Appearance => {
+                d.ui.language != c.ui.language
+                    || (d.ui.font_size - c.ui.font_size).abs() > 0.1
+                    || (d.ui.width - c.ui.width).abs() > 1.0
+                    || (d.ui.height - c.ui.height).abs() > 1.0
+                    || (d.theme.opacity - c.theme.opacity).abs() > 0.01
+                    || d.theme.preset != c.theme.preset
+            }
+            SettingsSection::TabsAndLayout => {
+                d.ui.tabs != c.ui.tabs
+                    || d.ui.default_tab != c.ui.default_tab
+                    || d.ui.position != c.ui.position
+                    || d.ui.compact_mode != c.ui.compact_mode
+            }
+            SettingsSection::Features => d.features != c.features,
+            SettingsSection::PrivacyAndSecrets => d.privacy != c.privacy,
+            SettingsSection::AgentAndMcp => {
+                d.mcp != c.mcp || d.agent_capture != c.agent_capture
+            }
+            SettingsSection::HistoryAndPaste => {
+                d.paste != c.paste
+                    || d.history != c.history
+                    || d.ui.export_dir != c.ui.export_dir
+            }
+        }
+    }
+
     pub(crate) fn save_settings_draft(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         match backend::save_and_reload_config(&self.settings_draft) {
             Ok(()) => {
                 self.apply_config(self.settings_draft.clone(), window, cx);
-                self.settings_status = Some("Saved & applied!".to_string());
+                self.settings_status = None;
                 self.show_toast("Settings saved", cx);
             }
             Err(err) => {
@@ -668,9 +699,24 @@ impl KopipeWindow {
                                     )
                                     .child(
                                         div()
-                                            .text_xs()
-                                            .opacity(0.45)
-                                            .child(format!("{}", sec as usize + 1)),
+                                            .h_flex()
+                                            .items_center()
+                                            .gap_1p5()
+                                            .when(self.settings_section_modified(sec), |el| {
+                                                el.child(
+                                                    div()
+                                                        .w(px(6.0))
+                                                        .h(px(6.0))
+                                                        .rounded_full()
+                                                        .bg(rgb(palette.accent)),
+                                                )
+                                            })
+                                            .child(
+                                                div()
+                                                    .text_xs()
+                                                    .opacity(0.45)
+                                                    .child(format!("{}", sec as usize + 1)),
+                                            ),
                                     )
                             })),
                     )

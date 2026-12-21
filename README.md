@@ -91,7 +91,7 @@ cargo test -p kopipe-ui
 - **Shared Context Bus for Humans & Coding Agents (CLI + Skill & MCP)**:
   - **CLI + Agent Skill (Recommended for coding agents)**: Zero token overhead via `--json` output across all commands, full CLI parity (`get`, `write`, `pin`, `shell-history`, `snippet`, `secret`), and official `SKILL.md` (`npx skills add Kairi/kopipe`).
   - **Built-in MCP Server (`kopipe mcp`)**: Native base64 image inspection, Agent Context Bundles (`Ctrl+B` → `clipboard_get_bundle` / `clipboard_create_bundle`), and one-command registration (`kopipe mcp install`).
-  - **Unified Timeline (`Ctrl+5`) & Prompt → Template (`Ctrl+T`)**: Browse clipboard items, AI prompts, and shell commands on one chronological timeline, and promote reusable AI prompts into parameterized snippets.
+  - **Unified Timeline (`Ctrl+5`) & Prompt → Template (`Ctrl+T`)**: Browse clipboard items and shell commands on one chronological timeline (with AI prompts cleanly isolated in the dedicated `Prompts` tab), and promote reusable AI prompts into parameterized snippets.
 - **Isolated Secret Vault & Zero-Knowledge Execution**: Automatically detects and quarantines API keys, tokens, JWTs, and PEM private keys away from normal history. Agents see only masked metadata (`kopipe secret list --json` / `secret_list`) and must request explicit Just-in-Time user approval (**Allow Once / Allow 15m / Allow Command / Allow Session / Deny**). With `kopipe secret exec --env KEY=<id> -- <cmd>`, secrets are injected straight into the child process without ever entering the LLM context.
 - **Keyboard-First Power UX**:
   - **Reader View (`Ctrl+R`)**: Full-window, keyboard-only reading mode for long text, logs, code, and prompts with lightweight syntax coloring and search-match highlighting (`j`/`k`, `Space`/`b`, `g`/`G`, `/` in-text search + `n`/`N`, `w` wrap, `l` line numbers, `+`/`-` font size, `y` copy, `Enter` paste, `e` edit, `q`/`Esc` close).
@@ -101,7 +101,7 @@ cargo test -p kopipe-ui
 - **Bidirectional CJK ↔ English Search**:
   - Type Latin letters with IME off to find CJK text: **Japanese** (`kensaku` → `検索`), **Chinese Pinyin** (`zhongwen` / `zw` → `中文`), **Korean Romaja** (`hangugeo` / `keullipbodeu` → `한국어` / `클립보드`).
   - Even if you forget to turn IME off, reverse matching still finds English items: **Japanese Kana** (`ふぃね` → `fine`, `へっぉ` → `hello`), **Korean 2-Beolsik** (`ㅗ디ㅣㅐ` → `hello`), and **Chinese Pinyin / Zhuyin** (`ㄏㄜㄌㄌㄛ` → `hello`).
-  - Structured filters: `app:`, `uses:>`, `after:`, `kind:`, `len:`.
+  - Structured filters with interactive filter guide (`filter` button): `after:today|24h|YYYY-MM-DD`, `before:1d|YYYY-MM-DD`, `app:`, `kind:`, `dir:` (working directory for Shell), `uses:>`, `len:`.
 - **4-Language UI (`Auto` / `English` / `日本語` / `中文` / `한국어`), Live Sizing & Polished Native UX**: Customize UI language, base font size (`12px`–`22px`), window size presets or custom width/height (`640×420`–`1600×1200`), opacity, and theme live from keyboard-navigable Settings (`Ctrl+,`: `Tab`/`Ctrl+1–6`, `↑/↓`, `Enter`, `Ctrl+S`), Command Palette, `~/.config/kopipe/config.toml`, or `kopipe config set`. Features OpenMono Nerd icons, inline image thumbnails, search-match & syntax highlighting, date group separators, hover states, and shortcut tooltips.
 - **Fast & Native Across Desktops**:
   - **Linux (Hyprland / Omarchy first-class)**: Native Wayland `ext-data-control-v1` / `zwlr-data-control-v1` watcher, caret/cursor corner-anchored LayerShell overlay (auto-flips bottom-to-top near the bottom edge so the search bar and newest items stay next to your cursor), smart auto-paste (`Ctrl+Shift+V` for terminals, `Ctrl+V` for GUI apps), Omarchy live theme sync & bar widget.
@@ -238,7 +238,7 @@ Hold **`Ctrl` (500ms)** anywhere in the popup (or click **`?`**) to display the 
 | `Shift+↓` / `Shift+↑` | Multi-select items for batch paste or Agent Bundle |
 | `Tab` / `Shift+Tab` | Switch category tab (order & visibility customizable) |
 | `Ctrl+1` .. `Ctrl+9`, `0`, `-`, `=` | Jump directly to tab 1–12 (`Ctrl+5` = Timeline) |
-| `Ctrl+R` | Open keyboard-only **Reader View** (`j`/`k`, `Space`/`b`, `g`/`G`, `/`, `w`, `l`, `+/-`, `y`, `e`, `q`) |
+| `Ctrl+R` | Open keyboard-only **Reader View** (`j`/`k`, `Space`/`b`, `g`/`G`, `/`, `w`, `l`, `+/-`, `y`, `e`, `q`) or zoom Image Lightbox |
 | `Ctrl+Shift+P` / `Ctrl+Space` | Open **Command Palette** |
 | `Ctrl+B` | Create **Agent Context Bundle** (MCP) |
 | `Ctrl+T` | Promote selected Prompt to parameterized Snippet Template |
@@ -247,7 +247,7 @@ Hold **`Ctrl` (500ms)** anywhere in the popup (or click **`?`**) to display the 
 | `Ctrl+Shift+S` | Save selected item directly to a file |
 | `Ctrl+Shift+O` | Grab screen text via OCR |
 | `Ctrl+F` | Cycle scope (`Global` ↔ `Current App`) |
-| `Ctrl+S` / `Ctrl+D` | Pin/unpin item / Move to Trash |
+| `Ctrl+S` / `Ctrl+D` / `Ctrl+Z` | Pin/unpin item / Move to Trash / Undo last delete |
 | `Ctrl+O` / `Ctrl+K` | Open selected URL / Pick screen color |
 | `Ctrl+/` / `Ctrl+L` / `Ctrl+,` | Toggle Compact mode / Expanded preview / Settings |
 | `Esc` | Close overlay / exit mode → clear search → close popup |
@@ -268,7 +268,8 @@ kopipe get [id] [--json]                    # Read latest or specific clipboard 
 kopipe export [id] [output] [--json]        # Export text or image item directly to a file
 kopipe write <text> [--no-record] [--json]  # Write text to clipboard
 kopipe pin <id> [--json]                    # Toggle pin state
-kopipe shell-history [query] [--json]       # Search bash / zsh / fish / PowerShell command history
+kopipe shell-history [query] [--dir <path>] [--json] # Search bash / zsh / fish / PowerShell / Atuin history with cwd
+kopipe shell-init <zsh|bash|fish|powershell>         # Print shell hook to record commands with working directory ($PWD)
 kopipe stats [--json]                       # History statistics
 
 # Unified Configuration

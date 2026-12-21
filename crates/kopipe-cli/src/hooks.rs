@@ -62,7 +62,10 @@ pub fn handle_hook_event(
         print_empty_hook_ack();
         return Ok(());
     };
-    let text = extracted.trim().to_string();
+    let text = match kind {
+        HookKind::Prompt => kopipe_core::clean_agent_prompt_text(&extracted),
+        HookKind::Response => extracted.trim().to_string(),
+    };
     if text.is_empty() {
         print_empty_hook_ack();
         return Ok(());
@@ -489,5 +492,20 @@ mod tests {
         );
 
         let _ = fs::remove_file(&tmp);
+    }
+
+    #[test]
+    fn cleans_xml_wrapped_agent_prompts() {
+        let agy_xml = "<USER_REQUEST>\n検索機能を改善してほしい\n</USER_REQUEST>\n<ADDITIONAL_METADATA>\nThe current local time is: 2026-12-22\n</ADDITIONAL_METADATA>";
+        assert_eq!(
+            kopipe_core::clean_agent_prompt_text(agy_xml),
+            "検索機能を改善してほしい"
+        );
+
+        let claude_xml = "<ide_opened_file>src/main.rs</ide_opened_file>\n<system-reminder>internal</system-reminder>\nFix the toast position";
+        assert_eq!(
+            kopipe_core::clean_agent_prompt_text(claude_xml),
+            "Fix the toast position"
+        );
     }
 }

@@ -28,8 +28,9 @@ use kopipe_core::{
 };
 use kopipe_ipc::{
     UiCommand, UiResponse, bind_ui_listener, default_ui_socket_path, handle_ui_connection,
+    send_ui_command,
 };
-use kopipe_platform::{PlatformWindowBackend, RecentFile, ShellHistoryEntry};
+use kopipe_platform::{PlatformWindowBackend, RecentFile, ShellHistoryEntry, shorten_display_dir};
 use kopipe_store::now_ms;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -61,6 +62,7 @@ gpui_kit::actions!(
         CycleScope,
         TogglePin,
         DeleteSelected,
+        UndoDelete,
         EditSelected,
         NewSnippet,
         PickColor,
@@ -246,7 +248,10 @@ impl CategoryTab {
             Self::Pinned => item.pinned,
             Self::Snippets | Self::Files | Self::Shell | Self::Secrets | Self::Timeline => false,
             Self::Prompts => kopipe_core::is_agent_prompt_or_response(item.source_app.as_deref()),
-            Self::Text => matches!(item.kind, ContentKind::Text | ContentKind::Code),
+            Self::Text => {
+                matches!(item.kind, ContentKind::Text | ContentKind::Code)
+                    && !kopipe_core::is_agent_prompt_or_response(item.source_app.as_deref())
+            }
             Self::Images => item.kind == ContentKind::Image,
             Self::Links => item.kind == ContentKind::Url,
             Self::Colors => item.kind == ContentKind::Color,
@@ -281,10 +286,17 @@ impl SearchScope {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+enum PromptRoleFilter {
+    #[default]
+    All,
+    Prompts,
+    Responses,
+}
+
 #[derive(Debug, Clone)]
 enum TimelineSource {
     Clipboard,
-    Prompt,
     Shell,
 }
 
@@ -385,6 +397,10 @@ pub struct KopipeWindow {
     url_meta_cache: HashMap<String, Option<backend::UrlMetadata>>,
     revealed_secret: Option<(Ulid, String)>,
     toast: Option<String>,
+    last_trashed_id: Option<Ulid>,
+    prompt_role_filter: PromptRoleFilter,
+    image_lightbox: Option<PathBuf>,
+    active_shell_cwd: Option<String>,
     list_scroll: ScrollHandle,
     tabs_scroll: ScrollHandle,
     help_scroll: ScrollHandle,
@@ -393,6 +409,7 @@ pub struct KopipeWindow {
     ctrl_hold_gen: u64,
     keybind_overlay_open: bool,
     keybind_overlay_pinned: bool,
+    search_help_open: bool,
     one_hand_paste_armed: bool,
     reader_view: Option<reader_view::ReaderState>,
     command_palette: Option<command_palette::CommandPaletteState>,
@@ -527,6 +544,7 @@ impl KopipeWindow {
         };
 
         let compact_mode = config.ui.compact_mode;
+        let active_shell_cwd = detect_active_terminal_cwd(target_window.as_ref());
         let window_state = Self {
             palette,
             preview_opacity,
@@ -571,6 +589,10 @@ impl KopipeWindow {
             url_meta_cache: HashMap::new(),
             revealed_secret: None,
             toast: None,
+            last_trashed_id: None,
+            prompt_role_filter: PromptRoleFilter::All,
+            image_lightbox: None,
+            active_shell_cwd,
             list_scroll: ScrollHandle::new(),
             tabs_scroll: ScrollHandle::new(),
             help_scroll: ScrollHandle::new(),
@@ -579,6 +601,7 @@ impl KopipeWindow {
             ctrl_hold_gen: 0,
             keybind_overlay_open: false,
             keybind_overlay_pinned: false,
+            search_help_open: false,
             one_hand_paste_armed: false,
             reader_view: None,
             command_palette: None,
@@ -643,15 +666,22 @@ impl KopipeWindow {
 
     pub(crate) fn show_toast(&mut self, msg: impl Into<String>, cx: &mut Context<Self>) {
         let message = msg.into();
+        let duration_secs = if self.last_trashed_id.is_some() && message == "Moved to Trash" {
+            4
+        } else {
+            self.last_trashed_id = None;
+            2
+        };
         self.toast = Some(message.clone());
         cx.notify();
         cx.spawn(async move |this, cx| {
             cx.background_executor()
-                .timer(std::time::Duration::from_secs(2))
+                .timer(std::time::Duration::from_secs(duration_secs))
                 .await;
             let _ = this.update(cx, |this, cx| {
                 if this.toast.as_deref() == Some(message.as_str()) {
                     this.toast = None;
+                    this.last_trashed_id = None;
                     cx.notify();
                 }
             });
@@ -799,11 +829,17 @@ impl KopipeWindow {
                 .iter()
                 .filter(|i| kopipe_core::is_agent_prompt_or_response(i.source_app.as_deref()))
                 .count(),
-            CategoryTab::Timeline => self.items.len() + self.shell_history.len(),
+            CategoryTab::Timeline => {
+                self.items
+                    .iter()
+                    .filter(|i| !kopipe_core::is_agent_prompt_or_response(i.source_app.as_deref()))
+                    .count()
+                    + self.shell_history.len()
+            }
             CategoryTab::Text => self
                 .items
                 .iter()
-                .filter(|i| matches!(i.kind, ContentKind::Text | ContentKind::Code))
+                .filter(|i| CategoryTab::Text.matches_history(i))
                 .count(),
             CategoryTab::Images => self
                 .items
@@ -976,14 +1012,30 @@ impl KopipeWindow {
                 .filter(|s| !s.is_empty()),
             SearchScope::Global => None,
         };
-        filter_history_indices(
+        let mut indices = filter_history_indices(
             self.active_history_slice(),
             self.category,
             &self.query,
             app_filter,
             None,
             self.config.features.romaji_search,
-        )
+        );
+        if self.category == CategoryTab::Prompts && self.prompt_role_filter != PromptRoleFilter::All {
+            let source = self.active_history_slice();
+            indices.retain(|&i| {
+                let app = source[i]
+                    .source_app
+                    .as_deref()
+                    .unwrap_or("")
+                    .to_ascii_lowercase();
+                match self.prompt_role_filter {
+                    PromptRoleFilter::All => true,
+                    PromptRoleFilter::Prompts => app.ends_with(":prompt"),
+                    PromptRoleFilter::Responses => app.ends_with(":response"),
+                }
+            });
+        }
+        indices
     }
 
     fn visible_history(&self) -> Vec<&HistoryItem> {
@@ -1011,11 +1063,25 @@ impl KopipeWindow {
     }
 
     fn visible_shell_history(&self) -> Vec<&ShellHistoryEntry> {
-        filter_shell_history_with_romaji(
+        let entries = filter_shell_history_with_romaji(
             &self.shell_history,
             &self.query,
             self.config.features.romaji_search,
-        )
+        );
+        if self.scope == SearchScope::CurrentApp
+            && let Some(active_cwd) = self.active_shell_cwd.as_deref()
+        {
+            let target_lower = active_cwd.to_ascii_lowercase();
+            return entries
+                .into_iter()
+                .filter(|e| {
+                    e.cwd
+                        .as_deref()
+                        .is_some_and(|d| d.to_ascii_lowercase().contains(&target_lower))
+                })
+                .collect();
+        }
+        entries
     }
 
     fn visible_secrets(&self) -> Vec<&SecretSummary> {
@@ -1039,6 +1105,9 @@ impl KopipeWindow {
         let matcher = KopipeMatcher::with_romaji(&self.query, self.config.features.romaji_search);
         let mut entries = Vec::with_capacity(self.items.len() + self.shell_history.len());
         for (idx, item) in self.items.iter().enumerate() {
+            if kopipe_core::is_agent_prompt_or_response(item.source_app.as_deref()) {
+                continue;
+            }
             let text = item.text_content.clone().unwrap_or_else(|| {
                 if item.kind == ContentKind::Image {
                     format!(
@@ -1054,17 +1123,11 @@ impl KopipeWindow {
                 .source_app
                 .clone()
                 .unwrap_or_else(|| "clipboard".to_string());
-            if !matcher.is_empty() && !matcher.matches_text(&text) && !matcher.matches_text(&origin)
-            {
+            if !matcher.is_empty() && !matcher.matches_item(item) {
                 continue;
             }
-            let source = if kopipe_core::is_agent_prompt_or_response(item.source_app.as_deref()) {
-                TimelineSource::Prompt
-            } else {
-                TimelineSource::Clipboard
-            };
             entries.push(TimelineEntry {
-                source,
+                source: TimelineSource::Clipboard,
                 timestamp_ms: item.last_used_at_ms,
                 origin,
                 text,
@@ -1074,18 +1137,26 @@ impl KopipeWindow {
         let fallback_now = now_ms();
         for (si, sh) in self.shell_history.iter().enumerate() {
             if !matcher.is_empty()
-                && !matcher.matches_text(&sh.command)
-                && !matcher.matches_text(&sh.shell)
+                && !matcher.matches_shell_entry(
+                    &sh.command,
+                    &sh.shell,
+                    sh.cwd.as_deref(),
+                    sh.timestamp_ms,
+                )
             {
                 continue;
             }
             let ts = sh
                 .timestamp_ms
                 .unwrap_or_else(|| fallback_now - (si as i64) * 60_000);
+            let origin = match sh.cwd.as_deref() {
+                Some(dir) => format!("{} · {}", sh.shell, shorten_display_dir(dir)),
+                None => sh.shell.clone(),
+            };
             entries.push(TimelineEntry {
                 source: TimelineSource::Shell,
                 timestamp_ms: ts,
-                origin: sh.shell.clone(),
+                origin,
                 text: sh.command.clone(),
                 history_idx: None,
             });
@@ -1205,8 +1276,115 @@ impl KopipeWindow {
         let Some(item) = self.visible_history().get(index).copied().cloned() else {
             return;
         };
-        backend::paste_item(&item, strategy, self.target_window.clone());
+        if kopipe_core::is_agent_prompt_or_response(item.source_app.as_deref())
+            && let Some(raw) = item.text_content.as_deref()
+        {
+            let cleaned = kopipe_core::clean_agent_prompt_text(raw);
+            backend::paste_text(cleaned, strategy, self.target_window.clone());
+        } else {
+            backend::paste_item(&item, strategy, self.target_window.clone());
+        }
         self.close_popup(window, cx);
+    }
+
+    fn set_search_query_text(
+        &mut self,
+        new_query: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.query = new_query.clone();
+        self.selected_idx = 0;
+        self.multi_selected.clear();
+        self.search_input.update(cx, |input, cx| {
+            input.set_value(new_query, window, cx);
+        });
+        window.focus(&self.search_input.focus_handle(cx), cx);
+        self.scroll_list_to_selected();
+        cx.notify();
+    }
+
+    fn insert_search_filter_token(
+        &mut self,
+        token: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let cur = self.query.trim();
+        let next = if cur.is_empty() {
+            token.to_string()
+        } else if cur.split_whitespace().any(|t| t.eq_ignore_ascii_case(token)) {
+            cur.to_string()
+        } else {
+            format!("{cur} {token}")
+        };
+        self.set_search_query_text(next, window, cx);
+    }
+
+    fn set_shell_dir_filter(
+        &mut self,
+        dir: Option<&str>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let mut tokens: Vec<String> = self
+            .query
+            .split_whitespace()
+            .filter(|t| !t.starts_with("dir:") && !t.starts_with("cwd:"))
+            .map(ToString::to_string)
+            .collect();
+        if let Some(d) = dir.filter(|s| !s.trim().is_empty()) {
+            let short = shorten_display_dir(d);
+            let filter_val = if short.contains(char::is_whitespace) {
+                d.rsplit(['/', '\\'])
+                    .find(|seg| !seg.is_empty())
+                    .unwrap_or(d)
+                    .replace(char::is_whitespace, "")
+            } else {
+                short
+            };
+            if !filter_val.is_empty() {
+                tokens.insert(0, format!("dir:{filter_val}"));
+            }
+        }
+        self.set_search_query_text(tokens.join(" "), window, cx);
+    }
+
+    fn active_search_filter_tokens(&self) -> Vec<String> {
+        self.query
+            .split_whitespace()
+            .filter(|tok| is_structured_filter_token(tok))
+            .map(ToString::to_string)
+            .collect()
+    }
+
+    fn remove_search_filter_token(
+        &mut self,
+        token: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let next = self
+            .query
+            .split_whitespace()
+            .filter(|t| !t.eq_ignore_ascii_case(token))
+            .collect::<Vec<_>>()
+            .join(" ");
+        self.set_search_query_text(next, window, cx);
+    }
+
+    fn top_shell_dirs(&self, limit: usize) -> Vec<(String, usize)> {
+        let mut counts: HashMap<String, usize> = HashMap::new();
+        for entry in &self.shell_history {
+            if let Some(cwd) = entry.cwd.as_deref() {
+                let short = shorten_display_dir(cwd);
+                *counts.entry(short).or_insert(0) += 1;
+            }
+        }
+        let mut pairs: Vec<(String, usize)> = counts.into_iter().collect();
+        pairs.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+        pairs.truncate(limit);
+        pairs
     }
 
     fn activate_snippet(
@@ -1530,6 +1708,7 @@ impl KopipeWindow {
             .unwrap_or_else(|| default_editor.to_string());
         let original = text;
         let target_window = self.target_window.clone();
+        let return_tab = self.category.as_str().to_string();
 
         thread::spawn(move || {
             let bin = editor_cmd
@@ -1601,6 +1780,23 @@ impl KopipeWindow {
                 backend::paste_text(edited, PasteStrategy::CopyOnly, target_window);
             }
             let _ = std::fs::remove_file(&tmp_path);
+
+            // Reopen kopipe on the original tab after the external editor closes.
+            let ui_sock = default_ui_socket_path();
+            if !matches!(
+                send_ui_command(
+                    &ui_sock,
+                    &UiCommand::Open {
+                        tab: return_tab.clone(),
+                    },
+                ),
+                Ok(UiResponse::Ok)
+            ) && let Ok(exe) = std::env::current_exe()
+            {
+                let _ = std::process::Command::new(exe)
+                    .args(["ui", "--tab", &return_tab])
+                    .spawn();
+            }
         });
 
         self.close_popup(window, cx);
@@ -2078,6 +2274,7 @@ impl KopipeWindow {
                 removed.deleted_at_ms = Some(now_ms());
                 self.trashed_items.insert(0, removed);
             }
+            self.last_trashed_id = Some(id);
             self.show_toast("Moved to Trash", cx);
         }
         let new_len = self.visible_len();
@@ -2091,9 +2288,8 @@ impl KopipeWindow {
     }
 
     fn restore_trashed_item(&mut self, id: Ulid, cx: &mut Context<Self>) {
-        if backend::restore_history_item(id)
-            && let Some(pos) = self.trashed_items.iter().position(|i| i.id == id)
-        {
+        let _ = backend::restore_history_item(id);
+        if let Some(pos) = self.trashed_items.iter().position(|i| i.id == id) {
             let mut item = self.trashed_items.remove(pos);
             item.deleted_at_ms = None;
             self.items.insert(0, item);
@@ -2511,7 +2707,7 @@ impl KopipeWindow {
                     CategoryTab::Timeline => (
                         t.help_ctx_title("timeline"),
                         vec![
-                            ("Type to filter", "Search across clipboard, prompts & shell"),
+                            ("Type to filter", "Search across clipboard & shell (after:, dir:)"),
                             ("↑/↓ or Ctrl+P/N", "Walk chronological working memory"),
                             ("Enter / ⇧Enter", "Paste / Copy selected timeline entry"),
                         ],
@@ -2579,6 +2775,8 @@ impl KopipeWindow {
             ("Ctrl+F", t.help_search_desc(3)),
             ("CJK ↔ EN", t.help_search_desc(4)),
             ("app: / uses:> / after:", t.help_search_desc(5)),
+            ("after:YYYY-MM-DD / before:", "Date range (e.g. after:24h, after:today, before:7d)"),
+            ("dir:<path> / kind:<type>", "Filter Shell by directory or items by kind/len:>100"),
         ];
         let agent_rows = [
             ("Ctrl+B / Ctrl+T", t.help_agent_desc(0)),
@@ -2850,7 +3048,10 @@ impl KopipeWindow {
     }
 
     fn handle_escape(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.command_palette.is_some() {
+        if self.image_lightbox.is_some() {
+            self.image_lightbox = None;
+            cx.notify();
+        } else if self.command_palette.is_some() {
             self.close_command_palette(window, cx);
         } else if let Some(reader) = &mut self.reader_view {
             if reader.search_open {
@@ -2867,6 +3068,9 @@ impl KopipeWindow {
             cx.notify();
         } else if self.settings_open {
             self.close_settings_discard_preview(window, cx);
+        } else if self.search_help_open {
+            self.search_help_open = false;
+            cx.notify();
         } else if self.expanded_preview {
             self.expanded_preview = false;
             cx.notify();
@@ -2875,8 +3079,16 @@ impl KopipeWindow {
             cx.notify();
         } else if !matches!(self.right_mode, RightPaneMode::Preview) {
             self.exit_right_mode(window, cx);
+        } else if !self.query.trim().is_empty() {
+            self.set_search_query_text(String::new(), window, cx);
         } else {
             self.close_popup(window, cx);
+        }
+    }
+
+    fn undo_last_delete(&mut self, _: &UndoDelete, _window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(id) = self.last_trashed_id.take() {
+            self.restore_trashed_item(id, cx);
         }
     }
 
@@ -4236,7 +4448,6 @@ impl KopipeWindow {
                     };
                     let (badge_icon, badge, badge_color) = match entry.source {
                         TimelineSource::Clipboard => (icons::CLIPBOARD, "CLIPBOARD", rgb(palette.accent)),
-                        TimelineSource::Prompt => (icons::SPARKLE, "AI PROMPT", rgb(0xA78BFA)),
                         TimelineSource::Shell => (icons::TERMINAL, "SHELL", rgb(0x34D399)),
                     };
                     let paste_text_val = entry.text.clone();
@@ -4588,6 +4799,8 @@ impl KopipeWindow {
                         .map(|ts| format_relative_time(now, ts))
                         .unwrap_or_else(|| "unknown time".to_string());
                     let meta = format!("{} · {}x · {}", entry.shell, entry.frequency, when_label);
+                    let entry_cwd = entry.cwd.clone();
+                    let has_any_cwd = self.shell_history.iter().any(|e| e.cwd.is_some());
                     return div()
                         .v_flex()
                         .flex_1()
@@ -4618,6 +4831,79 @@ impl KopipeWindow {
                                         .child(meta),
                                 ),
                         )
+                        .when_some(entry_cwd, |el, cwd| {
+                            let display_dir = shorten_display_dir(&cwd);
+                            let dir_for_click = cwd.clone();
+                            el.child(
+                                div()
+                                    .h_flex()
+                                    .items_center()
+                                    .justify_between()
+                                    .gap_2()
+                                    .px_2()
+                                    .py_1()
+                                    .rounded_md()
+                                    .bg(rgb(palette.background))
+                                    .border_1()
+                                    .border_color(rgb(palette.border))
+                                    .child(
+                                        div()
+                                            .h_flex()
+                                            .items_center()
+                                            .gap_1p5()
+                                            .min_w_0()
+                                            .overflow_hidden()
+                                            .text_xs()
+                                            .text_color(rgb(palette.foreground))
+                                            .child(icons::icon_glyph(
+                                                icons::FOLDER,
+                                                rgb(0xE0AF68),
+                                            ))
+                                            .child(display_dir),
+                                    )
+                                    .child(
+                                        div()
+                                            .id("shell-filter-cwd-btn")
+                                            .flex_shrink_0()
+                                            .h_flex()
+                                            .items_center()
+                                            .gap_1()
+                                            .px_2()
+                                            .py_0p5()
+                                            .rounded_sm()
+                                            .bg(rgb(palette.surface))
+                                            .border_1()
+                                            .border_color(rgb(palette.border))
+                                            .text_xs()
+                                            .text_color(rgb(palette.accent))
+                                            .cursor_pointer()
+                                            .on_click(cx.listener(move |this, _, window, cx| {
+                                                this.set_shell_dir_filter(
+                                                    Some(&dir_for_click),
+                                                    window,
+                                                    cx,
+                                                );
+                                            }))
+                                            .child(icons::icon_glyph(
+                                                icons::FILTER,
+                                                rgb(palette.accent),
+                                            ))
+                                            .child("Filter dir"),
+                                    ),
+                            )
+                        })
+                        .when(!has_any_cwd, |el| {
+                            el.child(
+                                div()
+                                    .px_2()
+                                    .py_1()
+                                    .rounded_sm()
+                                    .bg(rgb(palette.background))
+                                    .text_xs()
+                                    .text_color(rgb(palette.muted))
+                                    .child("Tip: Add `eval \"$(kopipe shell-init zsh)\"` (or bash/fish) to record working directories."),
+                            )
+                        })
                         .child(
                             div()
                                 .flex_1()
@@ -4910,6 +5196,7 @@ impl KopipeWindow {
                     }))
                     .children(img_path.map(|path| {
                         let ocr_path = path.clone();
+                        let lightbox_path = path.clone();
                         let img_item_id = item.id;
                         let existing_ocr = item
                             .text_content
@@ -4978,6 +5265,7 @@ impl KopipeWindow {
                             })
                             .child(
                                 div()
+                                    .id("img-preview-zoom")
                                     .flex_1()
                                     .min_h_0()
                                     .flex()
@@ -4986,6 +5274,12 @@ impl KopipeWindow {
                                     .p_2()
                                     .rounded_md()
                                     .bg(rgb(palette.background))
+                                    .cursor_pointer()
+                                    .tooltip(make_tooltip("Click or Ctrl+R to zoom image"))
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.image_lightbox = Some(lightbox_path.clone());
+                                        cx.notify();
+                                    }))
                                     .child(
                                         img(path)
                                             .max_w_full()
@@ -4994,16 +5288,101 @@ impl KopipeWindow {
                                     ),
                             )
                             .when_some(existing_ocr, |el, ocr| {
-                                let preview_ocr: String = ocr.chars().take(180).collect();
+                                let ocr_len = ocr.chars().count();
+                                let ocr_for_copy = ocr.clone();
+                                let ocr_for_paste = ocr.clone();
                                 el.child(
                                     div()
-                                        .px_2()
-                                        .py_1()
-                                        .rounded_sm()
+                                        .v_flex()
+                                        .gap_1()
+                                        .px_2p5()
+                                        .py_1p5()
+                                        .rounded_md()
                                         .bg(rgb(palette.background))
-                                        .text_xs()
-                                        .text_color(rgb(palette.muted))
-                                        .child(format!("OCR: {preview_ocr}")),
+                                        .border_1()
+                                        .border_color(rgb(palette.border))
+                                        .child(
+                                            div()
+                                                .h_flex()
+                                                .items_center()
+                                                .justify_between()
+                                                .gap_2()
+                                                .child(
+                                                    div()
+                                                        .h_flex()
+                                                        .items_center()
+                                                        .gap_1()
+                                                        .text_xs()
+                                                        .font_weight(FontWeight::MEDIUM)
+                                                        .text_color(rgb(palette.accent))
+                                                        .child(icons::icon_glyph(
+                                                            icons::OCR,
+                                                            rgb(palette.accent),
+                                                        ))
+                                                        .child(format!("OCR ({ocr_len} chars)")),
+                                                )
+                                                .child(
+                                                    div()
+                                                        .h_flex()
+                                                        .items_center()
+                                                        .gap_1p5()
+                                                        .text_xs()
+                                                        .child(
+                                                            action_button_with_icon(
+                                                                icons::COPY,
+                                                                self.l10n().copy_ocr_btn(),
+                                                                false,
+                                                                palette,
+                                                                "copy-img-ocr-btn",
+                                                            )
+                                                            .on_click(cx.listener(
+                                                                move |this, _, _, cx| {
+                                                                    let n =
+                                                                        ocr_for_copy.chars().count();
+                                                                    backend::paste_text(
+                                                                        ocr_for_copy.clone(),
+                                                                        PasteStrategy::CopyOnly,
+                                                                        this.target_window.clone(),
+                                                                    );
+                                                                    this.show_toast(
+                                                                        format!(
+                                                                            "Copied OCR text ({n} chars)"
+                                                                        ),
+                                                                        cx,
+                                                                    );
+                                                                },
+                                                            )),
+                                                        )
+                                                        .child(
+                                                            action_button_with_icon(
+                                                                icons::PASTE,
+                                                                self.l10n().paste_ocr_btn(),
+                                                                true,
+                                                                palette,
+                                                                "paste-img-ocr-btn",
+                                                            )
+                                                            .on_click(cx.listener(
+                                                                move |this, _, window, cx| {
+                                                                    backend::paste_text(
+                                                                        ocr_for_paste.clone(),
+                                                                        PasteStrategy::Auto,
+                                                                        this.target_window.clone(),
+                                                                    );
+                                                                    this.close_popup(window, cx);
+                                                                },
+                                                            )),
+                                                        ),
+                                                ),
+                                        )
+                                        .child(
+                                            div()
+                                                .id("img-ocr-preview-scroll")
+                                                .max_h(px(92.0))
+                                                .overflow_y_scroll()
+                                                .text_xs()
+                                                .text_color(rgb(palette.foreground))
+                                                .child(ocr),
+                                        ),
                                 )
                             })
                             .child(
@@ -5093,7 +5472,14 @@ impl KopipeWindow {
                             )
                     }))
                     .when(item.kind != ContentKind::Image && parsed_color.is_none(), |el| {
-                        let raw_text = item.text_content.clone().unwrap_or_default();
+                        let raw_text = {
+                            let raw = item.text_content.clone().unwrap_or_default();
+                            if kopipe_core::is_agent_prompt_or_response(item.source_app.as_deref()) {
+                                kopipe_core::clean_agent_prompt_text(&raw)
+                            } else {
+                                raw
+                            }
+                        };
                         let line_count = raw_text.lines().count().max(1);
                         let char_count = raw_text.chars().count();
                         let is_url = item.kind == ContentKind::Url;
@@ -5704,7 +6090,6 @@ impl Render for KopipeWindow {
                     };
                     let (badge_icon, badge, badge_color) = match entry.source {
                         TimelineSource::Clipboard => (icons::CLIPBOARD, "CLIP", rgb(palette.accent)),
-                        TimelineSource::Prompt => (icons::SPARKLE, "PROMPT", rgb(0xA78BFA)),
                         TimelineSource::Shell => (icons::TERMINAL, "SHELL", rgb(0x34D399)),
                     };
                     let preview = {
@@ -5898,7 +6283,16 @@ impl Render for KopipeWindow {
                         .timestamp_ms
                         .map(|ts| format_relative_time(now, ts))
                         .unwrap_or_else(|| "-".to_string());
-                    let meta = format!("{} · {}x · {}", entry.shell, entry.frequency, when);
+                    let meta = match entry.cwd.as_deref() {
+                        Some(cwd) => format!(
+                            "{} · {} · {}x · {}",
+                            shorten_display_dir(cwd),
+                            entry.shell,
+                            entry.frequency,
+                            when
+                        ),
+                        None => format!("{} · {}x · {}", entry.shell, entry.frequency, when),
+                    };
                     let cmd_el = if !is_selected && !self.query.trim().is_empty() {
                         highlight::highlighted_text_element(
                             format!("{num_prefix}{short_cmd}"),
@@ -6176,12 +6570,81 @@ impl Render for KopipeWindow {
                     .key_context("KopipeSearchInput")
                     .child(Input::new(&self.search_input).id("kopipe-search-input")),
             )
+            .when(!self.query.is_empty(), |el| {
+                el.child(
+                    div()
+                        .id("clear-search-btn")
+                        .flex_shrink_0()
+                        .px_1p5()
+                        .py_1()
+                        .rounded_md()
+                        .bg(rgb(palette.surface))
+                        .hover(move |s| s.bg(hover_btn_bg))
+                        .text_color(rgb(palette.muted))
+                        .text_xs()
+                        .cursor_pointer()
+                        .tooltip(make_tooltip("Clear search (Esc)"))
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.set_search_query_text(String::new(), window, cx);
+                        }))
+                        .child(icons::icon_glyph(icons::CLOSE, rgb(palette.muted))),
+                )
+            })
+            .child(
+                div()
+                    .id("toggle-search-help-btn")
+                    .flex_shrink_0()
+                    .h_flex()
+                    .items_center()
+                    .gap_1()
+                    .px_2()
+                    .py_1()
+                    .rounded_md()
+                    .bg(if self.search_help_open {
+                        rgb(palette.accent)
+                    } else {
+                        rgb(palette.surface)
+                    })
+                    .when(!self.search_help_open, |el| {
+                        el.hover(move |s| s.bg(hover_btn_bg))
+                    })
+                    .text_color(if self.search_help_open {
+                        rgb(palette.background)
+                    } else {
+                        rgb(palette.muted)
+                    })
+                    .text_xs()
+                    .cursor_pointer()
+                    .tooltip(make_tooltip(t.tip_search_filters()))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.search_help_open = !this.search_help_open;
+                        cx.notify();
+                    }))
+                    .child(icons::icon_glyph(
+                        icons::FILTER,
+                        if self.search_help_open {
+                            rgb(palette.background)
+                        } else {
+                            rgb(palette.muted)
+                        },
+                    )),
+            )
             .when(
-                !matches!(
-                    self.category,
-                    CategoryTab::Snippets | CategoryTab::Files | CategoryTab::Shell
-                ),
+                !matches!(self.category, CategoryTab::Snippets | CategoryTab::Files)
+                    && (self.category != CategoryTab::Shell || self.active_shell_cwd.is_some()),
                 |el| {
+                    let effective_scope_label = if self.category == CategoryTab::Shell {
+                        match self.scope {
+                            SearchScope::Global => t.all_dirs_label().to_string(),
+                            SearchScope::CurrentApp => self
+                                .active_shell_cwd
+                                .as_deref()
+                                .map(|d| format!("Dir ({})", shorten_display_dir(d)))
+                                .unwrap_or_else(|| "Dir".to_string()),
+                        }
+                    } else {
+                        scope_label.clone()
+                    };
                     el.child(
                         div()
                             .id("scope-pill")
@@ -6211,6 +6674,8 @@ impl Render for KopipeWindow {
                             .child(icons::icon_glyph(
                                 if self.scope == SearchScope::Global {
                                     icons::GLOBE
+                                } else if self.category == CategoryTab::Shell {
+                                    icons::FOLDER
                                 } else {
                                     icons::WINDOW
                                 },
@@ -6220,7 +6685,7 @@ impl Render for KopipeWindow {
                                     rgb(palette.accent)
                                 },
                             ))
-                            .child(scope_label),
+                            .child(effective_scope_label),
                     )
                 },
             )
@@ -6273,13 +6738,25 @@ impl Render for KopipeWindow {
             .child({
                 let tab_total = self.tab_item_count(self.category);
                 div()
-                    .px_2()
-                    .py_1()
-                    .rounded_md()
-                    .bg(rgb(palette.surface))
-                    .text_color(rgb(palette.muted))
-                    .text_xs()
-                    .child(format!("{visible_len}/{tab_total}"))
+                    .flex_shrink_0()
+                    .h_flex()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        div()
+                            .px_1()
+                            .text_xs()
+                            .text_color(rgb(palette.muted))
+                            .opacity(0.75)
+                            .child(format!("{visible_len}/{tab_total}")),
+                    )
+                    .child(
+                        div()
+                            .w(px(1.0))
+                            .h(px(14.0))
+                            .bg(rgb(palette.border))
+                            .opacity(0.6),
+                    )
             })
             .child(
                 div()
@@ -6344,6 +6821,14 @@ impl Render for KopipeWindow {
                     } else {
                         icons::SPLIT_PANE
                     }),
+            )
+            .child(
+                div()
+                    .flex_shrink_0()
+                    .w(px(1.0))
+                    .h(px(14.0))
+                    .bg(rgb(palette.border))
+                    .opacity(0.6),
             )
             .when(self.one_hand_paste_armed, |el| {
                 el.child(
@@ -6732,65 +7217,112 @@ impl Render for KopipeWindow {
         } else {
             let visible_tabs = self.visible_tabs();
             let category_tabs: AnyElement = div()
-                .id("cat-tabs-scroll")
-                .track_scroll(&self.tabs_scroll)
+                .flex_shrink_0()
+                .w_full()
+                .min_w_0()
                 .h_flex()
-                .flex_wrap()
+                .items_center()
                 .gap_1()
-                .text_xs()
-                .children(visible_tabs.into_iter().enumerate().map(|(tab_idx, tab)| {
-                    let active = tab == self.category;
-                    let count = self.tab_item_count(tab);
-                    let shortcut_badge = match tab_idx {
-                        0..=8 => Some(format!("{}", tab_idx + 1)),
-                        9 => Some("0".to_string()),
-                        10 => Some("-".to_string()),
-                        11 => Some("=".to_string()),
-                        _ => None,
-                    };
-                    let (bg, fg) = if active {
-                        (rgb(palette.accent), rgb(palette.background))
-                    } else {
-                        (rgb(palette.surface), rgb(palette.muted))
-                    };
+                .child(
                     div()
-                        .id(("cat-tab", tab as usize))
-                        .h_flex()
+                        .id("tabs-prev-btn")
                         .flex_shrink_0()
-                        .items_center()
-                        .gap_1()
-                        .px_2()
+                        .px_1p5()
                         .py_1()
                         .rounded_md()
-                        .bg(bg)
-                        .when(!active, |el| el.hover(move |s| s.bg(hover_btn_bg)))
-                        .text_color(fg)
+                        .bg(rgb(palette.surface))
+                        .hover(move |s| s.bg(hover_btn_bg))
+                        .text_color(rgb(palette.muted))
+                        .text_xs()
                         .cursor_pointer()
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            this.category = tab;
-                            this.selected_idx = 0;
-                            this.scroll_list_to_selected();
-                            this.tabs_scroll.scroll_to_item(tab_idx);
-                            if !matches!(this.right_mode, RightPaneMode::Preview) {
-                                this.exit_right_mode(window, cx);
-                            } else {
-                                cx.notify();
-                            }
+                        .tooltip(make_tooltip("Previous Tab (Shift+Tab)"))
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.prev_category(&PrevCategory, window, cx);
                         }))
-                        .when_some(shortcut_badge, |el, badge| {
-                            el.child(div().text_xs().opacity(0.55).child(badge))
-                        })
-                        .child(icons::icon_glyph(icons::category_icon(tab), fg))
-                        .child(t.tab_label(tab.as_str()))
-                        .when(count > 0, |el| {
-                            el.child(
-                                div()
-                                    .text_xs()
-                                    .opacity(0.75)
-                                    .child(format!("{count}")),
-                            )
-                        })
-                }))
+                        .child("‹"),
+                )
+                .child(
+                    div()
+                        .id("cat-tabs-scroll")
+                        .track_scroll(&self.tabs_scroll)
+                        .flex_1()
+                        .min_w_0()
+                        .h_flex()
+                        .overflow_x_scroll()
+                        .gap_1()
+                        .text_xs()
+                        .children(visible_tabs.into_iter().enumerate().map(|(tab_idx, tab)| {
+                            let active = tab == self.category;
+                            let count = self.tab_item_count(tab);
+                            let shortcut_badge = match tab_idx {
+                                0..=8 => Some(format!("{}", tab_idx + 1)),
+                                9 => Some("0".to_string()),
+                                10 => Some("-".to_string()),
+                                11 => Some("=".to_string()),
+                                _ => None,
+                            };
+                            let (bg, fg) = if active {
+                                (rgb(palette.accent), rgb(palette.background))
+                            } else {
+                                (rgb(palette.surface), rgb(palette.muted))
+                            };
+                            div()
+                                .id(("cat-tab", tab as usize))
+                                .h_flex()
+                                .flex_shrink_0()
+                                .items_center()
+                                .gap_1()
+                                .px_2()
+                                .py_1()
+                                .rounded_md()
+                                .bg(bg)
+                                .when(!active, |el| el.hover(move |s| s.bg(hover_btn_bg)))
+                                .text_color(fg)
+                                .cursor_pointer()
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    this.category = tab;
+                                    this.selected_idx = 0;
+                                    this.scroll_list_to_selected();
+                                    this.tabs_scroll.scroll_to_item(tab_idx);
+                                    if !matches!(this.right_mode, RightPaneMode::Preview) {
+                                        this.exit_right_mode(window, cx);
+                                    } else {
+                                        cx.notify();
+                                    }
+                                }))
+                                .when_some(shortcut_badge, |el, badge| {
+                                    el.child(div().text_xs().opacity(0.55).child(badge))
+                                })
+                                .child(icons::icon_glyph(icons::category_icon(tab), fg))
+                                .child(t.tab_label(tab.as_str()))
+                                .when(count > 0, |el| {
+                                    el.child(
+                                        div()
+                                            .text_xs()
+                                            .opacity(0.75)
+                                            .child(format!("{count}")),
+                                    )
+                                })
+                        })),
+                )
+                .child(
+                    div()
+                        .id("tabs-next-btn")
+                        .flex_shrink_0()
+                        .px_1p5()
+                        .py_1()
+                        .rounded_md()
+                        .bg(rgb(palette.surface))
+                        .hover(move |s| s.bg(hover_btn_bg))
+                        .text_color(rgb(palette.muted))
+                        .text_xs()
+                        .cursor_pointer()
+                        .tooltip(make_tooltip("Next Tab (Tab)"))
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.next_category(&NextCategory, window, cx);
+                        }))
+                        .child("›"),
+                )
                 .into_any_element();
 
             let multi_select_banner: Option<AnyElement> = (self.multi_selected.len() > 1).then(|| {
@@ -6914,22 +7446,299 @@ impl Render for KopipeWindow {
                 })
                 .into_any_element();
 
+            let search_help_bar: Option<AnyElement> = self.search_help_open.then(|| {
+                let chips: &[(&str, &str)] = if self.category == CategoryTab::Shell {
+                    &[
+                        ("after:today", "today"),
+                        ("after:24h", "24h"),
+                        ("after:7d", "7d"),
+                        ("after:2026-12-01", "YYYY-MM-DD"),
+                        ("before:1d", "before"),
+                        ("dir:", "directory"),
+                        ("len:>20", "length"),
+                    ]
+                } else {
+                    &[
+                        ("after:today", "today"),
+                        ("after:24h", "24h"),
+                        ("after:7d", "7d"),
+                        ("after:2026-12-01", "YYYY-MM-DD"),
+                        ("before:1d", "before"),
+                        ("app:", "app"),
+                        ("kind:url", "kind"),
+                        ("len:>100", "length"),
+                        ("uses:>2", "uses"),
+                        ("dir:", "dir"),
+                    ]
+                };
+                div()
+                    .id("search-filter-help-bar")
+                    .flex_shrink_0()
+                    .h_flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap_1p5()
+                    .px_2()
+                    .py_1()
+                    .rounded_md()
+                    .bg(self.surface_alpha())
+                    .border_1()
+                    .border_color(rgb(palette.border))
+                    .child(
+                        div()
+                            .text_xs()
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(rgb(palette.muted))
+                            .child(t.search_filters_label()),
+                    )
+                    .children(chips.iter().enumerate().map(|(ci, &(token, hint))| {
+                        let tok_owned = token.to_string();
+                        div()
+                            .id(("search-filter-chip", ci))
+                            .h_flex()
+                            .items_center()
+                            .gap_1()
+                            .px_1p5()
+                            .py_0p5()
+                            .rounded_sm()
+                            .bg(rgb(palette.background))
+                            .border_1()
+                            .border_color(rgb(palette.border))
+                            .hover(move |s| s.bg(hover_btn_bg))
+                            .text_xs()
+                            .cursor_pointer()
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.insert_search_filter_token(&tok_owned, window, cx);
+                            }))
+                            .child(
+                                div()
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(rgb(palette.accent))
+                                    .child(token),
+                            )
+                            .child(
+                                div()
+                                    .text_color(rgb(palette.muted))
+                                    .opacity(0.75)
+                                    .child(hint),
+                            )
+                    }))
+                    .into_any_element()
+            });
+
+            let shell_dir_bar: Option<AnyElement> =
+                (self.category == CategoryTab::Shell).then(|| {
+                    let top_dirs = self.top_shell_dirs(6);
+                    if top_dirs.is_empty() {
+                        return None;
+                    }
+                    let active_dir_token = self
+                        .query
+                        .split_whitespace()
+                        .find_map(|tok| tok.strip_prefix("dir:").or_else(|| tok.strip_prefix("cwd:")))
+                        .map(|s| s.to_ascii_lowercase());
+                    Some(
+                        div()
+                            .id("shell-dir-filter-bar")
+                            .flex_shrink_0()
+                            .h_flex()
+                            .flex_wrap()
+                            .items_center()
+                            .gap_1p5()
+                            .px_2()
+                            .py_1()
+                            .rounded_md()
+                            .bg(self.surface_alpha())
+                            .border_1()
+                            .border_color(rgb(palette.border))
+                            .child(icons::icon_glyph(icons::FOLDER, rgb(0xE0AF68)))
+                            .child(
+                                div()
+                                    .id("shell-dir-chip-all")
+                                    .px_2()
+                                    .py_0p5()
+                                    .rounded_sm()
+                                    .bg(if active_dir_token.is_none() {
+                                        rgb(palette.accent)
+                                    } else {
+                                        rgb(palette.background)
+                                    })
+                                    .text_color(if active_dir_token.is_none() {
+                                        rgb(palette.background)
+                                    } else {
+                                        rgb(palette.muted)
+                                    })
+                                    .text_xs()
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.set_shell_dir_filter(None, window, cx);
+                                    }))
+                                    .child(t.all_dirs_label()),
+                            )
+                            .children(top_dirs.into_iter().enumerate().map(|(di, (dir, cnt))| {
+                                let is_active = active_dir_token
+                                    .as_deref()
+                                    .is_some_and(|tok| dir.to_ascii_lowercase().contains(tok));
+                                let dir_click = dir.clone();
+                                div()
+                                    .id(("shell-dir-chip", di))
+                                    .px_2()
+                                    .py_0p5()
+                                    .rounded_sm()
+                                    .bg(if is_active {
+                                        rgb(palette.accent)
+                                    } else {
+                                        rgb(palette.background)
+                                    })
+                                    .when(!is_active, |el| el.hover(move |s| s.bg(hover_btn_bg)))
+                                    .text_color(if is_active {
+                                        rgb(palette.background)
+                                    } else {
+                                        rgb(palette.foreground)
+                                    })
+                                    .text_xs()
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                        if is_active {
+                                            this.set_shell_dir_filter(None, window, cx);
+                                        } else {
+                                            this.set_shell_dir_filter(Some(&dir_click), window, cx);
+                                        }
+                                    }))
+                                    .child(format!("{dir} ({cnt})"))
+                            }))
+                            .into_any_element(),
+                    )
+                })
+                .flatten();
+
+            let active_filters = self.active_search_filter_tokens();
+            let active_filter_bar: Option<AnyElement> = (!active_filters.is_empty()).then(|| {
+                div()
+                    .id("active-filter-chips-bar")
+                    .flex_shrink_0()
+                    .h_flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap_1p5()
+                    .px_2()
+                    .py_0p5()
+                    .children(active_filters.into_iter().enumerate().map(|(fi, tok)| {
+                        let tok_remove = tok.clone();
+                        div()
+                            .id(("active-filter-pill", fi))
+                            .h_flex()
+                            .items_center()
+                            .gap_1()
+                            .px_2()
+                            .py_0p5()
+                            .rounded_md()
+                            .bg(self.selection_alpha())
+                            .border_1()
+                            .border_color(rgb(palette.accent))
+                            .text_xs()
+                            .text_color(rgb(palette.selection_fg))
+                            .cursor_pointer()
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.remove_search_filter_token(&tok_remove, window, cx);
+                            }))
+                            .child(tok)
+                            .child(icons::icon_glyph(icons::CLOSE, rgb(palette.accent)))
+                    }))
+                    .into_any_element()
+            });
+
+            let prompt_role_bar: Option<AnyElement> =
+                (self.category == CategoryTab::Prompts).then(|| {
+                    let roles = [
+                        (PromptRoleFilter::All, "All"),
+                        (PromptRoleFilter::Prompts, "Prompts"),
+                        (PromptRoleFilter::Responses, "Responses"),
+                    ];
+                    div()
+                        .id("prompt-role-filter-bar")
+                        .flex_shrink_0()
+                        .h_flex()
+                        .items_center()
+                        .gap_1p5()
+                        .px_2()
+                        .py_1()
+                        .rounded_md()
+                        .bg(self.surface_alpha())
+                        .border_1()
+                        .border_color(rgb(palette.border))
+                        .child(icons::icon_glyph(icons::SPARKLE, rgb(0xA78BFA)))
+                        .children(roles.into_iter().enumerate().map(|(ri, (role, label))| {
+                            let active = self.prompt_role_filter == role;
+                            div()
+                                .id(("prompt-role-chip", ri))
+                                .px_2()
+                                .py_0p5()
+                                .rounded_sm()
+                                .bg(if active {
+                                    rgb(palette.accent)
+                                } else {
+                                    rgb(palette.background)
+                                })
+                                .when(!active, |el| el.hover(move |s| s.bg(hover_btn_bg)))
+                                .text_color(if active {
+                                    rgb(palette.background)
+                                } else {
+                                    rgb(palette.foreground)
+                                })
+                                .text_xs()
+                                .cursor_pointer()
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.prompt_role_filter = role;
+                                    this.selected_idx = 0;
+                                    this.scroll_list_to_selected();
+                                    cx.notify();
+                                }))
+                                .child(label)
+                        }))
+                        .into_any_element()
+                });
+
             if is_reversed {
                 body_sections.push(main_panes);
                 if let Some(banner) = multi_select_banner {
                     body_sections.push(banner);
                 }
+                if let Some(bar) = prompt_role_bar {
+                    body_sections.push(bar);
+                }
+                if let Some(bar) = shell_dir_bar {
+                    body_sections.push(bar);
+                }
                 body_sections.push(category_tabs);
+                if let Some(bar) = active_filter_bar {
+                    body_sections.push(bar);
+                }
+                if let Some(bar) = search_help_bar {
+                    body_sections.push(bar);
+                }
                 if let Some(banner) = approval_banner {
                     body_sections.push(banner);
                 }
                 body_sections.push(search_bar);
             } else {
                 body_sections.push(search_bar);
+                if let Some(bar) = active_filter_bar {
+                    body_sections.push(bar);
+                }
+                if let Some(bar) = search_help_bar {
+                    body_sections.push(bar);
+                }
                 if let Some(banner) = approval_banner {
                     body_sections.push(banner);
                 }
                 body_sections.push(category_tabs);
+                if let Some(bar) = prompt_role_bar {
+                    body_sections.push(bar);
+                }
+                if let Some(bar) = shell_dir_bar {
+                    body_sections.push(bar);
+                }
                 if let Some(banner) = multi_select_banner {
                     body_sections.push(banner);
                 }
@@ -6950,6 +7759,7 @@ impl Render for KopipeWindow {
             .on_action(cx.listener(Self::cycle_scope))
             .on_action(cx.listener(Self::toggle_pin))
             .on_action(cx.listener(Self::delete_selected))
+            .on_action(cx.listener(Self::undo_last_delete))
             .on_action(cx.listener(Self::edit_selected))
             .on_action(cx.listener(Self::new_snippet_action))
             .on_action(cx.listener(Self::pick_color_action))
@@ -6957,6 +7767,31 @@ impl Render for KopipeWindow {
             .on_action(cx.listener(Self::toggle_compact_mode))
             .on_action(cx.listener(Self::toggle_expand_preview))
             .on_action(cx.listener(|this, _: &OpenReaderView, window, cx| {
+                if matches!(this.right_mode, RightPaneMode::Preview)
+                    && !matches!(
+                        this.category,
+                        CategoryTab::Snippets
+                            | CategoryTab::Files
+                            | CategoryTab::Shell
+                            | CategoryTab::Secrets
+                            | CategoryTab::Timeline
+                    )
+                {
+                    let visible = this.visible_history();
+                    if let Some(item) = visible
+                        .get(this.selected_idx.min(visible.len().saturating_sub(1)))
+                        .copied()
+                        && item.kind == ContentKind::Image
+                        && let Some(hash) = item.blob_hash.as_deref()
+                    {
+                        let p = this.blob_path_for(hash);
+                        if p.exists() {
+                            this.image_lightbox = Some(p);
+                            cx.notify();
+                            return;
+                        }
+                    }
+                }
                 this.open_reader_view(window, cx);
             }))
             .on_action(cx.listener(|this, _: &OpenCommandPalette, window, cx| {
@@ -7110,22 +7945,102 @@ impl Render for KopipeWindow {
             .p_3()
             .gap_2p5()
             .children(body_sections)
-            // Floating toast notification (opposite the search bar, no permanent keycap footer row)
+            // Floating toast notification (positioned clear of top/bottom action bars)
             .when_some(self.toast.clone(), |el, msg| {
+                let toast_top = is_reversed && !self.settings_open;
+                let undo_id = self.last_trashed_id;
                 el.child(
                     div()
                         .absolute()
-                        .when(is_reversed, |el| el.top_3())
-                        .when(!is_reversed, |el| el.bottom_3())
+                        .when(toast_top, |el| el.top(px(54.0)))
+                        .when(!toast_top, |el| el.bottom(px(56.0)))
                         .right_3()
-                        .px_2p5()
+                        .h_flex()
+                        .items_center()
+                        .gap_2()
+                        .px_3()
                         .py_1()
                         .rounded_md()
+                        .shadow_md()
                         .bg(rgb(palette.accent))
                         .text_color(rgb(palette.background))
                         .text_xs()
                         .font_weight(FontWeight::MEDIUM)
-                        .child(msg),
+                        .child(msg)
+                        .when_some(undo_id, |el, id| {
+                            el.child(
+                                div()
+                                    .id("toast-undo-delete-btn")
+                                    .px_1p5()
+                                    .py_0p5()
+                                    .rounded_sm()
+                                    .bg(rgb(palette.background))
+                                    .text_color(rgb(palette.accent))
+                                    .text_xs()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.last_trashed_id = None;
+                                        this.restore_trashed_item(id, cx);
+                                    }))
+                                    .child("Undo (Ctrl+Z)"),
+                            )
+                        }),
+                )
+            })
+            .when_some(self.image_lightbox.clone(), |el, path| {
+                el.child(
+                    div()
+                        .id("image-lightbox-backdrop")
+                        .absolute()
+                        .inset_0()
+                        .p_4()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .bg(rgba(0x000000D4))
+                        .cursor_pointer()
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.image_lightbox = None;
+                            cx.notify();
+                        }))
+                        .child(
+                            div()
+                                .relative()
+                                .size_full()
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .child(
+                                    img(path)
+                                        .max_w_full()
+                                        .max_h_full()
+                                        .object_fit(ObjectFit::Contain),
+                                )
+                                .child(
+                                    div()
+                                        .id("image-lightbox-close")
+                                        .absolute()
+                                        .top_2()
+                                        .right_2()
+                                        .h_flex()
+                                        .items_center()
+                                        .gap_1()
+                                        .px_2p5()
+                                        .py_1()
+                                        .rounded_md()
+                                        .bg(rgb(palette.surface))
+                                        .border_1()
+                                        .border_color(rgb(palette.border))
+                                        .text_xs()
+                                        .text_color(rgb(palette.foreground))
+                                        .child(icons::icon_glyph(
+                                            icons::CLOSE,
+                                            rgb(palette.foreground),
+                                        ))
+                                        .child("Esc"),
+                                ),
+                        ),
                 )
             })
             .when_some(self.render_reader_overlay(cx), |el, overlay| {
@@ -7298,6 +8213,8 @@ fn bind_kopipe_keys(cx: &mut App) {
         KeyBinding::new("ctrl-s", TogglePin, Some("KopipePopup")),
         KeyBinding::new("ctrl-d", DeleteSelected, Some("KopipePopup")),
         KeyBinding::new("ctrl-d", DeleteSelected, Some("KopipeSearchInput > Input")),
+        KeyBinding::new("ctrl-z", UndoDelete, Some("KopipePopup")),
+        KeyBinding::new("ctrl-z", UndoDelete, Some("KopipeSearchInput > Input")),
         KeyBinding::new("ctrl-e", EditSelected, Some("KopipePopup")),
         KeyBinding::new("ctrl-e", EditSelected, Some("KopipeSearchInput > Input")),
         KeyBinding::new("ctrl-a", NewSnippet, Some("KopipePopup")),
@@ -7941,12 +8858,22 @@ fn filter_shell_history_with_romaji<'a>(
     }
     entries
         .iter()
-        .filter(|e| matcher.matches_text(&e.command) || matcher.matches_text(&e.shell))
+        .filter(|e| {
+            matcher.matches_shell_entry(&e.command, &e.shell, e.cwd.as_deref(), e.timestamp_ms)
+        })
         .collect()
 }
 
 fn compact_preview(item: &HistoryItem) -> String {
-    let raw = item.text_content.as_deref().unwrap_or("[binary]");
+    let cleaned_owned;
+    let raw = match item.text_content.as_deref() {
+        Some(text) if kopipe_core::is_agent_prompt_or_response(item.source_app.as_deref()) => {
+            cleaned_owned = kopipe_core::clean_agent_prompt_text(text);
+            cleaned_owned.as_str()
+        }
+        Some(text) => text,
+        None => "[binary]",
+    };
     let single = raw.replace(['\n', '\r', '\t'], " ");
     let trimmed = single.trim();
     let mut out: String = trimmed.chars().take(42).collect();
@@ -7954,6 +8881,53 @@ fn compact_preview(item: &HistoryItem) -> String {
         out.push_str("...");
     }
     out
+}
+
+fn is_structured_filter_token(tok: &str) -> bool {
+    let low = tok.to_ascii_lowercase();
+    for prefix in [
+        "after:", "before:", "app:", "kind:", "dir:", "cwd:", "len:", "uses:",
+    ] {
+        if let Some(rest) = low.strip_prefix(prefix)
+            && !rest.is_empty()
+        {
+            return true;
+        }
+    }
+    false
+}
+
+/// Best-effort extraction of an existing working directory path from the active terminal window title
+/// (e.g., `kairi@host: ~/kopipe`, `~/projects/app — zsh`, or `C:\Users\kairi\kopipe`).
+fn detect_active_terminal_cwd(target: Option<&WindowContext>) -> Option<String> {
+    let win = target?;
+    let title = win.title.trim();
+    if title.is_empty() {
+        return None;
+    }
+    let home = kopipe_core::user_home_dir();
+    for raw_tok in title.split(|c: char| c.is_whitespace() || matches!(c, '|' | '—' | '–')) {
+        let tok = raw_tok.trim_matches(|c: char| matches!(c, '(' | ')' | '[' | ']' | ':' | ','));
+        if tok.is_empty() {
+            continue;
+        }
+        let candidate = if let Some(rest) = tok.strip_prefix("~/").or_else(|| tok.strip_prefix("~\\"))
+        {
+            home.as_ref().map(|h| h.join(rest))
+        } else if tok == "~" {
+            home.clone()
+        } else if tok.starts_with('/') || (tok.len() >= 3 && tok.as_bytes()[1] == b':') {
+            Some(PathBuf::from(tok))
+        } else {
+            None
+        };
+        if let Some(path) = candidate
+            && path.is_dir()
+        {
+            return Some(path.to_string_lossy().to_string());
+        }
+    }
+    None
 }
 
 fn format_bytes(bytes: u64) -> String {

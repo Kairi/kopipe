@@ -2,7 +2,10 @@ pub mod files;
 pub mod shell_history;
 
 pub use files::{RecentFile, scan_recent_files};
-pub use shell_history::{ShellHistoryEntry, scan_shell_history};
+pub use shell_history::{
+    ShellHistoryEntry, record_shell_command, scan_shell_history, shell_init_script,
+    shorten_display_dir,
+};
 
 use anyhow::Result;
 pub use kopipe_core::{PopupAnchorCorner, PopupLayoutDirection, PopupPlacement, WorkAreaRect};

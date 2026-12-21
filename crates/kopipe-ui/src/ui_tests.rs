@@ -1036,3 +1036,138 @@ fn settings_keyboard_nav_date_separators_and_highlighting_work(cx: &mut TestAppC
 
     cx.run_until_parked();
 }
+
+#[gpui_kit::test]
+fn excludes_prompts_from_text_and_timeline_and_supports_dir_and_search_help(
+    cx: &mut TestAppContext,
+) {
+    let _env = TempKopipeEnv::new("prompts-timeline-dir");
+    let (win, view) = open_test_kopipe_window(cx, CategoryTab::All);
+
+    win.update(cx, |_, window, cx| {
+        let now = now_ms();
+        let make_item = |text: &str, app: &str, ts: i64| HistoryItem {
+            id: Ulid::new(),
+            host_id: "h1".to_string(),
+            hostname: "test".to_string(),
+            source_app: Some(app.to_string()),
+            source_title: None,
+            kind: ContentKind::Text,
+            mime_types: vec!["text/plain;charset=utf-8".to_string()],
+            text_content: Some(text.to_string()),
+            blob_hash: None,
+            byte_size: text.len() as u64,
+            image_width: None,
+            image_height: None,
+            content_hash: format!("hash-{ts}"),
+            pinned: false,
+            use_count: 0,
+            created_at_ms: ts,
+            last_used_at_ms: ts,
+            updated_at_ms: ts,
+            deleted_at_ms: None,
+        };
+        let clip = make_item("plain clipboard note", "ghostty", now);
+        let prompt = make_item(
+            "<USER_REQUEST>\nSummarize this PR\n</USER_REQUEST>\n<ADDITIONAL_METADATA>meta</ADDITIONAL_METADATA>",
+            "agy:prompt",
+            now - 1_000,
+        );
+        view.update(cx, |view, cx| {
+            view.items = vec![clip, prompt];
+            view.shell_loaded = true;
+            view.shell_history = vec![
+                kopipe_platform::ShellHistoryEntry {
+                    command: "cargo test --workspace".to_string(),
+                    shell: "zsh".to_string(),
+                    cwd: Some("/home/kairi/kopipe".to_string()),
+                    timestamp_ms: Some(now - 2_000),
+                    frequency: 4,
+                },
+                kopipe_platform::ShellHistoryEntry {
+                    command: "git status".to_string(),
+                    shell: "zsh".to_string(),
+                    cwd: Some("/home/kairi/other".to_string()),
+                    timestamp_ms: Some(now - 3_000),
+                    frequency: 2,
+                },
+            ];
+
+            // 1. Text tab excludes AI prompts
+            view.category = CategoryTab::Text;
+            let text_items = view.visible_history();
+            assert_eq!(text_items.len(), 1);
+            assert_eq!(text_items[0].text_content.as_deref(), Some("plain clipboard note"));
+
+            // 2. Timeline tab includes Clipboard + Shell, excludes AI prompts
+            view.category = CategoryTab::Timeline;
+            let tl = view.visible_timeline();
+            assert_eq!(tl.len(), 3);
+            assert!(tl.iter().all(|e| !e.text.contains("USER_REQUEST")));
+            assert!(tl.iter().any(|e| matches!(e.source, super::TimelineSource::Shell)));
+            assert!(tl.iter().any(|e| matches!(e.source, super::TimelineSource::Clipboard)));
+
+            // 3. Prompts tab shows cleaned prompt without XML wrapper
+            view.category = CategoryTab::Prompts;
+            let prompts = view.visible_history();
+            assert_eq!(prompts.len(), 1);
+            assert_eq!(super::compact_preview(prompts[0]), "Summarize this PR");
+
+            // 4. Shell tab supports directory filtering & search filter guide bar
+            view.category = CategoryTab::Shell;
+            view.search_help_open = true;
+            view.set_shell_dir_filter(Some("/home/kairi/kopipe"), window, cx);
+            let filtered_shell = view.visible_shell_history();
+            assert_eq!(filtered_shell.len(), 1);
+            assert_eq!(filtered_shell[0].command, "cargo test --workspace");
+
+            // 5. Insert date filter token from search guide
+            view.insert_search_filter_token("after:24h", window, cx);
+            assert!(view.query.contains("after:24h"));
+            assert_eq!(view.visible_shell_history().len(), 1);
+
+            // 6. Active filter chips & individual removal
+            let pills = view.active_search_filter_tokens();
+            assert!(pills.iter().any(|p| p == "after:24h"));
+            view.remove_search_filter_token("after:24h", window, cx);
+            assert!(!view.query.contains("after:24h"));
+
+            // 7. Esc clears search query first before closing popup
+            view.search_help_open = false;
+            assert!(!view.query.is_empty());
+            view.handle_escape(window, cx);
+            assert!(view.query.is_empty());
+
+            // 8. Shell active working directory scope filtering
+            view.active_shell_cwd = Some("/home/kairi/kopipe".to_string());
+            view.scope = super::SearchScope::CurrentApp;
+            assert_eq!(view.visible_shell_history().len(), 1);
+            view.scope = super::SearchScope::Global;
+
+            // 9. Prompts role filter (All / Prompts / Responses)
+            let response_item = make_item("Here is the PR summary", "agy:response", now - 500);
+            view.items.push(response_item);
+            view.category = CategoryTab::Prompts;
+            view.prompt_role_filter = super::PromptRoleFilter::All;
+            assert_eq!(view.visible_history().len(), 2);
+            view.prompt_role_filter = super::PromptRoleFilter::Prompts;
+            assert_eq!(view.visible_history().len(), 1);
+            view.prompt_role_filter = super::PromptRoleFilter::Responses;
+            assert_eq!(view.visible_history().len(), 1);
+
+            // 10. Delete -> Undo (Ctrl+Z) restores item immediately
+            view.category = CategoryTab::All;
+            let count_before = view.items.len();
+            view.delete_selected(&super::DeleteSelected, window, cx);
+            assert_eq!(view.items.len(), count_before - 1);
+            assert!(view.last_trashed_id.is_some());
+            view.undo_last_delete(&super::UndoDelete, window, cx);
+            assert_eq!(view.items.len(), count_before);
+
+            cx.notify();
+        });
+    })
+    .expect("prompt exclusion, timeline, shell dir filter, and search help test succeeded");
+
+    cx.run_until_parked();
+}

@@ -4265,7 +4265,9 @@ dependencies = [
  "kopipe-platform-linux",
  "kopipe-platform-macos",
  "kopipe-platform-windows",
+ "rusqlite",
  "serde",
+ "serde_json",
 ]
 
 [[package]]

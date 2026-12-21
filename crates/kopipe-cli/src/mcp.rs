@@ -194,10 +194,18 @@ impl McpBackend for LiveMcpBackend {
     fn search_shell_history(&self, query: &str, limit: usize) -> Result<Vec<ShellHistoryEntry>> {
         let cfg = KopipeConfig::load_or_default();
         let all = scan_shell_history(cfg.sources.shell_history_limit.max(limit));
-        let q = query.trim().to_lowercase();
+        let matcher = kopipe_core::KopipeMatcher::with_romaji(query, cfg.features.romaji_search);
         let filtered: Vec<ShellHistoryEntry> = all
             .into_iter()
-            .filter(|e| q.is_empty() || e.command.to_lowercase().contains(&q))
+            .filter(|e| {
+                matcher.is_empty()
+                    || matcher.matches_shell_entry(
+                        &e.command,
+                        &e.shell,
+                        e.cwd.as_deref(),
+                        e.timestamp_ms,
+                    )
+            })
             .take(limit)
             .collect();
         Ok(filtered)
@@ -415,11 +423,12 @@ impl<B: McpBackend> McpServer<B> {
             }),
             json!({
                 "name": "shell_history_search",
-                "description": "Search recent shell commands (bash/zsh/fish) to inspect command history or promote commands into snippets.",
+                "description": "Search recent shell commands (bash/zsh/fish/powershell/atuin) including working directory (`cwd`). Supports `dir:<path>` and `after:24h` filters.",
                 "inputSchema": {
                     "type": "object",
                     "properties": {
-                        "query": { "type": "string", "description": "Optional substring filter" },
+                        "query": { "type": "string", "description": "Optional search query (supports `dir:<path>`, `after:24h`)" },
+                        "dir": { "type": "string", "description": "Optional working directory substring filter" },
                         "limit": { "type": "integer", "default": 30, "minimum": 1, "maximum": 200 }
                     }
                 }
@@ -857,19 +866,30 @@ impl<B: McpBackend> McpServer<B> {
     }
 
     fn tool_shell_history_search(&self, args: &Value) -> Result<Vec<Value>> {
-        let query = args.get("query").and_then(|v| v.as_str()).unwrap_or("");
+        let raw_query = args.get("query").and_then(|v| v.as_str()).unwrap_or("");
+        let dir = args
+            .get("dir")
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        let query = match dir {
+            Some(d) if raw_query.trim().is_empty() => format!("dir:{d}"),
+            Some(d) => format!("dir:{d} {}", raw_query.trim()),
+            None => raw_query.to_string(),
+        };
         let limit = args
             .get("limit")
             .and_then(|v| v.as_u64())
             .map(|n| n.clamp(1, 200) as usize)
             .unwrap_or(30);
-        let entries = self.backend.search_shell_history(query, limit)?;
+        let entries = self.backend.search_shell_history(&query, limit)?;
         let rows: Vec<Value> = entries
             .into_iter()
             .map(|e| {
                 json!({
                     "command": e.command,
                     "shell": e.shell,
+                    "cwd": e.cwd,
                     "frequency": e.frequency,
                     "timestamp_ms": e.timestamp_ms,
                 })
@@ -1193,6 +1213,7 @@ mod tests {
             Ok(vec![ShellHistoryEntry {
                 command: "omarchy update".to_string(),
                 shell: "bash".to_string(),
+                cwd: Some("/home/kairi/kopipe".to_string()),
                 frequency: 3,
                 timestamp_ms: Some(1_700_000_000_000),
             }])

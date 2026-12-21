@@ -1092,20 +1092,52 @@ impl NumericFilter {
     }
 }
 
-fn parse_after_filter_ms(token: &str) -> Option<i64> {
-    let rest = token.strip_prefix("after:")?.trim().to_ascii_lowercase();
-    let delta_ms: i64 = match rest.as_str() {
+/// Convert a `YYYY-MM-DD` date string to Unix epoch milliseconds (00:00:00 UTC of that date).
+fn parse_ymd_ms(s: &str, end_of_day: bool) -> Option<i64> {
+    let mut parts = s.split('-');
+    let y: i64 = parts.next()?.parse().ok()?;
+    let m: i64 = parts.next()?.parse().ok()?;
+    let d: i64 = parts.next()?.parse().ok()?;
+    if parts.next().is_some() || !(1970..=9999).contains(&y) || !(1..=12).contains(&m) || !(1..=31).contains(&d) {
+        return None;
+    }
+    // Howard Hinnant's civil-from-days inverse (days since 1970-01-01).
+    let y_adj = if m <= 2 { y - 1 } else { y };
+    let era = y_adj.div_euclid(400);
+    let yoe = y_adj.rem_euclid(400);
+    let mp = if m > 2 { m - 3 } else { m + 9 };
+    let doy = (153 * mp + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let days = era * 146_097 + doe - 719_468;
+    let base_ms = days.saturating_mul(86_400_000);
+    if end_of_day {
+        Some(base_ms.saturating_add(86_400_000 - 1))
+    } else {
+        Some(base_ms)
+    }
+}
+
+fn parse_time_filter_ms(rest: &str, end_of_day: bool) -> Option<i64> {
+    let low = rest.trim().to_ascii_lowercase();
+    if low.is_empty() {
+        return None;
+    }
+    if let Some(abs_ms) = parse_ymd_ms(&low, end_of_day) {
+        return Some(abs_ms);
+    }
+    let delta_ms: i64 = match low.as_str() {
         "today" => 24 * 3_600 * 1_000,
         "yesterday" => 48 * 3_600 * 1_000,
         "week" => 7 * 24 * 3_600 * 1_000,
+        "month" => 30 * 24 * 3_600 * 1_000,
         _ => {
-            let (num_str, mult_ms) = if let Some(s) = rest.strip_suffix('m') {
+            let (num_str, mult_ms) = if let Some(s) = low.strip_suffix('m') {
                 (s, 60 * 1_000i64)
-            } else if let Some(s) = rest.strip_suffix('h') {
+            } else if let Some(s) = low.strip_suffix('h') {
                 (s, 3_600 * 1_000i64)
-            } else if let Some(s) = rest.strip_suffix('d') {
+            } else if let Some(s) = low.strip_suffix('d') {
                 (s, 24 * 3_600 * 1_000i64)
-            } else if let Some(s) = rest.strip_suffix('w') {
+            } else if let Some(s) = low.strip_suffix('w') {
                 (s, 7 * 24 * 3_600 * 1_000i64)
             } else {
                 return None;
@@ -1121,9 +1153,19 @@ fn parse_after_filter_ms(token: &str) -> Option<i64> {
     Some(now_ms.saturating_sub(delta_ms))
 }
 
+fn parse_after_filter_ms(token: &str) -> Option<i64> {
+    let rest = token.strip_prefix("after:")?;
+    parse_time_filter_ms(rest, false)
+}
+
+fn parse_before_filter_ms(token: &str) -> Option<i64> {
+    let rest = token.strip_prefix("before:")?;
+    parse_time_filter_ms(rest, true)
+}
+
 /// Multi-term incremental search matcher with CJK romanized search
 /// (Japanese Romaji -> Kanji/Kana, Chinese Pinyin -> Hanzi, Korean Romaja -> Hangul)
-/// and structured filters (`len:>100`, `uses:>2`, `app:firefox`, `after:24h`, `kind:url`).
+/// and structured filters (`len:>100`, `uses:>2`, `app:firefox`, `after:24h`, `before:2026-12-20`, `kind:url`, `dir:kopipe`).
 pub struct KopipeMatcher<'a> {
     terms: Vec<TermQuery<'a>>,
     length_filters: Vec<NumericFilter>,
@@ -1131,6 +1173,8 @@ pub struct KopipeMatcher<'a> {
     app_filters: Vec<String>,
     kind_filters: Vec<crate::model::ContentKind>,
     after_ms_filters: Vec<i64>,
+    before_ms_filters: Vec<i64>,
+    dir_filters: Vec<String>,
 }
 
 impl<'a> KopipeMatcher<'a> {
@@ -1145,6 +1189,8 @@ impl<'a> KopipeMatcher<'a> {
         let mut app_filters = Vec::new();
         let mut kind_filters = Vec::new();
         let mut after_ms_filters = Vec::new();
+        let mut before_ms_filters = Vec::new();
+        let mut dir_filters = Vec::new();
         for tok in query.split_whitespace().filter(|t| !t.is_empty()) {
             if let Some(lf) = NumericFilter::parse_with_prefix(tok, "len:") {
                 length_filters.push(lf);
@@ -1152,6 +1198,12 @@ impl<'a> KopipeMatcher<'a> {
                 uses_filters.push(uf);
             } else if let Some(app) = tok.strip_prefix("app:").filter(|s| !s.is_empty()) {
                 app_filters.push(app.to_ascii_lowercase());
+            } else if let Some(dir) = tok
+                .strip_prefix("dir:")
+                .or_else(|| tok.strip_prefix("cwd:"))
+                .filter(|s| !s.is_empty())
+            {
+                dir_filters.push(dir.to_ascii_lowercase());
             } else if let Some(kind_raw) = tok.strip_prefix("kind:").filter(|s| !s.is_empty()) {
                 let low = kind_raw.to_ascii_lowercase();
                 if matches!(low.as_str(), "text" | "url" | "code" | "image" | "file" | "color") {
@@ -1161,6 +1213,8 @@ impl<'a> KopipeMatcher<'a> {
                 }
             } else if let Some(after_ms) = parse_after_filter_ms(tok) {
                 after_ms_filters.push(after_ms);
+            } else if let Some(before_ms) = parse_before_filter_ms(tok) {
+                before_ms_filters.push(before_ms);
             } else {
                 terms.push(TermQuery::new(tok, romaji_search));
             }
@@ -1172,6 +1226,8 @@ impl<'a> KopipeMatcher<'a> {
             app_filters,
             kind_filters,
             after_ms_filters,
+            before_ms_filters,
+            dir_filters,
         }
     }
 
@@ -1182,6 +1238,92 @@ impl<'a> KopipeMatcher<'a> {
             && self.app_filters.is_empty()
             && self.kind_filters.is_empty()
             && self.after_ms_filters.is_empty()
+            && self.before_ms_filters.is_empty()
+            && self.dir_filters.is_empty()
+    }
+
+    pub fn matches_timestamp(&self, ts_ms: Option<i64>) -> bool {
+        if !self.after_ms_filters.is_empty() {
+            let Some(ts) = ts_ms else {
+                return false;
+            };
+            if !self.after_ms_filters.iter().all(|&cutoff| ts >= cutoff) {
+                return false;
+            }
+        }
+        if !self.before_ms_filters.is_empty() {
+            let Some(ts) = ts_ms else {
+                return false;
+            };
+            if !self.before_ms_filters.iter().all(|&cutoff| ts <= cutoff) {
+                return false;
+            }
+        }
+        true
+    }
+
+    pub fn matches_dir(&self, cwd: Option<&str>) -> bool {
+        if self.dir_filters.is_empty() {
+            return true;
+        }
+        let Some(dir) = cwd else {
+            return false;
+        };
+        let dir_lower = dir.to_ascii_lowercase();
+        let home_lower =
+            crate::user_home_dir().map(|p| p.to_string_lossy().to_ascii_lowercase());
+        self.dir_filters.iter().all(|f| {
+            if dir_lower.contains(f) {
+                return true;
+            }
+            if let Some(home) = home_lower.as_deref() {
+                if let Some(rest) = f.strip_prefix("~/").or_else(|| f.strip_prefix("~\\")) {
+                    let expanded_unix = format!("{home}/{rest}");
+                    let expanded_win = format!("{home}\\{rest}");
+                    return dir_lower.contains(&expanded_unix)
+                        || dir_lower.contains(&expanded_win);
+                }
+                if f == "~" {
+                    return dir_lower == home;
+                }
+            }
+            false
+        })
+    }
+
+    pub fn matches_shell_entry(
+        &self,
+        command: &str,
+        shell: &str,
+        cwd: Option<&str>,
+        timestamp_ms: Option<i64>,
+    ) -> bool {
+        if !self.length_filters.is_empty() {
+            let char_len = command.chars().count();
+            if !self.length_filters.iter().all(|f| f.matches(char_len)) {
+                return false;
+            }
+        }
+        if !self.matches_timestamp(timestamp_ms) {
+            return false;
+        }
+        if !self.matches_dir(cwd) {
+            return false;
+        }
+        if !self.app_filters.is_empty() {
+            let shell_lower = shell.to_ascii_lowercase();
+            if !self.app_filters.iter().all(|a| shell_lower.contains(a)) {
+                return false;
+            }
+        }
+        if self.terms.is_empty() {
+            return true;
+        }
+        self.terms.iter().all(|m| {
+            m.is_match(command)
+                || m.is_match(shell)
+                || cwd.is_some_and(|d| m.is_match(d))
+        })
     }
 
     pub fn matches_text(&self, haystack: &str) -> bool {
@@ -1257,13 +1399,19 @@ impl<'a> KopipeMatcher<'a> {
         if !self.kind_filters.is_empty() && !self.kind_filters.contains(&item.kind) {
             return false;
         }
-        if !self.after_ms_filters.is_empty()
-            && !self
-                .after_ms_filters
-                .iter()
-                .all(|&cutoff| item.last_used_at_ms >= cutoff)
-        {
+        if !self.matches_timestamp(Some(item.last_used_at_ms)) {
             return false;
+        }
+        if !self.dir_filters.is_empty() {
+            let haystack_dir = item.source_title.as_deref().unwrap_or("");
+            if !self.matches_dir(Some(haystack_dir))
+                && !item
+                    .text_content
+                    .as_deref()
+                    .is_some_and(|t| self.matches_dir(Some(t)))
+            {
+                return false;
+            }
         }
         if self.terms.is_empty() {
             return true;
@@ -1524,5 +1672,34 @@ mod tests {
         assert!(!KopipeMatcher::new("ㅗ디ㅣㅐ").matches_text("cargo test"));
         assert!(!KopipeMatcher::new("北京").matches_text("Tokyo"));
         assert!(!KopipeMatcher::with_romaji("ㅗ디ㅣㅐ", false).matches_text("hello"));
+    }
+
+    #[test]
+    fn supports_date_range_and_dir_filters() {
+        let dec20 = parse_ymd_ms("2026-12-20", false).unwrap();
+        let dec22 = parse_ymd_ms("2026-12-22", false).unwrap();
+
+        let after_m = KopipeMatcher::new("after:2026-12-21");
+        assert!(!after_m.matches_timestamp(Some(dec20)));
+        assert!(after_m.matches_timestamp(Some(dec22)));
+
+        let before_m = KopipeMatcher::new("before:2026-12-20");
+        assert!(before_m.matches_timestamp(Some(dec20)));
+        assert!(!before_m.matches_timestamp(Some(dec22)));
+
+        let shell_m = KopipeMatcher::new("dir:kopipe cargo");
+        assert!(shell_m.matches_shell_entry(
+            "cargo test",
+            "zsh",
+            Some("/home/kairi/kopipe"),
+            Some(dec22),
+        ));
+        assert!(!shell_m.matches_shell_entry(
+            "cargo test",
+            "zsh",
+            Some("/home/kairi/other"),
+            Some(dec22),
+        ));
+        assert!(!shell_m.matches_shell_entry("cargo test", "zsh", None, Some(dec22)));
     }
 }

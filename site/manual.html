@@ -161,7 +161,7 @@ kopipe mcp install --target all           <span class="c-dim"># MCP server (Clau
               </tr>
               <tr>
                 <td><code>Ctrl+R</code></td>
-                <td>Open keyboard-only <strong>Reader View</strong> for long text (<code>j</code>/<code>k</code>, <code>Space</code>/<code>b</code>, <code>g</code>/<code>G</code>, <code>/</code> find, <code>n</code>/<code>N</code> match, <code>w</code> wrap, <code>l</code> line#, <code>+/-</code> size, <code>y</code> copy, <code>Enter</code> paste, <code>e</code> edit, <code>q</code>/<code>Esc</code> close)</td>
+                <td>Open keyboard-only <strong>Reader View</strong> for long text (<code>j</code>/<code>k</code>, <code>Space</code>/<code>b</code>, <code>g</code>/<code>G</code>, <code>/</code> find, <code>n</code>/<code>N</code> match, <code>w</code> wrap, <code>l</code> line#, <code>+/-</code> size, <code>y</code> copy, <code>Enter</code> paste, <code>e</code> edit, <code>q</code>/<code>Esc</code> close), or zoom Image Lightbox</td>
               </tr>
               <tr>
                 <td><code>Ctrl+Shift+P</code> / <code>Ctrl+Space</code></td>
@@ -176,8 +176,12 @@ kopipe mcp install --target all           <span class="c-dim"># MCP server (Clau
                 <td>Move selected history item to Trash (permanently delete inside Trash, or delete snippet/secret)</td>
               </tr>
               <tr>
+                <td><code>Ctrl+Z</code></td>
+                <td>Undo last move to Trash (also clickable on the toast notification)</td>
+              </tr>
+              <tr>
                 <td><code>Esc</code></td>
-                <td>Close settings / exit expanded preview / clear multi-select / close overlay</td>
+                <td>Close lightbox/overlay/settings → clear search query → close popup</td>
               </tr>
             </tbody>
           </table>
@@ -207,7 +211,7 @@ kopipe mcp install --target all           <span class="c-dim"># MCP server (Clau
               </tr>
               <tr>
                 <td><code>kopipe search &lt;query&gt; [--pinned] [-n N] [--json]</code></td>
-                <td>Bidirectional CJK ↔ EN search (Romaji/Pinyin/Romaja + reverse JA Kana, KO 2-Beolsik, ZH Pinyin/Zhuyin) &amp; filters (<code>app:</code>, <code>uses:&gt;N</code>, <code>after:24h</code>, <code>len:&gt;N</code>)</td>
+                <td>Bidirectional CJK ↔ EN search (Romaji/Pinyin/Romaja + reverse JA Kana, KO 2-Beolsik, ZH Pinyin/Zhuyin) &amp; filters (<code>after:24h|YYYY-MM-DD</code>, <code>before:</code>, <code>app:</code>, <code>kind:</code>, <code>dir:</code>, <code>uses:&gt;N</code>, <code>len:&gt;N</code>)</td>
               </tr>
               <tr>
                 <td><code>kopipe get [ULID] [--json]</code></td>
@@ -226,8 +230,12 @@ kopipe mcp install --target all           <span class="c-dim"># MCP server (Clau
                 <td>Toggle pinned state of a history item</td>
               </tr>
               <tr>
-                <td><code>kopipe shell-history [query] [-n N] [--json]</code></td>
-                <td>Search recent bash, zsh, and fish commands</td>
+                <td><code>kopipe shell-history [query] [--dir PATH] [-n N] [--json]</code></td>
+                <td>Search recent bash, zsh, fish, PowerShell, and Atuin commands with working directory (<code>cwd</code>) filtering</td>
+              </tr>
+              <tr>
+                <td><code>kopipe shell-init &lt;zsh|bash|fish|powershell&gt;</code></td>
+                <td>Print a lightweight shell hook snippet that records executed commands together with <code>$PWD</code></td>
               </tr>
               <tr>
                 <td><code>kopipe snippet list|add|delete|import [--json]</code></td>

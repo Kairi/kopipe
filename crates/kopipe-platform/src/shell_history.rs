@@ -1,12 +1,16 @@
+use rusqlite::{Connection, OpenFlags};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
-use std::fs;
+use std::fs::{self, OpenOptions};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ShellHistoryEntry {
     pub command: String,
     pub shell: String,
+    #[serde(default)]
+    pub cwd: Option<String>,
     pub timestamp_ms: Option<i64>,
     pub frequency: u32,
 }
@@ -14,18 +18,144 @@ pub struct ShellHistoryEntry {
 #[derive(Debug)]
 struct RawEntry {
     command: String,
-    shell: &'static str,
+    shell: String,
+    cwd: Option<String>,
     timestamp_ms: Option<i64>,
     seq: usize,
 }
 
-/// Read recent shell commands from zsh, bash, and fish history files,
-/// deduplicating identical commands while preserving the most recent timestamp
-/// and total frequency.
+#[derive(Debug, Serialize, Deserialize)]
+struct KopipeShellLogLine {
+    cmd: String,
+    shell: String,
+    #[serde(default)]
+    cwd: Option<String>,
+    ts: i64,
+}
+
+pub fn kopipe_shell_history_log_path() -> PathBuf {
+    kopipe_core::default_data_dir().join("shell_history.jsonl")
+}
+
+/// Append a single shell command with its working directory to kopipe's local shell log.
+pub fn record_shell_command(command: &str, shell: &str, cwd: Option<&str>) -> anyhow::Result<()> {
+    let trimmed = command.trim();
+    if trimmed.is_empty() {
+        return Ok(());
+    }
+    let path = kopipe_shell_history_log_path();
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let ts = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0);
+    let clean_cwd = cwd
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToString::to_string);
+    let line = KopipeShellLogLine {
+        cmd: trimmed.to_string(),
+        shell: shell.trim().to_ascii_lowercase(),
+        cwd: clean_cwd,
+        ts,
+    };
+    let mut file = OpenOptions::new().create(true).append(true).open(&path)?;
+    writeln!(file, "{}", serde_json::to_string(&line)?)?;
+    Ok(())
+}
+
+/// Generate a lightweight shell hook snippet that records executed commands along with `$PWD`.
+pub fn shell_init_script(shell: &str) -> anyhow::Result<String> {
+    match shell.trim().to_ascii_lowercase().as_str() {
+        "zsh" => Ok(r#"# kopipe shell history hook (records command + working directory)
+_kopipe_preexec() {
+  local cmd="$1"
+  [[ -z "$cmd" ]] && return
+  (kopipe shell-record --shell zsh --cwd "$PWD" --cmd "$cmd" >/dev/null 2>&1 &)
+}
+autoload -Uz add-zsh-hook
+add-zsh-hook preexec _kopipe_preexec
+"#
+        .to_string()),
+        "bash" => Ok(r#"# kopipe shell history hook (records command + working directory)
+_kopipe_prompt_cmd() {
+  local last_cmd
+  last_cmd=$(HISTTIMEFORMAT= history 1 | sed 's/^[[:space:]]*[0-9]\+[[:space:]]*//')
+  if [[ -n "$last_cmd" && "$last_cmd" != "${_KOPIPE_LAST_CMD:-}" ]]; then
+    _KOPIPE_LAST_CMD="$last_cmd"
+    (kopipe shell-record --shell bash --cwd "$PWD" --cmd "$last_cmd" >/dev/null 2>&1 &)
+  fi
+}
+PROMPT_COMMAND="_kopipe_prompt_cmd${PROMPT_COMMAND:+; $PROMPT_COMMAND}"
+"#
+        .to_string()),
+        "fish" => Ok(r#"# kopipe shell history hook (records command + working directory)
+function _kopipe_preexec --on-event fish_preexec
+    if test -n "$argv[1]"
+        kopipe shell-record --shell fish --cwd "$PWD" --cmd "$argv[1]" >/dev/null 2>&1 &
+    end
+end
+"#
+        .to_string()),
+        "powershell" | "pwsh" => Ok(r#"# kopipe shell history hook (records command + working directory)
+$global:_KopipeLastHistoryId = -1
+$function:_KopipeOrigPrompt = $function:prompt
+function prompt {
+    $last = Get-History -Count 1 -ErrorAction SilentlyContinue
+    if ($null -ne $last -and $last.Id -ne $global:_KopipeLastHistoryId) {
+        $global:_KopipeLastHistoryId = $last.Id
+        Start-Process -NoNewWindow -FilePath "kopipe" -ArgumentList @("shell-record", "--shell", "powershell", "--cwd", (Get-Location).Path, "--cmd", $last.CommandLine) -ErrorAction SilentlyContinue
+    }
+    & $function:_KopipeOrigPrompt
+}
+"#
+        .to_string()),
+        other => anyhow::bail!(
+            "unsupported shell '{other}' (supported: zsh, bash, fish, powershell)"
+        ),
+    }
+}
+
+/// Shorten a directory path by replacing the user's home directory prefix with `~`.
+pub fn shorten_display_dir(path: &str) -> String {
+    if let Some(home) = home_dir() {
+        let home_str = home.to_string_lossy();
+        if path == home_str.as_ref() {
+            return "~".to_string();
+        }
+        if let Some(rest) = path.strip_prefix(home_str.as_ref())
+            && (rest.starts_with('/') || rest.starts_with('\\'))
+        {
+            return format!("~{rest}");
+        }
+    }
+    path.to_string()
+}
+
+/// Read recent shell commands from kopipe's directory-aware log, Atuin (if present),
+/// and zsh/bash/fish/powershell history files, deduplicating while preserving
+/// working directories (`cwd`), most recent timestamp, and frequency.
 pub fn scan_shell_history(limit: usize) -> Vec<ShellHistoryEntry> {
     let mut raw = Vec::new();
     let mut seq = 0usize;
     let mut visited = HashSet::new();
+
+    // 1. kopipe's own cwd-aware shell history log (highest fidelity for cwd).
+    let log_path = kopipe_shell_history_log_path();
+    if let Ok(bytes) = fs::read(&log_path) {
+        parse_kopipe_shell_log(&bytes, &mut raw, &mut seq);
+    }
+
+    // 2. Atuin SQLite history DB (if installed) already tracks exact cwd per command.
+    for path in candidate_atuin_db_paths() {
+        if let Some(canon) = canonical_if_file(&path)
+            && visited.insert(canon)
+        {
+            parse_atuin_history(&path, limit.saturating_mul(4).max(1000), &mut raw, &mut seq);
+        }
+    }
 
     for path in candidate_zsh_paths() {
         if let Some(canon) = canonical_if_file(&path)
@@ -64,6 +194,82 @@ pub fn scan_shell_history(limit: usize) -> Vec<ShellHistoryEntry> {
     }
 
     deduplicate_and_sort(raw, limit)
+}
+
+fn candidate_atuin_db_paths() -> Vec<PathBuf> {
+    let mut paths = Vec::new();
+    if let Ok(data) = std::env::var("XDG_DATA_HOME")
+        && !data.is_empty()
+    {
+        paths.push(PathBuf::from(data).join("atuin/history.db"));
+    }
+    if let Some(home) = home_dir() {
+        paths.push(home.join(".local/share/atuin/history.db"));
+        #[cfg(target_os = "macos")]
+        paths.push(home.join("Library/Application Support/atuin/history.db"));
+    }
+    if let Some(appdata) = std::env::var_os("APPDATA").filter(|s| !s.is_empty()) {
+        paths.push(PathBuf::from(appdata).join("atuin").join("history.db"));
+    }
+    paths
+}
+
+fn parse_kopipe_shell_log(bytes: &[u8], out: &mut Vec<RawEntry>, seq: &mut usize) {
+    let text = String::from_utf8_lossy(bytes);
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        if let Ok(rec) = serde_json::from_str::<KopipeShellLogLine>(trimmed) {
+            let shell = if rec.shell.is_empty() {
+                "shell".to_string()
+            } else {
+                rec.shell
+            };
+            push_entry_with_cwd(out, seq, shell, rec.cwd, Some(rec.ts), rec.cmd);
+        }
+    }
+}
+
+fn parse_atuin_history(path: &Path, max_rows: usize, out: &mut Vec<RawEntry>, seq: &mut usize) {
+    let Ok(conn) = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY) else {
+        return;
+    };
+    let Ok(mut stmt) = conn.prepare(
+        "SELECT command, cwd, timestamp FROM history WHERE deleted_at IS NULL ORDER BY timestamp DESC LIMIT ?1",
+    ) else {
+        return;
+    };
+    let Ok(rows) = stmt.query_map([max_rows as i64], |row| {
+        let cmd: String = row.get(0)?;
+        let cwd: Option<String> = row.get(1)?;
+        let ts_ns: i64 = row.get(2)?;
+        Ok((cmd, cwd, ts_ns))
+    }) else {
+        return;
+    };
+    for row in rows.flatten() {
+        let (cmd, cwd, ts_ns) = row;
+        let ts_ms = if ts_ns > 1_000_000_000_000_000 {
+            Some(ts_ns / 1_000_000)
+        } else if ts_ns > 1_000_000_000_000 {
+            Some(ts_ns)
+        } else if ts_ns > 0 {
+            Some(ts_ns * 1000)
+        } else {
+            None
+        };
+        let clean_cwd = cwd.and_then(|d| {
+            let t = d.trim();
+            if t.is_empty() || t == "unknown" {
+                None
+            } else {
+                Some(t.to_string())
+            }
+        });
+        push_entry_with_cwd(out, seq, "atuin".to_string(), clean_cwd, ts_ms, cmd);
+    }
 }
 
 fn canonical_if_file(path: &Path) -> Option<PathBuf> {
@@ -329,6 +535,17 @@ fn push_entry(
     timestamp_ms: Option<i64>,
     command: String,
 ) {
+    push_entry_with_cwd(out, seq, shell.to_string(), None, timestamp_ms, command);
+}
+
+fn push_entry_with_cwd(
+    out: &mut Vec<RawEntry>,
+    seq: &mut usize,
+    shell: String,
+    cwd: Option<String>,
+    timestamp_ms: Option<i64>,
+    command: String,
+) {
     let trimmed = command.trim();
     if trimmed.is_empty() {
         return;
@@ -337,6 +554,7 @@ fn push_entry(
     out.push(RawEntry {
         command: trimmed.to_string(),
         shell,
+        cwd,
         timestamp_ms,
         seq: *seq,
     });
@@ -344,15 +562,27 @@ fn push_entry(
 
 fn deduplicate_and_sort(raw: Vec<RawEntry>, limit: usize) -> Vec<ShellHistoryEntry> {
     struct Agg {
-        shell: &'static str,
+        shell: String,
         timestamp_ms: Option<i64>,
         last_seq: usize,
         frequency: u32,
     }
 
-    let mut map: HashMap<String, Agg> = HashMap::new();
+    // Track which commands already have at least one cwd-aware entry so plain shell history
+    // without cwd does not duplicate them as separate `(cmd, None)` rows.
+    let mut cmds_with_cwd: HashSet<String> = HashSet::new();
+    for entry in &raw {
+        if entry.cwd.is_some() {
+            cmds_with_cwd.insert(entry.command.clone());
+        }
+    }
+
+    let mut map: HashMap<(String, Option<String>), Agg> = HashMap::new();
     for entry in raw {
-        map.entry(entry.command)
+        if entry.cwd.is_none() && cmds_with_cwd.contains(&entry.command) {
+            continue;
+        }
+        map.entry((entry.command, entry.cwd))
             .and_modify(|agg| {
                 agg.frequency = agg.frequency.saturating_add(1);
                 let newer = match (entry.timestamp_ms, agg.timestamp_ms) {
@@ -362,7 +592,7 @@ fn deduplicate_and_sort(raw: Vec<RawEntry>, limit: usize) -> Vec<ShellHistoryEnt
                     (None, None) => entry.seq >= agg.last_seq,
                 };
                 if newer {
-                    agg.shell = entry.shell;
+                    agg.shell = entry.shell.clone();
                     agg.timestamp_ms = entry.timestamp_ms.or(agg.timestamp_ms);
                     agg.last_seq = entry.seq;
                 }
@@ -377,13 +607,14 @@ fn deduplicate_and_sort(raw: Vec<RawEntry>, limit: usize) -> Vec<ShellHistoryEnt
 
     let mut rows: Vec<(Option<i64>, usize, ShellHistoryEntry)> = map
         .into_iter()
-        .map(|(command, agg)| {
+        .map(|((command, cwd), agg)| {
             (
                 agg.timestamp_ms,
                 agg.last_seq,
                 ShellHistoryEntry {
                     command,
-                    shell: agg.shell.to_string(),
+                    shell: agg.shell,
+                    cwd,
                     timestamp_ms: agg.timestamp_ms,
                     frequency: agg.frequency,
                 },
@@ -468,5 +699,29 @@ mod tests {
         assert_eq!(entries[0].shell, "powershell");
         assert_eq!(entries[0].frequency, 2);
         assert_eq!(entries[1].command, "Get-ChildItem \n  -Recurse");
+    }
+
+    #[test]
+    fn preserves_cwd_and_deduplicates_plain_entries() {
+        let log = concat!(
+            r#"{"cmd":"cargo test","shell":"zsh","cwd":"/home/kairi/kopipe","ts":1700000100000}"#,
+            "\n",
+            r#"{"cmd":"cargo test","shell":"zsh","cwd":"/home/kairi/other","ts":1700000200000}"#,
+            "\n"
+        );
+        let mut raw = Vec::new();
+        let mut seq = 0;
+        parse_kopipe_shell_log(log.as_bytes(), &mut raw, &mut seq);
+        // Plain zsh history entry for the same command without cwd should not create a duplicate None row.
+        parse_zsh_history(b": 1700000050:0;cargo test\n: 1700000060:0;ls -la\n", &mut raw, &mut seq);
+
+        let entries = deduplicate_and_sort(raw, 20);
+        assert_eq!(entries.len(), 3);
+        assert_eq!(entries[0].command, "cargo test");
+        assert_eq!(entries[0].cwd.as_deref(), Some("/home/kairi/other"));
+        assert_eq!(entries[1].command, "cargo test");
+        assert_eq!(entries[1].cwd.as_deref(), Some("/home/kairi/kopipe"));
+        assert_eq!(entries[2].command, "ls -la");
+        assert_eq!(entries[2].cwd, None);
     }
 }
