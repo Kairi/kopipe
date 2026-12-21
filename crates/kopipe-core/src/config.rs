@@ -152,6 +152,8 @@ pub struct UiConfig {
     pub default_tab: String,
     pub width: f32,
     pub height: f32,
+    /// Base UI font size in pixels (12.0 ..= 22.0, default 16.0).
+    pub font_size: f32,
     pub default_scope: String,
     pub compact_mode: bool,
     /// Popup placement: "cursor" (text caret via AT-SPI2 with mouse fallback), "mouse", or "center".
@@ -168,6 +170,7 @@ impl Default for UiConfig {
             default_tab: "all".to_string(),
             width: 1060.0,
             height: 680.0,
+            font_size: 16.0,
             default_scope: "global".to_string(),
             compact_mode: false,
             position: "cursor".to_string(),
@@ -177,6 +180,26 @@ impl Default for UiConfig {
 }
 
 impl UiConfig {
+    pub const MIN_WIDTH: f32 = 640.0;
+    pub const MAX_WIDTH: f32 = 1600.0;
+    pub const MIN_HEIGHT: f32 = 420.0;
+    pub const MAX_HEIGHT: f32 = 1200.0;
+    pub const MIN_FONT_SIZE: f32 = 12.0;
+    pub const MAX_FONT_SIZE: f32 = 22.0;
+    pub const DEFAULT_FONT_SIZE: f32 = 16.0;
+
+    pub fn clamped_width(&self) -> f32 {
+        self.width.clamp(Self::MIN_WIDTH, Self::MAX_WIDTH)
+    }
+
+    pub fn clamped_height(&self) -> f32 {
+        self.height.clamp(Self::MIN_HEIGHT, Self::MAX_HEIGHT)
+    }
+
+    pub fn clamped_font_size(&self) -> f32 {
+        self.font_size.clamp(Self::MIN_FONT_SIZE, Self::MAX_FONT_SIZE)
+    }
+
     pub fn resolved_export_dir(&self) -> PathBuf {
         let raw = self.export_dir.trim();
         let effective = if raw.is_empty() { "~/Downloads" } else { raw };
@@ -835,6 +858,9 @@ mod tests {
         cfg.set_key("features.auto_paste", "false").unwrap();
         cfg.set_key("history.max_history_items", "2500").unwrap();
         cfg.set_key("ui.tabs", "all,snippets,secrets").unwrap();
+        cfg.set_key("ui.width", "1260").unwrap();
+        cfg.set_key("ui.height", "780").unwrap();
+        cfg.set_key("ui.font_size", "18").unwrap();
         cfg.set_key("mcp.secret_access_policy", "deny").unwrap();
         cfg.save_to(&tmp).unwrap();
 
@@ -842,6 +868,9 @@ mod tests {
         assert!(!loaded.features.auto_paste);
         assert_eq!(loaded.history.max_history_items, 2500);
         assert_eq!(loaded.ui.tabs, vec!["all", "snippets", "secrets"]);
+        assert_eq!(loaded.ui.clamped_width(), 1260.0);
+        assert_eq!(loaded.ui.clamped_height(), 780.0);
+        assert_eq!(loaded.ui.clamped_font_size(), 18.0);
         assert_eq!(loaded.mcp.secret_access_policy, SecretAccessPolicy::Deny);
         assert_eq!(loaded.get_key("ui.tabs").unwrap(), "all, snippets, secrets");
         assert_eq!(

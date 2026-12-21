@@ -272,17 +272,20 @@ kopipe mcp install --target all           <span class="c-dim"># MCP server (Clau
         <section id="config">
           <h2>Configuration (<code>~/.config/kopipe/config.toml</code>)</h2>
           <p class="section-sub">
-            Edit from GPUI (<code>Ctrl+,</code>), CLI (<code>kopipe config set</code>), or your
-            text editor — daemon and UI hot-reload automatically.
+            Edit from keyboard-navigable GPUI Settings (<code>Ctrl+,</code> — <code>Tab</code>/<code>Ctrl+1–6</code>
+            sections, <code>↑/↓</code> item, <code>Enter</code> toggle, <code>Ctrl+S</code> save),
+            CLI (<code>kopipe config set</code>), or your text editor — daemon and UI hot-reload automatically.
           </p>
           <div class="code-box">
             <div class="code-box-head">~/.config/kopipe/config.toml</div>
             <pre><span class="c-accent">[ui]</span>
+language = <span class="c-amber">"auto"</span>     <span class="c-dim"># auto | en | ja | zh | ko</span>
 tabs = [<span class="c-amber">"all"</span>, <span class="c-amber">"pinned"</span>, <span class="c-amber">"snippets"</span>, <span class="c-amber">"prompts"</span>, <span class="c-amber">"timeline"</span>, <span class="c-amber">"text"</span>, <span class="c-amber">"images"</span>, <span class="c-amber">"links"</span>, <span class="c-amber">"files"</span>, <span class="c-amber">"shell"</span>, <span class="c-amber">"colors"</span>, <span class="c-amber">"secrets"</span>, <span class="c-amber">"trash"</span>]
 default_tab = <span class="c-amber">"all"</span>
 position = <span class="c-amber">"cursor"</span>  <span class="c-dim"># cursor (caret corner anchor + bottom-to-top flip) | mouse | center</span>
-width = 1060.0
-height = 680.0
+width = 1060.0        <span class="c-dim"># 640 ..= 1600 px (clamped to display)</span>
+height = 680.0        <span class="c-dim"># 420 ..= 1200 px (clamped to display)</span>
+font_size = 16.0      <span class="c-dim"># 12 ..= 22 px (live rem &amp; icon scale)</span>
 default_scope = <span class="c-amber">"global"</span>
 compact_mode = <span class="c-green">false</span>
 

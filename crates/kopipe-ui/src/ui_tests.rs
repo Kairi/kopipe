@@ -1,6 +1,7 @@
 use super::{
-    CategoryTab, KopipeWindow, RightPaneMode, SecretApprovalPrompt, bind_kopipe_keys,
-    filter_history_items, fit_popup_size_to_display, settings_view::SettingsSection,
+    CategoryTab, EMBEDDED_CJK_FONT_FAMILY, EMBEDDED_FONT_FAMILY, KopipeWindow, RightPaneMode,
+    SecretApprovalPrompt, bind_kopipe_keys, configure_system_fonts, filter_history_items,
+    fit_popup_size_to_display, settings_view::SettingsSection,
 };
 use gpui_kit::base::Root;
 use gpui_kit::test::TestWindowExt;
@@ -159,6 +160,7 @@ fn open_test_kopipe_window_with_layout(
 ) -> (WindowHandle<Root>, Entity<KopipeWindow>) {
     cx.update(|cx: &mut App| {
         gpui_kit::init(cx);
+        configure_system_fonts(cx);
         bind_kopipe_keys(cx);
     });
 
@@ -216,6 +218,22 @@ fn renders_main_window_and_cycles_all_tabs(cx: &mut TestAppContext) {
     cx.update_window(handle.into(), |_, window, cx| {
         window.render_frame(cx);
 
+        assert_eq!(
+            gpui_kit::component::Theme::global(cx).font_family.as_ref(),
+            EMBEDDED_FONT_FAMILY
+        );
+        assert_eq!(
+            gpui_kit::component::Theme::global(cx)
+                .mono_font_family
+                .as_ref(),
+            EMBEDDED_FONT_FAMILY
+        );
+        assert_eq!(view.read(cx).ui_font.as_ref(), EMBEDDED_FONT_FAMILY);
+        assert_eq!(
+            view.read(cx).ui_font_fallbacks.fallback_list(),
+            &[EMBEDDED_CJK_FONT_FAMILY.to_string()]
+        );
+
         let visible_tabs = CategoryTab::visible_tabs_from_config(&view.read(cx).config);
         assert!(visible_tabs.len() >= 3);
         assert_eq!(view.read(cx).category, CategoryTab::All);
@@ -238,6 +256,7 @@ fn renders_main_window_and_cycles_all_tabs(cx: &mut TestAppContext) {
         assert_eq!(view.read(cx).category, visible_tabs[0]);
     })
     .expect("window update succeeded");
+    cx.run_until_parked();
 }
 
 #[gpui_kit::test]
@@ -301,6 +320,7 @@ fn searches_with_romaji_navigates_and_renders_settings(cx: &mut TestAppContext) 
         assert!(!view.read(cx).settings_open);
     })
     .expect("window update succeeded");
+    cx.run_until_parked();
 }
 
 #[gpui_kit::test]
@@ -382,6 +402,7 @@ fn renders_inline_editor_new_snippet_and_secret_approval_modal(cx: &mut TestAppC
         assert!(view.read(cx).pending_approval.is_some());
     })
     .expect("window update succeeded");
+    cx.run_until_parked();
 }
 
 #[test]
@@ -455,6 +476,7 @@ fn ctrl_d_moves_item_to_trash_and_ctrl_0_minus_equals_switch_later_tabs(cx: &mut
         assert_eq!(view.read(cx).visible_history().len(), 0);
     })
     .expect("trash search isolation verified");
+    cx.run_until_parked();
 }
 
 #[gpui_kit::test]
@@ -491,6 +513,7 @@ fn toggles_and_renders_keybind_help_overlay(cx: &mut TestAppContext) {
         assert!(!view.read(cx).keybind_overlay_open);
     })
     .expect("keybind overlay test succeeded");
+    cx.run_until_parked();
 }
 
 #[gpui_kit::test]
@@ -544,6 +567,7 @@ fn supports_one_hand_cycle_agent_bundle_and_prompt_promotion(cx: &mut TestAppCon
         ));
     })
     .expect("agent features UI test succeeded");
+    cx.run_until_parked();
 }
 
 #[gpui_kit::test]
@@ -583,6 +607,7 @@ fn renders_ui_and_settings_in_all_four_languages(cx: &mut TestAppContext) {
         }
     })
     .expect("4-language UI test succeeded");
+    cx.run_until_parked();
 }
 
 #[gpui_kit::test]
@@ -703,6 +728,7 @@ fn keyboard_only_reader_view_and_command_palette_work(cx: &mut TestAppContext) {
         assert!(view.read(cx).reader_view.is_some());
     })
     .expect("reader view and command palette test succeeded");
+    cx.run_until_parked();
 }
 
 #[gpui_kit::test]
@@ -817,6 +843,196 @@ fn bottom_to_top_layout_renders_and_reverses_vertical_navigation(cx: &mut TestAp
         window.render_frame(cx);
     })
     .expect("bottom-to-top layout test succeeded");
+
+    cx.run_until_parked();
+}
+
+#[gpui_kit::test]
+fn customizes_font_size_and_window_size_live_with_discard_and_save(cx: &mut TestAppContext) {
+    let env = TempKopipeEnv::new("ui-sizing");
+    env.seed_sample_store();
+
+    let (handle, view) = open_test_kopipe_window(cx, CategoryTab::All);
+
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.render_frame(cx);
+
+        assert_eq!(window.rem_size(), px(16.0));
+        assert_eq!(view.read(cx).preview_font_size, 16.0);
+        assert_eq!(view.read(cx).preview_width, 1060.0);
+        assert_eq!(view.read(cx).preview_height, 680.0);
+
+        // Open Settings (Appearance) and adjust font & window size via live preview handlers.
+        window.press("ctrl-,", cx);
+        window.render_frame(cx);
+        assert!(view.read(cx).settings_open);
+
+        view.update(cx, |this, cx| {
+            this.set_draft_font_size(17.0, window, cx);
+            this.set_draft_window_size(1140.0, 620.0, window, cx);
+        });
+        window.render_frame(cx);
+
+        assert_eq!(view.read(cx).preview_font_size, 17.0);
+        assert_eq!(window.rem_size(), px(17.0));
+        assert_eq!(view.read(cx).preview_width, 1140.0);
+        assert_eq!(view.read(cx).preview_height, 620.0);
+
+        // Discarding Settings (Ctrl+,) reverts live preview back to saved config.
+        window.press("ctrl-,", cx);
+        window.render_frame(cx);
+        assert!(!view.read(cx).settings_open);
+        assert_eq!(view.read(cx).preview_font_size, 16.0);
+        assert_eq!(window.rem_size(), px(16.0));
+        assert_eq!(view.read(cx).preview_width, 1060.0);
+        assert_eq!(view.read(cx).preview_height, 680.0);
+
+        // Re-open Settings, adjust, and Save & Apply.
+        window.press("ctrl-,", cx);
+        window.render_frame(cx);
+        view.update(cx, |this, cx| {
+            this.set_draft_font_size(17.0, window, cx);
+            this.set_draft_window_size(1140.0, 680.0, window, cx);
+            this.save_settings_draft(window, cx);
+        });
+        window.render_frame(cx);
+
+        assert_eq!(view.read(cx).config.ui.font_size, 17.0);
+        assert_eq!(view.read(cx).config.ui.width, 1140.0);
+        assert_eq!(window.rem_size(), px(17.0));
+
+        let persisted = kopipe_core::KopipeConfig::load().expect("reload saved config");
+        assert_eq!(persisted.ui.font_size, 17.0);
+        assert_eq!(persisted.ui.width, 1140.0);
+
+        // Command Palette sizing commands update font size & window size immediately.
+        view.update(cx, |this, cx| {
+            this.execute_palette_command(
+                super::command_palette::PaletteCommandId::AdjustFontSize(1),
+                window,
+                cx,
+            );
+            this.execute_palette_command(
+                super::command_palette::PaletteCommandId::SetWindowSize(820, 540),
+                window,
+                cx,
+            );
+        });
+        window.render_frame(cx);
+
+        assert_eq!(view.read(cx).config.ui.font_size, 18.0);
+        assert_eq!(window.rem_size(), px(18.0));
+        assert_eq!(view.read(cx).config.ui.width, 820.0);
+        assert_eq!(view.read(cx).config.ui.height, 540.0);
+    })
+    .expect("UI sizing test succeeded");
+
+    cx.run_until_parked();
+}
+
+#[gpui_kit::test]
+fn japanese_help_overlay_stays_within_window_bounds(cx: &mut TestAppContext) {
+    let env = TempKopipeEnv::new("ja-help-bounds");
+    env.seed_sample_store();
+
+    let (handle, view) = open_test_kopipe_window(cx, CategoryTab::All);
+
+    cx.update_window(handle.into(), |_, window, cx| {
+        for (lang, font_sz, w, h) in [
+            ("ja", 16.0f32, 960.0f32, 620.0f32),
+            ("ja", 20.0f32, 820.0f32, 540.0f32),
+            ("zh", 18.0f32, 820.0f32, 540.0f32),
+            ("ko", 18.0f32, 820.0f32, 540.0f32),
+        ] {
+            view.update(cx, |this, cx| {
+                this.config.ui.language = lang.to_string();
+                this.settings_draft.ui.language = lang.to_string();
+                this.keybind_overlay_open = true;
+                this.keybind_overlay_pinned = true;
+                this.set_preview_font_size(font_sz, window, cx);
+                this.set_preview_window_size(w, h, window, cx);
+            });
+            window.render_frame(cx);
+
+            let vp = window.viewport_size();
+            let help_bounds = view.read(cx).help_scroll.bounds();
+            assert!(
+                f32::from(help_bounds.size.height) > 100.0,
+                "help scroll body collapsed for lang={lang} font={font_sz}: {help_bounds:?}"
+            );
+            assert!(
+                f32::from(help_bounds.right()) <= f32::from(vp.width) + 0.5,
+                "help overlay overflowed horizontally for lang={lang} font={font_sz}: bounds={help_bounds:?} vp={vp:?}"
+            );
+            assert!(
+                f32::from(help_bounds.bottom()) <= f32::from(vp.height) + 0.5,
+                "help overlay overflowed vertically for lang={lang} font={font_sz}: bounds={help_bounds:?} vp={vp:?}"
+            );
+        }
+    })
+    .expect("Japanese help overlay bounds test succeeded");
+
+    cx.run_until_parked();
+}
+
+#[gpui_kit::test]
+fn settings_keyboard_nav_date_separators_and_highlighting_work(cx: &mut TestAppContext) {
+    let env = TempKopipeEnv::new("ui-polish");
+    env.seed_sample_store();
+
+    let (handle, view) = open_test_kopipe_window(cx, CategoryTab::All);
+
+    cx.update_window(handle.into(), |_, window, cx| {
+        // Seed an older item from 3 days ago so date separators activate alongside Today items.
+        view.update(cx, |this, cx| {
+            let mut old_item = sample_history_item(
+                "pub fn demo() -> bool { true } // kopipe highlight",
+                ContentKind::Code,
+            );
+            old_item.last_used_at_ms = now_ms() - 3 * 86_400_000;
+            this.items.push(old_item);
+            this.query = "kopipe".to_string();
+            cx.notify();
+        });
+        window.render_frame(cx);
+
+        // Render Timeline with multi-day items and syntax/search highlights.
+        window.press("ctrl-5", cx);
+        window.render_frame(cx);
+        assert_eq!(view.read(cx).category, CategoryTab::Timeline);
+
+        // Open Settings and verify pure keyboard navigation: Tab, Ctrl+3, Down, Enter (toggle), Ctrl+S.
+        window.press("ctrl-,", cx);
+        window.render_frame(cx);
+        assert!(view.read(cx).settings_open);
+        assert_eq!(view.read(cx).settings_section, SettingsSection::Appearance);
+
+        window.press("tab", cx);
+        assert_eq!(view.read(cx).settings_section, SettingsSection::TabsAndLayout);
+
+        window.press("ctrl-3", cx);
+        assert_eq!(view.read(cx).settings_section, SettingsSection::Features);
+        assert_eq!(view.read(cx).settings_focus_idx, 0);
+
+        window.press("down", cx);
+        assert_eq!(view.read(cx).settings_focus_idx, 1);
+
+        let initial_auto_paste = view.read(cx).settings_draft.features.auto_paste;
+        window.press("enter", cx);
+        assert_ne!(
+            view.read(cx).settings_draft.features.auto_paste,
+            initial_auto_paste
+        );
+
+        // Ctrl+S saves & applies Settings directly from keyboard.
+        window.press("ctrl-s", cx);
+        window.render_frame(cx);
+        assert_eq!(
+            view.read(cx).config.features.auto_paste,
+            !initial_auto_paste
+        );
+    })
+    .expect("settings keyboard nav & UI polish test succeeded");
 
     cx.run_until_parked();
 }

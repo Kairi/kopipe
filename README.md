@@ -94,19 +94,87 @@ cargo test -p kopipe-ui
   - **Unified Timeline (`Ctrl+5`) & Prompt → Template (`Ctrl+T`)**: Browse clipboard items, AI prompts, and shell commands on one chronological timeline, and promote reusable AI prompts into parameterized snippets.
 - **Isolated Secret Vault & Zero-Knowledge Execution**: Automatically detects and quarantines API keys, tokens, JWTs, and PEM private keys away from normal history. Agents see only masked metadata (`kopipe secret list --json` / `secret_list`) and must request explicit Just-in-Time user approval (**Allow Once / Allow 15m / Allow Command / Allow Session / Deny**). With `kopipe secret exec --env KEY=<id> -- <cmd>`, secrets are injected straight into the child process without ever entering the LLM context.
 - **Keyboard-First Power UX**:
-  - **Reader View (`Ctrl+R`)**: Full-window, keyboard-only reading mode for long text, logs, code, and prompts (`j`/`k`, `Space`/`b`, `g`/`G`, `/` in-text search + `n`/`N`, `w` wrap, `l` line numbers, `+`/`-` font size, `y` copy, `Enter` paste, `e` edit, `q`/`Esc` close).
-  - **Command Palette (`Ctrl+Shift+P` / `Ctrl+Space`)**: Search and trigger any action, tab switch, or UI language change with Romaji/CJK support.
+  - **Reader View (`Ctrl+R`)**: Full-window, keyboard-only reading mode for long text, logs, code, and prompts with lightweight syntax coloring and search-match highlighting (`j`/`k`, `Space`/`b`, `g`/`G`, `/` in-text search + `n`/`N`, `w` wrap, `l` line numbers, `+`/`-` font size, `y` copy, `Enter` paste, `e` edit, `q`/`Esc` close).
+  - **Command Palette (`Ctrl+Shift+P` / `Ctrl+Space`)**: Search and trigger any action, tab switch, font/window size preset, or UI language change with Romaji/CJK support.
   - **Self-Documenting UI**: Hold `Ctrl` for 500ms (or click `?`) for a context-aware Keyboard Guide tailored to your current tab or edit mode.
   - **One-Hand Consecutive Paste (`Alt+V`)**: Hold `Alt`, tap `V` to cycle items, and release `Alt` to paste immediately.
 - **Bidirectional CJK ↔ English Search**:
   - Type Latin letters with IME off to find CJK text: **Japanese** (`kensaku` → `検索`), **Chinese Pinyin** (`zhongwen` / `zw` → `中文`), **Korean Romaja** (`hangugeo` / `keullipbodeu` → `한국어` / `클립보드`).
   - Even if you forget to turn IME off, reverse matching still finds English items: **Japanese Kana** (`ふぃね` → `fine`, `へっぉ` → `hello`), **Korean 2-Beolsik** (`ㅗ디ㅣㅐ` → `hello`), and **Chinese Pinyin / Zhuyin** (`ㄏㄜㄌㄌㄛ` → `hello`).
   - Structured filters: `app:`, `uses:>`, `after:`, `kind:`, `len:`.
-- **4-Language UI (`Auto` / `English` / `日本語` / `中文` / `한국어`) & Unified Configuration**: Switch UI language live from Settings (`Ctrl+,`), Command Palette, `~/.config/kopipe/config.toml`, or `kopipe config set ui.language ja`.
+- **4-Language UI (`Auto` / `English` / `日本語` / `中文` / `한국어`), Live Sizing & Polished Native UX**: Customize UI language, base font size (`12px`–`22px`), window size presets or custom width/height (`640×420`–`1600×1200`), opacity, and theme live from keyboard-navigable Settings (`Ctrl+,`: `Tab`/`Ctrl+1–6`, `↑/↓`, `Enter`, `Ctrl+S`), Command Palette, `~/.config/kopipe/config.toml`, or `kopipe config set`. Features OpenMono Nerd icons, inline image thumbnails, search-match & syntax highlighting, date group separators, hover states, and shortcut tooltips.
 - **Fast & Native Across Desktops**:
   - **Linux (Hyprland / Omarchy first-class)**: Native Wayland `ext-data-control-v1` / `zwlr-data-control-v1` watcher, caret/cursor corner-anchored LayerShell overlay (auto-flips bottom-to-top near the bottom edge so the search bar and newest items stay next to your cursor), smart auto-paste (`Ctrl+Shift+V` for terminals, `Ctrl+V` for GUI apps), Omarchy live theme sync & bar widget.
   - **macOS**: Native `pbcopy`/`pbpaste` watcher, floating GPUI overlay, `Cmd+V` auto-paste, color picker, and LaunchAgent auto-start.
   - **Windows**: Native Win32 clipboard watcher (text, PNG/DIB images, `CF_HDROP` files, and Windows password-manager privacy flags), floating GPUI overlay corner-anchored near caret/cursor (with automatic bottom-to-top flip near the bottom edge), `SendInput` auto-paste (`Ctrl+Shift+V` for Windows Terminal / `Ctrl+V` for GUI apps), PowerShell PSReadLine history tab, Windows Dark/Light theme sync, and Registry login auto-start.
+
+---
+
+## Architecture
+
+`kopipe` ships as a **single Rust binary (`kopipe`)** organized into a 9-crate Cargo workspace with a decoupled **background daemon + pre-warmed native GPUI UI** runtime model.
+
+```mermaid
+flowchart TB
+    subgraph Clients["User & Agent Surfaces"]
+        CLI["CLI (--json) & Agent Skill"]
+        MCP["Built-in stdio MCP Server (kopipe mcp)"]
+        Hooks["Agent Hooks (Claude Code / Antigravity)"]
+        Bar["Omarchy QML Bar Widget"]
+    end
+
+    subgraph UI["Pre-warmed GPUI Overlay (kopipe-ui)"]
+        Overlay["GPUI 2-Pane Overlay, Reader, Palette, Image Editor & Settings"]
+        Approval["JIT Secret Approval Modal"]
+    end
+
+    subgraph Daemon["Background Daemon (kopipe daemon)"]
+        Watcher["OS Clipboard Watcher (Wayland / macOS / Win32)"]
+        Guard["Privacy & Secret Quarantine (MIME + Pattern Detectors)"]
+        IpcSrv["IPC Server & Policy Engine (kopipe.sock)"]
+        CfgWatch["Live config.toml Watcher"]
+    end
+
+    subgraph Storage["Local Storage (kopipe-store, 0700 / 0600)"]
+        DB["SQLite WAL (kopipe.db): history, snippets, bundles, sync_records"]
+        Vault["Isolated Secret Vault: secrets & secret_audit_logs"]
+        Blobs["BLAKE3 BlobStore (deduplicated images)"]
+    end
+
+    Watcher --> Guard
+    Guard -->|"Normal items"| DB
+    Guard -->|"Image bytes"| Blobs
+    Guard -->|"Detected secrets"| Vault
+
+    CLI & MCP & Hooks --> IpcSrv
+    Bar -->|"UiCommand (kopipe-ui.sock)"| Overlay
+    Overlay <-->|"IpcRequest / IpcResponse"| IpcSrv
+    IpcSrv -->|"PromptSecretApproval"| Approval
+    Approval -->|"SubmitSecretApproval"| IpcSrv
+    IpcSrv --> DB & Vault & Blobs
+    CfgWatch -.->|"ReloadConfig"| Overlay
+```
+
+### Workspace Crates
+
+| Crate | Layer | Responsibility |
+| --- | --- | --- |
+| `kopipe-core` | Domain & Pure Logic | Data models (`HistoryItem`, `Snippet`, `SecretItem`, `ContextBundle`), OS abstraction traits (`ClipboardBackend`, `WindowContextBackend`, `PasteBackend`, `ColorPickerBackend`), bidirectional CJK ↔ EN search (`ib-matcher` Romaji/Pinyin, Korean Romaja, reverse IME-on matching), secret detection & masking, snippet placeholder engine, color conversion (HEX/RGB/HSL/OKLCH), image editing operations, unified TOML config, and non-overlapping popup placement math |
+| `kopipe-store` | Persistence | SQLite (`rusqlite`, WAL mode, `0600`) with content-hash deduplication, soft-delete Trash, isolated `secrets` & `secret_audit_logs` tables, append-only `sync_records` mutation log (Atuin-inspired schema ready for future E2E sync), and content-addressed BLAKE3 `BlobStore` with atomic writes and orphan GC |
+| `kopipe-ipc` | Local Transport | Line-delimited JSON protocols for daemon RPC (`kopipe.sock`: `IpcRequest`/`IpcResponse`) and UI control (`kopipe-ui.sock`: `UiCommand`/`UiResponse`); uses `0600` Unix Domain Sockets on Linux/macOS and authenticated loopback TCP (`127.0.0.1` + ephemeral ULID token) on Windows |
+| `kopipe-platform` | OS Facade | Compile-time router selecting the active OS backend crate, plus cross-platform shell history parsers (`bash`, `zsh`, `fish`, PowerShell) and recent file scanner |
+| `kopipe-platform-linux` | Linux Adapter | Wayland `ext-data-control-v1` / `zwlr-data-control-v1` watcher, Hyprland IPC window context & caret/Rex cursor placement, smart auto-paste, `hyprpicker` integration, and Omarchy `colors.toml` theme sync |
+| `kopipe-platform-macos` | macOS Adapter | Native `pbcopy`/`pbpaste` watcher, active window inspection, `Cmd+V` auto-paste, color picker, and system theme detection |
+| `kopipe-platform-windows` | Windows Adapter | Native Win32 clipboard listener (`CF_DIB`/PNG, `CF_HDROP`, password-manager privacy flags), `SendInput` auto-paste, caret/work-area corner anchoring, and Dark/Light theme sync |
+| `kopipe-ui` | Desktop UI | Rust + GPUI (`gpui-kit`) frosted-glass overlay with embedded `OpenMono Nerd` + `Noto Sans Mono CJK JP` typography, adaptive top-to-bottom / bottom-to-top layout, Reader View, Command Palette, inline Image Editor, Settings View, 4-language i18n (`en`/`ja`/`zh`/`ko`), JIT Secret Approval modal, and headless GPUI UI test suite |
+| `kopipe-cli` | Entry Point | Single `kopipe` binary wiring together `daemon`, `ui`/`toggle`, Agent-First CLI (`--json`), stdio `mcp` server, coding-agent `hook` handlers, `secret exec` zero-knowledge runner, `setup`, and `doctor` |
+
+### Key Runtime & Security Flows
+
+- **Daemon + Warm UI Server Separation**: `kopipe daemon` owns clipboard observation, SQLite writes, secret quarantine, and policy enforcement. In GUI sessions it also pre-warms the Romaji dictionary and a resident GPUI process listening on `kopipe-ui.sock`, so `kopipe toggle` opens instantaneously without cold-start latency. If the daemon is stopped, the UI and MCP server gracefully fall back to reading the local SQLite store directly.
+- **Clipboard Ingestion & Secret Quarantine**: Every observed copy passes through self-paste loop prevention (`ignore_hash`), password-manager MIME checks (`x-kde-passwordManagerHint`, Windows privacy formats), and secret pattern detectors. Detected credentials are routed straight into the isolated `secrets` table with masked previews and TTL expiry, never entering `history_items` or normal search results.
+- **JIT Secret Approval & Zero-Knowledge Execution**: When an agent requests a secret via MCP (`secret_get`) or CLI (`kopipe secret exec`), the daemon checks active grants (`Allow Once`, `Allow 15m`, `Allow Command`, `Allow Session`, or `config.toml` rules) and, when approval is needed, sends `UiCommand::PromptSecretApproval` to the GPUI overlay. Every decision is recorded in `secret_audit_logs`. With `kopipe secret exec --env KEY=<id> -- <cmd>`, secret values are injected straight into the child process environment without ever entering the LLM context.
+- **Cross-Platform Trait Isolation**: Core logic and UI never call OS APIs directly. All platform behavior is encapsulated behind four traits in `kopipe-core` (`ClipboardBackend`, `WindowContextBackend`, `PasteBackend`, `ColorPickerBackend`) and selected per target OS inside `kopipe-platform`.
 
 ---
 

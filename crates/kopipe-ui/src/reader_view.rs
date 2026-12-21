@@ -1,4 +1,4 @@
-use crate::{KopipeWindow, backend};
+use crate::{KopipeWindow, backend, highlight, icons};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::*;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -10,6 +10,7 @@ pub(crate) struct ReaderState {
     pub(crate) subtitle: String,
     pub(crate) text: String,
     pub(crate) lines: Vec<String>,
+    pub(crate) is_code: bool,
     pub(crate) current_line: usize,
     pub(crate) wrap: bool,
     pub(crate) show_line_numbers: bool,
@@ -28,12 +29,13 @@ impl ReaderState {
     pub(crate) fn recompute_matches(&mut self) {
         self.match_lines.clear();
         self.active_match = 0;
-        let q = self.search_query.trim().to_lowercase();
+        let q = self.search_query.trim();
         if q.is_empty() {
             return;
         }
+        let matcher = kopipe_core::KopipeMatcher::new(q);
         for (idx, line) in self.lines.iter().enumerate() {
-            if line.to_lowercase().contains(&q) {
+            if matcher.matches_text(line) {
                 self.match_lines.push(idx);
             }
         }
@@ -200,15 +202,20 @@ impl KopipeWindow {
         self.settings_open = false;
 
         let focus_clone = focus.clone();
+        let is_code = matches!(
+            self.category,
+            crate::CategoryTab::Shell | crate::CategoryTab::Snippets
+        ) || highlight::looks_like_code(&text);
         self.reader_view = Some(ReaderState {
             title,
             subtitle,
             text,
             lines,
+            is_code,
             current_line: 0,
             wrap: true,
             show_line_numbers: true,
-            font_size_px: 14.0,
+            font_size_px: (self.preview_font_size - 2.0).clamp(11.0, 22.0),
             scroll: ScrollHandle::new(),
             focus,
             search_open: false,
@@ -352,6 +359,8 @@ impl KopipeWindow {
         let pct = ((current_1 * 100) / total_lines).min(100);
         let wrap = reader.wrap;
         let show_ln = reader.show_line_numbers;
+        let is_code = reader.is_code;
+        let search_query = reader.search_query.clone();
         let font_sz = reader.font_size_px;
         let current_line = reader.current_line;
         let match_set: std::collections::HashSet<usize> =
@@ -421,9 +430,14 @@ impl KopipeWindow {
                             .text_color(rgb(palette.foreground))
                             .when(!wrap, |el| el.whitespace_nowrap())
                             .child(if line.is_empty() {
-                                " ".to_string()
+                                " ".into_any_element()
                             } else {
-                                line.clone()
+                                highlight::styled_code_or_search_element(
+                                    line.clone(),
+                                    is_code,
+                                    &search_query,
+                                    palette,
+                                )
                             }),
                     )
                     .into_any_element()
@@ -460,6 +474,9 @@ impl KopipeWindow {
                                 .gap_2()
                                 .child(
                                     div()
+                                        .h_flex()
+                                        .items_center()
+                                        .gap_1()
                                         .px_2()
                                         .py_0p5()
                                         .rounded_md()
@@ -467,6 +484,10 @@ impl KopipeWindow {
                                         .text_color(rgb(palette.background))
                                         .text_xs()
                                         .font_weight(FontWeight::BOLD)
+                                        .child(icons::icon_glyph(
+                                            icons::READER,
+                                            rgb(palette.background),
+                                        ))
                                         .child(t.reader_badge()),
                                 )
                                 .child(
@@ -500,32 +521,46 @@ impl KopipeWindow {
                                 )
                                 .child(
                                     div()
+                                        .h_flex()
+                                        .items_center()
+                                        .gap_1p5()
                                         .px_2()
                                         .py_0p5()
                                         .rounded_md()
                                         .bg(rgb(palette.surface))
                                         .text_color(rgb(palette.muted))
                                         .child(format!(
-                                            "{} · {} · {}px",
+                                            "{} {} · {} {} · {}px",
+                                            icons::WRAP,
                                             if wrap { "Wrap" } else { "NoWrap" },
+                                            icons::LINE_NUM,
                                             if show_ln { "LN" } else { "NoLN" },
                                             font_sz as u32
                                         )),
                                 )
-                                .child(
+                                .child({
+                                    let hover_bg = crate::hex_alpha(palette.selection_bg, 0.55);
                                     div()
                                         .id("reader-close-btn")
+                                        .h_flex()
+                                        .items_center()
+                                        .gap_1()
                                         .px_2()
                                         .py_0p5()
                                         .rounded_md()
                                         .bg(rgb(palette.surface))
+                                        .hover(move |s| s.bg(hover_bg))
                                         .text_color(rgb(palette.foreground))
                                         .cursor_pointer()
                                         .on_click(cx.listener(|this, _, window, cx| {
                                             this.close_reader_view(window, cx);
                                         }))
-                                        .child(format!("{} (q)", t.close())),
-                                ),
+                                        .child(icons::icon_glyph(
+                                            icons::CLOSE,
+                                            rgb(palette.foreground),
+                                        ))
+                                        .child(format!("{} (q)", t.close()))
+                                }),
                         ),
                 )
                 // Optional in-reader search bar (opened with `/`)
@@ -538,9 +573,13 @@ impl KopipeWindow {
                             .gap_2()
                             .child(
                                 div()
+                                    .h_flex()
+                                    .items_center()
+                                    .gap_1()
                                     .text_xs()
                                     .font_weight(FontWeight::BOLD)
                                     .text_color(rgb(palette.accent))
+                                    .child(icons::icon_glyph(icons::SEARCH, rgb(palette.accent)))
                                     .child("/"),
                             )
                             .child(

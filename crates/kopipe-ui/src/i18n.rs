@@ -50,6 +50,435 @@ impl L10n {
         self.pick("Scope: App", "範囲: アプリ", "范围: 应用", "범위: 앱")
     }
 
+    pub fn scope_global_short(self) -> &'static str {
+        self.pick("All", "全体", "全局", "전체")
+    }
+
+    pub fn scope_app_short(self) -> &'static str {
+        self.pick("App", "アプリ", "应用", "앱")
+    }
+
+    // Toolbar tooltips
+    pub fn tip_scope(self) -> &'static str {
+        self.pick(
+            "Toggle Scope: Global / Active App (Ctrl+F)",
+            "検索範囲を切替: すべて / 現在のアプリ (Ctrl+F)",
+            "切换搜索范围：全局 / 当前应用 (Ctrl+F)",
+            "검색 범위 전환: 전체 / 현재 앱 (Ctrl+F)",
+        )
+    }
+
+    pub fn tip_expand(self) -> &'static str {
+        self.pick(
+            "Toggle Expanded Preview (Ctrl+L)",
+            "拡大プレビューを切替 (Ctrl+L)",
+            "切换全屏预览 (Ctrl+L)",
+            "확대 미리보기 전환 (Ctrl+L)",
+        )
+    }
+
+    pub fn tip_compact(self) -> &'static str {
+        self.pick(
+            "Toggle Compact / 2-Pane Mode (Ctrl+/)",
+            "コンパクト / 2ペイン表示を切替 (Ctrl+/)",
+            "切换紧凑 / 双栏模式 (Ctrl+/)",
+            "컴팩트 / 2분할 모드 전환 (Ctrl+/)",
+        )
+    }
+
+    pub fn tip_ocr(self) -> &'static str {
+        self.pick(
+            "Grab Screen Text via OCR (Ctrl+Shift+O)",
+            "画面からテキストを抽出 (Ctrl+Shift+O)",
+            "屏幕文字识别 OCR (Ctrl+Shift+O)",
+            "화면 텍스트 추출 OCR (Ctrl+Shift+O)",
+        )
+    }
+
+    pub fn tip_palette(self) -> &'static str {
+        self.pick(
+            "Command Palette (Ctrl+Shift+P / Ctrl+Space)",
+            "コマンドパレット (Ctrl+Shift+P / Ctrl+Space)",
+            "命令面板 (Ctrl+Shift+P / Ctrl+Space)",
+            "명령 팔레트 (Ctrl+Shift+P / Ctrl+Space)",
+        )
+    }
+
+    pub fn tip_help(self) -> &'static str {
+        self.pick(
+            "Keyboard Guide (Hold Ctrl 500ms)",
+            "キーボードガイド (Ctrl 長押し 500ms)",
+            "快捷键指南 (长按 Ctrl 500ms)",
+            "단축키 가이드 (Ctrl 길게 누르기 500ms)",
+        )
+    }
+
+    pub fn tip_settings(self) -> &'static str {
+        self.pick("Settings (Ctrl+,)", "設定を開く (Ctrl+,)", "打开设置 (Ctrl+,)", "설정 열기 (Ctrl+,)")
+    }
+
+    pub fn tip_daemon_status(self) -> &'static str {
+        self.pick(
+            "Click to toggle Incognito pause/resume",
+            "クリックで一時停止（インコグニート）/ 再開を切替",
+            "点击切换隐私模式暂停 / 恢复记录",
+            "클릭하여 시크릿 모드 일시 중지 / 재개",
+        )
+    }
+
+    // Date group separators
+    pub fn date_today(self) -> &'static str {
+        self.pick("Today", "今日", "今天", "오늘")
+    }
+
+    pub fn date_yesterday(self) -> &'static str {
+        self.pick("Yesterday", "昨日", "昨天", "어제")
+    }
+
+    pub fn date_this_week(self) -> &'static str {
+        self.pick("This Week", "今週", "本周", "이번 주")
+    }
+
+    pub fn date_earlier(self) -> &'static str {
+        self.pick("Earlier", "それ以前", "更早", "이전")
+    }
+
+    // Loading & empty states
+    pub fn loading_files(self) -> &'static str {
+        self.pick(
+            "Scanning recent files...",
+            "最近のファイルを読み込み中...",
+            "正在扫描最近文件...",
+            "최근 파일 불러오는 중...",
+        )
+    }
+
+    pub fn loading_shell(self) -> &'static str {
+        self.pick(
+            "Loading shell history...",
+            "シェル履歴を読み込み中...",
+            "正在加载终端历史...",
+            "셸 기록 불러오는 중...",
+        )
+    }
+
+    pub fn loading_secrets(self) -> &'static str {
+        self.pick(
+            "Loading Secrets Vault...",
+            "シークレットを読み込み中...",
+            "正在加载密钥保险库...",
+            "시크릿 볼트 불러오는 중...",
+        )
+    }
+
+    pub fn empty_snippets(self) -> &'static str {
+        self.pick(
+            "No snippets yet. Press Ctrl+A to create one.",
+            "スニペットがありません。Ctrl+A で新規作成できます。",
+            "暂无片段。按 Ctrl+A 新建一个。",
+            "스니펫이 없습니다. Ctrl+A로 새로 만드세요.",
+        )
+    }
+
+    pub fn empty_offline(self) -> &'static str {
+        self.pick(
+            "No items yet. Run `kopipe daemon` to record copies.",
+            "履歴がありません。`kopipe daemon` を起動すると自動記録されます。",
+            "暂无记录。运行 `kopipe daemon` 开始自动记录。",
+            "기록이 없습니다. `kopipe daemon`을 실행하면 자동 기록됩니다.",
+        )
+    }
+
+    pub fn empty_no_match(self) -> &'static str {
+        self.pick(
+            "No matching items.",
+            "一致する項目がありません。",
+            "没有匹配的项目。",
+            "일치하는 항목이 없습니다.",
+        )
+    }
+
+    pub fn empty_files(self) -> &'static str {
+        self.pick(
+            "No recent files found in ~/Downloads, ~/Desktop, or ~/Pictures.",
+            "~/Downloads・~/Desktop・~/Pictures に最近のファイルが見つかりません。",
+            "在 ~/Downloads、~/Desktop 或 ~/Pictures 中未找到最近文件。",
+            "~/Downloads, ~/Desktop, ~/Pictures에서 최근 파일을 찾지 못했습니다.",
+        )
+    }
+
+    pub fn empty_shell(self) -> &'static str {
+        self.pick(
+            "No shell history found (~/.zsh_history, ~/.bash_history, fish_history).",
+            "シェル履歴が見つかりません（zsh / bash / fish）。",
+            "未找到终端历史记录（zsh / bash / fish）。",
+            "셸 기록을 찾을 수 없습니다 (zsh / bash / fish).",
+        )
+    }
+
+    pub fn empty_secrets(self) -> &'static str {
+        self.pick(
+            "No quarantined secrets. Detected API keys/tokens appear here safely masked.",
+            "隔離されたシークレットはありません。API キーやトークンを検出すると自動でマスク保管されます。",
+            "暂无隔离密钥。检测到的 API Key 与令牌将自动掩码保存在此。",
+            "격리된 시크릿이 없습니다. 감지된 API 키/토큰이 마스킹되어 안전하게 보관됩니다.",
+        )
+    }
+
+    pub fn empty_timeline(self) -> &'static str {
+        self.pick(
+            "No unified timeline entries yet.",
+            "タイムラインの項目がまだありません。",
+            "暂无时间线记录。",
+            "타임라인 항목이 아직 없습니다.",
+        )
+    }
+
+    // Right pane common action labels
+    pub fn open_url_btn(self) -> &'static str {
+        self.pick("Open URL", "URL を開く", "打开链接", "URL 열기")
+    }
+
+    pub fn restore_btn(self) -> &'static str {
+        self.pick("Restore", "復元", "恢复", "복원")
+    }
+
+    pub fn delete_forever_btn(self) -> &'static str {
+        self.pick("Delete Forever", "完全削除", "永久删除", "영구 삭제")
+    }
+
+    pub fn edit_image_btn(self) -> &'static str {
+        self.pick("Edit Image (Ctrl+E)", "画像編集 (Ctrl+E)", "编辑图片 (Ctrl+E)", "이미지 편집 (Ctrl+E)")
+    }
+
+    pub fn ocr_extract_btn(self) -> &'static str {
+        self.pick("OCR Extract Text", "OCR 文字抽出", "OCR 提取文字", "OCR 텍스트 추출")
+    }
+
+    pub fn inline_edit_title(self) -> &'static str {
+        self.pick("Inline Edit", "インライン編集", "行内编辑", "인라인 편집")
+    }
+
+    pub fn paste_edited_btn(self) -> &'static str {
+        self.pick("Paste Edited", "編集結果を貼付", "粘贴修改内容", "수정본 붙여넣기")
+    }
+
+    pub fn save_and_paste_btn(self) -> &'static str {
+        self.pick("Save & Paste", "保存して貼付", "保存并粘贴", "저장 및 붙여넣기")
+    }
+
+    pub fn cancel_btn(self) -> &'static str {
+        self.pick("Cancel", "キャンセル", "取消", "취소")
+    }
+
+    pub fn copy_btn(self) -> &'static str {
+        self.pick("Copy", "コピー", "复制", "복사")
+    }
+
+    pub fn paste_enter_btn(self) -> &'static str {
+        self.pick("Paste (Enter)", "貼付 (Enter)", "粘贴 (Enter)", "붙여넣기 (Enter)")
+    }
+
+    // Settings common labels & subtitles
+    pub fn enabled_label(self) -> &'static str {
+        self.pick("Enabled", "有効", "已开启", "켜짐")
+    }
+
+    pub fn off_label(self) -> &'static str {
+        self.pick("Off", "オフ", "关闭", "꺼짐")
+    }
+
+    pub fn active_label(self) -> &'static str {
+        self.pick("Active", "適用中", "当前使用", "적용 중")
+    }
+
+    pub fn settings_kbd_hint(self) -> &'static str {
+        self.pick(
+            "Tab / 1–6 Sections · ↑/↓ Item · Enter/Space Toggle · Ctrl+S Save",
+            "Tab / 1–6 カテゴリ · ↑/↓ 項目 · Enter/Space 切替 · Ctrl+S 保存",
+            "Tab / 1–6 分区 · ↑/↓ 选项 · Enter/Space 切换 · Ctrl+S 保存",
+            "Tab / 1–6 섹션 · ↑/↓ 항목 · Enter/Space 전환 · Ctrl+S 저장",
+        )
+    }
+
+    pub fn settings_section_subtitle(self, idx: usize) -> &'static str {
+        match idx {
+            0 => self.pick(
+                "Choose language, font size, UI window size, background translucency, and color theme.",
+                "表示言語・フォントサイズ・ウィンドウの大きさ・透過度・カラーテーマをライブプレビュー付きで設定します。",
+                "实时预览并调整界面语言、字体大小、窗口尺寸、背景透明度与配色主题。",
+                "언어, 글꼴 크기, 창 크기, 투명도 및 색상 테마를 실시간 미리보기로 설정합니다.",
+            ),
+            1 => self.pick(
+                "Choose which tabs appear, their order, and window layout.",
+                "表示するタブのオン/オフ、並び順、ポップアップ配置を設定します。",
+                "选择显示的标签页、排序以及弹窗位置与布局。",
+                "표시할 탭, 순서 및 창 배치 레이아웃을 설정합니다.",
+            ),
+            2 => self.pick(
+                "Turn individual kopipe capabilities on or off.",
+                "ローマ字検索・自動ペースト・シェル履歴などの機能ごとに有効/無効を切り替えます。",
+                "按需开启或关闭拼音搜索、自动粘贴、终端历史等各项功能。",
+                "로마자 검색, 자동 붙여넣기, 셸 기록 등 개별 기능을 켜거나 끕니다.",
+            ),
+            3 => self.pick(
+                "Control how API keys, tokens, and password managers are handled.",
+                "API キーやトークンの自動隔離、パスワードマネージャの扱いを制御します。",
+                "控制 API 密钥、令牌自动隔离及密码管理器的处理策略。",
+                "API 키, 토큰 자동 격리 및 비밀번호 관리자 처리 방식을 제어합니다.",
+            ),
+            4 => self.pick(
+                "Configure how AI coding agents access your clipboard and secrets.",
+                "AI コーディングエージェント（MCP / Hooks）のアクセス権限と自動記録を設定します。",
+                "配置 AI 编程助手（MCP / Hooks）访问剪贴板与密钥的权限。",
+                "AI 코딩 에이전트(MCP / Hooks)의 클립보드 및 시크릿 접근을 설정합니다.",
+            ),
+            _ => self.pick(
+                "Adjust history retention limits and default Enter behavior.",
+                "履歴の保存件数・保持期間・Enter キーの既定動作を調整します。",
+                "调整历史记录保留上限、保存天数与 Enter 默认行为。",
+                "기록 보관 한도, 보관 기간 및 기본 Enter 동작을 조정합니다.",
+            ),
+        }
+    }
+
+    pub fn tab_description(self, id: &str) -> &'static str {
+        match id {
+            "all" => self.pick(
+                "Unified timeline of all non-secret clipboard items",
+                "シークレット以外の全クリップボード履歴一覧",
+                "所有非密钥剪贴板记录汇总",
+                "시크릿을 제외한 모든 클립보드 기록",
+            ),
+            "pinned" => self.pick(
+                "Favorite items that never expire",
+                "自動削除されないお気に入り・ピン留め項目",
+                "永不过期的置顶收藏项目",
+                "만료되지 않는 고정 항목",
+            ),
+            "snippets" => self.pick(
+                "Reusable templates with {{variables}}",
+                "{{変数}} 付きの再利用テンプレート",
+                "支持 {{变量}} 的可复用文本模板",
+                "{{변수}}를 지원하는 재사용 스니펫",
+            ),
+            "prompts" => self.pick(
+                "Captured AI agent prompts & responses",
+                "自動収集した AI エージェントのプロンプトと応答",
+                "自动捕获的 AI 助手提示词与回复",
+                "자동 수집된 AI 에이전트 프롬프트 및 응답",
+            ),
+            "timeline" => self.pick(
+                "Unified chronological timeline of clipboard, prompts, and shell commands",
+                "クリップボード・プロンプト・シェル履歴を時系列で統合表示",
+                "按时间顺序聚合剪贴板、提示词与终端命令",
+                "클립보드·프롬프트·셸 명령을 시간순으로 통합 표시",
+            ),
+            "text" => self.pick(
+                "Plain text and code snippets",
+                "プレーンテキストおよびコード断片",
+                "纯文本与代码片段",
+                "일반 텍스트 및 코드 스니펫",
+            ),
+            "images" => self.pick(
+                "Screenshots and copied images",
+                "スクリーンショットやコピーした画像",
+                "截图与复制的图片",
+                "스크린샷 및 복사한 이미지",
+            ),
+            "links" => self.pick(
+                "URLs and web links",
+                "URL や Web リンク",
+                "网址与网页链接",
+                "URL 및 웹 링크",
+            ),
+            "files" => self.pick(
+                "Recent files from Downloads, Desktop, and Pictures",
+                "Downloads / Desktop / Pictures の最近更新されたファイル",
+                "Downloads、Desktop 和 Pictures 中的最近文件",
+                "Downloads, Desktop, Pictures의 최근 파일",
+            ),
+            "shell" => self.pick(
+                "Recent commands from bash, zsh, and fish",
+                "bash / zsh / fish の最近の実行コマンド",
+                "来自 bash、zsh、fish 的最近终端命令",
+                "bash, zsh, fish의 최근 명령어",
+            ),
+            "colors" => self.pick(
+                "Sampled colors with HEX / RGB / HSL / OKLCH",
+                "HEX / RGB / HSL / OKLCH 変換対応のカラー履歴",
+                "支持 HEX / RGB / HSL / OKLCH 转换的颜色记录",
+                "HEX / RGB / HSL / OKLCH 변환 지원 색상 기록",
+            ),
+            "secrets" => self.pick(
+                "Isolated API keys and tokens (masked by default)",
+                "通常履歴から隔離された API キー・トークン（既定マスク）",
+                "隔离存储的 API 密钥与令牌（默认掩码）",
+                "격리된 API 키 및 토큰 (기본 마스킹)",
+            ),
+            "trash" => self.pick(
+                "Soft-deleted history items (excluded from normal search)",
+                "一時削除された履歴（通常検索から除外・復元可能）",
+                "已软删除的历史记录（不参与常规搜索，可恢复）",
+                "임시 삭제된 항목 (일반 검색 제외·복원 가능)",
+            ),
+            _ => "",
+        }
+    }
+
+    pub fn help_nav_desc(self, idx: usize) -> &'static str {
+        match idx {
+            0 => self.pick("Move selection", "選択を移動", "移动选中项", "선택 이동"),
+            1 => self.pick("Multi-select items", "複数選択", "多选项目", "다중 선택"),
+            2 => self.pick("Paste / Copy only", "貼付 / コピーのみ", "粘贴 / 仅复制", "붙여넣기 / 복사만"),
+            3 => self.pick("Quick paste Nth item", "N番目を即ペースト", "快速粘贴第 N 项", "N번째 빠른 붙여넣기"),
+            4 => self.pick("One-hand cycle & paste", "片手巡回＆離して貼付", "单手循环并松手粘贴", "한 손 순환 및 붙여넣기"),
+            _ => self.pick("Back / Close overlay", "戻る / 閉じる", "返回 / 关闭弹窗", "뒤로 / 닫기"),
+        }
+    }
+
+    pub fn help_search_desc(self, idx: usize) -> &'static str {
+        match idx {
+            0 => self.pick("Next / Previous tab", "次 / 前のタブ", "下一个 / 上一个标签", "다음 / 이전 탭"),
+            1 => self.pick("Tabs 1–9 (5 = Timeline)", "タブ 1–9 (5 = Timeline)", "标签 1–9 (5 = 时间线)", "탭 1–9 (5 = 타임라인)"),
+            2 => self.pick("Shell / Colors / Secrets", "シェル / カラー / 機密", "终端 / 颜色 / 密钥", "셸 / 색상 / 시크릿"),
+            3 => self.pick("Scope: Global / App", "検索範囲: 全体 / アプリ", "范围：全局 / 应用", "범위: 전체 / 앱"),
+            4 => self.pick("Romaji/Pinyin + reverse IME-on", "ローマ字・逆変換検索", "拼音 / 反向输入法搜索", "로마자·역변환 검색"),
+            _ => self.pick("Structured filters", "構造化フィルタ検索", "结构化筛选条件", "구조화 필터 검색"),
+        }
+    }
+
+    pub fn help_agent_desc(self, idx: usize) -> &'static str {
+        match idx {
+            0 => self.pick("Agent Bundle / Promote Prompt", "Agent バンドル / テンプレ化", "Agent 打包 / 提示词模板化", "Agent 번들 / 템플릿화"),
+            1 => self.pick("Reader View / Command Palette", "長文閲覧 / コマンドパレット", "阅读模式 / 命令面板", "읽기 모드 / 명령 팔레트"),
+            2 => self.pick("Add Record / Inline Edit", "新規追加 / インライン編集", "新增记录 / 行内编辑", "기록 추가 / 인라인 편집"),
+            3 => self.pick("Screen OCR / Color picker", "画面 OCR / カラーピッカー", "屏幕 OCR / 取色器", "화면 OCR / 색상 추출"),
+            _ => self.pick("Compact · Expand · Settings", "コンパクト · 拡大 · 設定", "紧凑 · 放大 · 设置", "컴팩트 · 확대 · 설정"),
+        }
+    }
+
+    pub fn help_ctx_title(self, key: &str) -> &'static str {
+        match key {
+            "palette" => self.pick("Current Mode: Command Palette", "現在のモード: コマンドパレット", "当前模式：命令面板", "현재 모드: 명령 팔레트"),
+            "reader" => self.pick("Current Mode: Reader View", "現在のモード: 長文閲覧モード", "当前模式：阅读模式", "현재 모드: 읽기 모드"),
+            "settings" => self.pick("Current Mode: Settings", "現在のモード: 設定", "当前模式：设置", "현재 모드: 설정"),
+            "text_edit" => self.pick("Current Mode: Inline Text Editor", "現在のモード: インラインテキスト編集", "当前模式：行内文本编辑", "현재 모드: 인라인 텍스트 편집"),
+            "img_edit" => self.pick("Current Mode: Inline Image Editor", "現在のモード: インライン画像編集", "当前模式：行内图片编辑", "현재 모드: 인라인 이미지 편집"),
+            "new_hist" => self.pick("Current Mode: Add History Record", "現在のモード: 履歴レコードを追加", "当前模式：添加历史记录", "현재 모드: 새 기록 추가"),
+            "new_snip" => self.pick("Current Mode: New Snippet Template", "現在のモード: スニペット新規作成", "当前模式：新建片段模板", "현재 모드: 새 스니펫 작성"),
+            "new_sec" => self.pick("Current Mode: Add Secret to Vault", "現在のモード: シークレットを Vault に追加", "当前模式：添加密钥到保险库", "현재 모드: 볼트에 시크릿 추가"),
+            "snip_var" => self.pick("Current Mode: Fill Snippet Variables", "現在のモード: スニペット変数を入力", "当前模式：填写片段变量", "현재 모드: 스니펫 변수 입력"),
+            "trash" => self.pick("Current Tab: Trash", "現在のタブ: ゴミ箱", "当前标签：回收站", "현재 탭: 휴지통"),
+            "secrets" => self.pick("Current Tab: Secrets Vault", "現在のタブ: シークレット Vault", "当前标签：密钥保险库", "현재 탭: 시크릿 볼트"),
+            "prompts" => self.pick("Current Tab: AI Agent Prompts", "現在のタブ: AI プロンプト", "当前标签：AI 提示词", "현재 탭: AI 프롬프트"),
+            "timeline" => self.pick("Current Tab: Unified Timeline", "現在のタブ: 統合タイムライン", "当前标签：统一时间线", "현재 탭: 통합 타임라인"),
+            "snippets" => self.pick("Current Tab: Reusable Snippets", "現在のタブ: スニペット", "当前标签：可复用片段", "현재 탭: 스니펫"),
+            "images" => self.pick("Current Tab: Images & Screenshots", "現在のタブ: 画像・スクリーンショット", "当前标签：图片与截图", "현재 탭: 이미지 및 스크린샷"),
+            _ => self.pick("Current Tab: Clipboard History", "現在のタブ: クリップボード履歴", "当前标签：剪贴板历史", "현재 탭: 클립보드 기록"),
+        }
+    }
+
     pub fn release_alt_to_paste(self) -> &'static str {
         self.pick(
             "Release Alt to paste",
@@ -90,6 +519,40 @@ impl L10n {
             "选择界面显示语言（Auto 将自动跟随系统语言：英文 / 日文 / 中文 / 韩文）。",
             "UI 표시 언어를 선택합니다 (Auto는 OS 로캘을 자동으로 따릅니다).",
         )
+    }
+
+    pub fn font_size_title(self) -> &'static str {
+        self.pick("Font Size", "フォントサイズ", "字体大小", "글꼴 크기")
+    }
+
+    pub fn font_size_desc(self) -> &'static str {
+        self.pick(
+            "Scale all UI text and icons from 12px to 22px (live preview updates immediately).",
+            "UI 全体の文字とアイコンの大きさを 12px〜22px で調整します（ライブ反映）。",
+            "在 12px 至 22px 之间调整界面文字与图标大小（实时预览）。",
+            "전체 UI 텍스트와 아이콘 크기를 12px~22px 범위에서 조절합니다 (실시간 미리보기).",
+        )
+    }
+
+    pub fn window_size_title(self) -> &'static str {
+        self.pick("UI Window Size", "UI ウィンドウの大きさ", "界面窗口大小", "UI 창 크기")
+    }
+
+    pub fn window_size_desc(self) -> &'static str {
+        self.pick(
+            "Choose a size preset or fine-tune width and height (automatically fits smaller displays).",
+            "プリセットまたは幅・高さの微調整でポップアップの大きさを設定します（画面サイズに自動収容）。",
+            "选择预设或微调弹窗宽高（在小屏幕上会自动适配）。",
+            "프리셋을 선택하거나 너비·높이를 미세 조정합니다 (작은 화면에 자동 맞춤).",
+        )
+    }
+
+    pub fn width_label(self) -> &'static str {
+        self.pick("Width", "幅", "宽度", "너비")
+    }
+
+    pub fn height_label(self) -> &'static str {
+        self.pick("Height", "高さ", "高度", "높이")
     }
 
     pub fn settings_section_label(self, idx: usize) -> &'static str {
@@ -183,7 +646,16 @@ impl L10n {
     }
 
     pub fn copy_single_line(self) -> &'static str {
-        self.pick("Copy Single-line", "1行コピー", "单行复制", "한 줄 복사")
+        self.pick("Join to 1 Line", "1行に結合", "合并为单行", "한 줄로 합치기")
+    }
+
+    pub fn tip_join_single_line(self) -> &'static str {
+        self.pick(
+            "Remove line breaks and copy all text as a single line",
+            "改行や余分な空白をスペース1つに詰めて1行でコピー",
+            "移除换行和多余空白，合并为一行并复制",
+            "줄바꿈과 여분의 공백을 한 줄로 합쳐 복사",
+        )
     }
 
     pub fn bundle_btn(self) -> &'static str {
@@ -347,5 +819,21 @@ impl L10n {
 
     pub fn cmd_tab_prefix(self) -> &'static str {
         self.pick("Go to Tab", "タブ移動", "切换标签", "탭 이동")
+    }
+
+    pub fn cmd_font_larger(self) -> &'static str {
+        self.pick("Font Size: Larger (+1px)", "フォントサイズ: 大きく (+1px)", "字体大小: 增大 (+1px)", "글꼴 크기: 크게 (+1px)")
+    }
+
+    pub fn cmd_font_smaller(self) -> &'static str {
+        self.pick("Font Size: Smaller (-1px)", "フォントサイズ: 小さく (-1px)", "字体大小: 减小 (-1px)", "글꼴 크기: 작게 (-1px)")
+    }
+
+    pub fn cmd_font_reset(self) -> &'static str {
+        self.pick("Font Size: Reset Default (16px)", "フォントサイズ: 標準に戻す (16px)", "字体大小: 恢复默认 (16px)", "글꼴 크기: 기본값 복원 (16px)")
+    }
+
+    pub fn cmd_window_size_prefix(self) -> &'static str {
+        self.pick("UI Size", "UI サイズ", "窗口大小", "UI 크기")
     }
 }

@@ -1,5 +1,5 @@
 use crate::backend::{self, DaemonStatus};
-use crate::{CategoryTab, KopipeWindow};
+use crate::{CategoryTab, KopipeWindow, highlight, icons};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::*;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -30,6 +30,9 @@ pub(crate) enum PaletteCommandId {
     ToggleIncognito,
     OpenSettings,
     OpenKeyboardGuide,
+    AdjustFontSize(i8),
+    ResetFontSize,
+    SetWindowSize(u16, u16),
     SwitchTab(CategoryTab),
     SetLanguage(&'static str),
 }
@@ -212,6 +215,56 @@ impl KopipeWindow {
                 title: t.cmd_keyboard_guide().to_string(),
                 keywords: "help shortcuts keybindings guide ヘルプ ショートカット",
                 shortcut: "?",
+            },
+            // Font & Window Size quick controls
+            PaletteCommand {
+                id: PaletteCommandId::AdjustFontSize(1),
+                category: "View",
+                title: t.cmd_font_larger().to_string(),
+                keywords: "font size larger bigger zoom text フォント 文字 大きく 拡大 字体 글꼴",
+                shortcut: "",
+            },
+            PaletteCommand {
+                id: PaletteCommandId::AdjustFontSize(-1),
+                category: "View",
+                title: t.cmd_font_smaller().to_string(),
+                keywords: "font size smaller zoom text フォント 文字 小さく 縮小 字体 글꼴",
+                shortcut: "",
+            },
+            PaletteCommand {
+                id: PaletteCommandId::ResetFontSize,
+                category: "View",
+                title: t.cmd_font_reset().to_string(),
+                keywords: "font size default reset フォント 文字 標準 リセット 字体 글꼴",
+                shortcut: "",
+            },
+            PaletteCommand {
+                id: PaletteCommandId::SetWindowSize(820, 540),
+                category: "View",
+                title: format!("{}: Compact (820×540)", t.cmd_window_size_prefix()),
+                keywords: "window ui size compact small ウィンドウ 大きさ サイズ 小 窗口 창 크기",
+                shortcut: "",
+            },
+            PaletteCommand {
+                id: PaletteCommandId::SetWindowSize(1060, 680),
+                category: "View",
+                title: format!("{}: Standard (1060×680)", t.cmd_window_size_prefix()),
+                keywords: "window ui size standard default medium ウィンドウ 大きさ サイズ 標準 窗口 창 크기",
+                shortcut: "",
+            },
+            PaletteCommand {
+                id: PaletteCommandId::SetWindowSize(1260, 780),
+                category: "View",
+                title: format!("{}: Wide (1260×780)", t.cmd_window_size_prefix()),
+                keywords: "window ui size wide large ウィンドウ 大きさ サイズ 広 窗口 창 크기",
+                shortcut: "",
+            },
+            PaletteCommand {
+                id: PaletteCommandId::SetWindowSize(1440, 880),
+                category: "View",
+                title: format!("{}: Large (1440×880)", t.cmd_window_size_prefix()),
+                keywords: "window ui size large big xl ウィンドウ 大きさ サイズ 大 窗口 창 크기",
+                shortcut: "",
             },
             // Language quick switchers
             PaletteCommand {
@@ -468,6 +521,36 @@ impl KopipeWindow {
             PaletteCommandId::OpenKeyboardGuide => {
                 self.toggle_keybind_overlay(cx);
             }
+            PaletteCommandId::AdjustFontSize(delta) => {
+                let next = (self.config.ui.clamped_font_size() + delta as f32).clamp(
+                    kopipe_core::UiConfig::MIN_FONT_SIZE,
+                    kopipe_core::UiConfig::MAX_FONT_SIZE,
+                );
+                self.config.ui.font_size = next;
+                self.settings_draft.ui.font_size = next;
+                self.set_preview_font_size(next, window, cx);
+                let _ = backend::save_and_reload_config(&self.config);
+                self.show_toast(format!("Font size: {}px", next.round() as u32), cx);
+            }
+            PaletteCommandId::ResetFontSize => {
+                let default_sz = kopipe_core::UiConfig::DEFAULT_FONT_SIZE;
+                self.config.ui.font_size = default_sz;
+                self.settings_draft.ui.font_size = default_sz;
+                self.set_preview_font_size(default_sz, window, cx);
+                let _ = backend::save_and_reload_config(&self.config);
+                self.show_toast(format!("Font size: {}px", default_sz as u32), cx);
+            }
+            PaletteCommandId::SetWindowSize(w, h) => {
+                let wf = w as f32;
+                let hf = h as f32;
+                self.config.ui.width = wf;
+                self.config.ui.height = hf;
+                self.settings_draft.ui.width = wf;
+                self.settings_draft.ui.height = hf;
+                self.set_preview_window_size(wf, hf, window, cx);
+                let _ = backend::save_and_reload_config(&self.config);
+                self.show_toast(format!("UI size: {w}×{h}"), cx);
+            }
             PaletteCommandId::SwitchTab(tab) => {
                 self.settings_open = false;
                 self.reader_view = None;
@@ -495,12 +578,19 @@ impl KopipeWindow {
         let cmds = self.filtered_palette_commands();
         let selected_idx = pal.selected_idx.min(cmds.len().saturating_sub(1));
 
+        let query = pal.query.clone();
+        let hover_bg = crate::hex_alpha(palette.selection_bg, 0.45);
         let rows: Vec<AnyElement> = cmds
             .into_iter()
             .enumerate()
             .map(|(idx, cmd)| {
                 let is_sel = idx == selected_idx;
                 let cmd_id = cmd.id;
+                let title_el = if !is_sel && !query.trim().is_empty() {
+                    highlight::highlighted_text_element(cmd.title, &query, palette)
+                } else {
+                    cmd.title.into_any_element()
+                };
                 div()
                     .id(("palette-cmd-row", idx))
                     .h_flex()
@@ -515,6 +605,7 @@ impl KopipeWindow {
                     } else {
                         rgba(0x00000000)
                     })
+                    .when(!is_sel, |el| el.hover(move |s| s.bg(hover_bg)))
                     .border_l_2()
                     .border_color(if is_sel {
                         rgb(palette.accent)
@@ -530,6 +621,21 @@ impl KopipeWindow {
                             .h_flex()
                             .items_center()
                             .gap_2()
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_shrink_0()
+                                    .items_center()
+                                    .justify_center()
+                                    .w(px(20.0))
+                                    .text_sm()
+                                    .text_color(if is_sel {
+                                        rgb(palette.selection_fg)
+                                    } else {
+                                        rgb(palette.accent)
+                                    })
+                                    .child(icons::palette_command_icon(cmd_id)),
+                            )
                             .child(
                                 div()
                                     .px_1p5()
@@ -553,7 +659,7 @@ impl KopipeWindow {
                                     } else {
                                         rgb(palette.foreground)
                                     })
-                                    .child(cmd.title),
+                                    .child(title_el),
                             ),
                     )
                     .when(!cmd.shortcut.is_empty(), |el| {
@@ -615,9 +721,16 @@ impl KopipeWindow {
                                 .justify_between()
                                 .child(
                                     div()
+                                        .h_flex()
+                                        .items_center()
+                                        .gap_1p5()
                                         .text_xs()
                                         .font_weight(FontWeight::BOLD)
                                         .text_color(rgb(palette.accent))
+                                        .child(icons::icon_glyph(
+                                            icons::COMMAND,
+                                            rgb(palette.accent),
+                                        ))
                                         .child(t.palette_title()),
                                 )
                                 .child(

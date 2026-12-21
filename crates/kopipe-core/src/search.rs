@@ -30,16 +30,16 @@ struct TermQuery<'a> {
     raw_lower: String,
     romaji: bool,
     matcher: Option<IbMatcher<'a>>,
-    ime_nn_alt: Option<String>,
+    romaji_alt: Option<String>,
     reverse_romaji: Vec<String>,
 }
 
 impl<'a> TermQuery<'a> {
     fn new(term: &'a str, romaji: bool) -> Self {
-        let (matcher, ime_nn_alt, reverse_romaji) = if romaji {
+        let (matcher, romaji_alt, reverse_romaji) = if romaji {
             (
                 Some(Self::build_matcher(term)),
-                normalize_japanese_ime_nn(term),
+                normalize_japanese_romaji_alt(term),
                 reverse_cjk_to_latin_candidates(term),
             )
         } else {
@@ -49,7 +49,7 @@ impl<'a> TermQuery<'a> {
             raw_lower: term.to_lowercase(),
             romaji,
             matcher,
-            ime_nn_alt,
+            romaji_alt,
             reverse_romaji,
         }
     }
@@ -63,73 +63,289 @@ impl<'a> TermQuery<'a> {
     }
 
     fn is_match(&self, haystack: &str) -> bool {
-        if !self.romaji {
-            return haystack.to_lowercase().contains(&self.raw_lower);
-        }
-        if let Some(m) = self.matcher.as_ref()
-            && m.is_match(haystack)
-        {
-            return true;
-        }
-        if let Some(alt) = self.ime_nn_alt.as_deref()
-            && haystack.chars().any(|c| !c.is_ascii())
-            && Self::build_matcher(alt).is_match(haystack)
-        {
-            return true;
-        }
-        if contains_hangul(haystack) && self.matches_korean_romaja(haystack).is_some() {
-            return true;
-        }
-        if !self.reverse_romaji.is_empty() {
-            let hay_lower = haystack.to_lowercase();
-            if self.reverse_romaji.iter().any(|cand| hay_lower.contains(cand)) {
-                return true;
-            }
-        }
-        false
+        self.find_range(haystack).is_some()
     }
 
     fn find_start(&self, haystack: &str) -> Option<usize> {
+        self.find_range(haystack).map(|r| r.start)
+    }
+
+    fn find_range(&self, haystack: &str) -> Option<std::ops::Range<usize>> {
+        if self.raw_lower.is_empty() {
+            return Some(0..0);
+        }
         if !self.romaji {
-            return haystack.to_lowercase().find(&self.raw_lower);
+            return find_case_insensitive_range(haystack, &self.raw_lower);
         }
         if let Some(m) = self.matcher.as_ref().and_then(|m| m.find(haystack)) {
-            return Some(m.start());
+            return Some(m.start()..m.end());
         }
-        if let Some(alt) = self.ime_nn_alt.as_deref()
+        if let Some(alt) = self.romaji_alt.as_deref()
             && haystack.chars().any(|c| !c.is_ascii())
             && let Some(m) = Self::build_matcher(alt).find(haystack)
         {
-            return Some(m.start());
+            return Some(m.start()..m.end());
         }
-        if contains_hangul(haystack) {
-            return self.matches_korean_romaja(haystack);
+        if contains_kana(haystack)
+            && self.raw_lower.is_ascii()
+            && let Some(range) = find_kana_romaji_match(haystack, &self.raw_lower)
+        {
+            return Some(range);
+        }
+        if contains_hangul(haystack)
+            && let Some(range) = self.matches_korean_romaja_range(haystack)
+        {
+            return Some(range);
         }
         if !self.reverse_romaji.is_empty() {
-            let hay_lower = haystack.to_lowercase();
             for cand in &self.reverse_romaji {
-                if let Some(pos) = hay_lower.find(cand) {
-                    return Some(pos);
+                if let Some(range) = find_case_insensitive_range(haystack, cand) {
+                    return Some(range);
                 }
             }
         }
         None
     }
 
-    fn matches_korean_romaja(&self, haystack: &str) -> Option<usize> {
+    fn find_all_ranges(&self, haystack: &str) -> Vec<std::ops::Range<usize>> {
+        if self.raw_lower.is_empty() || haystack.is_empty() {
+            return Vec::new();
+        }
+        let mut out = Vec::new();
+        let mut offset = 0usize;
+        while offset < haystack.len() {
+            let slice = &haystack[offset..];
+            let Some(rel) = self.find_range(slice) else {
+                break;
+            };
+            let start = offset + rel.start;
+            let end = offset + rel.end;
+            if start < end && haystack.is_char_boundary(start) && haystack.is_char_boundary(end) {
+                out.push(start..end);
+                offset = end;
+            } else {
+                // Avoid infinite loops on zero-length matches.
+                let step = slice.chars().next().map(|c| c.len_utf8()).unwrap_or(1);
+                offset += step;
+            }
+        }
+        out
+    }
+
+    fn matches_korean_romaja_range(&self, haystack: &str) -> Option<std::ops::Range<usize>> {
         if self.raw_lower.is_empty() {
-            return Some(0);
+            return Some(0..0);
         }
-        let direct = romanize_korean_hangul(haystack, false);
-        if let Some(pos) = direct.find(&self.raw_lower) {
-            return Some(pos);
-        }
-        let liaison = romanize_korean_hangul(haystack, true);
-        if let Some(pos) = liaison.find(&self.raw_lower) {
-            return Some(pos);
+        for liaison in [false, true] {
+            let (romaja, orig_ranges) = romanize_korean_hangul_mapped(haystack, liaison);
+            if let Some(pos) = romaja.find(&self.raw_lower) {
+                let end_pos = pos + self.raw_lower.len();
+                let mut orig_start = None;
+                let mut orig_end = 0usize;
+                for (r_range, o_range) in &orig_ranges {
+                    if r_range.end > pos && r_range.start < end_pos {
+                        if orig_start.is_none() {
+                            orig_start = Some(o_range.start);
+                        }
+                        orig_end = orig_end.max(o_range.end);
+                    }
+                }
+                if let Some(s) = orig_start
+                    && s < orig_end
+                {
+                    return Some(s..orig_end);
+                }
+            }
         }
         None
     }
+}
+
+fn find_case_insensitive_range(text: &str, needle_lower: &str) -> Option<std::ops::Range<usize>> {
+    if needle_lower.is_empty() || text.is_empty() {
+        return None;
+    }
+    let mut lower = String::with_capacity(text.len());
+    let mut lower_to_orig: Vec<(usize, usize)> = Vec::new();
+    for (orig_start, ch) in text.char_indices() {
+        for lch in ch.to_lowercase() {
+            lower_to_orig.push((lower.len(), orig_start));
+            lower.push(lch);
+        }
+    }
+    let l_s = lower.find(needle_lower)?;
+    let l_e = l_s + needle_lower.len();
+    let map_offset = |l_idx: usize| -> usize {
+        if l_idx >= lower.len() {
+            return text.len();
+        }
+        match lower_to_orig.binary_search_by_key(&l_idx, |&(l, _)| l) {
+            Ok(pos) => lower_to_orig[pos].1,
+            Err(pos) => lower_to_orig
+                .get(pos)
+                .map(|&(_, o)| o)
+                .unwrap_or(text.len()),
+        }
+    };
+    let o_s = map_offset(l_s);
+    let o_e = map_offset(l_e);
+    (o_s < o_e && text.is_char_boundary(o_s) && text.is_char_boundary(o_e)).then_some(o_s..o_e)
+}
+
+fn contains_kana(s: &str) -> bool {
+    s.chars().any(|c| {
+        let u = c as u32;
+        (0x3041..=0x3096).contains(&u) || (0x30A1..=0x30F6).contains(&u) || c == 'ー'
+    })
+}
+
+fn normalize_kana_char(c: char) -> char {
+    let u = c as u32;
+    if (0x30A1..=0x30F6).contains(&u) {
+        char::from_u32(u - 0x60).unwrap_or(c)
+    } else {
+        c
+    }
+}
+
+/// Directly matches an ASCII Romaji query (Hepburn, Kunrei-shiki, or Japanese IME input such as
+/// `sosite` -> `そして`, `tyotto` -> `ちょっと`, `tukau` -> `使う`/`つかう`, `yokatta` -> `よかった`,
+/// `ko-hi-` -> `コーヒー`, including trailing partial syllables like `sosit` -> `そして`) against
+/// Hiragana and Katakana text, returning the matched UTF-8 byte range in `haystack`.
+fn find_kana_romaji_match(haystack: &str, pat_lower: &str) -> Option<std::ops::Range<usize>> {
+    if pat_lower.is_empty() {
+        return None;
+    }
+    let tokens: Vec<(usize, usize, char)> = haystack
+        .char_indices()
+        .map(|(start, ch)| (start, start + ch.len_utf8(), normalize_kana_char(ch)))
+        .collect();
+
+    for start_idx in 0..tokens.len() {
+        // Only start a kana-romaji match at a kana char or an ASCII char matching the first byte.
+        let ch = tokens[start_idx].2;
+        let is_kana = is_hiragana_or_prolonged(ch);
+        if !is_kana && !ch.to_ascii_lowercase().eq(&pat_lower.as_bytes()[0].into()) {
+            continue;
+        }
+        if let Some(end_idx) = match_kana_at(&tokens, start_idx, pat_lower, 0)
+            && end_idx > start_idx
+        {
+            let matched_has_kana = tokens[start_idx..end_idx]
+                .iter()
+                .any(|&(_, _, c)| is_hiragana_or_prolonged(c));
+            if matched_has_kana {
+                return Some(tokens[start_idx].0..tokens[end_idx - 1].1);
+            }
+        }
+    }
+    None
+}
+
+fn is_hiragana_or_prolonged(c: char) -> bool {
+    let u = c as u32;
+    (0x3041..=0x3096).contains(&u) || c == 'ー'
+}
+
+fn match_kana_at(
+    tokens: &[(usize, usize, char)],
+    idx: usize,
+    pat: &str,
+    depth: usize,
+) -> Option<usize> {
+    if pat.is_empty() {
+        return Some(idx);
+    }
+    if idx >= tokens.len() || depth > 96 {
+        return None;
+    }
+
+    let c = tokens[idx].2;
+
+    // 1. Sokuon 'っ': doubles the next consonant (e.g. yokatta -> よかった) or matches ltu/xtu/ltsu/xtsu.
+    if c == 'っ' {
+        if let Some(next_tok) = tokens.get(idx + 1) {
+            let next_chars: Vec<char> = tokens[idx + 1..tokens.len().min(idx + 3)]
+                .iter()
+                .map(|t| t.2)
+                .collect();
+            if let Some(leads) = next_leading_consonants(&next_chars, 0) {
+                for lead in leads {
+                    if let Some(rest) = pat.strip_prefix(lead)
+                        && !rest.is_empty()
+                        && let Some(end) = match_kana_at(tokens, idx + 1, rest, depth + 1)
+                    {
+                        return Some(end);
+                    }
+                }
+            }
+            let _ = next_tok;
+        }
+        for opt in ["ltsu", "xtsu", "ltu", "xtu"] {
+            if let Some(rest) = pat.strip_prefix(opt)
+                && let Some(end) = match_kana_at(tokens, idx + 1, rest, depth + 1)
+            {
+                return Some(end);
+            }
+            if opt.starts_with(pat) {
+                return Some(idx + 1);
+            }
+        }
+        return None;
+    }
+
+    // 2. Syllabic nasal 'ん': matches "nn", "n'", "n", or "m" before b/p/m.
+    if c == 'ん' {
+        for opt in ["nn", "n'", "n", "m"] {
+            if let Some(rest) = pat.strip_prefix(opt)
+                && let Some(end) = match_kana_at(tokens, idx + 1, rest, depth + 1)
+            {
+                return Some(end);
+            }
+        }
+        return None;
+    }
+
+    // 3. 2-char kana digraphs (e.g. しゃ -> sha/sya, ちゅ -> chu/tyu/cyu, ふぃ -> fi).
+    if idx + 1 < tokens.len()
+        && let Some(opts) = digraph_romaji(c, tokens[idx + 1].2)
+    {
+        for &opt in opts {
+            if let Some(rest) = pat.strip_prefix(opt)
+                && let Some(end) = match_kana_at(tokens, idx + 2, rest, depth + 1)
+            {
+                return Some(end);
+            }
+            if opt.starts_with(pat) {
+                return Some(idx + 2);
+            }
+        }
+    }
+
+    // 4. Single kana (covers both Kunrei-shiki and Hepburn: si/shi, ti/chi, tu/tsu, hu/fu, zi/ji, etc.).
+    if let Some(opts) = single_kana_romaji(c) {
+        for &opt in opts {
+            if let Some(rest) = pat.strip_prefix(opt)
+                && let Some(end) = match_kana_at(tokens, idx + 1, rest, depth + 1)
+            {
+                return Some(end);
+            }
+            if opt.starts_with(pat) {
+                return Some(idx + 1);
+            }
+        }
+        return None;
+    }
+
+    // 5. Literal pass-through for mixed ASCII + Kana tokens (e.g. "rustの" matched by "rustno").
+    if c.is_ascii() {
+        let lc = c.to_ascii_lowercase() as u8;
+        if pat.as_bytes()[0] == lc {
+            return match_kana_at(tokens, idx + 1, &pat[1..], depth + 1);
+        }
+    }
+
+    None
 }
 
 fn contains_hangul(s: &str) -> bool {
@@ -141,6 +357,13 @@ fn contains_hangul(s: &str) -> bool {
 /// When `liaison` is true, common intervocalic consonant softening before vowel-initial `ㅇ`
 /// (e.g. `한국어` -> `hangugeo`) is applied in addition to direct syllable romanization (`hangukeo`).
 fn romanize_korean_hangul(input: &str, liaison: bool) -> String {
+    romanize_korean_hangul_mapped(input, liaison).0
+}
+
+fn romanize_korean_hangul_mapped(
+    input: &str,
+    liaison: bool,
+) -> (String, Vec<(std::ops::Range<usize>, std::ops::Range<usize>)>) {
     const INITIALS: [&str; 19] = [
         "g", "kk", "n", "d", "tt", "r", "m", "b", "pp", "s", "ss", "", "j", "jj", "ch", "k", "t",
         "p", "h",
@@ -158,10 +381,15 @@ fn romanize_korean_hangul(input: &str, liaison: bool) -> String {
         "m", "b", "bs", "s", "ss", "ng", "j", "ch", "k", "t", "p", "h",
     ];
 
-    let chars: Vec<char> = input.chars().collect();
+    let chars: Vec<(usize, usize, char)> = input
+        .char_indices()
+        .map(|(s, c)| (s, s + c.len_utf8(), c))
+        .collect();
     let mut out = String::with_capacity(input.len() * 2);
+    let mut map = Vec::with_capacity(chars.len());
 
-    for (idx, &ch) in chars.iter().enumerate() {
+    for (idx, &(orig_s, orig_e, ch)) in chars.iter().enumerate() {
+        let out_s = out.len();
         let code = ch as u32;
         if (0xAC00..=0xD7A3).contains(&code) {
             let offset = (code - 0xAC00) as usize;
@@ -172,7 +400,7 @@ fn romanize_korean_hangul(input: &str, liaison: bool) -> String {
             // In Revised Romanization, ㄹ+ㄹ assimilates to "ll" (e.g. 클립 -> keullip).
             let prev_is_l_final = liaison
                 && idx > 0
-                && chars.get(idx - 1).is_some_and(|&pc| {
+                && chars.get(idx - 1).is_some_and(|&(_, _, pc)| {
                     let pcode = pc as u32;
                     (0xAC00..=0xD7A3).contains(&pcode) && ((pcode - 0xAC00) as usize) % 28 == 8
                 });
@@ -183,7 +411,7 @@ fn romanize_korean_hangul(input: &str, liaison: bool) -> String {
             }
             out.push_str(MEDIALS[medial]);
             if final_jamo != 0 {
-                let next_is_vowel_initial = chars.get(idx + 1).is_some_and(|&nc| {
+                let next_is_vowel_initial = chars.get(idx + 1).is_some_and(|&(_, _, nc)| {
                     let ncode = nc as u32;
                     (0xAC00..=0xD7A3).contains(&ncode) && ((ncode - 0xAC00) as usize) / (21 * 28) == 11
                 });
@@ -198,9 +426,77 @@ fn romanize_korean_hangul(input: &str, liaison: bool) -> String {
                 out.push(lc);
             }
         }
+        map.push((out_s..out.len(), orig_s..orig_e));
     }
 
-    out
+    (out, map)
+}
+
+/// Normalizes Japanese IME-style `nn` and Kunrei-shiki syllables (`si`->`shi`, `ti`->`chi`,
+/// `tu`->`tsu`, `hu`->`fu`, `zi`->`ji`, `sya`/`tya`/`zya`->`sha`/`cha`/`ja`, etc.) into
+/// Hepburn form so `ib-romaji` also matches Kanji words typed in Kunrei-shiki (e.g. `zikan` -> 時間,
+/// `tizu` -> 地図, `syasin` -> 写真, `tukau` -> 使う).
+fn normalize_japanese_romaji_alt(term: &str) -> Option<String> {
+    let nn_norm = normalize_japanese_ime_nn(term);
+    let base = nn_norm.as_deref().unwrap_or(term);
+    let mut out = String::with_capacity(base.len() + 4);
+    let lower = base.to_ascii_lowercase();
+    let bytes = lower.as_bytes();
+    let mut i = 0usize;
+    let mut changed = nn_norm.is_some();
+
+    while i < bytes.len() {
+        let rem = &lower[i..];
+        let replaced = if rem.starts_with("sya") {
+            Some(("sha", 3))
+        } else if rem.starts_with("syu") {
+            Some(("shu", 3))
+        } else if rem.starts_with("syo") {
+            Some(("sho", 3))
+        } else if rem.starts_with("sye") {
+            Some(("she", 3))
+        } else if rem.starts_with("tya") || rem.starts_with("cya") {
+            Some(("cha", 3))
+        } else if rem.starts_with("tyu") || rem.starts_with("cyu") {
+            Some(("chu", 3))
+        } else if rem.starts_with("tyo") || rem.starts_with("cyo") {
+            Some(("cho", 3))
+        } else if rem.starts_with("tye") || rem.starts_with("cye") {
+            Some(("che", 3))
+        } else if rem.starts_with("zya") || rem.starts_with("jya") {
+            Some(("ja", 3))
+        } else if rem.starts_with("zyu") || rem.starts_with("jyu") {
+            Some(("ju", 3))
+        } else if rem.starts_with("zyo") || rem.starts_with("jyo") {
+            Some(("jo", 3))
+        } else if rem.starts_with("zye") || rem.starts_with("jye") {
+            Some(("je", 3))
+        } else if rem.starts_with("si") {
+            Some(("shi", 2))
+        } else if rem.starts_with("ti") {
+            Some(("chi", 2))
+        } else if rem.starts_with("tu") {
+            Some(("tsu", 2))
+        } else if rem.starts_with("hu") {
+            Some(("fu", 2))
+        } else if rem.starts_with("zi") {
+            Some(("ji", 2))
+        } else {
+            None
+        };
+
+        if let Some((rep, step)) = replaced {
+            out.push_str(rep);
+            i += step;
+            changed = true;
+        } else {
+            let ch = base[i..].chars().next()?;
+            out.push(ch);
+            i += ch.len_utf8();
+        }
+    }
+
+    changed.then_some(out)
 }
 
 /// Normalizes Japanese IME-style `nn` for `ん` before consonants or at word end
@@ -628,10 +924,10 @@ fn digraph_romaji(a: char, b: char) -> Option<&'static [&'static str]> {
         ('し', 'ゅ') => &["shu", "syu"],
         ('し', 'ょ') => &["sho", "syo"],
         ('し', 'ぇ') => &["she", "sye"],
-        ('ち', 'ゃ') => &["cha", "tya"],
-        ('ち', 'ゅ') => &["chu", "tyu"],
-        ('ち', 'ょ') => &["cho", "tyo"],
-        ('ち', 'ぇ') => &["che", "tye"],
+        ('ち', 'ゃ') => &["cha", "tya", "cya"],
+        ('ち', 'ゅ') => &["chu", "tyu", "cyu"],
+        ('ち', 'ょ') => &["cho", "tyo", "cyo"],
+        ('ち', 'ぇ') => &["che", "tye", "cye"],
         ('に', 'ゃ') => &["nya"],
         ('に', 'ゅ') => &["nyu"],
         ('に', 'ょ') => &["nyo"],
@@ -647,10 +943,10 @@ fn digraph_romaji(a: char, b: char) -> Option<&'static [&'static str]> {
         ('ぎ', 'ゃ') => &["gya"],
         ('ぎ', 'ゅ') => &["gyu"],
         ('ぎ', 'ょ') => &["gyo"],
-        ('じ', 'ゃ') => &["ja", "zya"],
-        ('じ', 'ゅ') => &["ju", "zyu"],
-        ('じ', 'ょ') => &["jo", "zyo"],
-        ('じ', 'ぇ') => &["je"],
+        ('じ', 'ゃ') => &["ja", "zya", "jya"],
+        ('じ', 'ゅ') => &["ju", "zyu", "jyu"],
+        ('じ', 'ょ') => &["jo", "zyo", "jyo"],
+        ('じ', 'ぇ') => &["je", "zye", "jye"],
         ('び', 'ゃ') => &["bya"],
         ('び', 'ゅ') => &["byu"],
         ('び', 'ょ') => &["byo"],
@@ -901,6 +1197,36 @@ impl<'a> KopipeMatcher<'a> {
         self.terms.iter().all(|m| m.is_match(haystack))
     }
 
+    /// Return sorted, non-overlapping UTF-8 byte ranges in `haystack` matched by any query term
+    /// (supports direct text, Japanese Romaji -> Hiragana/Katakana/Kanji, Chinese Pinyin, Korean Romaja,
+    /// and reverse IME-on matching).
+    pub fn find_match_ranges(&self, haystack: &str) -> Vec<std::ops::Range<usize>> {
+        if self.terms.is_empty() || haystack.is_empty() {
+            return Vec::new();
+        }
+        let mut raw: Vec<std::ops::Range<usize>> = Vec::new();
+        for term in &self.terms {
+            raw.extend(term.find_all_ranges(haystack));
+        }
+        if raw.is_empty() {
+            return raw;
+        }
+        raw.sort_by_key(|r| (r.start, r.end));
+        let mut merged: Vec<std::ops::Range<usize>> = Vec::with_capacity(raw.len());
+        for r in raw {
+            if let Some(last) = merged.last_mut()
+                && r.start <= last.end
+            {
+                if r.end > last.end {
+                    last.end = r.end;
+                }
+            } else {
+                merged.push(r);
+            }
+        }
+        merged
+    }
+
     pub fn matches_item(&self, item: &HistoryItem) -> bool {
         if !self.length_filters.is_empty() {
             let char_len = item
@@ -1001,6 +1327,23 @@ mod tests {
             ("kurippu", "クリップボード履歴"),
             ("shuuseipacchi", "修正パッチを適用"),
             ("toukyou", "東京タワー"),
+            // Kunrei-shiki & direct Hiragana/Katakana romaji matching
+            ("sosite", "そして次のステップへ"),
+            ("soshite", "そして次のステップへ"),
+            ("sosit", "そして次のステップへ"),
+            ("sosi", "そして次のステップへ"),
+            ("arigatou", "ありがとうございます"),
+            ("yokatta", "よかったですね"),
+            ("tyotto", "ちょっと待って"),
+            ("chotto", "ちょっと待って"),
+            ("tukau", "つかう方法"),
+            ("tukau", "使う方法"),
+            ("tizu", "地図を開く"),
+            ("zikan", "時間を確認"),
+            ("syasin", "写真を保存"),
+            ("hutuu", "普通のテキスト"),
+            ("ko-hi-", "おいしいコーヒー"),
+            ("situmon", "質問があります"),
         ];
         for (query, text) in cases {
             let matcher = KopipeMatcher::new(query);
@@ -1008,7 +1351,19 @@ mod tests {
                 matcher.matches_text(text),
                 "expected romaji query '{query}' to match '{text}'"
             );
+            let ranges = matcher.find_match_ranges(text);
+            assert!(
+                !ranges.is_empty(),
+                "expected non-empty match ranges for '{query}' in '{text}'"
+            );
         }
+
+        // Verify exact UTF-8 slice for `sosite` -> `そして`
+        let m = KopipeMatcher::new("sosite");
+        let text = "あれから、そして次へ";
+        let ranges = m.find_match_ranges(text);
+        assert_eq!(ranges.len(), 1);
+        assert_eq!(&text[ranges[0].clone()], "そして");
     }
 
     #[test]

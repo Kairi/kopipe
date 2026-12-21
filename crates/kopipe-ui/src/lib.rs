@@ -1,6 +1,8 @@
 mod backend;
 mod command_palette;
+mod highlight;
 mod i18n;
+mod icons;
 mod image_editor;
 mod reader_view;
 mod settings_view;
@@ -20,9 +22,9 @@ use image_editor::{ImageEditTool, ImageEditorState};
 use kopipe_core::{
     BuiltinContext, ColorFormat, ContentKind, CustomPlaceholder, HistoryItem,
     ImageExportFormat, KopipeConfig, KopipeMatcher, PasteStrategy, PlaceholderKind,
-    PopupLayoutDirection, SecretSummary, Snippet, SnippetBundle, ThemePalette, WindowContext,
-    WindowContextBackend, expand_template, extract_custom_placeholders, matches_snippet,
-    parse_color,
+    PopupLayoutDirection, SecretSummary, Snippet, SnippetBundle, ThemePalette, UiConfig,
+    WindowContext, WindowContextBackend, expand_template, extract_custom_placeholders,
+    matches_snippet, parse_color,
 };
 use kopipe_ipc::{
     UiCommand, UiResponse, bind_ui_listener, default_ui_socket_path, handle_ui_connection,
@@ -37,15 +39,13 @@ use std::sync::mpsc;
 use std::thread;
 use ulid::Ulid;
 
-const PIN_SVG: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg>"#;
-
 pub(crate) fn hex_alpha(hex: u32, alpha: f32) -> Rgba {
     let a = (alpha.clamp(0.0, 1.0) * 255.0).round() as u32;
     rgba((hex << 8) | a)
 }
 
 fn pin_icon(color: Rgba) -> impl IntoElement {
-    Icon::default().data(PIN_SVG).size_3p5().text_color(color)
+    icons::icon_glyph(icons::PIN, color)
 }
 
 gpui_kit::actions!(
@@ -269,10 +269,14 @@ impl SearchScope {
         }
     }
 
-    pub fn label_l10n(self, app_class: Option<&str>, t: i18n::L10n) -> String {
-        match self {
-            Self::Global => t.scope_global().to_string(),
-            Self::CurrentApp => format!("{} ({})", t.scope_app_prefix(), app_class.unwrap_or("any")),
+    pub fn label_l10n(self, app_class: Option<&str>, t: i18n::L10n, short: bool) -> String {
+        match (self, short) {
+            (Self::Global, false) => t.scope_global().to_string(),
+            (Self::Global, true) => t.scope_global_short().to_string(),
+            (Self::CurrentApp, false) => {
+                format!("{} ({})", t.scope_app_prefix(), app_class.unwrap_or("any"))
+            }
+            (Self::CurrentApp, true) => t.scope_app_short().to_string(),
         }
     }
 }
@@ -340,7 +344,11 @@ pub struct SecretApprovalPrompt {
 pub struct KopipeWindow {
     pub(crate) palette: ThemePalette,
     pub(crate) preview_opacity: f32,
+    pub(crate) preview_font_size: f32,
+    pub(crate) preview_width: f32,
+    pub(crate) preview_height: f32,
     ui_font: SharedString,
+    ui_font_fallbacks: FontFallbacks,
     search_input: Entity<InputState>,
     query: String,
     category: CategoryTab,
@@ -351,8 +359,11 @@ pub struct KopipeWindow {
     trashed_items: Vec<HistoryItem>,
     snippets: SnippetBundle,
     recent_files: Vec<RecentFile>,
+    files_loaded: bool,
     shell_history: Vec<ShellHistoryEntry>,
+    shell_loaded: bool,
     secrets: Vec<SecretSummary>,
+    secrets_loaded: bool,
     pending_approval: Option<SecretApprovalPrompt>,
     selected_idx: usize,
     daemon_status: DaemonStatus,
@@ -364,6 +375,7 @@ pub struct KopipeWindow {
     pub(crate) config: KopipeConfig,
     pub(crate) settings_open: bool,
     pub(crate) settings_section: settings_view::SettingsSection,
+    pub(crate) settings_focus_idx: usize,
     pub(crate) settings_draft: KopipeConfig,
     pub(crate) settings_status: Option<String>,
     compact_mode: bool,
@@ -375,6 +387,7 @@ pub struct KopipeWindow {
     toast: Option<String>,
     list_scroll: ScrollHandle,
     tabs_scroll: ScrollHandle,
+    help_scroll: ScrollHandle,
     ctrl_pressed: bool,
     ctrl_used_combo: bool,
     ctrl_hold_gen: u64,
@@ -424,6 +437,10 @@ impl KopipeWindow {
                     cx.notify();
                 }
                 InputEvent::PressEnter { shift, .. } => {
+                    if this.settings_open {
+                        this.settings_activate_focused_item(window, cx);
+                        return;
+                    }
                     if !matches!(this.right_mode, RightPaneMode::Preview) {
                         return;
                     }
@@ -441,6 +458,7 @@ impl KopipeWindow {
         let data = load_initial_data();
         let blobs_dir = kopipe_core::default_data_dir().join("blobs");
         let ui_font = Theme::global(cx).font_family.clone();
+        let ui_font_fallbacks = FontFallbacks::from_fonts(vec![EMBEDDED_CJK_FONT_FAMILY.to_string()]);
 
         // Scan recent files and shell history off the UI thread so the first frame paints immediately.
         cx.spawn(async move |this, cx| {
@@ -450,6 +468,7 @@ impl KopipeWindow {
                 .await;
             let _ = this.update(cx, |this, cx| {
                 this.recent_files = files;
+                this.files_loaded = true;
                 if this.category == CategoryTab::Files {
                     this.scroll_list_to_selected();
                 }
@@ -465,6 +484,7 @@ impl KopipeWindow {
                 .await;
             let _ = this.update(cx, |this, cx| {
                 this.shell_history = shell_history;
+                this.shell_loaded = true;
                 if matches!(this.category, CategoryTab::Shell | CategoryTab::Timeline) {
                     this.scroll_list_to_selected();
                 }
@@ -480,6 +500,7 @@ impl KopipeWindow {
                 .await;
             let _ = this.update(cx, |this, cx| {
                 this.secrets = secrets;
+                this.secrets_loaded = true;
                 if this.category == CategoryTab::Secrets {
                     this.scroll_list_to_selected();
                 }
@@ -490,6 +511,10 @@ impl KopipeWindow {
 
         let palette = ThemePalette::resolve_with_preset(&config.theme.preset, palette);
         let preview_opacity = config.theme.opacity.clamp(0.55, 1.0);
+        let preview_font_size = config.ui.clamped_font_size();
+        let preview_width = config.ui.clamped_width();
+        let preview_height = config.ui.clamped_height();
+        apply_font_size_to_window(preview_font_size, window, cx);
         let visible_tabs = CategoryTab::visible_tabs_from_config(&config);
         let effective_tab = if visible_tabs.contains(&initial_tab) {
             initial_tab
@@ -505,7 +530,11 @@ impl KopipeWindow {
         let window_state = Self {
             palette,
             preview_opacity,
+            preview_font_size,
+            preview_width,
+            preview_height,
             ui_font,
+            ui_font_fallbacks,
             search_input,
             query: String::new(),
             category: effective_tab,
@@ -516,8 +545,11 @@ impl KopipeWindow {
             trashed_items: data.trashed_items,
             snippets: data.snippets,
             recent_files: Vec::new(),
+            files_loaded: false,
             shell_history: Vec::new(),
+            shell_loaded: false,
             secrets: Vec::new(),
+            secrets_loaded: false,
             pending_approval: None,
             selected_idx: 0,
             daemon_status: data.status,
@@ -530,6 +562,7 @@ impl KopipeWindow {
             config,
             settings_open: false,
             settings_section: settings_view::SettingsSection::default(),
+            settings_focus_idx: 0,
             settings_status: None,
             compact_mode,
             expanded_preview: false,
@@ -540,6 +573,7 @@ impl KopipeWindow {
             toast: None,
             list_scroll: ScrollHandle::new(),
             tabs_scroll: ScrollHandle::new(),
+            help_scroll: ScrollHandle::new(),
             ctrl_pressed: false,
             ctrl_used_combo: false,
             ctrl_hold_gen: 0,
@@ -797,9 +831,57 @@ impl KopipeWindow {
         CategoryTab::visible_tabs_from_config(&self.config)
     }
 
-    pub(crate) fn apply_config(&mut self, cfg: KopipeConfig) {
+    pub(crate) fn set_preview_font_size(
+        &mut self,
+        font_size: f32,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let clamped = font_size.clamp(UiConfig::MIN_FONT_SIZE, UiConfig::MAX_FONT_SIZE);
+        self.preview_font_size = clamped;
+        apply_font_size_to_window(clamped, window, cx);
+        cx.notify();
+    }
+
+    pub(crate) fn set_preview_window_size(
+        &mut self,
+        width: f32,
+        height: f32,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let clamped_w = width.clamp(UiConfig::MIN_WIDTH, UiConfig::MAX_WIDTH);
+        let clamped_h = height.clamp(UiConfig::MIN_HEIGHT, UiConfig::MAX_HEIGHT);
+        self.preview_width = clamped_w;
+        self.preview_height = clamped_h;
+        let display_size = cx.primary_display().map(|d| d.bounds().size);
+        let (win_w, win_h) = fit_popup_size_to_display(clamped_w, clamped_h, display_size);
+        window.resize(size(px(win_w), px(win_h)));
+        cx.notify();
+    }
+
+    pub(crate) fn apply_config(
+        &mut self,
+        cfg: KopipeConfig,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.compact_mode = cfg.ui.compact_mode;
         self.preview_opacity = cfg.theme.opacity.clamp(0.55, 1.0);
+        let next_font = cfg.ui.clamped_font_size();
+        let next_w = cfg.ui.clamped_width();
+        let next_h = cfg.ui.clamped_height();
+        let size_changed = (self.preview_width - next_w).abs() > 0.5
+            || (self.preview_height - next_h).abs() > 0.5;
+        self.preview_font_size = next_font;
+        self.preview_width = next_w;
+        self.preview_height = next_h;
+        apply_font_size_to_window(next_font, window, cx);
+        if size_changed {
+            let display_size = cx.primary_display().map(|d| d.bounds().size);
+            let (win_w, win_h) = fit_popup_size_to_display(next_w, next_h, display_size);
+            window.resize(size(px(win_w), px(win_h)));
+        }
         self.palette = ThemePalette::resolve_with_preset(
             &cfg.theme.preset,
             kopipe_platform::load_platform_theme(),
@@ -814,10 +896,28 @@ impl KopipeWindow {
         }
     }
 
-    pub(crate) fn close_settings_discard_preview(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn close_settings_discard_preview(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.settings_open = false;
         self.settings_status = None;
         self.preview_opacity = self.config.theme.opacity.clamp(0.55, 1.0);
+        let saved_font = self.config.ui.clamped_font_size();
+        let saved_w = self.config.ui.clamped_width();
+        let saved_h = self.config.ui.clamped_height();
+        let size_changed = (self.preview_width - saved_w).abs() > 0.5
+            || (self.preview_height - saved_h).abs() > 0.5;
+        self.preview_font_size = saved_font;
+        self.preview_width = saved_w;
+        self.preview_height = saved_h;
+        apply_font_size_to_window(saved_font, window, cx);
+        if size_changed {
+            let display_size = cx.primary_display().map(|d| d.bounds().size);
+            let (win_w, win_h) = fit_popup_size_to_display(saved_w, saved_h, display_size);
+            window.resize(size(px(win_w), px(win_h)));
+        }
         self.palette = ThemePalette::resolve_with_preset(
             &self.config.theme.preset,
             kopipe_platform::load_platform_theme(),
@@ -825,12 +925,13 @@ impl KopipeWindow {
         cx.notify();
     }
 
-    fn toggle_settings(&mut self, _: &OpenSettings, _window: &mut Window, cx: &mut Context<Self>) {
+    fn toggle_settings(&mut self, _: &OpenSettings, window: &mut Window, cx: &mut Context<Self>) {
         if self.settings_open {
-            self.close_settings_discard_preview(cx);
+            self.close_settings_discard_preview(window, cx);
         } else {
             self.settings_draft = self.config.clone();
             self.settings_open = true;
+            self.settings_focus_idx = 0;
             self.settings_status = None;
             cx.notify();
         }
@@ -1285,6 +1386,7 @@ impl KopipeWindow {
 
     fn switch_to_tab_index(&mut self, idx: usize, window: &mut Window, cx: &mut Context<Self>) {
         if self.settings_open {
+            self.settings_select_section(idx, cx);
             return;
         }
         let tabs = self.visible_tabs();
@@ -1730,7 +1832,11 @@ impl KopipeWindow {
             cx.notify();
             return;
         }
-        if self.settings_open || !matches!(self.right_mode, RightPaneMode::Preview) {
+        if self.settings_open {
+            self.settings_move_item(1, cx);
+            return;
+        }
+        if !matches!(self.right_mode, RightPaneMode::Preview) {
             return;
         }
         let len = self.visible_len();
@@ -1757,7 +1863,11 @@ impl KopipeWindow {
             cx.notify();
             return;
         }
-        if self.settings_open || !matches!(self.right_mode, RightPaneMode::Preview) {
+        if self.settings_open {
+            self.settings_move_item(-1, cx);
+            return;
+        }
+        if !matches!(self.right_mode, RightPaneMode::Preview) {
             return;
         }
         let len = self.visible_len();
@@ -1775,7 +1885,11 @@ impl KopipeWindow {
     }
 
     fn next_category(&mut self, _: &NextCategory, _window: &mut Window, cx: &mut Context<Self>) {
-        if self.settings_open || !matches!(self.right_mode, RightPaneMode::Preview) {
+        if self.settings_open {
+            self.settings_move_section(1, cx);
+            return;
+        }
+        if !matches!(self.right_mode, RightPaneMode::Preview) {
             return;
         }
         let tabs = self.visible_tabs();
@@ -1789,7 +1903,11 @@ impl KopipeWindow {
     }
 
     fn prev_category(&mut self, _: &PrevCategory, _window: &mut Window, cx: &mut Context<Self>) {
-        if self.settings_open || !matches!(self.right_mode, RightPaneMode::Preview) {
+        if self.settings_open {
+            self.settings_move_section(-1, cx);
+            return;
+        }
+        if !matches!(self.right_mode, RightPaneMode::Preview) {
             return;
         }
         let tabs = self.visible_tabs();
@@ -1813,6 +1931,10 @@ impl KopipeWindow {
     }
 
     fn toggle_pin(&mut self, _: &TogglePin, window: &mut Window, cx: &mut Context<Self>) {
+        if self.settings_open {
+            self.save_settings_draft(window, cx);
+            return;
+        }
         match &self.right_mode {
             RightPaneMode::InlineTextEdit { item_id, editor } => {
                 let id = *item_id;
@@ -2167,7 +2289,11 @@ impl KopipeWindow {
             self.close_popup(window, cx);
             return;
         }
-        if !self.settings_open && matches!(self.right_mode, RightPaneMode::Preview) {
+        if self.settings_open {
+            self.settings_activate_focused_item(window, cx);
+            return;
+        }
+        if matches!(self.right_mode, RightPaneMode::Preview) {
             self.activate_selected(PasteStrategy::Auto, window, cx);
         }
     }
@@ -2265,9 +2391,10 @@ impl KopipeWindow {
 
     fn render_keybind_overlay(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let palette = &self.palette;
+        let t = self.l10n();
         let (ctx_title, ctx_rows): (&str, Vec<(&str, &str)>) = if self.command_palette.is_some() {
             (
-                "Current Mode: Command Palette",
+                t.help_ctx_title("palette"),
                 vec![
                     ("Type to filter", "Search all actions, tabs & languages (Romaji/CJK supported)"),
                     ("↑ / ↓ or Ctrl+P/N", "Move command selection"),
@@ -2277,7 +2404,7 @@ impl KopipeWindow {
             )
         } else if self.reader_view.is_some() {
             (
-                "Current Mode: Reader View (Long Text)",
+                t.help_ctx_title("reader"),
                 vec![
                     ("j / k or ↑ / ↓", "Scroll line by line"),
                     ("Space / b or PgDn/PgUp", "Scroll page down / up"),
@@ -2289,17 +2416,18 @@ impl KopipeWindow {
             )
         } else if self.settings_open {
             (
-                "Current Mode: Settings",
+                t.help_ctx_title("settings"),
                 vec![
-                    ("Click sidebar", "Switch settings section"),
-                    ("Ctrl+, / Esc", "Close Settings"),
-                    ("Save & Apply", "Persist to ~/.config/kopipe/config.toml"),
+                    ("Tab / Ctrl+1–6", t.settings_kbd_hint()),
+                    ("↑ / ↓ · Enter", "Focus & toggle/cycle setting"),
+                    ("Ctrl+S", t.save_and_apply()),
+                    ("Ctrl+, / Esc", t.close()),
                 ],
             )
         } else {
             match &self.right_mode {
                 RightPaneMode::InlineTextEdit { .. } => (
-                    "Current Mode: Inline Text Editor",
+                    t.help_ctx_title("text_edit"),
                     vec![
                         ("Enter", "Insert newline"),
                         ("Ctrl+Enter", "Paste edited text"),
@@ -2310,7 +2438,7 @@ impl KopipeWindow {
                     ],
                 ),
                 RightPaneMode::InlineImageEdit(_) => (
-                    "Current Mode: Inline Image Editor",
+                    t.help_ctx_title("img_edit"),
                     vec![
                         ("1 / 2 / 3 / 4", "Crop / Highlight / Mosaic / Arrow tool"),
                         ("Drag on image", "Apply selected tool to region"),
@@ -2321,7 +2449,7 @@ impl KopipeWindow {
                     ],
                 ),
                 RightPaneMode::NewHistoryForm { .. } => (
-                    "Current Mode: Add History Record (Multi-line)",
+                    t.help_ctx_title("new_hist"),
                     vec![
                         ("Enter", "Insert newline"),
                         ("Ctrl+Enter / Ctrl+S", "Save record to History"),
@@ -2330,7 +2458,7 @@ impl KopipeWindow {
                     ],
                 ),
                 RightPaneMode::NewSnippetForm { .. } => (
-                    "Current Mode: New Snippet Template",
+                    t.help_ctx_title("new_snip"),
                     vec![
                         ("{{name:default}}", "Define fillable text placeholder"),
                         ("{{env|dev|stg|prod}}", "Define selectable dropdown placeholder"),
@@ -2339,7 +2467,7 @@ impl KopipeWindow {
                     ],
                 ),
                 RightPaneMode::NewSecretForm { .. } => (
-                    "Current Mode: Add Secret to Vault",
+                    t.help_ctx_title("new_sec"),
                     vec![
                         ("Tab", "Move between Label and Secret Value"),
                         ("Ctrl+Enter / Ctrl+S", "Store encrypted/isolated in Vault"),
@@ -2347,7 +2475,7 @@ impl KopipeWindow {
                     ],
                 ),
                 RightPaneMode::SnippetVariableForm { .. } => (
-                    "Current Mode: Fill Snippet Variables",
+                    t.help_ctx_title("snip_var"),
                     vec![
                         ("Tab / Shift+Tab", "Move between template placeholders"),
                         ("Enter / Ctrl+Enter", "Expand template & paste"),
@@ -2356,7 +2484,7 @@ impl KopipeWindow {
                 ),
                 RightPaneMode::Preview => match self.category {
                     CategoryTab::Trash => (
-                        "Current Tab: Trash (Soft-Deleted Items)",
+                        t.help_ctx_title("trash"),
                         vec![
                             ("Restore button", "Move item back to active history"),
                             ("Ctrl+D", "Permanently purge selected item"),
@@ -2364,7 +2492,7 @@ impl KopipeWindow {
                         ],
                     ),
                     CategoryTab::Secrets => (
-                        "Current Tab: Secrets Vault (Isolated)",
+                        t.help_ctx_title("secrets"),
                         vec![
                             ("Ctrl+A", "Add new secret manually to Vault"),
                             ("Ctrl+S", "Pin secret (never expires after 24h)"),
@@ -2373,7 +2501,7 @@ impl KopipeWindow {
                         ],
                     ),
                     CategoryTab::Prompts => (
-                        "Current Tab: AI Agent Prompts & Responses",
+                        t.help_ctx_title("prompts"),
                         vec![
                             ("Ctrl+T", "Promote prompt to {{file}}/{{url}} Snippet"),
                             ("Ctrl+B", "Bundle selected items for Agent (MCP)"),
@@ -2381,7 +2509,7 @@ impl KopipeWindow {
                         ],
                     ),
                     CategoryTab::Timeline => (
-                        "Current Tab: Unified Timeline (CLIP × PROMPT × SHELL)",
+                        t.help_ctx_title("timeline"),
                         vec![
                             ("Type to filter", "Search across clipboard, prompts & shell"),
                             ("↑/↓ or Ctrl+P/N", "Walk chronological working memory"),
@@ -2389,7 +2517,7 @@ impl KopipeWindow {
                         ],
                     ),
                     CategoryTab::Snippets => (
-                        "Current Tab: Reusable Snippets",
+                        t.help_ctx_title("snippets"),
                         vec![
                             ("Ctrl+A", "Create new Snippet template"),
                             ("Enter", "Fill {{placeholders}} & paste"),
@@ -2397,7 +2525,7 @@ impl KopipeWindow {
                         ],
                     ),
                     CategoryTab::Images => (
-                        "Current Tab: Images & Screenshots",
+                        t.help_ctx_title("images"),
                         vec![
                             ("Ctrl+E", "Open Image Editor (Mosaic / Crop / Resize / JPG)"),
                             ("OCR Extract Text", "Index & copy text from screenshot"),
@@ -2405,53 +2533,64 @@ impl KopipeWindow {
                         ],
                     ),
                     _ => (
-                        "Current Tab: Clipboard History",
+                        t.help_ctx_title("history"),
                         vec![
-                            ("Enter / ⇧Enter", "Auto-paste / Copy only"),
-                            ("Alt+V (hold Alt)", "One-hand cycle & release Alt to paste"),
-                            ("Shift+↑/↓ + Ctrl+B", "Multi-select & Bundle for Agent (MCP)"),
-                            ("Ctrl+A / Ctrl+E", "Add multi-line record / Edit selected"),
-                            ("Ctrl+S / Ctrl+D", "Pin item / Move to Trash"),
+                            ("Enter / ⇧Enter", t.help_nav_desc(2)),
+                            ("Alt+V (hold Alt)", t.help_nav_desc(4)),
+                            ("Shift+↑/↓ + Ctrl+B", t.help_agent_desc(0)),
+                            ("Ctrl+A / Ctrl+E", t.help_agent_desc(2)),
+                            ("Ctrl+S / Ctrl+D", "Pin / Trash"),
                         ],
                     ),
                 },
             }
         };
 
-        let t = self.l10n();
-        let sections: [(&str, &[(&str, &str)]); 3] = [
-            (
-                t.help_sec_nav(),
-                &[
-                    ("↑ / ↓ or Ctrl+P/N", "Move selection"),
-                    ("Shift+↑ / ↓", "Multi-select items"),
-                    ("Enter / ⇧Enter", "Paste / Copy only"),
-                    ("Alt+1 .. 9", "Quick paste Nth item"),
-                    ("Alt+V (hold Alt)", "One-hand cycle & paste"),
-                    ("Esc", "Back / Close overlay"),
-                ],
-            ),
-            (
-                t.help_sec_search(),
-                &[
-                    ("Tab / Shift+Tab", "Next / Previous tab"),
-                    ("Ctrl+1 .. 9", "Tabs 1–9 (5 = Timeline)"),
-                    ("Ctrl+0 / - / =", "Shell / Colors / Secrets"),
-                    ("Ctrl+F", "Scope: Global / App"),
-                    ("CJK ↔ EN", "Romaji/Pinyin + reverse IME-on"),
-                    ("app: / uses:> / after:", "Structured filters"),
-                ],
-            ),
-            (
-                t.help_sec_agent(),
-                &[
-                    ("Ctrl+B / Ctrl+T", "Agent Context Bundle / Promote Prompt"),
-                    ("Ctrl+R / Ctrl+⇧P", "Reader View / Command Palette"),
-                    ("Ctrl+A / Ctrl+E", "Add Record / Inline Edit"),
-                    ("Ctrl+Shift+O / Ctrl+K", "Screen OCR / Color picker"),
-                    ("Ctrl+/ · Ctrl+L · Ctrl+,", "Compact · Expand · Settings"),
-                ],
-            ),
+        let ctx_icon: &'static str = if self.command_palette.is_some() {
+            icons::COMMAND
+        } else if self.reader_view.is_some() {
+            icons::READER
+        } else if self.settings_open {
+            icons::SETTINGS
+        } else {
+            match &self.right_mode {
+                RightPaneMode::InlineTextEdit { .. } => icons::PENCIL,
+                RightPaneMode::InlineImageEdit(_) => icons::IMAGE,
+                RightPaneMode::NewHistoryForm { .. } => icons::PLUS,
+                RightPaneMode::NewSnippetForm { .. } | RightPaneMode::SnippetVariableForm { .. } => {
+                    icons::SNIPPET
+                }
+                RightPaneMode::NewSecretForm { .. } => icons::LOCK,
+                RightPaneMode::Preview => icons::category_icon(self.category),
+            }
+        };
+        let nav_rows = [
+            ("↑ / ↓ or Ctrl+P/N", t.help_nav_desc(0)),
+            ("Shift+↑ / ↓", t.help_nav_desc(1)),
+            ("Enter / ⇧Enter", t.help_nav_desc(2)),
+            ("Alt+1 .. 9", t.help_nav_desc(3)),
+            ("Alt+V (hold Alt)", t.help_nav_desc(4)),
+            ("Esc", t.help_nav_desc(5)),
+        ];
+        let search_rows = [
+            ("Tab / Shift+Tab", t.help_search_desc(0)),
+            ("Ctrl+1 .. 9", t.help_search_desc(1)),
+            ("Ctrl+0 / - / =", t.help_search_desc(2)),
+            ("Ctrl+F", t.help_search_desc(3)),
+            ("CJK ↔ EN", t.help_search_desc(4)),
+            ("app: / uses:> / after:", t.help_search_desc(5)),
+        ];
+        let agent_rows = [
+            ("Ctrl+B / Ctrl+T", t.help_agent_desc(0)),
+            ("Ctrl+R / Ctrl+⇧P", t.help_agent_desc(1)),
+            ("Ctrl+A / Ctrl+E", t.help_agent_desc(2)),
+            ("Ctrl+Shift+O / Ctrl+K", t.help_agent_desc(3)),
+            ("Ctrl+/ · Ctrl+L · Ctrl+,", t.help_agent_desc(4)),
+        ];
+        let sections: [(&'static str, &str, &[(&str, &str)]); 3] = [
+            (icons::COMPASS, t.help_sec_nav(), &nav_rows),
+            (icons::FILTER, t.help_sec_search(), &search_rows),
+            (icons::SPARKLE, t.help_sec_agent(), &agent_rows),
         ];
 
         div()
@@ -2462,6 +2601,7 @@ impl KopipeWindow {
             .flex()
             .items_center()
             .justify_center()
+            .overflow_hidden()
             .bg(rgba(0x000000B8))
             .on_click(cx.listener(|this, _, _, cx| {
                 this.keybind_overlay_open = false;
@@ -2472,12 +2612,12 @@ impl KopipeWindow {
                 div()
                     .id("keybind-help-card")
                     .v_flex()
-                    .w(px(900.0))
-                    .max_w_full()
+                    .w_full()
+                    .max_w(px(920.0))
                     .max_h_full()
-                    .overflow_y_scroll()
-                    .p_5()
-                    .gap_4()
+                    .overflow_hidden()
+                    .p_4()
+                    .gap_3()
                     .rounded_xl()
                     .bg(rgb(palette.background))
                     .border_1()
@@ -2488,18 +2628,31 @@ impl KopipeWindow {
                     })
                     .child(
                         div()
+                            .flex_shrink_0()
+                            .w_full()
                             .h_flex()
+                            .flex_wrap()
                             .items_center()
                             .justify_between()
+                            .gap_2()
                             .child(
                                 div()
                                     .h_flex()
+                                    .flex_wrap()
                                     .items_center()
                                     .gap_2()
+                                    .min_w_0()
                                     .child(
                                         div()
+                                            .h_flex()
+                                            .items_center()
+                                            .gap_2()
                                             .text_base()
                                             .font_weight(FontWeight::BOLD)
+                                            .child(icons::icon_glyph(
+                                                icons::KEYBOARD,
+                                                rgb(palette.accent),
+                                            ))
                                             .child(t.help_title()),
                                     )
                                     .child(
@@ -2515,6 +2668,7 @@ impl KopipeWindow {
                             )
                             .child(
                                 div()
+                                    .min_w_0()
                                     .text_xs()
                                     .text_color(rgb(palette.muted))
                                     .child(if self.keybind_overlay_pinned {
@@ -2524,105 +2678,173 @@ impl KopipeWindow {
                                     }),
                             ),
                     )
-                    // Highlighted context-aware section for current tab / edit mode
                     .child(
                         div()
-                            .v_flex()
-                            .p_3()
-                            .gap_2()
-                            .rounded_lg()
-                            .bg(rgb(palette.surface))
-                            .border_1()
-                            .border_color(rgb(palette.accent))
+                            .id("keybind-help-scroll")
+                            .track_scroll(&self.help_scroll)
+                            .flex_1()
+                            .min_h_0()
+                            .w_full()
+                            .overflow_y_scroll()
                             .child(
-                                div()
-                                    .text_xs()
-                                    .font_weight(FontWeight::BOLD)
-                                    .text_color(rgb(palette.accent))
-                                    .child(ctx_title),
-                            )
-                            .child(
-                                div()
-                                    .h_flex()
-                                    .flex_wrap()
-                                    .gap_2()
-                                    .children(ctx_rows.into_iter().map(|(key, desc)| {
-                                        div()
-                                            .h_flex()
-                                            .items_center()
-                                            .gap_1p5()
-                                            .px_2()
-                                            .py_1()
-                                            .rounded_md()
-                                            .bg(rgb(palette.background))
-                                            .text_xs()
-                                            .child(
-                                                div()
-                                                    .px_1p5()
-                                                    .py_0p5()
-                                                    .rounded_sm()
-                                                    .bg(rgb(palette.surface))
-                                                    .border_1()
-                                                    .border_color(rgb(palette.border))
-                                                    .font_weight(FontWeight::SEMIBOLD)
-                                                    .text_color(rgb(palette.foreground))
-                                                    .child(key),
-                                            )
-                                            .child(
-                                                div()
-                                                    .text_color(rgb(palette.muted))
-                                                    .child(desc),
-                                            )
-                                    })),
-                            ),
-                    )
-                    // Full 3-column structured reference
-                    .child(
-                        div()
-                            .h_flex()
-                            .flex_wrap()
-                            .gap_3()
-                            .children(sections.into_iter().map(|(title, rows)| {
                                 div()
                                     .v_flex()
-                                    .flex_1()
-                                    .min_w(px(260.0))
-                                    .p_3()
-                                    .gap_2()
-                                    .rounded_lg()
-                                    .bg(rgb(palette.surface))
+                                    .w_full()
+                                    .gap_3()
+                                    // Highlighted context-aware section for current tab / edit mode
                                     .child(
                                         div()
-                                            .text_xs()
-                                            .font_weight(FontWeight::SEMIBOLD)
-                                            .text_color(rgb(palette.accent))
-                                            .child(title),
-                                    )
-                                    .children(rows.iter().map(|(key, desc)| {
-                                        div()
-                                            .h_flex()
-                                            .items_center()
-                                            .justify_between()
+                                            .flex_shrink_0()
+                                            .w_full()
+                                            .v_flex()
+                                            .p_3()
                                             .gap_2()
-                                            .text_xs()
+                                            .rounded_lg()
+                                            .bg(rgb(palette.surface))
+                                            .border_1()
+                                            .border_color(rgb(palette.accent))
+                                            .overflow_hidden()
                                             .child(
                                                 div()
-                                                    .px_1p5()
-                                                    .py_0p5()
-                                                    .rounded_sm()
-                                                    .bg(rgb(palette.background))
-                                                    .border_1()
-                                                    .border_color(rgb(palette.border))
-                                                    .text_color(rgb(palette.foreground))
-                                                    .child(*key),
+                                                    .h_flex()
+                                                    .items_center()
+                                                    .gap_1p5()
+                                                    .min_w_0()
+                                                    .text_xs()
+                                                    .font_weight(FontWeight::BOLD)
+                                                    .text_color(rgb(palette.accent))
+                                                    .child(icons::icon_glyph(
+                                                        ctx_icon,
+                                                        rgb(palette.accent),
+                                                    ))
+                                                    .child(ctx_title),
                                             )
                                             .child(
                                                 div()
-                                                    .text_color(rgb(palette.muted))
-                                                    .child(*desc),
-                                            )
-                                    }))
-                            })),
+                                                    .w_full()
+                                                    .h_flex()
+                                                    .flex_wrap()
+                                                    .gap_2()
+                                                    .children(ctx_rows.into_iter().map(
+                                                        |(key, desc)| {
+                                                            div()
+                                                                .max_w_full()
+                                                                .h_flex()
+                                                                .flex_wrap()
+                                                                .items_center()
+                                                                .gap_1p5()
+                                                                .px_2()
+                                                                .py_1()
+                                                                .rounded_md()
+                                                                .bg(rgb(palette.background))
+                                                                .text_xs()
+                                                                .child(
+                                                                    div()
+                                                                        .flex_shrink_0()
+                                                                        .whitespace_nowrap()
+                                                                        .px_1p5()
+                                                                        .py_0p5()
+                                                                        .rounded_sm()
+                                                                        .bg(rgb(palette.surface))
+                                                                        .border_1()
+                                                                        .border_color(rgb(
+                                                                            palette.border,
+                                                                        ))
+                                                                        .font_weight(
+                                                                            FontWeight::SEMIBOLD,
+                                                                        )
+                                                                        .text_color(rgb(
+                                                                            palette.foreground,
+                                                                        ))
+                                                                        .child(key),
+                                                                )
+                                                                .child(
+                                                                    div()
+                                                                        .min_w_0()
+                                                                        .text_color(rgb(
+                                                                            palette.muted,
+                                                                        ))
+                                                                        .child(desc),
+                                                                )
+                                                        },
+                                                    )),
+                                            ),
+                                    )
+                                    // Responsive structured reference columns
+                                    .child(
+                                        div()
+                                            .flex_shrink_0()
+                                            .w_full()
+                                            .h_flex()
+                                            .flex_wrap()
+                                            .gap_3()
+                                            .children(sections.into_iter().map(
+                                                |(sec_icon, title, rows)| {
+                                                    div()
+                                                        .v_flex()
+                                                        .flex_1()
+                                                        .min_w(px(320.0))
+                                                        .max_w_full()
+                                                        .overflow_hidden()
+                                                        .p_3()
+                                                        .gap_2()
+                                                        .rounded_lg()
+                                                        .bg(rgb(palette.surface))
+                                                        .child(
+                                                            div()
+                                                                .h_flex()
+                                                                .items_center()
+                                                                .gap_1p5()
+                                                                .min_w_0()
+                                                                .text_xs()
+                                                                .font_weight(FontWeight::SEMIBOLD)
+                                                                .text_color(rgb(palette.accent))
+                                                                .child(icons::icon_glyph(
+                                                                    sec_icon,
+                                                                    rgb(palette.accent),
+                                                                ))
+                                                                .child(title),
+                                                        )
+                                                        .children(rows.iter().map(|(key, desc)| {
+                                                            div()
+                                                                .w_full()
+                                                                .h_flex()
+                                                                .items_start()
+                                                                .justify_between()
+                                                                .gap_2()
+                                                                .text_xs()
+                                                                .child(
+                                                                    div()
+                                                                        .flex_shrink_0()
+                                                                        .whitespace_nowrap()
+                                                                        .px_1p5()
+                                                                        .py_0p5()
+                                                                        .rounded_sm()
+                                                                        .bg(rgb(palette.background))
+                                                                        .border_1()
+                                                                        .border_color(rgb(
+                                                                            palette.border,
+                                                                        ))
+                                                                        .text_color(rgb(
+                                                                            palette.foreground,
+                                                                        ))
+                                                                        .child(*key),
+                                                                )
+                                                                .child(
+                                                                    div()
+                                                                        .flex_1()
+                                                                        .min_w_0()
+                                                                        .text_right()
+                                                                        .text_color(rgb(
+                                                                            palette.muted,
+                                                                        ))
+                                                                        .child(*desc),
+                                                                )
+                                                        }))
+                                                },
+                                            )),
+                                    ),
+                            ),
                     ),
             )
     }
@@ -2644,7 +2866,7 @@ impl KopipeWindow {
             self.keybind_overlay_pinned = false;
             cx.notify();
         } else if self.settings_open {
-            self.close_settings_discard_preview(cx);
+            self.close_settings_discard_preview(window, cx);
         } else if self.expanded_preview {
             self.expanded_preview = false;
             cx.notify();
@@ -2713,10 +2935,17 @@ impl KopipeWindow {
                                     .gap_2()
                                     .child(
                                         div()
+                                            .h_flex()
+                                            .items_center()
+                                            .gap_1p5()
                                             .text_sm()
                                             .font_weight(FontWeight::SEMIBOLD)
                                             .text_color(rgb(palette.accent))
-                                            .child("Inline Edit"),
+                                            .child(icons::icon_glyph(
+                                                icons::PENCIL,
+                                                rgb(palette.accent),
+                                            ))
+                                            .child(self.l10n().inline_edit_title()),
                                     )
                                     .child(
                                         div()
@@ -2736,6 +2965,7 @@ impl KopipeWindow {
                     .child(
                         div()
                             .h_flex()
+                            .flex_wrap()
                             .justify_between()
                             .items_center()
                             .gap_1p5()
@@ -2743,16 +2973,30 @@ impl KopipeWindow {
                             .child(
                                 div()
                                     .h_flex()
+                                    .flex_wrap()
                                     .gap_1p5()
                                     .child(
-                                        action_button("Trim", false, palette, "edit-tf-trim")
+                                        action_button_with_icon(
+                                            icons::CUT,
+                                            "Trim",
+                                            false,
+                                            palette,
+                                            "edit-tf-trim",
+                                        )
                                             .on_click(cx.listener(move |_, _, window, cx| {
                                                 let v = ed_trim.read(cx).value().trim().to_string();
                                                 ed_trim.update(cx, |s, cx| s.set_value(v, window, cx));
                                             })),
                                     )
                                     .child(
-                                        action_button("Single-line", false, palette, "edit-tf-single")
+                                        action_button_with_icon(
+                                            icons::SINGLE_LINE,
+                                            self.l10n().copy_single_line(),
+                                            false,
+                                            palette,
+                                            "edit-tf-single",
+                                        )
+                                        .tooltip(make_tooltip(self.l10n().tip_join_single_line()))
                                             .on_click(cx.listener(move |_, _, window, cx| {
                                                 let v = ed_single
                                                     .read(cx)
@@ -2764,7 +3008,13 @@ impl KopipeWindow {
                                             })),
                                     )
                                     .child(
-                                        action_button("Format JSON", false, palette, "edit-tf-json")
+                                        action_button_with_icon(
+                                            icons::CODE_JSON,
+                                            "Format JSON",
+                                            false,
+                                            palette,
+                                            "edit-tf-json",
+                                        )
                                             .on_click(cx.listener(move |this, _, window, cx| {
                                                 let raw = ed_json.read(cx).value().to_string();
                                                 match kopipe_core::format_json_pretty(&raw) {
@@ -2776,7 +3026,13 @@ impl KopipeWindow {
                                             })),
                                     )
                                     .child(
-                                        action_button("Code Block", false, palette, "edit-tf-code")
+                                        action_button_with_icon(
+                                            icons::CODE_TAGS,
+                                            "Code Block",
+                                            false,
+                                            palette,
+                                            "edit-tf-code",
+                                        )
                                             .on_click(cx.listener(move |_, _, window, cx| {
                                                 let raw = ed_code.read(cx).value().to_string();
                                                 let wrapped = format!("```\n{}\n```", raw.trim_end());
@@ -2784,7 +3040,13 @@ impl KopipeWindow {
                                             })),
                                     )
                                     .child(
-                                        action_button("Quote", false, palette, "edit-tf-quote")
+                                        action_button_with_icon(
+                                            icons::QUOTE,
+                                            "Quote",
+                                            false,
+                                            palette,
+                                            "edit-tf-quote",
+                                        )
                                             .on_click(cx.listener(move |_, _, window, cx| {
                                                 let raw = ed_quote.read(cx).value().to_string();
                                                 let quoted = raw
@@ -2797,7 +3059,8 @@ impl KopipeWindow {
                                     ),
                             )
                             .child(
-                                action_button(
+                                action_button_with_icon(
+                                    icons::FILE_EDIT,
                                     "Open in $EDITOR (Ctrl+Shift+E)",
                                     false,
                                     palette,
@@ -2822,7 +3085,13 @@ impl KopipeWindow {
                             .gap_2()
                             .text_xs()
                             .child(
-                                action_button("Save to File (Ctrl+Shift+S)", false, palette, "edit-save-file")
+                                action_button_with_icon(
+                                    icons::SAVE,
+                                    "Save to File (Ctrl+Shift+S)",
+                                    false,
+                                    palette,
+                                    "edit-save-file",
+                                )
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.save_current_to_file(cx);
                                     })),
@@ -2832,13 +3101,25 @@ impl KopipeWindow {
                                     .h_flex()
                                     .gap_2()
                                     .child(
-                                        action_button("Cancel", false, palette, "edit-cancel")
+                                        action_button_with_icon(
+                                            icons::CLOSE,
+                                            self.l10n().cancel_btn(),
+                                            false,
+                                            palette,
+                                            "edit-cancel",
+                                        )
                                             .on_click(cx.listener(|this, _, window, cx| {
                                                 this.exit_right_mode(window, cx);
                                             })),
                                     )
                                     .child(
-                                        action_button("Save & Paste", false, palette, "edit-save-paste")
+                                        action_button_with_icon(
+                                            icons::SAVE,
+                                            self.l10n().save_and_paste_btn(),
+                                            false,
+                                            palette,
+                                            "edit-save-paste",
+                                        )
                                             .on_click(cx.listener(move |this, _, window, cx| {
                                                 let text = editor_for_save.read(cx).value().to_string();
                                                 if let Some(updated) =
@@ -2857,7 +3138,13 @@ impl KopipeWindow {
                                             })),
                                     )
                                     .child(
-                                        action_button("Paste Edited", true, palette, "edit-paste")
+                                        action_button_with_icon(
+                                            icons::PASTE,
+                                            self.l10n().paste_edited_btn(),
+                                            true,
+                                            palette,
+                                            "edit-paste",
+                                        )
                                             .on_click(cx.listener(move |this, _, window, cx| {
                                                 let text = editor_for_paste.read(cx).value().to_string();
                                                 backend::paste_text(
@@ -2896,46 +3183,102 @@ impl KopipeWindow {
                     .gap_2()
                     .child(
                         div()
-                            .h_flex()
-                            .justify_between()
-                            .items_center()
-                            .gap_2()
+                            .v_flex()
+                            .gap_1p5()
                             .text_xs()
                             .child(
                                 div()
                                     .h_flex()
-                                    .gap_1()
-                                    .children(ImageEditTool::ALL.iter().copied().enumerate().map(
-                                        |(ti, tool)| {
-                                            let is_active = tool == active_tool;
-                                            let (bg, fg) = if is_active {
-                                                (rgb(palette.accent), rgb(palette.background))
-                                            } else {
-                                                (rgb(palette.background), rgb(palette.foreground))
-                                            };
-                                            div()
-                                                .id(("img-tool", ti))
-                                                .px_2()
-                                                .py_1()
-                                                .rounded_sm()
-                                                .bg(bg)
-                                                .text_color(fg)
-                                                .cursor_pointer()
-                                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    .flex_wrap()
+                                    .justify_between()
+                                    .items_center()
+                                    .gap_1p5()
+                                    .child(
+                                        div()
+                                            .h_flex()
+                                            .flex_wrap()
+                                            .gap_1()
+                                            .children(ImageEditTool::ALL.iter().copied().enumerate().map(
+                                                |(ti, tool)| {
+                                                    let is_active = tool == active_tool;
+                                                    let (bg, fg) = if is_active {
+                                                        (rgb(palette.accent), rgb(palette.background))
+                                                    } else {
+                                                        (rgb(palette.background), rgb(palette.foreground))
+                                                    };
+                                                    let hover_bg = hex_alpha(palette.selection_bg, 0.55);
+                                                    div()
+                                                        .id(("img-tool", ti))
+                                                        .h_flex()
+                                                        .items_center()
+                                                        .gap_1()
+                                                        .px_2()
+                                                        .py_1()
+                                                        .rounded_sm()
+                                                        .bg(bg)
+                                                        .when(!is_active, |el| el.hover(move |s| s.bg(hover_bg)))
+                                                        .text_color(fg)
+                                                        .cursor_pointer()
+                                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                                            if let RightPaneMode::InlineImageEdit(st) =
+                                                                &mut this.right_mode
+                                                            {
+                                                                st.tool = tool;
+                                                                cx.notify();
+                                                            }
+                                                        }))
+                                                        .child(icons::icon_glyph(
+                                                            icons::image_tool_icon(tool),
+                                                            fg,
+                                                        ))
+                                                        .child(tool.label())
+                                                },
+                                            )),
+                                    )
+                                    .child(
+                                        div()
+                                            .h_flex()
+                                            .gap_1()
+                                            .child(
+                                                action_button_with_icon(
+                                                    icons::UNDO,
+                                                    &format!("Undo ({undo_count})"),
+                                                    false,
+                                                    palette,
+                                                    "img-undo",
+                                                )
+                                                .on_click(cx.listener(|this, _, _, cx| {
                                                     if let RightPaneMode::InlineImageEdit(st) =
                                                         &mut this.right_mode
                                                     {
-                                                        st.tool = tool;
+                                                        st.undo();
                                                         cx.notify();
                                                     }
-                                                }))
-                                                .child(tool.label())
-                                        },
-                                    )),
+                                                })),
+                                            )
+                                            .child(
+                                                action_button_with_icon(
+                                                    icons::RESTORE,
+                                                    "Reset",
+                                                    false,
+                                                    palette,
+                                                    "img-reset",
+                                                )
+                                                .on_click(cx.listener(|this, _, _, cx| {
+                                                    if let RightPaneMode::InlineImageEdit(st) =
+                                                        &mut this.right_mode
+                                                    {
+                                                        st.reset();
+                                                        cx.notify();
+                                                    }
+                                                })),
+                                            ),
+                                    ),
                             )
                             .child(
                                 div()
                                     .h_flex()
+                                    .flex_wrap()
                                     .items_center()
                                     .gap_1()
                                     .child(
@@ -3046,7 +3389,8 @@ impl KopipeWindow {
                                         }))
                                     })
                                     .child(
-                                        action_button(
+                                        action_button_with_icon(
+                                            icons::SAVE,
                                             &format!("Export {}", active_fmt.label()),
                                             false,
                                             palette,
@@ -3102,33 +3446,6 @@ impl KopipeWindow {
                                                             cx,
                                                         ),
                                                     }
-                                                }
-                                            })),
-                                    )
-                                    .child(
-                                        action_button(
-                                            &format!("Undo ({undo_count})"),
-                                            false,
-                                            palette,
-                                            "img-undo",
-                                        )
-                                        .on_click(cx.listener(|this, _, _, cx| {
-                                            if let RightPaneMode::InlineImageEdit(st) =
-                                                &mut this.right_mode
-                                            {
-                                                st.undo();
-                                                cx.notify();
-                                            }
-                                        })),
-                                    )
-                                    .child(
-                                        action_button("Reset", false, palette, "img-reset")
-                                            .on_click(cx.listener(|this, _, _, cx| {
-                                                if let RightPaneMode::InlineImageEdit(st) =
-                                                    &mut this.right_mode
-                                                {
-                                                    st.reset();
-                                                    cx.notify();
                                                 }
                                             })),
                                     ),
@@ -3231,19 +3548,32 @@ impl KopipeWindow {
                                     .h_flex()
                                     .gap_2()
                                     .child(
-                                        action_button("Save to File", false, palette, "img-save-file")
+                                        action_button_with_icon(
+                                            icons::SAVE,
+                                            "Save to File",
+                                            false,
+                                            palette,
+                                            "img-save-file",
+                                        )
                                             .on_click(cx.listener(|this, _, _, cx| {
                                                 this.save_current_to_file(cx);
                                             })),
                                     )
                                     .child(
-                                        action_button("Cancel", false, palette, "img-cancel")
+                                        action_button_with_icon(
+                                            icons::CLOSE,
+                                            "Cancel",
+                                            false,
+                                            palette,
+                                            "img-cancel",
+                                        )
                                             .on_click(cx.listener(|this, _, window, cx| {
                                                 this.exit_right_mode(window, cx);
                                             })),
                                     )
                                     .child(
-                                        action_button(
+                                        action_button_with_icon(
+                                            icons::SAVE,
                                             "Save & Paste",
                                             false,
                                             palette,
@@ -3260,7 +3590,13 @@ impl KopipeWindow {
                                         })),
                                     )
                                     .child(
-                                        action_button("Paste Edited", true, palette, "img-paste")
+                                        action_button_with_icon(
+                                            icons::PASTE,
+                                            "Paste Edited",
+                                            true,
+                                            palette,
+                                            "img-paste",
+                                        )
                                             .on_click(cx.listener(move |this, _, window, cx| {
                                                 backend::paste_image_file(
                                                     preview_path_str.clone(),
@@ -3296,8 +3632,12 @@ impl KopipeWindow {
                             .items_center()
                             .child(
                                 div()
+                                    .h_flex()
+                                    .items_center()
+                                    .gap_1p5()
                                     .text_sm()
                                     .text_color(rgb(palette.accent))
+                                    .child(icons::icon_glyph(icons::SNIPPET, rgb(palette.accent)))
                                     .child(format!("Fill Variables · {}", snippet.title)),
                             )
                             .child(
@@ -3412,7 +3752,13 @@ impl KopipeWindow {
                                 }),
                             ))
                             .child(
-                                action_button("Expand & Paste", true, palette, "var-submit")
+                                action_button_with_icon(
+                                    icons::PASTE,
+                                    "Expand & Paste",
+                                    true,
+                                    palette,
+                                    "var-submit",
+                                )
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         this.submit_snippet_form(window, cx);
                                     })),
@@ -3434,9 +3780,13 @@ impl KopipeWindow {
                         .items_center()
                         .child(
                             div()
+                                .h_flex()
+                                .items_center()
+                                .gap_1p5()
                                 .text_xs()
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(rgb(palette.accent))
+                                .child(icons::icon_glyph(icons::PLUS, rgb(palette.accent)))
                                 .child(t.add_history_header()),
                         )
                         .child(
@@ -3445,13 +3795,25 @@ impl KopipeWindow {
                                 .gap_1()
                                 .text_xs()
                                 .child(
-                                    action_button("As Snippet", false, palette, "switch-new-snip")
+                                    action_button_with_icon(
+                                        icons::SNIPPET,
+                                        "As Snippet",
+                                        false,
+                                        palette,
+                                        "switch-new-snip",
+                                    )
                                         .on_click(cx.listener(|this, _, window, cx| {
                                             this.open_new_snippet_form(window, cx);
                                         })),
                                 )
                                 .child(
-                                    action_button("As Secret", false, palette, "switch-new-sec")
+                                    action_button_with_icon(
+                                        icons::LOCK,
+                                        "As Secret",
+                                        false,
+                                        palette,
+                                        "switch-new-sec",
+                                    )
                                         .on_click(cx.listener(|this, _, window, cx| {
                                             this.open_new_secret_form(window, cx);
                                         })),
@@ -3466,13 +3828,25 @@ impl KopipeWindow {
                         .gap_2()
                         .text_xs()
                         .child(
-                            action_button(t.cancel_esc(), false, palette, "new-hist-cancel")
+                            action_button_with_icon(
+                                icons::CLOSE,
+                                t.cancel_esc(),
+                                false,
+                                palette,
+                                "new-hist-cancel",
+                            )
                                 .on_click(cx.listener(|this, _, window, cx| {
                                     this.exit_right_mode(window, cx);
                                 })),
                         )
                         .child(
-                            action_button(t.save_record(), true, palette, "new-hist-save")
+                            action_button_with_icon(
+                                icons::SAVE,
+                                t.save_record(),
+                                true,
+                                palette,
+                                "new-hist-save",
+                            )
                                 .on_click(cx.listener(|this, _, window, cx| {
                                     this.save_new_history_form(window, cx);
                                 })),
@@ -3490,9 +3864,13 @@ impl KopipeWindow {
                 .gap_2()
                 .child(
                     div()
+                        .h_flex()
+                        .items_center()
+                        .gap_1p5()
                         .text_xs()
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(rgb(palette.accent))
+                        .child(icons::icon_glyph(icons::LOCK, rgb(palette.accent)))
                         .child("Add Secret to Vault (Ctrl+Enter to save)"),
                 )
                 .child(Input::new(label_input))
@@ -3504,13 +3882,25 @@ impl KopipeWindow {
                         .gap_2()
                         .text_xs()
                         .child(
-                            action_button("Cancel (Esc)", false, palette, "new-sec-cancel")
+                            action_button_with_icon(
+                                icons::CLOSE,
+                                "Cancel (Esc)",
+                                false,
+                                palette,
+                                "new-sec-cancel",
+                            )
                                 .on_click(cx.listener(|this, _, window, cx| {
                                     this.exit_right_mode(window, cx);
                                 })),
                         )
                         .child(
-                            action_button("Save Secret", true, palette, "new-sec-save")
+                            action_button_with_icon(
+                                icons::SAVE,
+                                "Save Secret",
+                                true,
+                                palette,
+                                "new-sec-save",
+                            )
                                 .on_click(cx.listener(|this, _, window, cx| {
                                     this.save_new_secret_form(window, cx);
                                 })),
@@ -3533,8 +3923,12 @@ impl KopipeWindow {
                         .items_center()
                         .child(
                             div()
+                                .h_flex()
+                                .items_center()
+                                .gap_1p5()
                                 .text_sm()
                                 .text_color(rgb(palette.accent))
+                                .child(icons::icon_glyph(icons::SNIPPET, rgb(palette.accent)))
                                 .child("New Snippet"),
                         )
                         .child(
@@ -3564,14 +3958,26 @@ impl KopipeWindow {
                         .gap_2()
                         .text_xs()
                         .child(
-                            action_button("Cancel", false, palette, "new-snip-cancel").on_click(
+                            action_button_with_icon(
+                                icons::CLOSE,
+                                "Cancel",
+                                false,
+                                palette,
+                                "new-snip-cancel",
+                            ).on_click(
                                 cx.listener(|this, _, window, cx| {
                                     this.exit_right_mode(window, cx);
                                 }),
                             ),
                         )
                         .child(
-                            action_button("Save Snippet", true, palette, "new-snip-save").on_click(
+                            action_button_with_icon(
+                                icons::SAVE,
+                                "Save Snippet",
+                                true,
+                                palette,
+                                "new-snip-save",
+                            ).on_click(
                                 cx.listener(|this, _, window, cx| {
                                     this.save_new_snippet_form(window, cx);
                                 }),
@@ -3584,14 +3990,12 @@ impl KopipeWindow {
                     let visible = self.visible_snippets();
                     let idx = self.selected_idx.min(visible.len().saturating_sub(1));
                     let Some(snip) = visible.get(idx).copied() else {
-                        return div()
-                            .flex_1()
-                            .items_center()
-                            .justify_center()
-                            .text_sm()
-                            .text_color(rgb(palette.muted))
-                            .child("Press Ctrl+A or click + New to create a snippet.")
-                            .into_any_element();
+                        return render_empty_state(
+                            icons::SNIPPET,
+                            self.l10n().empty_snippets(),
+                            false,
+                            palette,
+                        );
                     };
                     let folder = self.folder_name_for(snip.folder_id).to_string();
                     let vars = extract_custom_placeholders(&snip.body);
@@ -3609,14 +4013,28 @@ impl KopipeWindow {
                                 .items_center()
                                 .child(
                                     div()
+                                        .h_flex()
+                                        .items_center()
+                                        .gap_1p5()
                                         .text_sm()
                                         .text_color(rgb(palette.accent))
+                                        .child(icons::icon_glyph(
+                                            icons::SNIPPET,
+                                            rgb(palette.accent),
+                                        ))
                                         .child(snip.title.clone()),
                                 )
                                 .child(
                                     div()
+                                        .h_flex()
+                                        .items_center()
+                                        .gap_1()
                                         .text_xs()
                                         .text_color(rgb(palette.muted))
+                                        .child(icons::icon_glyph(
+                                            icons::FOLDER,
+                                            rgb(palette.muted),
+                                        ))
                                         .child(format!("{folder} · {} uses", snip.use_count)),
                                 ),
                         )
@@ -3671,18 +4089,18 @@ impl KopipeWindow {
                     let visible = self.visible_recent_files();
                     let idx = self.selected_idx.min(visible.len().saturating_sub(1));
                     let Some(file) = visible.get(idx).copied().cloned() else {
-                        return div()
-                            .flex_1()
-                            .items_center()
-                            .justify_center()
-                            .text_sm()
-                            .text_color(rgb(palette.muted))
-                            .child("No recent files found in ~/Downloads, ~/Desktop, or ~/Pictures.")
-                            .into_any_element();
+                        let t = self.l10n();
+                        let (icon, msg, loading) = if !self.files_loaded {
+                            (icons::SYNC, t.loading_files(), true)
+                        } else {
+                            (icons::FOLDER, t.empty_files(), false)
+                        };
+                        return render_empty_state(icon, msg, loading, palette);
                     };
                     let uri_for_paste = file.file_uri.clone();
                     let path_for_copy = file.path.to_string_lossy().to_string();
                     let path_display = path_for_copy.clone();
+                    let (f_icon, f_icon_color) = icons::file_icon(&file.file_name, file.is_image);
                     return div()
                         .v_flex()
                         .flex_1()
@@ -3695,14 +4113,25 @@ impl KopipeWindow {
                                 .items_center()
                                 .child(
                                     div()
+                                        .h_flex()
+                                        .items_center()
+                                        .gap_1p5()
                                         .text_sm()
                                         .text_color(rgb(palette.accent))
+                                        .child(icons::icon_glyph(f_icon, f_icon_color))
                                         .child(file.file_name.clone()),
                                 )
                                 .child(
                                     div()
+                                        .h_flex()
+                                        .items_center()
+                                        .gap_1()
                                         .text_xs()
                                         .text_color(rgb(palette.muted))
+                                        .child(icons::icon_glyph(
+                                            icons::FOLDER,
+                                            rgb(palette.muted),
+                                        ))
                                         .child(format!(
                                             "{} · {}",
                                             file.folder_label,
@@ -3757,7 +4186,13 @@ impl KopipeWindow {
                                 .gap_2()
                                 .text_xs()
                                 .child(
-                                    action_button("Copy Path (Shift+Enter)", false, palette, "file-copy-path")
+                                    action_button_with_icon(
+                                        icons::COPY,
+                                        "Copy Path (Shift+Enter)",
+                                        false,
+                                        palette,
+                                        "file-copy-path",
+                                    )
                                         .on_click(cx.listener(move |this, _, window, cx| {
                                             backend::paste_text(
                                                 path_for_copy.clone(),
@@ -3768,7 +4203,13 @@ impl KopipeWindow {
                                         })),
                                 )
                                 .child(
-                                    action_button("Paste File (Enter)", true, palette, "file-paste-uri")
+                                    action_button_with_icon(
+                                        icons::PASTE,
+                                        "Paste File (Enter)",
+                                        true,
+                                        palette,
+                                        "file-paste-uri",
+                                    )
                                         .on_click(cx.listener(move |this, _, window, cx| {
                                             backend::paste_file_uri(
                                                 uri_for_paste.clone(),
@@ -3786,19 +4227,17 @@ impl KopipeWindow {
                     let visible = self.visible_timeline();
                     let idx = self.selected_idx.min(visible.len().saturating_sub(1));
                     let Some(entry) = visible.get(idx).cloned() else {
-                        return div()
-                            .flex_1()
-                            .items_center()
-                            .justify_center()
-                            .text_sm()
-                            .text_color(rgb(palette.muted))
-                            .child("No unified timeline entries yet.")
-                            .into_any_element();
+                        return render_empty_state(
+                            icons::HISTORY,
+                            self.l10n().empty_timeline(),
+                            false,
+                            palette,
+                        );
                     };
-                    let badge = match entry.source {
-                        TimelineSource::Clipboard => "CLIPBOARD",
-                        TimelineSource::Prompt => "AI PROMPT",
-                        TimelineSource::Shell => "SHELL",
+                    let (badge_icon, badge, badge_color) = match entry.source {
+                        TimelineSource::Clipboard => (icons::CLIPBOARD, "CLIPBOARD", rgb(palette.accent)),
+                        TimelineSource::Prompt => (icons::SPARKLE, "AI PROMPT", rgb(0xA78BFA)),
+                        TimelineSource::Shell => (icons::TERMINAL, "SHELL", rgb(0x34D399)),
                     };
                     let paste_text_val = entry.text.clone();
                     let copy_text_val = entry.text.clone();
@@ -3814,9 +4253,13 @@ impl KopipeWindow {
                                 .items_center()
                                 .child(
                                     div()
+                                        .h_flex()
+                                        .items_center()
+                                        .gap_1p5()
                                         .text_xs()
                                         .font_weight(FontWeight::SEMIBOLD)
-                                        .text_color(rgb(palette.accent))
+                                        .text_color(badge_color)
+                                        .child(icons::icon_glyph(badge_icon, badge_color))
                                         .child(format!("{badge} · {}", entry.origin)),
                                 )
                                 .child(
@@ -3844,7 +4287,13 @@ impl KopipeWindow {
                                 .gap_2()
                                 .text_xs()
                                 .child(
-                                    action_button("Copy", false, palette, "timeline-copy")
+                                    action_button_with_icon(
+                                        icons::COPY,
+                                        self.l10n().copy_btn(),
+                                        false,
+                                        palette,
+                                        "timeline-copy",
+                                    )
                                         .on_click(cx.listener(move |this, _, window, cx| {
                                             backend::paste_text(
                                                 copy_text_val.clone(),
@@ -3855,7 +4304,13 @@ impl KopipeWindow {
                                         })),
                                 )
                                 .child(
-                                    action_button("Paste (Enter)", true, palette, "timeline-paste")
+                                    action_button_with_icon(
+                                        icons::PASTE,
+                                        self.l10n().paste_enter_btn(),
+                                        true,
+                                        palette,
+                                        "timeline-paste",
+                                    )
                                         .on_click(cx.listener(move |this, _, window, cx| {
                                             backend::paste_text(
                                                 paste_text_val.clone(),
@@ -3873,14 +4328,13 @@ impl KopipeWindow {
                     let visible = self.visible_secrets();
                     let idx = self.selected_idx.min(visible.len().saturating_sub(1));
                     let Some(sec) = visible.get(idx).copied().cloned() else {
-                        return div()
-                            .flex_1()
-                            .items_center()
-                            .justify_center()
-                            .text_sm()
-                            .text_color(rgb(palette.muted))
-                            .child("No quarantined secrets. Detected API keys/tokens appear here safely masked.")
-                            .into_any_element();
+                        let t = self.l10n();
+                        let (icon, msg, loading) = if !self.secrets_loaded {
+                            (icons::SYNC, t.loading_secrets(), true)
+                        } else {
+                            (icons::LOCK, t.empty_secrets(), false)
+                        };
+                        return render_empty_state(icon, msg, loading, palette);
                     };
                     let sec_id = sec.id;
                     let revealed_val = self
@@ -3921,9 +4375,14 @@ impl KopipeWindow {
                                 .items_center()
                                 .child(
                                     div()
+                                        .h_flex()
+                                        .items_center()
+                                        .gap_1p5()
                                         .text_sm()
                                         .font_weight(FontWeight::SEMIBOLD)
                                         .text_color(rgb(palette.accent))
+                                        .child(icons::icon_glyph(icons::KEY, rgb(palette.accent)))
+                                        .when(sec.pinned, |el| el.child(pin_icon(rgb(palette.accent))))
                                         .child(sec.label.clone()),
                                 )
                                 .child(
@@ -3962,6 +4421,9 @@ impl KopipeWindow {
                                 .child(
                                     div()
                                         .id("secret-paste-btn")
+                                        .h_flex()
+                                        .items_center()
+                                        .gap_1p5()
                                         .px_2p5()
                                         .py_1()
                                         .rounded_md()
@@ -3977,11 +4439,18 @@ impl KopipeWindow {
                                             );
                                             this.close_popup(window, cx);
                                         }))
+                                        .child(icons::icon_glyph(
+                                            icons::PASTE,
+                                            rgb(palette.background),
+                                        ))
                                         .child("Paste Secret"),
                                 )
                                 .child(
                                     div()
                                         .id("secret-copy-btn")
+                                        .h_flex()
+                                        .items_center()
+                                        .gap_1p5()
                                         .px_2p5()
                                         .py_1()
                                         .rounded_md()
@@ -3999,11 +4468,18 @@ impl KopipeWindow {
                                             );
                                             this.close_popup(window, cx);
                                         }))
+                                        .child(icons::icon_glyph(
+                                            icons::COPY,
+                                            rgb(palette.foreground),
+                                        ))
                                         .child("Copy Only"),
                                 )
                                 .child(
                                     div()
                                         .id("secret-reveal-btn")
+                                        .h_flex()
+                                        .items_center()
+                                        .gap_1p5()
                                         .px_2p5()
                                         .py_1()
                                         .rounded_md()
@@ -4044,6 +4520,14 @@ impl KopipeWindow {
                                                 .detach();
                                             }
                                         }))
+                                        .child(icons::icon_glyph(
+                                            if revealed_val.is_some() {
+                                                icons::EYE_OFF
+                                            } else {
+                                                icons::EYE
+                                            },
+                                            rgb(palette.accent),
+                                        ))
                                         .child(if revealed_val.is_some() {
                                             "Hide"
                                         } else {
@@ -4053,6 +4537,9 @@ impl KopipeWindow {
                                 .child(
                                     div()
                                         .id("secret-copy-masked-btn")
+                                        .h_flex()
+                                        .items_center()
+                                        .gap_1p5()
                                         .px_2p5()
                                         .py_1()
                                         .rounded_md()
@@ -4070,6 +4557,10 @@ impl KopipeWindow {
                                             );
                                             this.show_toast("Copied masked preview", cx);
                                         }))
+                                        .child(icons::icon_glyph(
+                                            icons::SHIELD_OUTLINE,
+                                            rgb(palette.muted),
+                                        ))
                                         .child("Copy Masked"),
                                 ),
                         )
@@ -4080,14 +4571,13 @@ impl KopipeWindow {
                     let visible = self.visible_shell_history();
                     let idx = self.selected_idx.min(visible.len().saturating_sub(1));
                     let Some(entry) = visible.get(idx).copied().cloned() else {
-                        return div()
-                            .flex_1()
-                            .items_center()
-                            .justify_center()
-                            .text_sm()
-                            .text_color(rgb(palette.muted))
-                            .child("No shell history found (~/.zsh_history, ~/.bash_history, fish_history).")
-                            .into_any_element();
+                        let t = self.l10n();
+                        let (icon, msg, loading) = if !self.shell_loaded {
+                            (icons::SYNC, t.loading_shell(), true)
+                        } else {
+                            (icons::TERMINAL, t.empty_shell(), false)
+                        };
+                        return render_empty_state(icon, msg, loading, palette);
                     };
                     let cmd_for_copy = entry.command.clone();
                     let cmd_for_paste = entry.command.clone();
@@ -4110,8 +4600,15 @@ impl KopipeWindow {
                                 .items_center()
                                 .child(
                                     div()
+                                        .h_flex()
+                                        .items_center()
+                                        .gap_1p5()
                                         .text_sm()
                                         .text_color(rgb(palette.accent))
+                                        .child(icons::icon_glyph(
+                                            icons::TERMINAL,
+                                            rgb(0x34D399),
+                                        ))
                                         .child(format!("Shell Command ({})", entry.shell)),
                                 )
                                 .child(
@@ -4131,7 +4628,12 @@ impl KopipeWindow {
                                 .overflow_hidden()
                                 .text_sm()
                                 .text_color(rgb(palette.foreground))
-                                .child(entry.command),
+                                .child(highlight::styled_code_or_search_element(
+                                    entry.command,
+                                    true,
+                                    &self.query,
+                                    palette,
+                                )),
                         )
                         .child(
                             div()
@@ -4140,8 +4642,9 @@ impl KopipeWindow {
                                 .gap_2()
                                 .text_xs()
                                 .child(
-                                    action_button(
-                                        "+ Save as Snippet",
+                                    action_button_with_icon(
+                                        icons::SNIPPET,
+                                        "Save as Snippet",
                                         false,
                                         palette,
                                         "shell-save-snippet",
@@ -4157,7 +4660,8 @@ impl KopipeWindow {
                                     })),
                                 )
                                 .child(
-                                    action_button(
+                                    action_button_with_icon(
+                                        icons::COPY,
                                         "Copy Only (Shift+Enter)",
                                         false,
                                         palette,
@@ -4173,7 +4677,8 @@ impl KopipeWindow {
                                     })),
                                 )
                                 .child(
-                                    action_button(
+                                    action_button_with_icon(
+                                        icons::PASTE,
                                         "Paste Command (Enter)",
                                         true,
                                         palette,
@@ -4226,6 +4731,16 @@ impl KopipeWindow {
                                     .gap_1p5()
                                     .text_sm()
                                     .text_color(rgb(palette.accent))
+                                    .child(icons::icon_glyph(
+                                        if kopipe_core::is_agent_prompt_or_response(
+                                            item.source_app.as_deref(),
+                                        ) {
+                                            icons::SPARKLE
+                                        } else {
+                                            icons::content_kind_icon(item.kind)
+                                        },
+                                        rgb(palette.accent),
+                                    ))
                                     .when(item.pinned, |el| {
                                         el.child(pin_icon(rgb(palette.accent)))
                                     })
@@ -4295,7 +4810,13 @@ impl KopipeWindow {
                                     )
                                     .when(adjusted, |el| {
                                         el.child(
-                                            action_button("Reset", false, palette, "color-reset")
+                                            action_button_with_icon(
+                                                icons::RESTORE,
+                                                "Reset",
+                                                false,
+                                                palette,
+                                                "color-reset",
+                                            )
                                                 .on_click(cx.listener(|this, _, _, cx| {
                                                     this.color_adjust = (0.0, 0.0, 0.0);
                                                     cx.notify();
@@ -4425,11 +4946,19 @@ impl KopipeWindow {
                                         .text_xs()
                                         .child(
                                             div()
+                                                .h_flex()
+                                                .items_center()
+                                                .gap_1p5()
                                                 .text_color(rgb(0xF59E0B))
+                                                .child(icons::icon_glyph(
+                                                    icons::WARN,
+                                                    rgb(0xF59E0B),
+                                                ))
                                                 .child(warning),
                                         )
                                         .child(
-                                            action_button(
+                                            action_button_with_icon(
+                                                icons::MOSAIC,
                                                 "Blur / Mosaic",
                                                 true,
                                                 palette,
@@ -4484,8 +5013,9 @@ impl KopipeWindow {
                                     .gap_2()
                                     .text_xs()
                                     .child(
-                                        action_button(
-                                            "OCR Extract Text",
+                                        action_button_with_icon(
+                                            icons::OCR,
+                                            self.l10n().ocr_extract_btn(),
                                             false,
                                             palette,
                                             "open-img-ocr",
@@ -4537,7 +5067,8 @@ impl KopipeWindow {
                                         })),
                                     )
                                     .child(
-                                        action_button(
+                                        action_button_with_icon(
+                                            icons::SAVE,
                                             "Save to File",
                                             false,
                                             palette,
@@ -4548,8 +5079,9 @@ impl KopipeWindow {
                                         })),
                                     )
                                     .child(
-                                        action_button(
-                                            "Edit Image (Ctrl+E)",
+                                        action_button_with_icon(
+                                            icons::PENCIL,
+                                            self.l10n().edit_image_btn(),
                                             false,
                                             palette,
                                             "open-img-edit",
@@ -4615,7 +5147,10 @@ impl KopipeWindow {
                                     }),
                             )
                         })
-                        .child(
+                        .child({
+                            let preview_text: String = raw_text.chars().take(4000).collect();
+                            let is_code = item.kind == ContentKind::Code
+                                || highlight::looks_like_code(&preview_text);
                             div()
                                 .id("text-preview-scroll")
                                 .flex_1()
@@ -4627,28 +5162,37 @@ impl KopipeWindow {
                                 .border_1()
                                 .border_color(rgb(palette.border))
                                 .text_sm()
-                                .child(raw_text.chars().take(4000).collect::<String>()),
-                        )
+                                .child(highlight::styled_code_or_search_element(
+                                    preview_text,
+                                    is_code,
+                                    &self.query,
+                                    palette,
+                                ))
+                        })
                         .child(
                             div()
                                 .h_flex()
+                                .flex_wrap()
                                 .items_center()
                                 .justify_between()
                                 .gap_2()
                                 .text_xs()
                                 .child(
                                     div()
+                                        .flex_shrink_0()
                                         .text_color(rgb(palette.muted))
                                         .child(format!("{line_count} lines · {char_count} chars")),
                                 )
                                 .child(
                                     div()
                                         .h_flex()
+                                        .flex_wrap()
                                         .gap_1p5()
                                         .when(is_url, |el| {
                                             el.child(
-                                                action_button(
-                                                    "Open URL",
+                                                action_button_with_icon(
+                                                    icons::OPEN_EXTERNAL,
+                                                    self.l10n().open_url_btn(),
                                                     false,
                                                     palette,
                                                     "quick-open-url",
@@ -4663,8 +5207,9 @@ impl KopipeWindow {
                                             let restore_id = item.id;
                                             let purge_id = item.id;
                                             el.child(
-                                                action_button(
-                                                    "Restore",
+                                                action_button_with_icon(
+                                                    icons::RESTORE,
+                                                    self.l10n().restore_btn(),
                                                     true,
                                                     palette,
                                                     "trash-restore-btn",
@@ -4674,8 +5219,9 @@ impl KopipeWindow {
                                                 })),
                                             )
                                             .child(
-                                                action_button(
-                                                    "Delete Forever",
+                                                action_button_with_icon(
+                                                    icons::DELETE_FOREVER,
+                                                    self.l10n().delete_forever_btn(),
                                                     false,
                                                     palette,
                                                     "trash-purge-btn",
@@ -4698,7 +5244,8 @@ impl KopipeWindow {
                                             )
                                         })
                                         .child(
-                                            action_button(
+                                            action_button_with_icon(
+                                                icons::READER,
                                                 self.l10n().reader_btn(),
                                                 false,
                                                 palette,
@@ -4709,7 +5256,8 @@ impl KopipeWindow {
                                             })),
                                         )
                                         .child(
-                                            action_button(
+                                            action_button_with_icon(
+                                                icons::SAVE,
                                                 self.l10n().save_file(),
                                                 false,
                                                 palette,
@@ -4719,29 +5267,36 @@ impl KopipeWindow {
                                                 this.save_current_to_file(cx);
                                             })),
                                         )
-                                        .child(
-                                            action_button(
-                                                self.l10n().copy_single_line(),
-                                                false,
-                                                palette,
-                                                "quick-single-line",
+                                        .when(line_count > 1, |el| {
+                                            el.child(
+                                                action_button_with_icon(
+                                                    icons::SINGLE_LINE,
+                                                    self.l10n().copy_single_line(),
+                                                    false,
+                                                    palette,
+                                                    "quick-single-line",
+                                                )
+                                                .tooltip(make_tooltip(
+                                                    self.l10n().tip_join_single_line(),
+                                                ))
+                                                .on_click(cx.listener(move |this, _, _, cx| {
+                                                    backend::paste_text(
+                                                        single_line.clone(),
+                                                        PasteStrategy::CopyOnly,
+                                                        this.target_window.clone(),
+                                                    );
+                                                    this.show_toast("Copied as single line", cx);
+                                                })),
                                             )
-                                            .on_click(cx.listener(move |this, _, _, cx| {
-                                                backend::paste_text(
-                                                    single_line.clone(),
-                                                    PasteStrategy::CopyOnly,
-                                                    this.target_window.clone(),
-                                                );
-                                                this.show_toast("Copied single-line text", cx);
-                                            })),
-                                        )
+                                        })
                                         .when(
                                             kopipe_core::is_agent_prompt_or_response(
                                                 item.source_app.as_deref(),
                                             ),
                                             |el| {
                                                 el.child(
-                                                    action_button(
+                                                    action_button_with_icon(
+                                                        icons::SPARKLE,
                                                         self.l10n().promote_template(),
                                                         false,
                                                         palette,
@@ -4760,7 +5315,8 @@ impl KopipeWindow {
                                             },
                                         )
                                         .child(
-                                            action_button(
+                                            action_button_with_icon(
+                                                icons::PACKAGE,
                                                 self.l10n().bundle_btn(),
                                                 false,
                                                 palette,
@@ -4775,8 +5331,9 @@ impl KopipeWindow {
                                             })),
                                         )
                                         .child(
-                                            action_button(
-                                                "+ Snippet",
+                                            action_button_with_icon(
+                                                icons::SNIPPET,
+                                                "Snippet",
                                                 false,
                                                 palette,
                                                 "quick-to-snippet",
@@ -4839,7 +5396,10 @@ impl KopipeWindow {
 }
 
 impl Render for KopipeWindow {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if (f32::from(window.rem_size()) - self.preview_font_size).abs() > 0.05 {
+            apply_font_size_to_window(self.preview_font_size, window, cx);
+        }
         let is_history_tab = !matches!(
             self.category,
             CategoryTab::Snippets
@@ -4868,12 +5428,15 @@ impl Render for KopipeWindow {
         };
 
         let t = self.l10n();
+        let compact_toolbar = self.preview_width < 920.0 || self.preview_font_size >= 19.0;
+        let hover_row_bg = hex_alpha(palette.selection_bg, 0.42);
+        let hover_btn_bg = hex_alpha(palette.selection_bg, 0.60);
         let target_app = self
             .target_window
             .as_ref()
             .map(|w| w.app_class.as_str())
             .filter(|s| !s.is_empty());
-        let scope_label = self.scope.label_l10n(target_app, t);
+        let scope_label = self.scope.label_l10n(target_app, t, compact_toolbar);
         if is_history_tab
             && let Some(&item_idx) = history_indices.get(selected_idx)
             && self.active_history_slice()[item_idx].kind == ContentKind::Url
@@ -4919,6 +5482,15 @@ impl Render for KopipeWindow {
                         .chars()
                         .take(36)
                         .collect();
+                    let snip_title_el = if !is_selected && !self.query.trim().is_empty() {
+                        highlight::highlighted_text_element(
+                            format!("{num_prefix}{}", snip.title),
+                            &self.query,
+                            &palette,
+                        )
+                    } else {
+                        format!("{num_prefix}{}", snip.title).into_any_element()
+                    };
                     div()
                         .id(("snip-row", idx))
                         .v_flex()
@@ -4926,6 +5498,7 @@ impl Render for KopipeWindow {
                         .py_1p5()
                         .rounded_sm()
                         .bg(row_bg)
+                        .when(!is_selected, |el| el.hover(move |s| s.bg(hover_row_bg)))
                         .text_color(row_fg)
                         .cursor_pointer()
                         .on_click(cx.listener(move |this, _, window, cx| {
@@ -4945,14 +5518,28 @@ impl Render for KopipeWindow {
                                 .text_sm()
                                 .child(
                                     div()
+                                        .h_flex()
+                                        .items_center()
+                                        .gap_1p5()
                                         .flex_1()
                                         .overflow_hidden()
-                                        .child(format!("{num_prefix}{}", snip.title)),
+                                        .child(icons::icon_glyph(
+                                            icons::SNIPPET,
+                                            rgb(palette.accent),
+                                        ))
+                                        .child(snip_title_el),
                                 )
                                 .child(
                                     div()
+                                        .h_flex()
+                                        .items_center()
+                                        .gap_1()
                                         .text_xs()
                                         .text_color(rgb(palette.muted))
+                                        .child(icons::icon_glyph(
+                                            icons::FOLDER,
+                                            rgb(palette.muted),
+                                        ))
                                         .child(folder),
                                 ),
                         )
@@ -4994,6 +5581,24 @@ impl Render for KopipeWindow {
                         format_bytes(file.byte_size),
                         format_relative_time(now, file.modified_ms),
                     );
+                    let (f_icon, f_icon_color) = icons::file_icon(&file.file_name, file.is_image);
+                    let file_thumb = (file.is_image && file.path.exists()).then(|| file.path.clone());
+                    let ext_badge = file
+                        .file_name
+                        .rsplit('.')
+                        .next()
+                        .filter(|e| *e != file.file_name && e.len() <= 5)
+                        .map(|e| e.to_ascii_uppercase())
+                        .unwrap_or_else(|| if file.is_image { "IMG" } else { "FILE" }.to_string());
+                    let file_name_el = if !is_selected && !self.query.trim().is_empty() {
+                        highlight::highlighted_text_element(
+                            format!("{num_prefix}{short_name}"),
+                            &self.query,
+                            &palette,
+                        )
+                    } else {
+                        format!("{num_prefix}{short_name}").into_any_element()
+                    };
                     div()
                         .id(("file-row", idx))
                         .v_flex()
@@ -5001,6 +5606,7 @@ impl Render for KopipeWindow {
                         .py_1p5()
                         .rounded_sm()
                         .bg(row_bg)
+                        .when(!is_selected, |el| el.hover(move |s| s.bg(hover_row_bg)))
                         .text_color(row_fg)
                         .cursor_pointer()
                         .on_click(cx.listener(move |this, _, window, cx| {
@@ -5020,15 +5626,39 @@ impl Render for KopipeWindow {
                                 .text_sm()
                                 .child(
                                     div()
+                                        .h_flex()
+                                        .items_center()
+                                        .gap_1p5()
                                         .flex_1()
                                         .overflow_hidden()
-                                        .child(format!("{num_prefix}{short_name}")),
+                                        .children(file_thumb.clone().map(|p| {
+                                            div()
+                                                .flex_shrink_0()
+                                                .w(px(30.0))
+                                                .h(px(20.0))
+                                                .rounded_sm()
+                                                .overflow_hidden()
+                                                .border_1()
+                                                .border_color(rgb(palette.border))
+                                                .child(
+                                                    img(p)
+                                                        .size_full()
+                                                        .object_fit(ObjectFit::Cover),
+                                                )
+                                        }))
+                                        .when(file_thumb.is_none(), |el| {
+                                            el.child(icons::icon_glyph(f_icon, f_icon_color))
+                                        })
+                                        .child(file_name_el),
                                 )
                                 .child(
                                     div()
+                                        .px_1()
+                                        .rounded_sm()
+                                        .bg(rgb(palette.background))
                                         .text_xs()
                                         .text_color(rgb(palette.muted))
-                                        .child(if file.is_image { "Image" } else { "File" }),
+                                        .child(ext_badge),
                                 ),
                         )
                         .child(div().text_xs().text_color(rgb(palette.muted)).child(meta))
@@ -5036,7 +5666,15 @@ impl Render for KopipeWindow {
                 })
                 .collect()
         } else if self.category == CategoryTab::Timeline {
-            self.visible_timeline()
+            let timeline = self.visible_timeline();
+            let shown_len = timeline.len().min(120);
+            let show_dates = shown_len > 1
+                && (0..shown_len)
+                    .map(|i| date_bucket(now, timeline[i].timestamp_ms))
+                    .collect::<BTreeSet<_>>()
+                    .len()
+                    > 1;
+            timeline
                 .iter()
                 .take(120)
                 .enumerate()
@@ -5052,10 +5690,22 @@ impl Render for KopipeWindow {
                     } else {
                         rgb(palette.foreground)
                     };
-                    let (badge, badge_color) = match entry.source {
-                        TimelineSource::Clipboard => ("CLIP", rgb(palette.accent)),
-                        TimelineSource::Prompt => ("PROMPT", rgb(0xA78BFA)),
-                        TimelineSource::Shell => ("SHELL", rgb(0x34D399)),
+                    let bucket = date_bucket(now, entry.timestamp_ms);
+                    let sep_label = if show_dates {
+                        let neighbor_bucket = if is_reversed {
+                            (idx + 1 < shown_len)
+                                .then(|| date_bucket(now, timeline[idx + 1].timestamp_ms))
+                        } else {
+                            (idx > 0).then(|| date_bucket(now, timeline[idx - 1].timestamp_ms))
+                        };
+                        (neighbor_bucket != Some(bucket)).then(|| date_bucket_label(bucket, t))
+                    } else {
+                        None
+                    };
+                    let (badge_icon, badge, badge_color) = match entry.source {
+                        TimelineSource::Clipboard => (icons::CLIPBOARD, "CLIP", rgb(palette.accent)),
+                        TimelineSource::Prompt => (icons::SPARKLE, "PROMPT", rgb(0xA78BFA)),
+                        TimelineSource::Shell => (icons::TERMINAL, "SHELL", rgb(0x34D399)),
                     };
                     let preview = {
                         let line = entry.text.lines().next().unwrap_or("").trim();
@@ -5065,6 +5715,11 @@ impl Render for KopipeWindow {
                         }
                         s
                     };
+                    let preview_el = if !is_selected && !self.query.trim().is_empty() {
+                        highlight::highlighted_text_element(preview, &self.query, &palette)
+                    } else {
+                        preview.into_any_element()
+                    };
                     let meta = format!(
                         "{} · {}",
                         entry.origin,
@@ -5072,47 +5727,62 @@ impl Render for KopipeWindow {
                     );
                     div()
                         .id(("timeline-row", idx))
+                        .flex_shrink_0()
                         .v_flex()
                         .gap_1()
-                        .px_2p5()
-                        .py_2()
-                        .rounded_md()
-                        .bg(row_bg)
-                        .border_l_2()
-                        .border_color(if is_selected {
-                            rgb(palette.accent)
-                        } else {
-                            transparent_black().into()
+                        .when_some(sep_label, |el, label| {
+                            el.child(render_date_separator(label, &palette))
                         })
-                        .text_color(row_fg)
-                        .cursor_pointer()
-                        .on_click(cx.listener(move |this, ev: &ClickEvent, window, cx| {
-                            if ev.click_count() >= 2 {
-                                this.activate_index(idx, PasteStrategy::Auto, window, cx);
-                            } else {
-                                this.selected_idx = idx;
-                                cx.notify();
-                            }
-                        }))
                         .child(
                             div()
-                                .h_flex()
-                                .items_center()
-                                .gap_1p5()
-                                .text_sm()
+                                .id(("timeline-row-body", idx))
+                                .v_flex()
+                                .gap_1()
+                                .px_2p5()
+                                .py_2()
+                                .rounded_md()
+                                .bg(row_bg)
+                                .when(!is_selected, |el| el.hover(move |s| s.bg(hover_row_bg)))
+                                .border_l_2()
+                                .border_color(if is_selected {
+                                    rgb(palette.accent)
+                                } else {
+                                    transparent_black().into()
+                                })
+                                .text_color(row_fg)
+                                .cursor_pointer()
+                                .on_click(cx.listener(move |this, ev: &ClickEvent, window, cx| {
+                                    if ev.click_count() >= 2 {
+                                        this.activate_index(idx, PasteStrategy::Auto, window, cx);
+                                    } else {
+                                        this.selected_idx = idx;
+                                        cx.notify();
+                                    }
+                                }))
                                 .child(
                                     div()
-                                        .px_1()
-                                        .py_0p5()
-                                        .rounded_sm()
-                                        .bg(rgb(palette.background))
-                                        .text_xs()
-                                        .text_color(badge_color)
-                                        .child(badge),
+                                        .h_flex()
+                                        .items_center()
+                                        .gap_1p5()
+                                        .text_sm()
+                                        .child(
+                                            div()
+                                                .h_flex()
+                                                .items_center()
+                                                .gap_1()
+                                                .px_1p5()
+                                                .py_0p5()
+                                                .rounded_sm()
+                                                .bg(rgb(palette.background))
+                                                .text_xs()
+                                                .text_color(badge_color)
+                                                .child(icons::icon_glyph(badge_icon, badge_color))
+                                                .child(badge),
+                                        )
+                                        .child(div().flex_1().overflow_hidden().child(preview_el)),
                                 )
-                                .child(div().flex_1().overflow_hidden().child(preview)),
+                                .child(div().text_xs().text_color(rgb(palette.muted)).child(meta)),
                         )
-                        .child(div().text_xs().text_color(rgb(palette.muted)).child(meta))
                         .into_any_element()
                 })
                 .collect()
@@ -5138,8 +5808,16 @@ impl Render for KopipeWindow {
                     } else {
                         String::new()
                     };
-                    let pin_mark = if sec.pinned { "★ " } else { "" };
                     let meta = format!("{} · {}", sec.detector, sec.masked_preview);
+                    let sec_label_el = if !is_selected && !self.query.trim().is_empty() {
+                        highlight::highlighted_text_element(
+                            format!("{num_prefix}{}", sec.label),
+                            &self.query,
+                            &palette,
+                        )
+                    } else {
+                        format!("{num_prefix}{}", sec.label).into_any_element()
+                    };
                     div()
                         .id(("secret-row", idx))
                         .flex_shrink_0()
@@ -5148,6 +5826,7 @@ impl Render for KopipeWindow {
                         .py_1p5()
                         .rounded_sm()
                         .bg(row_bg)
+                        .when(!is_selected, |el| el.hover(move |s| s.bg(hover_row_bg)))
                         .text_color(row_fg)
                         .cursor_pointer()
                         .on_click(cx.listener(move |this, _, window, cx| {
@@ -5160,9 +5839,28 @@ impl Render for KopipeWindow {
                         }))
                         .child(
                             div()
-                                .text_xs()
-                                .font_weight(FontWeight::MEDIUM)
-                                .child(format!("{num_prefix}{pin_mark}{}", sec.label)),
+                                .h_flex()
+                                .items_center()
+                                .justify_between()
+                                .gap_1p5()
+                                .child(
+                                    div()
+                                        .h_flex()
+                                        .items_center()
+                                        .gap_1p5()
+                                        .flex_1()
+                                        .overflow_hidden()
+                                        .text_xs()
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .child(icons::icon_glyph(
+                                            icons::KEY,
+                                            rgb(palette.accent),
+                                        ))
+                                        .child(sec_label_el),
+                                )
+                                .when(sec.pinned, |el| {
+                                    el.child(pin_icon(rgb(palette.accent)))
+                                }),
                         )
                         .child(div().text_xs().text_color(rgb(palette.muted)).child(meta))
                         .into_any_element()
@@ -5201,6 +5899,15 @@ impl Render for KopipeWindow {
                         .map(|ts| format_relative_time(now, ts))
                         .unwrap_or_else(|| "-".to_string());
                     let meta = format!("{} · {}x · {}", entry.shell, entry.frequency, when);
+                    let cmd_el = if !is_selected && !self.query.trim().is_empty() {
+                        highlight::highlighted_text_element(
+                            format!("{num_prefix}{short_cmd}"),
+                            &self.query,
+                            &palette,
+                        )
+                    } else {
+                        format!("{num_prefix}{short_cmd}").into_any_element()
+                    };
                     div()
                         .id(("shell-row", idx))
                         .flex_shrink_0()
@@ -5209,6 +5916,7 @@ impl Render for KopipeWindow {
                         .py_1p5()
                         .rounded_sm()
                         .bg(row_bg)
+                        .when(!is_selected, |el| el.hover(move |s| s.bg(hover_row_bg)))
                         .text_color(row_fg)
                         .cursor_pointer()
                         .on_click(cx.listener(move |this, _, window, cx| {
@@ -5228,9 +5936,16 @@ impl Render for KopipeWindow {
                                 .text_sm()
                                 .child(
                                     div()
+                                        .h_flex()
+                                        .items_center()
+                                        .gap_1p5()
                                         .flex_1()
                                         .overflow_hidden()
-                                        .child(format!("{num_prefix}{short_cmd}")),
+                                        .child(icons::icon_glyph(
+                                            icons::TERMINAL,
+                                            rgb(0x34D399),
+                                        ))
+                                        .child(cmd_el),
                                 )
                                 .child(
                                     div()
@@ -5245,6 +5960,13 @@ impl Render for KopipeWindow {
                 .collect()
         } else {
             let source = self.active_history_slice();
+            let shown_len = history_indices.len().min(120);
+            let show_dates = shown_len > 1
+                && (0..shown_len)
+                    .map(|i| date_bucket(now, source[history_indices[i]].last_used_at_ms))
+                    .collect::<BTreeSet<_>>()
+                    .len()
+                    > 1;
             history_indices
                 .iter()
                 .take(120)
@@ -5262,7 +5984,27 @@ impl Render for KopipeWindow {
                     } else {
                         rgb(palette.foreground)
                     };
+                    let bucket = date_bucket(now, item.last_used_at_ms);
+                    let sep_label = if show_dates {
+                        let neighbor_bucket = if is_reversed {
+                            (idx + 1 < shown_len).then(|| {
+                                date_bucket(now, source[history_indices[idx + 1]].last_used_at_ms)
+                            })
+                        } else {
+                            (idx > 0).then(|| {
+                                date_bucket(now, source[history_indices[idx - 1]].last_used_at_ms)
+                            })
+                        };
+                        (neighbor_bucket != Some(bucket)).then(|| date_bucket_label(bucket, t))
+                    } else {
+                        None
+                    };
                     let title = compact_preview(item);
+                    let title_el = if !is_selected && !self.query.trim().is_empty() {
+                        highlight::highlighted_text_element(title, &self.query, &palette)
+                    } else {
+                        title.into_any_element()
+                    };
                     let color_dot = if item.kind == ContentKind::Color {
                         item.text_content
                             .as_deref()
@@ -5271,13 +6013,23 @@ impl Render for KopipeWindow {
                     } else {
                         None
                     };
-                    let kind_tag = match item.kind {
-                        ContentKind::Image => "IMG",
-                        ContentKind::Url => "URL",
-                        ContentKind::Code => "CODE",
-                        ContentKind::Color => "CLR",
-                        ContentKind::File => "FILE",
-                        ContentKind::Text => "TXT",
+                    let thumb_path = if item.kind == ContentKind::Image {
+                        item.blob_hash
+                            .as_deref()
+                            .map(|h| self.blob_path_for(h))
+                            .filter(|p| p.exists())
+                    } else {
+                        None
+                    };
+                    let is_prompt =
+                        kopipe_core::is_agent_prompt_or_response(item.source_app.as_deref());
+                    let (kind_icon, kind_color) = if is_prompt {
+                        (icons::SPARKLE, rgb(0xA78BFA))
+                    } else {
+                        (
+                            icons::content_kind_icon(item.kind),
+                            icons::content_kind_color(item.kind, &palette),
+                        )
                     };
                     let meta = format!(
                         "{} · {}",
@@ -5288,87 +6040,120 @@ impl Render for KopipeWindow {
                         .id(("history-row", idx))
                         .flex_shrink_0()
                         .v_flex()
-                        .px_2p5()
-                        .py_1p5()
-                        .rounded_md()
-                        .bg(row_bg)
-                        .border_l_2()
-                        .border_color(if is_selected {
-                            rgb(palette.accent)
-                        } else {
-                            rgb(palette.surface)
+                        .gap_1()
+                        .when_some(sep_label, |el, label| {
+                            el.child(render_date_separator(label, &palette))
                         })
-                        .text_color(row_fg)
-                        .cursor_pointer()
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            if this.selected_idx == idx {
-                                this.activate_index(idx, PasteStrategy::Auto, window, cx);
-                            } else {
-                                this.selected_idx = idx;
-                                cx.notify();
-                            }
-                        }))
                         .child(
                             div()
-                                .h_flex()
-                                .justify_between()
-                                .items_center()
-                                .gap_2()
-                                .text_sm()
+                                .id(("history-row-body", idx))
+                                .v_flex()
+                                .px_2p5()
+                                .py_1p5()
+                                .rounded_md()
+                                .bg(row_bg)
+                                .when(!is_selected, |el| el.hover(move |s| s.bg(hover_row_bg)))
+                                .border_l_2()
+                                .border_color(if is_selected {
+                                    rgb(palette.accent)
+                                } else {
+                                    rgb(palette.surface)
+                                })
+                                .text_color(row_fg)
+                                .cursor_pointer()
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    if this.selected_idx == idx {
+                                        this.activate_index(idx, PasteStrategy::Auto, window, cx);
+                                    } else {
+                                        this.selected_idx = idx;
+                                        cx.notify();
+                                    }
+                                }))
                                 .child(
                                     div()
                                         .h_flex()
+                                        .justify_between()
                                         .items_center()
-                                        .gap_1p5()
-                                        .flex_1()
-                                        .overflow_hidden()
-                                        .children(color_dot.map(|hex| {
+                                        .gap_2()
+                                        .text_sm()
+                                        .child(
                                             div()
-                                                .w(px(12.0))
-                                                .h(px(12.0))
-                                                .rounded_full()
-                                                .border_1()
-                                                .border_color(rgb(palette.border))
-                                                .bg(rgb(hex))
-                                        }))
-                                        .when(color_dot.is_none(), |el| {
-                                            el.child(
-                                                div()
-                                                    .px_1()
-                                                    .py_0p5()
-                                                    .rounded_sm()
-                                                    .bg(rgb(palette.background))
-                                                    .text_color(rgb(palette.muted))
-                                                    .text_xs()
-                                                    .child(kind_tag),
-                                            )
-                                        })
-                                        .child(title),
+                                                .h_flex()
+                                                .items_center()
+                                                .gap_1p5()
+                                                .flex_1()
+                                                .overflow_hidden()
+                                                .children(color_dot.map(|hex| {
+                                                    div()
+                                                        .flex_shrink_0()
+                                                        .w(px(12.0))
+                                                        .h(px(12.0))
+                                                        .rounded_full()
+                                                        .border_1()
+                                                        .border_color(rgb(palette.border))
+                                                        .bg(rgb(hex))
+                                                }))
+                                                .children(thumb_path.clone().map(|p| {
+                                                    div()
+                                                        .flex_shrink_0()
+                                                        .w(px(32.0))
+                                                        .h(px(22.0))
+                                                        .rounded_sm()
+                                                        .overflow_hidden()
+                                                        .border_1()
+                                                        .border_color(rgb(palette.border))
+                                                        .child(
+                                                            img(p)
+                                                                .size_full()
+                                                                .object_fit(ObjectFit::Cover),
+                                                        )
+                                                }))
+                                                .when(
+                                                    color_dot.is_none() && thumb_path.is_none(),
+                                                    |el| {
+                                                        el.child(
+                                                            div()
+                                                                .flex()
+                                                                .flex_shrink_0()
+                                                                .items_center()
+                                                                .justify_center()
+                                                                .w(px(20.0))
+                                                                .h(px(20.0))
+                                                                .rounded_sm()
+                                                                .bg(rgb(palette.background))
+                                                                .text_color(kind_color)
+                                                                .text_xs()
+                                                                .child(kind_icon),
+                                                        )
+                                                    },
+                                                )
+                                                .child(title_el),
+                                        )
+                                        .child(
+                                            div()
+                                                .h_flex()
+                                                .items_center()
+                                                .gap_1p5()
+                                                .when(item.pinned, |el| {
+                                                    el.child(pin_icon(rgb(palette.accent)))
+                                                })
+                                                .when(idx < 9, |el| {
+                                                    el.child(
+                                                        div()
+                                                            .px_1()
+                                                            .rounded_sm()
+                                                            .bg(rgb(palette.background))
+                                                            .border_1()
+                                                            .border_color(rgb(palette.border))
+                                                            .text_xs()
+                                                            .text_color(rgb(palette.muted))
+                                                            .child(format!("⌥{}", idx + 1)),
+                                                    )
+                                                }),
+                                        ),
                                 )
-                                .child(
-                                    div()
-                                        .h_flex()
-                                        .items_center()
-                                        .gap_1p5()
-                                        .when(item.pinned, |el| {
-                                            el.child(pin_icon(rgb(palette.accent)))
-                                        })
-                                        .when(idx < 9, |el| {
-                                            el.child(
-                                                div()
-                                                    .px_1()
-                                                    .rounded_sm()
-                                                    .bg(rgb(palette.background))
-                                                    .border_1()
-                                                    .border_color(rgb(palette.border))
-                                                    .text_xs()
-                                                    .text_color(rgb(palette.muted))
-                                                    .child(format!("⌥{}", idx + 1)),
-                                            )
-                                        }),
-                                ),
+                                .child(div().text_xs().text_color(rgb(palette.muted)).child(meta)),
                         )
-                        .child(div().text_xs().text_color(rgb(palette.muted)).child(meta))
                         .into_any_element()
                 })
                 .collect()
@@ -5378,12 +6163,16 @@ impl Render for KopipeWindow {
         }
 
         let search_bar: AnyElement = div()
+            .flex_shrink_0()
+            .w_full()
+            .min_w_0()
             .h_flex()
             .items_center()
             .gap_2()
             .child(
                 div()
                     .flex_1()
+                    .min_w_0()
                     .key_context("KopipeSearchInput")
                     .child(Input::new(&self.search_input).id("kopipe-search-input")),
             )
@@ -5396,10 +6185,15 @@ impl Render for KopipeWindow {
                     el.child(
                         div()
                             .id("scope-pill")
+                            .flex_shrink_0()
+                            .h_flex()
+                            .items_center()
+                            .gap_1()
                             .px_2()
                             .py_1()
                             .rounded_md()
                             .bg(rgb(palette.surface))
+                            .hover(move |s| s.bg(hover_btn_bg))
                             .text_color(if self.scope == SearchScope::Global {
                                 rgb(palette.muted)
                             } else {
@@ -5407,12 +6201,25 @@ impl Render for KopipeWindow {
                             })
                             .text_xs()
                             .cursor_pointer()
+                            .tooltip(make_tooltip(t.tip_scope()))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.scope = this.scope.next();
                                 this.selected_idx = 0;
                                 this.scroll_list_to_selected();
                                 cx.notify();
                             }))
+                            .child(icons::icon_glyph(
+                                if self.scope == SearchScope::Global {
+                                    icons::GLOBE
+                                } else {
+                                    icons::WINDOW
+                                },
+                                if self.scope == SearchScope::Global {
+                                    rgb(palette.muted)
+                                } else {
+                                    rgb(palette.accent)
+                                },
+                            ))
                             .child(scope_label),
                     )
                 },
@@ -5421,6 +6228,9 @@ impl Render for KopipeWindow {
                 el.child(
                     div()
                         .id("pick-color-btn")
+                        .h_flex()
+                        .items_center()
+                        .gap_1()
                         .px_2()
                         .py_1()
                         .rounded_md()
@@ -5432,13 +6242,20 @@ impl Render for KopipeWindow {
                             backend::spawn_color_picker_and_reopen();
                             this.close_popup(window, cx);
                         }))
-                        .child("+ Pick Color"),
+                        .child(icons::icon_glyph(
+                            icons::EYEDROPPER,
+                            rgb(palette.background),
+                        ))
+                        .child("Pick Color"),
                 )
             })
             .when(self.category == CategoryTab::Snippets, |el| {
                 el.child(
                     div()
                         .id("new-snippet-btn")
+                        .h_flex()
+                        .items_center()
+                        .gap_1()
                         .px_2()
                         .py_1()
                         .rounded_md()
@@ -5449,7 +6266,8 @@ impl Render for KopipeWindow {
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.open_new_snippet_form(window, cx);
                         }))
-                        .child("+ New"),
+                        .child(icons::icon_glyph(icons::PLUS, rgb(palette.background)))
+                        .child("New"),
                 )
             })
             .child({
@@ -5466,6 +6284,7 @@ impl Render for KopipeWindow {
             .child(
                 div()
                     .id("toggle-expand-btn")
+                    .flex_shrink_0()
                     .px_2()
                     .py_1()
                     .rounded_md()
@@ -5474,6 +6293,9 @@ impl Render for KopipeWindow {
                     } else {
                         rgb(palette.surface)
                     })
+                    .when(!self.expanded_preview, |el| {
+                        el.hover(move |s| s.bg(hover_btn_bg))
+                    })
                     .text_color(if self.expanded_preview {
                         rgb(palette.background)
                     } else {
@@ -5481,14 +6303,20 @@ impl Render for KopipeWindow {
                     })
                     .text_xs()
                     .cursor_pointer()
+                    .tooltip(make_tooltip(t.tip_expand()))
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.toggle_expand_preview(&ToggleExpandPreview, window, cx);
                     }))
-                    .child("⤢"),
+                    .child(if self.expanded_preview {
+                        icons::COLLAPSE
+                    } else {
+                        icons::EXPAND
+                    }),
             )
             .child(
                 div()
                     .id("toggle-compact-btn")
+                    .flex_shrink_0()
                     .px_2()
                     .py_1()
                     .rounded_md()
@@ -5497,6 +6325,9 @@ impl Render for KopipeWindow {
                     } else {
                         rgb(palette.surface)
                     })
+                    .when(!self.compact_mode, |el| {
+                        el.hover(move |s| s.bg(hover_btn_bg))
+                    })
                     .text_color(if self.compact_mode {
                         rgb(palette.background)
                     } else {
@@ -5504,14 +6335,23 @@ impl Render for KopipeWindow {
                     })
                     .text_xs()
                     .cursor_pointer()
+                    .tooltip(make_tooltip(t.tip_compact()))
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.toggle_compact_mode(&ToggleCompactMode, window, cx);
                     }))
-                    .child("◫"),
+                    .child(if self.compact_mode {
+                        icons::LIST_VIEW
+                    } else {
+                        icons::SPLIT_PANE
+                    }),
             )
             .when(self.one_hand_paste_armed, |el| {
                 el.child(
                     div()
+                        .flex_shrink_0()
+                        .h_flex()
+                        .items_center()
+                        .gap_1()
                         .px_2()
                         .py_1()
                         .rounded_md()
@@ -5519,27 +6359,36 @@ impl Render for KopipeWindow {
                         .text_color(rgb(palette.background))
                         .text_xs()
                         .font_weight(FontWeight::SEMIBOLD)
+                        .child(icons::icon_glyph(icons::FLASH, rgb(palette.background)))
                         .child(t.release_alt_to_paste()),
                 )
             })
             .child(
                 div()
                     .id("grab-screen-text-btn")
+                    .flex_shrink_0()
+                    .h_flex()
+                    .items_center()
+                    .gap_1()
                     .px_2()
                     .py_1()
                     .rounded_md()
                     .bg(rgb(palette.surface))
+                    .hover(move |s| s.bg(hover_btn_bg))
                     .text_color(rgb(palette.muted))
                     .text_xs()
                     .cursor_pointer()
+                    .tooltip(make_tooltip(t.tip_ocr()))
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.grab_screen_text_action(&GrabScreenText, window, cx);
                     }))
-                    .child("OCR"),
+                    .child(icons::icon_glyph(icons::OCR, rgb(palette.muted)))
+                    .when(!compact_toolbar, |el| el.child("OCR")),
             )
             .child(
                 div()
                     .id("open-palette-btn")
+                    .flex_shrink_0()
                     .px_2()
                     .py_1()
                     .rounded_md()
@@ -5548,6 +6397,9 @@ impl Render for KopipeWindow {
                     } else {
                         rgb(palette.surface)
                     })
+                    .when(self.command_palette.is_none(), |el| {
+                        el.hover(move |s| s.bg(hover_btn_bg))
+                    })
                     .text_color(if self.command_palette.is_some() {
                         rgb(palette.background)
                     } else {
@@ -5555,14 +6407,16 @@ impl Render for KopipeWindow {
                     })
                     .text_xs()
                     .cursor_pointer()
+                    .tooltip(make_tooltip(t.tip_palette()))
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.open_command_palette(window, cx);
                     }))
-                    .child("⌘"),
+                    .child(icons::COMMAND),
             )
             .child(
                 div()
                     .id("open-help-btn")
+                    .flex_shrink_0()
                     .px_2()
                     .py_1()
                     .rounded_md()
@@ -5571,6 +6425,9 @@ impl Render for KopipeWindow {
                     } else {
                         rgb(palette.surface)
                     })
+                    .when(!self.keybind_overlay_open, |el| {
+                        el.hover(move |s| s.bg(hover_btn_bg))
+                    })
                     .text_color(if self.keybind_overlay_open {
                         rgb(palette.background)
                     } else {
@@ -5578,14 +6435,16 @@ impl Render for KopipeWindow {
                     })
                     .text_xs()
                     .cursor_pointer()
+                    .tooltip(make_tooltip(t.tip_help()))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.toggle_keybind_overlay(cx);
                     }))
-                    .child("?"),
+                    .child(icons::KEYBOARD),
             )
             .child(
                 div()
                     .id("open-settings-btn")
+                    .flex_shrink_0()
                     .px_2()
                     .py_1()
                     .rounded_md()
@@ -5594,6 +6453,9 @@ impl Render for KopipeWindow {
                     } else {
                         rgb(palette.surface)
                     })
+                    .when(!self.settings_open, |el| {
+                        el.hover(move |s| s.bg(hover_btn_bg))
+                    })
                     .text_color(if self.settings_open {
                         rgb(palette.background)
                     } else {
@@ -5601,21 +6463,28 @@ impl Render for KopipeWindow {
                     })
                     .text_xs()
                     .cursor_pointer()
+                    .tooltip(make_tooltip(t.tip_settings()))
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.toggle_settings(&OpenSettings, window, cx);
                     }))
-                    .child("⚙"),
+                    .child(icons::SETTINGS),
             )
             .child(
                 div()
                     .id("daemon-status-pill")
+                    .flex_shrink_0()
+                    .h_flex()
+                    .items_center()
+                    .gap_1p5()
                     .px_2()
                     .py_1()
                     .rounded_md()
                     .bg(rgb(palette.surface))
+                    .hover(move |s| s.bg(hover_btn_bg))
                     .text_color(status_badge)
                     .text_xs()
                     .cursor_pointer()
+                    .tooltip(make_tooltip(t.tip_daemon_status()))
                     .on_click(cx.listener(|this, _, _, cx| {
                         let currently_paused = this.daemon_status == DaemonStatus::Paused;
                         if let Some(now_paused) = backend::toggle_daemon_pause(currently_paused) {
@@ -5634,7 +6503,23 @@ impl Render for KopipeWindow {
                             );
                         }
                     }))
-                    .child(format!("kopipe · {}", self.daemon_status.label())),
+                    .child(icons::icon_glyph(
+                        match self.daemon_status {
+                            DaemonStatus::Live => icons::DOT_SOLID,
+                            DaemonStatus::Paused => icons::INCOGNITO,
+                            DaemonStatus::Offline => icons::PLUG_OFF,
+                        },
+                        match self.daemon_status {
+                            DaemonStatus::Live => rgb(0x34D399),
+                            DaemonStatus::Paused => rgb(0xF59E0B),
+                            DaemonStatus::Offline => rgb(palette.muted),
+                        },
+                    ))
+                    .child(if compact_toolbar {
+                        self.daemon_status.label().to_string()
+                    } else {
+                        format!("kopipe · {}", self.daemon_status.label())
+                    }),
             )
             .into_any_element();
 
@@ -5665,9 +6550,16 @@ impl Render for KopipeWindow {
                         .justify_between()
                         .child(
                             div()
+                                .h_flex()
+                                .items_center()
+                                .gap_1p5()
                                 .text_xs()
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(rgb(palette.accent))
+                                .child(icons::icon_glyph(
+                                    icons::SHIELD_KEY,
+                                    rgb(palette.accent),
+                                ))
                                 .child(format!(
                                     "MCP Secret Access Request · requester: {}",
                                     req.requester
@@ -5693,6 +6585,9 @@ impl Render for KopipeWindow {
                         .child(
                             div()
                                 .id("approve-once-btn")
+                                .h_flex()
+                                .items_center()
+                                .gap_1()
                                 .px_2p5()
                                 .py_1()
                                 .rounded_md()
@@ -5710,6 +6605,10 @@ impl Render for KopipeWindow {
                                         cx.notify();
                                     }
                                 }))
+                                .child(icons::icon_glyph(
+                                    icons::CHECK,
+                                    rgb(palette.background),
+                                ))
                                 .child(t.allow_once()),
                         )
                         .child(
@@ -5786,6 +6685,9 @@ impl Render for KopipeWindow {
                         .child(
                             div()
                                 .id("deny-secret-btn")
+                                .h_flex()
+                                .items_center()
+                                .gap_1()
                                 .px_2p5()
                                 .py_1()
                                 .rounded_md()
@@ -5804,6 +6706,7 @@ impl Render for KopipeWindow {
                                         cx.notify();
                                     }
                                 }))
+                                .child(icons::icon_glyph(icons::CLOSE, rgb(palette.muted)))
                                 .child(t.deny()),
                         ),
                 )
@@ -5860,6 +6763,7 @@ impl Render for KopipeWindow {
                         .py_1()
                         .rounded_md()
                         .bg(bg)
+                        .when(!active, |el| el.hover(move |s| s.bg(hover_btn_bg)))
                         .text_color(fg)
                         .cursor_pointer()
                         .on_click(cx.listener(move |this, _, window, cx| {
@@ -5876,7 +6780,7 @@ impl Render for KopipeWindow {
                         .when_some(shortcut_badge, |el, badge| {
                             el.child(div().text_xs().opacity(0.55).child(badge))
                         })
-                        .when(tab == CategoryTab::Pinned, |el| el.child(pin_icon(fg)))
+                        .child(icons::icon_glyph(icons::category_icon(tab), fg))
                         .child(t.tab_label(tab.as_str()))
                         .when(count > 0, |el| {
                             el.child(
@@ -5904,8 +6808,15 @@ impl Render for KopipeWindow {
                     .text_xs()
                     .child(
                         div()
+                            .h_flex()
+                            .items_center()
+                            .gap_1p5()
                             .text_color(rgb(palette.accent))
                             .font_weight(FontWeight::SEMIBOLD)
+                            .child(icons::icon_glyph(
+                                icons::MULTI_SELECT,
+                                rgb(palette.accent),
+                            ))
                             .child(format!(
                                 "{n} items selected — press Enter to batch paste (Esc to clear)"
                             )),
@@ -5934,7 +6845,10 @@ impl Render for KopipeWindow {
                             .track_scroll(&self.list_scroll)
                             .v_flex()
                             .when(hide_right, |el| el.flex_1())
-                            .when(!hide_right, |el| el.w(px(400.0)))
+                            .when(!hide_right, |el| {
+                                let left_w = (self.preview_width * 0.38).clamp(270.0, 480.0);
+                                el.w(px(left_w))
+                            })
                             .h_full()
                             .rounded_lg()
                             .bg(self.surface_alpha())
@@ -5944,20 +6858,36 @@ impl Render for KopipeWindow {
                             .gap_1()
                             .overflow_y_scroll()
                             .when(visible_len == 0, |el| {
-                                let msg = if self.category == CategoryTab::Snippets {
-                                    "No snippets yet. Press Ctrl+A to add one."
-                                } else if self.items.is_empty()
-                                    && self.daemon_status == DaemonStatus::Offline
-                                {
-                                    "No items yet. Run `kopipe daemon` to record copies."
-                                } else {
-                                    "No matching items."
+                                let (icon, msg, loading) = match self.category {
+                                    CategoryTab::Files if !self.files_loaded => {
+                                        (icons::SYNC, t.loading_files(), true)
+                                    }
+                                    CategoryTab::Shell if !self.shell_loaded => {
+                                        (icons::SYNC, t.loading_shell(), true)
+                                    }
+                                    CategoryTab::Secrets if !self.secrets_loaded => {
+                                        (icons::SYNC, t.loading_secrets(), true)
+                                    }
+                                    CategoryTab::Snippets => {
+                                        (icons::SNIPPET, t.empty_snippets(), false)
+                                    }
+                                    CategoryTab::Files => (icons::FOLDER, t.empty_files(), false),
+                                    CategoryTab::Shell => (icons::TERMINAL, t.empty_shell(), false),
+                                    CategoryTab::Secrets => {
+                                        (icons::LOCK, t.empty_secrets(), false)
+                                    }
+                                    CategoryTab::Timeline => {
+                                        (icons::HISTORY, t.empty_timeline(), false)
+                                    }
+                                    _ if self.items.is_empty()
+                                        && self.daemon_status == DaemonStatus::Offline =>
+                                    {
+                                        (icons::PLUG_OFF, t.empty_offline(), false)
+                                    }
+                                    _ => (icons::SEARCH, t.empty_no_match(), false),
                                 };
                                 el.items_center().justify_center().child(
-                                    div()
-                                        .text_sm()
-                                        .text_color(rgb(palette.muted))
-                                        .child(msg),
+                                    render_empty_state(icon, msg, loading, &palette),
                                 )
                             })
                             .when(visible_len > 0 && is_reversed, |el| {
@@ -6168,7 +7098,11 @@ impl Render for KopipeWindow {
             }))
             .v_flex()
             .size_full()
-            .font_family(self.ui_font.clone())
+            .font(Font {
+                family: self.ui_font.clone(),
+                fallbacks: Some(self.ui_font_fallbacks.clone()),
+                ..Font::default()
+            })
             .rounded_xl()
             .overflow_hidden()
             .bg(self.bg_alpha())
@@ -6206,11 +7140,103 @@ impl Render for KopipeWindow {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum DateBucket {
+    Today,
+    Yesterday,
+    ThisWeek,
+    Earlier,
+}
+
+fn date_bucket(now_ms: i64, ts_ms: i64) -> DateBucket {
+    let diff_ms = (now_ms - ts_ms).max(0);
+    const DAY_MS: i64 = 86_400_000;
+    if diff_ms < DAY_MS {
+        DateBucket::Today
+    } else if diff_ms < 2 * DAY_MS {
+        DateBucket::Yesterday
+    } else if diff_ms < 7 * DAY_MS {
+        DateBucket::ThisWeek
+    } else {
+        DateBucket::Earlier
+    }
+}
+
+fn date_bucket_label(bucket: DateBucket, t: i18n::L10n) -> &'static str {
+    match bucket {
+        DateBucket::Today => t.date_today(),
+        DateBucket::Yesterday => t.date_yesterday(),
+        DateBucket::ThisWeek => t.date_this_week(),
+        DateBucket::Earlier => t.date_earlier(),
+    }
+}
+
+fn render_date_separator(label: &'static str, palette: &ThemePalette) -> AnyElement {
+    div()
+        .h_flex()
+        .items_center()
+        .gap_2()
+        .px_2()
+        .pt_1()
+        .child(
+            div()
+                .text_xs()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(rgb(palette.muted))
+                .opacity(0.85)
+                .child(label),
+        )
+        .child(div().flex_1().h(px(1.0)).bg(hex_alpha(palette.border, 0.7)))
+        .into_any_element()
+}
+
+fn render_empty_state(
+    icon: &'static str,
+    message: &'static str,
+    loading: bool,
+    palette: &ThemePalette,
+) -> AnyElement {
+    div()
+        .flex_1()
+        .v_flex()
+        .items_center()
+        .justify_center()
+        .gap_2()
+        .p_4()
+        .child(
+            div()
+                .text_2xl()
+                .text_color(if loading {
+                    rgb(palette.accent)
+                } else {
+                    rgb(palette.muted)
+                })
+                .opacity(0.8)
+                .child(icon),
+        )
+        .child(
+            div()
+                .text_sm()
+                .text_color(rgb(palette.muted))
+                .child(message),
+        )
+        .into_any_element()
+}
+
+fn make_tooltip(text: &'static str) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
+    move |window, cx| gpui_kit::component::tooltip::Tooltip::new(text).build(window, cx)
+}
+
 fn action_button(label: &str, primary: bool, palette: &ThemePalette, id: &'static str) -> Stateful<Div> {
     let (bg, fg) = if primary {
         (rgb(palette.accent), rgb(palette.background))
     } else {
         (rgb(palette.background), rgb(palette.foreground))
+    };
+    let hover_bg = if primary {
+        hex_alpha(palette.accent, 0.85)
+    } else {
+        hex_alpha(palette.selection_bg, 0.65)
     };
     div()
         .id(id)
@@ -6218,8 +7244,42 @@ fn action_button(label: &str, primary: bool, palette: &ThemePalette, id: &'stati
         .py_1()
         .rounded_md()
         .bg(bg)
+        .hover(move |s| s.bg(hover_bg))
         .text_color(fg)
         .cursor_pointer()
+        .child(label.to_string())
+}
+
+fn action_button_with_icon(
+    icon: &'static str,
+    label: &str,
+    primary: bool,
+    palette: &ThemePalette,
+    id: &'static str,
+) -> Stateful<Div> {
+    let (bg, fg) = if primary {
+        (rgb(palette.accent), rgb(palette.background))
+    } else {
+        (rgb(palette.background), rgb(palette.foreground))
+    };
+    let hover_bg = if primary {
+        hex_alpha(palette.accent, 0.85)
+    } else {
+        hex_alpha(palette.selection_bg, 0.65)
+    };
+    div()
+        .id(id)
+        .h_flex()
+        .items_center()
+        .gap_1p5()
+        .px_2p5()
+        .py_1()
+        .rounded_md()
+        .bg(bg)
+        .hover(move |s| s.bg(hover_bg))
+        .text_color(fg)
+        .cursor_pointer()
+        .child(icons::icon_glyph(icon, fg))
         .child(label.to_string())
 }
 
@@ -6317,13 +7377,21 @@ fn bind_kopipe_keys(cx: &mut App) {
     ]);
 }
 
+fn apply_font_size_to_window(font_size: f32, window: &mut Window, cx: &mut App) {
+    let clamped = font_size.clamp(UiConfig::MIN_FONT_SIZE, UiConfig::MAX_FONT_SIZE);
+    window.set_rem_size(px(clamped));
+    let theme = Theme::global_mut(cx);
+    theme.font_size = px(clamped);
+    theme.mono_font_size = px((clamped * 0.8125).clamp(10.0, 20.0));
+}
+
 fn fit_popup_size_to_display(
     requested_w: f32,
     requested_h: f32,
     display_size: Option<gpui_kit::Size<Pixels>>,
 ) -> (f32, f32) {
-    let mut w = requested_w.clamp(640.0, 1600.0);
-    let mut h = requested_h.clamp(420.0, 1200.0);
+    let mut w = requested_w.clamp(UiConfig::MIN_WIDTH, UiConfig::MAX_WIDTH);
+    let mut h = requested_h.clamp(UiConfig::MIN_HEIGHT, UiConfig::MAX_HEIGHT);
     if let Some(disp) = display_size {
         let max_w = (f32::from(disp.width) - 32.0).max(480.0);
         let max_h = (f32::from(disp.height) - 80.0).max(360.0);
@@ -6667,10 +7735,10 @@ pub fn run_ui_server(
                             UiCommand::ReloadConfig => {
                                 if let Some(handle) = existing {
                                     let fresh = KopipeConfig::load_or_default();
-                                    let _ = handle.update(cx, |root, _window, cx| {
+                                    let _ = handle.update(cx, |root, window, cx| {
                                         if let Ok(view) = root.downcast::<KopipeWindow>() {
                                             view.update(cx, |this, cx| {
-                                                this.apply_config(fresh.clone());
+                                                this.apply_config(fresh.clone(), window, cx);
                                                 cx.notify();
                                             });
                                         }
@@ -6728,98 +7796,30 @@ pub fn run_ui_server(
     Ok(())
 }
 
-fn configure_system_fonts(cx: &mut App) {
+pub const EMBEDDED_FONT_FAMILY: &str = "OpenMono Nerd";
+pub const EMBEDDED_CJK_FONT_FAMILY: &str = "Noto Sans Mono CJK JP";
+
+pub(crate) const EMBEDDED_FONTS: &[&[u8]] = &[
+    include_bytes!("../assets/fonts/OpenMonoNerd-Regular.ttf"),
+    include_bytes!("../assets/fonts/OpenMonoNerd-Medium.ttf"),
+    include_bytes!("../assets/fonts/OpenMonoNerd-SemiBold.ttf"),
+    include_bytes!("../assets/fonts/OpenMonoNerd-Bold.ttf"),
+    include_bytes!("../assets/fonts/NotoSansMonoCJKjp-VF.otf"),
+];
+
+pub(crate) fn configure_system_fonts(cx: &mut App) {
     // Remove gpui-component's default light-colored 1px client-side window border.
     Theme::global_mut(cx).colors.window_border = gpui_kit::transparent_black();
 
-    #[cfg(target_os = "linux")]
-    let (preferred_sans, preferred_mono) = {
-        // Run both fc-match queries in parallel with font enumeration to cut cold-start latency.
-        let sans_handle = thread::spawn(|| fc_match_family("sans-serif"));
-        let mono_handle = thread::spawn(|| fc_match_family("monospace"));
-        (
-            sans_handle.join().ok().flatten(),
-            mono_handle.join().ok().flatten(),
-        )
-    };
-    #[cfg(not(target_os = "linux"))]
-    let (preferred_sans, preferred_mono): (Option<String>, Option<String>) = (None, None);
-
-    let available = cx.text_system().all_font_names();
-    if available.is_empty() {
-        return;
-    }
-
-    let ui_font = pick_installed_font(
-        &available,
-        preferred_sans.as_deref(),
-        &[
-            "Inter",
-            "Segoe UI",
-            "Yu Gothic UI",
-            "Meiryo UI",
-            "SF Pro Text",
-            "Noto Sans CJK JP",
-            "Noto Sans",
-            "Liberation Sans",
-            "DejaVu Sans",
-        ],
-    );
-    let mono_font = pick_installed_font(
-        &available,
-        preferred_mono.as_deref(),
-        &[
-            "JetBrainsMono Nerd Font",
-            "JetBrains Mono",
-            "Cascadia Mono",
-            "Cascadia Code",
-            "Consolas",
-            "OpenMono Nerd",
-            "CaskaydiaMono Nerd Font",
-            "Noto Sans Mono",
-            "DejaVu Sans Mono",
-        ],
-    );
+    let embedded_fonts = EMBEDDED_FONTS
+        .iter()
+        .map(|bytes| std::borrow::Cow::Borrowed(*bytes))
+        .collect();
+    let _ = cx.text_system().add_fonts(embedded_fonts);
 
     let theme = Theme::global_mut(cx);
-    if let Some(font) = ui_font {
-        theme.font_family = font.into();
-    }
-    if let Some(font) = mono_font {
-        theme.mono_font_family = font.into();
-    }
-}
-
-#[cfg(target_os = "linux")]
-fn fc_match_family(pattern: &str) -> Option<String> {
-    let output = std::process::Command::new("fc-match")
-        .args(["-f", "%{family}", pattern])
-        .output()
-        .ok()?;
-    if !output.status.success() {
-        return None;
-    }
-    let raw = String::from_utf8_lossy(&output.stdout);
-    let first = raw.split(',').next()?.trim();
-    (!first.is_empty()).then(|| first.to_string())
-}
-
-fn pick_installed_font(
-    available: &[String],
-    preferred: Option<&str>,
-    fallbacks: &[&str],
-) -> Option<String> {
-    if let Some(pref) = preferred
-        && let Some(found) = available.iter().find(|f| f.eq_ignore_ascii_case(pref))
-    {
-        return Some(found.clone());
-    }
-    for cand in fallbacks {
-        if let Some(found) = available.iter().find(|f| f.eq_ignore_ascii_case(cand)) {
-            return Some(found.clone());
-        }
-    }
-    available.first().cloned()
+    theme.font_family = EMBEDDED_FONT_FAMILY.into();
+    theme.mono_font_family = EMBEDDED_FONT_FAMILY.into();
 }
 
 pub fn filter_history_items<'a>(
