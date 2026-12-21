@@ -27,7 +27,7 @@ use tracing_subscriber::EnvFilter;
 #[derive(Debug, Parser)]
 #[command(
     name = "kopipe",
-    about = "Human-first, Agentic Rust + GPUI clipboard manager for Linux, macOS, and Windows"
+    about = "kopipe — The Knowledge & Output Pipe (Human-first, Agentic Rust + GPUI clipboard manager)"
 )]
 struct Cli {
     /// Output structured JSON to stdout (for scripts and AI coding agents)

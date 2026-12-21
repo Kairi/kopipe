@@ -6,9 +6,9 @@
 ![Languages: EN | JA | ZH | KO](https://img.shields.io/badge/UI%20languages-EN%20%7C%20JA%20%7C%20ZH%20%7C%20KO-purple)
 [![License: MIT](https://img.shields.io/badge/license-MIT-informational)](LICENSE)
 
-**A Shared Working Memory (Shared Context Bus) & Agentic Clipboard Manager for Humans and AI Coding Agents — built in Rust + GPUI for Linux (Wayland / Hyprland / Omarchy), macOS, & Windows.**
+**The Knowledge & Output Pipe — a Shared Working Memory (Shared Context Bus) & Agentic Clipboard Manager for Humans and AI Coding Agents, built in Rust + GPUI for Linux (Wayland / Hyprland / Omarchy), macOS, & Windows.**
 
-> **Why "kopipe"?** *kopipe* is the Romaji spelling of Japanese **コピペ** (*kopipe*), the everyday Japanese shorthand for **copy & paste**.
+> **Why "kopipe"?** A double meaning: **KO + pipe** (**K**nowledge & **O**utput **pipe** connecting humans, shells, and AI coding agents) and the Romaji spelling of Japanese **コピペ** (*kopipe*), the everyday shorthand for **copy & paste**.
 
 `kopipe` turns your clipboard, terminal history, snippets, OCR captures, and AI prompts into a fast, keyboard-first working memory shared cleanly between **you** and **your coding agents** — via an Agent-First CLI (`--json` + `SKILL.md`), a built-in **Model Context Protocol (MCP)** server, and an isolated **Secret Vault** with Just-in-Time approval.
 
