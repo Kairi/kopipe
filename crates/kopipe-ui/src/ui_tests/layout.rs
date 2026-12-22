@@ -1,6 +1,26 @@
 use super::*;
 
 #[gpui_kit::test]
+fn narrow_multiline_preview_renders_without_duplicate_tooltips(cx: &mut TestAppContext) {
+    let _env = TempKopipeEnv::new("multiline-preview");
+    let store = Store::open_default().unwrap();
+    record_test_clip(&store, "fn main() {\n    println!();\n}");
+    let (window, view) = open_window_at_size(
+        cx,
+        CategoryTab::All,
+        PopupLayoutDirection::TopToBottom,
+        640.,
+        420.,
+    );
+    cx.run_until_parked();
+    interact(cx, window, |w, cx| {
+        w.render_frame(cx);
+        let preview = view.read(cx).text_preview.as_ref().unwrap();
+        assert_eq!(preview.line_count, 3);
+    });
+}
+
+#[gpui_kit::test]
 fn opening_a_late_tab_keeps_the_current_category_visible(cx: &mut TestAppContext) {
     let env = TempKopipeEnv::new("selected-tab");
     env.seed_sample_store();

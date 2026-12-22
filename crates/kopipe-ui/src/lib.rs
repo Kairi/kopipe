@@ -5832,9 +5832,9 @@ impl KopipeWindow {
                                         .when(line_count > 1, |el| {
                                             el.child(
                                                 quick_action(icons::SINGLE_LINE, self.l10n().copy_single_line(), "quick-single-line")
-                                                .tooltip(make_tooltip(
-                                                    self.l10n().tip_join_single_line(),
-                                                ))
+                                                .when(!compact_preview, |el| {
+                                                    el.tooltip(make_tooltip(self.l10n().tip_join_single_line()))
+                                                })
                                                 .on_click(cx.listener(move |this, _, _, cx| {
                                                     let Some(text) = this.history_action_text(item_id) else { return };
                                                     let single_line = text.split_whitespace().collect::<Vec<_>>().join(" ");
