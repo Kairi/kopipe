@@ -57,6 +57,31 @@ impl L10n {
         format!("{n}{suffix}")
     }
 
+    pub fn secret_expiry(self, pinned: bool, expires: Option<i64>, now: i64) -> String {
+        if pinned {
+            return self.tab_label("pinned").into();
+        }
+        let Some(ts) = expires else {
+            return self.pick("No expiry", "期限なし", "永不过期", "만료 없음").into();
+        };
+        let remaining = ts.saturating_sub(now);
+        if remaining <= 0 {
+            return self.pick("Expired", "期限切れ", "已过期", "만료됨").into();
+        }
+        let minutes = (remaining - 1) / 60_000 + 1;
+        let (n, unit) = if minutes < 60 {
+            (minutes, self.pick("m", "分", "分钟", "분"))
+        } else {
+            ((minutes + 59) / 60, self.pick("h", "時間", "小时", "시간"))
+        };
+        match self.0 {
+            UiLanguage::En => format!("Expires in ~{n}{unit}"),
+            UiLanguage::Ja => format!("残り約{n}{unit}"),
+            UiLanguage::Zh => format!("约{n}{unit}后过期"),
+            UiLanguage::Ko => format!("약 {n}{unit} 남음"),
+        }
+    }
+
     pub fn text_size(self, lines: usize, chars: usize) -> String {
         match self.0 {
             UiLanguage::En => {
@@ -295,10 +320,10 @@ impl L10n {
 
     pub fn empty_secrets(self) -> &'static str {
         self.pick(
-            "No quarantined secrets. Detected API keys/tokens appear here safely masked.",
-            "隔離されたシークレットはありません。API キーやトークンを検出すると自動でマスク保管されます。",
-            "暂无隔离密钥。检测到的 API Key 与令牌将自动掩码保存在此。",
-            "격리된 시크릿이 없습니다. 감지된 API 키/토큰이 마스킹되어 안전하게 보관됩니다.",
+            "No secrets. Detected keys can be saved here in plain text. Previews are masked.",
+            "シークレットはありません。検出した鍵は平文で保存され、一覧には伏せ字で表示されます。",
+            "暂无密钥。检测到的密钥可在此以明文保存，预览会隐藏密钥值。",
+            "시크릿이 없습니다. 감지된 키는 평문으로 저장되며 미리보기에서는 가려집니다.",
         )
     }
 

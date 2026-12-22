@@ -119,13 +119,13 @@ impl KopipeWindow {
             crate::CategoryTab::Secrets => {
                 let list = self.visible_secrets();
                 let sec = list.get(self.selected_idx.min(list.len().saturating_sub(1)))?;
-                let body = self
-                    .revealed_secret
-                    .as_ref()
-                    .filter(|(id, _)| *id == sec.id)
-                    .map(|(_, v)| v.clone())
-                    .unwrap_or_else(|| sec.masked_preview.clone());
-                Some((sec.label.clone(), format!("Secret · {}", sec.detector), body))
+                Some((
+                    sec.label.clone(),
+                    self.l10n().pick(
+                        "Secret preview", "シークレットのプレビュー", "密钥预览", "시크릿 미리보기",
+                    ).into(),
+                    sec.masked_preview.clone(),
+                ))
             }
             _ => {
                 let list = self.visible_history();
@@ -157,6 +157,9 @@ impl KopipeWindow {
         }
         if self.block_list_action(cx) {
             return;
+        }
+        if self.revealed_secret.take().is_some() {
+            self.toast = None;
         }
         let Some((title, subtitle, text)) = self.extract_reader_payload() else {
             self.show_toast("No readable text selected", cx);

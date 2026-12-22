@@ -47,6 +47,23 @@ fn vault_masks_the_value_and_preserves_exact_input(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn reader_never_keeps_a_temporary_reveal(cx: &mut TestAppContext) {
+    let env = TempKopipeEnv::new("vault-reader");
+    env.seed_sample_store();
+    let (handle, view) = open_test_kopipe_window(cx, CategoryTab::Secrets);
+    interact(cx, handle, |window, cx| {
+        let secret = view.read(cx).secrets[0].clone();
+        view.update(cx, |state, _| {
+            state.revealed_secret = Some((secret.id, "private test value".into()));
+        });
+        window.press("ctrl-r", cx);
+        let state = view.read(cx);
+        assert_eq!(state.reader_view.as_ref().unwrap().text, secret.masked_preview);
+        assert!(state.revealed_secret.is_none());
+    });
+}
+
+#[gpui_kit::test]
 fn snippets_can_be_composed_with_tab_and_saved_from_the_body(cx: &mut TestAppContext) {
     let _env = TempKopipeEnv::new("snippet-entry");
     let store = Store::open_default().unwrap();

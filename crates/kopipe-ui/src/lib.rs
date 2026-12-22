@@ -469,6 +469,7 @@ impl KopipeWindow {
 
         let activation_sub = cx.observe_window_activation(window, |this, window, cx| {
             if !window.is_window_active() {
+                this.revealed_secret = None;
                 this.pending_paste = None;
             } else if this.items.is_empty() {
                 this.refresh_recording(cx);
@@ -4497,7 +4498,7 @@ impl KopipeWindow {
                                     div()
                                         .text_xs()
                                         .text_color(rgb(palette.muted))
-                                        .child("Expanded Preview"),
+                                        .child(t.pick("Expanded preview", "展開プレビュー", "展开预览", "확장 미리보기")),
                                 )
                                 .child(
                                     div()
@@ -4772,23 +4773,12 @@ impl KopipeWindow {
                         .clone()
                         .unwrap_or_else(|| sec.masked_preview.clone());
                     let masked_for_copy = sec.masked_preview.clone();
-                    let expires_text = sec
-                        .expires_at_ms
-                        .map(|ts| {
-                            if sec.pinned {
-                                "Pinned (never expires)".to_string()
-                            } else {
-                                let rem_min = ((ts - now).max(0) / 60_000).max(1);
-                                format!("Expires in ~{rem_min}m")
-                            }
-                        })
-                        .unwrap_or_else(|| "Never expires".to_string());
-                    let meta = format!(
-                        "{} · {} · {}",
-                        sec.detector,
-                        sec.source_app.as_deref().unwrap_or("unknown"),
-                        expires_text
-                    );
+                    let expiry = t.secret_expiry(sec.pinned, sec.expires_at_ms, now);
+                    let origin = match sec.detector.as_str() {
+                        "manual" => t.pick("Added by hand", "手動で追加", "手动添加", "직접 추가"),
+                        _ => sec.source_app.as_deref().unwrap_or(&sec.detector),
+                    };
+                    let meta = format!("{origin} · {expiry}");
                     return div()
                         .v_flex()
                         .flex_1()
@@ -4837,7 +4827,12 @@ impl KopipeWindow {
                             div()
                                 .text_xs()
                                 .text_color(rgb(palette.muted))
-                                .child("Masked for safety. Enter to paste, Shift+Enter to copy, Ctrl+S to pin, Ctrl+D to delete. Agents require permission via secret_get / secret exec."),
+                                .child(t.pick(
+                                    "Enter pastes the full value. Shift+Enter copies it to the clipboard. Values are stored locally in plain text.",
+                                    "Enter で値を貼り付け、Shift+Enter でクリップボードにコピーします。値はこの端末に平文で保存されます。",
+                                    "Enter 粘贴完整密钥值。Shift+Enter 将其复制到剪贴板。密钥值在本机以明文保存。",
+                                    "Enter로 전체 값을 붙여넣고 Shift+Enter로 복사합니다. 값은 이 기기에 평문으로 저장됩니다.",
+                                )),
                         )
                         .child(
                             div()
@@ -4869,7 +4864,7 @@ impl KopipeWindow {
                                             icons::PASTE,
                                             rgb(palette.background),
                                         ))
-                                        .child("Paste Secret"),
+                                        .child(t.pick("Paste secret", "値を貼り付け", "粘贴密钥", "시크릿 붙여넣기")),
                                 )
                                 .child(
                                     div()
@@ -4898,7 +4893,7 @@ impl KopipeWindow {
                                             icons::COPY,
                                             rgb(palette.foreground),
                                         ))
-                                        .child("Copy Only"),
+                                        .child(t.pick("Copy only", "値をコピー", "复制密钥", "시크릿 복사")),
                                 )
                                 .child(
                                     div()
@@ -4927,7 +4922,7 @@ impl KopipeWindow {
                                                 backend::reveal_secret_value(sec_id)
                                             {
                                                 this.revealed_secret = Some((sec_id, val));
-                                                this.show_toast("Revealed for 3s", cx);
+                                                this.show_toast(t.pick("Visible for 3s", "3秒間表示します", "显示 3 秒", "3초간 표시합니다"), cx);
                                                 cx.spawn(async move |this, cx| {
                                                     cx.background_executor()
                                                         .timer(std::time::Duration::from_secs(3))
@@ -4955,9 +4950,9 @@ impl KopipeWindow {
                                             rgb(palette.accent),
                                         ))
                                         .child(if revealed_val.is_some() {
-                                            "Hide"
+                                            t.pick("Hide", "隠す", "隐藏", "숨기기")
                                         } else {
-                                            "Reveal (3s)"
+                                            t.pick("Reveal (3s)", "3秒表示", "显示 3 秒", "3초간 보기")
                                         }),
                                 )
                                 .child(
@@ -4981,13 +4976,13 @@ impl KopipeWindow {
                                                 PasteStrategy::CopyOnly,
                                                 this.target_window.clone(),
                                             );
-                                            this.show_copy_result(write, "Copied masked preview", cx);
+                                            this.show_copy_result(write, t.pick("Copied masked preview", "伏せ字でコピーしました", "已复制掩码", "가려진 값을 복사했습니다"), cx);
                                         }))
                                         .child(icons::icon_glyph(
                                             icons::SHIELD_OUTLINE,
                                             rgb(palette.muted),
                                         ))
-                                        .child("Copy Masked"),
+                                        .child(t.pick("Copy masked", "伏せ字でコピー", "复制掩码", "가려진 값 복사")),
                                 ),
                         )
                         .into_any_element();
@@ -6352,7 +6347,12 @@ impl Render for KopipeWindow {
                     } else {
                         String::new()
                     };
-                    let meta = format!("{} · {}", sec.detector, sec.masked_preview);
+                    let detector = if sec.detector == "manual" {
+                        t.pick("Manual", "手動", "手动", "직접 추가")
+                    } else {
+                        &sec.detector
+                    };
+                    let meta = format!("{detector} · {}", sec.masked_preview);
                     let sec_label_el = if !is_selected && !self.query.trim().is_empty() {
                         highlight::highlighted_text_element(
                             format!("{num_prefix}{}", sec.label),
