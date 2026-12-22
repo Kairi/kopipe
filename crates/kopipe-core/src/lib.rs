@@ -2,6 +2,7 @@ pub mod bundle;
 pub mod clipboard_poll;
 pub mod color;
 pub mod config;
+pub mod file_uri;
 pub mod image_edit;
 pub mod model;
 pub mod platform;

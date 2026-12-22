@@ -185,31 +185,6 @@ pub fn resolve_popup_position(mode: &str, win_w: f32, win_h: f32) -> Option<Popu
     None
 }
 
-/// Compute a clamped monitor-local placement near `(anchor_x, anchor_y)` inside `(0, 0, mon_w, mon_h)`.
-pub fn compute_clamped_anchor(
-    anchor_x: f32,
-    anchor_y: f32,
-    caret_height: f32,
-    win_w: f32,
-    win_h: f32,
-    mon_w: f32,
-    mon_h: f32,
-) -> PopupPlacement {
-    compute_popup_placement(
-        anchor_x,
-        anchor_y,
-        caret_height,
-        win_w,
-        win_h,
-        WorkAreaRect {
-            left: 0.0,
-            top: 0.0,
-            right: mon_w,
-            bottom: mon_h,
-        },
-    )
-}
-
 const STATE_EDITABLE_BIT: u32 = 1 << 7;
 const STATE_FOCUSED_BIT: u32 = 1 << 12;
 
@@ -818,42 +793,11 @@ fn query_rex_caret(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use kopipe_core::{PopupAnchorCorner, PopupLayoutDirection};
+    use kopipe_core::PopupAnchorCorner;
 
     #[test]
     fn center_mode_returns_none() {
         assert_eq!(resolve_popup_position("center", 1060.0, 680.0), None);
-    }
-
-    #[test]
-    fn anchor_places_all_four_corners_near_caret() {
-        // Top-left: cleanly below caret, left edge at cursor.
-        let tl = compute_clamped_anchor(400.0, 200.0, 22.0, 800.0, 500.0, 1920.0, 1200.0);
-        assert_eq!(tl.left, 400.0);
-        assert_eq!(tl.top, 232.0);
-        assert_eq!(tl.corner, PopupAnchorCorner::TopLeft);
-        assert_eq!(tl.layout_direction(), PopupLayoutDirection::TopToBottom);
-
-        // Top-right: cleanly below caret, right edge at cursor.
-        let tr = compute_clamped_anchor(1850.0, 200.0, 20.0, 1060.0, 680.0, 1920.0, 1200.0);
-        assert_eq!(tr.left, 1850.0 - 1060.0);
-        assert_eq!(tr.top, 230.0);
-        assert_eq!(tr.corner, PopupAnchorCorner::TopRight);
-        assert_eq!(tr.layout_direction(), PopupLayoutDirection::TopToBottom);
-
-        // Bottom-left: cleanly above caret, bottom-to-top layout.
-        let bl = compute_clamped_anchor(400.0, 1050.0, 22.0, 800.0, 500.0, 1920.0, 1200.0);
-        assert_eq!(bl.left, 400.0);
-        assert_eq!(bl.top, 1050.0 - 500.0 - 10.0);
-        assert_eq!(bl.corner, PopupAnchorCorner::BottomLeft);
-        assert_eq!(bl.layout_direction(), PopupLayoutDirection::BottomToTop);
-
-        // Bottom-right: cleanly above and left of caret, bottom-to-top layout.
-        let br = compute_clamped_anchor(1850.0, 1050.0, 22.0, 800.0, 500.0, 1920.0, 1200.0);
-        assert_eq!(br.left, 1850.0 - 800.0);
-        assert_eq!(br.top, 1050.0 - 500.0 - 10.0);
-        assert_eq!(br.corner, PopupAnchorCorner::BottomRight);
-        assert_eq!(br.layout_direction(), PopupLayoutDirection::BottomToTop);
     }
 
     #[test]

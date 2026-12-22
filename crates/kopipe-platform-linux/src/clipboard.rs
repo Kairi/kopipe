@@ -472,8 +472,9 @@ fn handle_selection_offer(
     conn.flush().context("flush wayland receive request")?;
 
     let max_bytes = config.history.max_blob_bytes;
-    let bytes = read_pipe_with_timeout(&mut reader, max_bytes + 1, Duration::from_secs(2))?;
+    let bytes = read_pipe_with_timeout(&mut reader, max_bytes + 1, Duration::from_secs(2));
     offer.destroy();
+    let bytes = bytes?;
 
     if bytes.is_empty() || bytes.len() > max_bytes {
         return Ok(());

@@ -4,9 +4,10 @@ pub use kopipe_core::PopupPlacement;
 use kopipe_core::{
     ClipboardBackend, ClipboardPayload, ClipboardPoller, ColorPickerBackend, ColorValue, KopipeConfig,
     NewHistoryEntry, PasteBackend, PasteStrategy, ThemePalette, WindowContext,
-    WindowContextBackend, WorkAreaRect, compute_popup_placement,
+    WindowContextBackend, file_uri::path_to_file_uri,
 };
 use std::io::Cursor;
+use std::path::Path;
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, RwLock};
 
@@ -84,15 +85,19 @@ pub fn file_uris_to_windows_paths(uri_list: &str) -> Vec<String> {
         if trimmed.is_empty() || trimmed.starts_with('#') {
             continue;
         }
-        let Some(rest) = trimmed
-            .strip_prefix("file:///")
-            .or_else(|| trimmed.strip_prefix("file://"))
-        else {
-            out.push(trimmed.replace('/', "\\"));
-            continue;
-        };
-        let decoded = percent_decode(rest);
-        let normalized = decoded.replace('/', "\\");
+        let normalized = if let Some(rest) = trimmed.strip_prefix("file:///") {
+            percent_decode(rest)
+        } else if let Some(rest) = trimmed.strip_prefix("file://") {
+            let decoded = percent_decode(rest);
+            if decoded.is_empty() || decoded.as_bytes().get(1) == Some(&b':') {
+                decoded
+            } else {
+                format!("//{decoded}")
+            }
+        } else {
+            trimmed.to_string()
+        }
+        .replace('/', "\\");
         if !normalized.is_empty() {
             out.push(normalized);
         }
@@ -105,22 +110,7 @@ pub fn windows_paths_to_file_uris(paths: &[String]) -> String {
     paths
         .iter()
         .filter(|p| !p.trim().is_empty())
-        .map(|p| {
-            let stripped = p.strip_prefix(r"\\?\").unwrap_or(p);
-            let slashed = stripped.replace('\\', "/");
-            let mut out = String::with_capacity(slashed.len() + 16);
-            out.push_str("file:///");
-            for &b in slashed.trim_start_matches('/').as_bytes() {
-                let unreserved = b.is_ascii_alphanumeric()
-                    || matches!(b, b'/' | b'-' | b'.' | b'_' | b'~' | b':');
-                if unreserved {
-                    out.push(b as char);
-                } else {
-                    out.push_str(&format!("%{b:02X}"));
-                }
-            }
-            out
-        })
+        .map(|p| path_to_file_uri(Path::new(p)))
         .collect::<Vec<_>>()
         .join("\r\n")
 }
@@ -145,11 +135,7 @@ fn percent_decode(input: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-/// Encode any image supported by the `image` crate (PNG/JPEG/WebP/etc.) into a 32-bit BI_RGB `CF_DIB`.
-pub fn encode_png_to_dib(image_bytes: &[u8]) -> Option<Vec<u8>> {
-    rgba_to_dib(image::load_from_memory(image_bytes).ok()?.into_rgba8())
-}
-
+#[cfg(any(target_os = "windows", test))]
 fn rgba_to_dib(rgba: RgbaImage) -> Option<Vec<u8>> {
     let (w, h) = rgba.dimensions();
     if w == 0 || h == 0 {
@@ -315,33 +301,6 @@ pub fn dib_to_png(dib: &[u8]) -> Option<(Vec<u8>, u32, u32)> {
     Some((png, w, h))
 }
 
-/// Compute clamped popup placement inside a Windows monitor work area `(left, top, right, bottom)`.
-pub fn clamp_popup_in_work_area(
-    anchor_x: f32,
-    anchor_y: f32,
-    caret_height: f32,
-    win_w: f32,
-    win_h: f32,
-    work_left: f32,
-    work_top: f32,
-    work_right: f32,
-    work_bottom: f32,
-) -> PopupPlacement {
-    compute_popup_placement(
-        anchor_x,
-        anchor_y,
-        caret_height,
-        win_w,
-        win_h,
-        WorkAreaRect {
-            left: work_left,
-            top: work_top,
-            right: work_right,
-            bottom: work_bottom,
-        },
-    )
-}
-
 pub fn windows_light_palette() -> ThemePalette {
     ThemePalette {
         name: "Windows Light".to_string(),
@@ -367,7 +326,9 @@ pub use win32::clipboard_sequence;
 #[cfg(target_os = "windows")]
 mod win32 {
     use super::*;
-    use kopipe_core::{ContentKind, PasswordManagerPolicy, classify_text};
+    use kopipe_core::{
+        ContentKind, PasswordManagerPolicy, WorkAreaRect, classify_text, compute_popup_placement,
+    };
     use std::ffi::OsStr;
     use std::os::windows::ffi::OsStrExt;
     use std::ptr::null_mut;
@@ -1047,16 +1008,18 @@ mod win32 {
             if GetMonitorInfoW(mon, &mut mi) == 0 {
                 return None;
             }
-            Some(clamp_popup_in_work_area(
+            Some(compute_popup_placement(
                 ax,
                 ay,
                 ch,
                 win_w,
                 win_h,
-                mi.rcWork.left as f32,
-                mi.rcWork.top as f32,
-                mi.rcWork.right as f32,
-                mi.rcWork.bottom as f32,
+                WorkAreaRect {
+                    left: mi.rcWork.left as f32,
+                    top: mi.rcWork.top as f32,
+                    right: mi.rcWork.right as f32,
+                    bottom: mi.rcWork.bottom as f32,
+                },
             ))
         }
     }
@@ -1227,6 +1190,7 @@ mod tests {
         let paths = vec![
             r"C:\Users\kairi\Downloads\hello world.png".to_string(),
             r"\\?\D:\Notes\日本語.txt".to_string(),
+            r"\\nas\docs\a.txt".to_string(),
         ];
         let uri_list = windows_paths_to_file_uris(&paths);
         assert!(uri_list.contains("file:///C:/Users/kairi/Downloads/hello%20world.png"));
@@ -1234,6 +1198,8 @@ mod tests {
         let decoded = file_uris_to_windows_paths(&uri_list);
         assert_eq!(decoded[0], r"C:\Users\kairi\Downloads\hello world.png");
         assert_eq!(decoded[1], r"D:\Notes\日本語.txt");
+        assert_eq!(decoded[2], r"\\nas\docs\a.txt");
+        assert_eq!(file_uris_to_windows_paths("file://C:/a.txt"), [r"C:\a.txt"]);
     }
 
     #[test]
@@ -1323,26 +1289,11 @@ mod tests {
         let mut img = RgbaImage::new(4, 3);
         img.put_pixel(0, 0, image::Rgba([255, 10, 20, 255]));
         img.put_pixel(3, 2, image::Rgba([30, 40, 200, 255]));
-        let mut png = Vec::new();
-        DynamicImage::ImageRgba8(img)
-            .write_to(&mut Cursor::new(&mut png), ImageFormat::Png)
-            .unwrap();
-
-        let dib = encode_png_to_dib(&png).expect("encode dib");
+        let dib = rgba_to_dib(img).expect("encode dib");
         let (decoded_png, w, h) = dib_to_png(&dib).expect("decode dib");
         assert_eq!((w, h), (4, 3));
         let reloaded = image::load_from_memory(&decoded_png).unwrap().to_rgba8();
         assert_eq!(*reloaded.get_pixel(0, 0), image::Rgba([255, 10, 20, 255]));
         assert_eq!(*reloaded.get_pixel(3, 2), image::Rgba([30, 40, 200, 255]));
-    }
-
-    #[test]
-    fn clamps_popup_within_windows_work_area() {
-        use kopipe_core::{PopupAnchorCorner, PopupLayoutDirection};
-        let pos = clamp_popup_in_work_area(1850.0, 980.0, 20.0, 800.0, 500.0, 0.0, 0.0, 1920.0, 1040.0);
-        assert_eq!(pos.corner, PopupAnchorCorner::BottomRight);
-        assert_eq!(pos.layout_direction(), PopupLayoutDirection::BottomToTop);
-        assert_eq!(pos.left, 1850.0 - 800.0);
-        assert_eq!(pos.top, 980.0 - 500.0 - 10.0);
     }
 }
