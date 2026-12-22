@@ -7,14 +7,15 @@ use kopipe_core::{
     extract_custom_placeholders,
 };
 use kopipe_ipc::{
-    IpcRequest, IpcResponse, default_socket_path, send_request, send_request_with_timeout,
+    IpcRequest, IpcResponse, default_socket_path, send_request, send_request_if_running,
+    send_request_with_timeout,
 };
 use kopipe_platform::{PlatformClipboardBackend, ShellHistoryEntry, scan_shell_history};
 use kopipe_store::{BlobStore, Store};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use ulid::Ulid;
 
 const SERVER_NAME: &str = "kopipe";
@@ -59,6 +60,24 @@ pub trait McpBackend {
         item_ids: Vec<Ulid>,
         combined_text: String,
     ) -> Result<ContextBundle>;
+}
+
+/// Only an absent daemon permits a local change. A lost reply can follow a completed one.
+pub fn request_or_local<T>(
+    sock: &Path,
+    req: &IpcRequest,
+    expect: impl FnOnce(IpcResponse) -> Option<T>,
+    local: impl FnOnce(Store) -> Result<T>,
+) -> Result<T> {
+    match send_request_if_running(sock, req) {
+        Ok(None) => local(Store::open_default()?),
+        Ok(Some(IpcResponse::Error { message })) => anyhow::bail!(message),
+        reply => reply
+            .ok()
+            .flatten()
+            .and_then(expect)
+            .context("change unconfirmed, check before retrying"),
+    }
 }
 
 pub struct LiveMcpBackend {
@@ -178,28 +197,39 @@ impl McpBackend for LiveMcpBackend {
             body: body.clone(),
             shortcut_keyword: keyword.clone(),
         };
-        if let Ok(IpcResponse::SnippetSaved { snippet }) = send_request(&self.socket_path, &req) {
-            return Ok(snippet);
-        }
-        Store::open_default()?.upsert_snippet(None, folder.as_deref(), title, body, keyword)
+        request_or_local(
+            &self.socket_path,
+            &req,
+            |reply| match reply {
+                IpcResponse::SnippetSaved { snippet } => Some(snippet),
+                _ => None,
+            },
+            |store| store.upsert_snippet(None, folder.as_deref(), title, body, keyword),
+        )
     }
 
     fn delete_snippet(&self, id: Ulid) -> Result<bool> {
-        match send_request(&self.socket_path, &IpcRequest::DeleteSnippet { id }) {
-            Ok(IpcResponse::Deleted { deleted }) => return Ok(deleted),
-            Ok(IpcResponse::Ok) => return Ok(true),
-            _ => {}
-        }
-        Store::open_default()?.delete_snippet(id)
+        request_or_local(
+            &self.socket_path,
+            &IpcRequest::DeleteSnippet { id },
+            |reply| match reply {
+                IpcResponse::Deleted { deleted } => Some(deleted),
+                _ => None,
+            },
+            |store| store.delete_snippet(id),
+        )
     }
 
     fn toggle_pin(&self, id: Ulid) -> Result<Option<bool>> {
-        if let Ok(IpcResponse::PinState { pinned }) =
-            send_request(&self.socket_path, &IpcRequest::TogglePin { id })
-        {
-            return Ok(Some(pinned));
-        }
-        Store::open_default()?.toggle_pin(id)
+        request_or_local(
+            &self.socket_path,
+            &IpcRequest::TogglePin { id },
+            |reply| match reply {
+                IpcResponse::PinState { pinned } => Some(Some(pinned)),
+                _ => None,
+            },
+            |store| store.toggle_pin(id),
+        )
     }
 
     fn search_shell_history(

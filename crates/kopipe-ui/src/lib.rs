@@ -19,6 +19,7 @@ mod welcome;
 #[cfg(test)]
 mod ui_tests;
 
+pub use backend::ocr_image_file;
 use backend::{DaemonStatus, load_initial_data};
 use drafts::Destination;
 use gpui_kit::base::TestSupportExt as _;

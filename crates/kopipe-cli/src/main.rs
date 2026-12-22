@@ -21,6 +21,7 @@ use kopipe_platform::{
     record_shell_command, scan_shell_history, shell_init_script, shorten_display_dir,
 };
 use kopipe_ui::CategoryTab;
+use mcp::{LiveMcpBackend, McpBackend as _};
 use serde_json::json;
 use std::fs;
 use std::process::Command;
@@ -791,12 +792,9 @@ fn main() -> Result<()> {
         }
         CommandArg::Pin { id } => {
             let ulid = ulid::Ulid::from_string(&id)?;
-            let pinned = match send_request(&sock, &IpcRequest::TogglePin { id: ulid }) {
-                Ok(IpcResponse::PinState { pinned }) => pinned,
-                _ => kopipe_store::Store::open_default()?
-                    .toggle_pin(ulid)?
-                    .ok_or_else(|| anyhow::anyhow!("clipboard item {ulid} not found"))?,
-            };
+            let pinned = LiveMcpBackend::default_live()
+                .toggle_pin(ulid)?
+                .ok_or_else(|| anyhow::anyhow!("clipboard item {ulid} not found"))?;
             if as_json {
                 println!(
                     "{}",
@@ -887,17 +885,18 @@ fn main() -> Result<()> {
                 }
             }
         }
-        CommandArg::Clear => match send_request(&sock, &IpcRequest::ClearUnpinned) {
-            Ok(IpcResponse::Cleared { count }) => {
-                println!("kopipe: moved {count} unpinned items to Trash");
-            }
-            Ok(other) => println!("kopipe: unexpected response: {other:?}"),
-            Err(_) => {
-                let store = kopipe_store::Store::open_default()?;
-                let count = store.clear_unpinned()?;
-                println!("kopipe: moved {count} unpinned items to Trash (offline store)");
-            }
-        },
+        CommandArg::Clear => {
+            let (count, note) = mcp::request_or_local(
+                &sock,
+                &IpcRequest::ClearUnpinned,
+                |reply| match reply {
+                    IpcResponse::Cleared { count } => Some((count, "")),
+                    _ => None,
+                },
+                |store| Ok((store.clear_unpinned()?, " (offline store)")),
+            )?;
+            println!("kopipe: moved {count} unpinned items to Trash{note}");
+        }
         CommandArg::Snippet { action } => handle_snippet_cli(&sock, action, as_json)?,
         CommandArg::Bundle {
             action: BundleAction::Get { share_id, out },
@@ -987,6 +986,12 @@ fn read_secret_stdin() -> Result<String> {
     Ok(value)
 }
 
+/// The daemon scopes command approvals to this text, so it must always name the command.
+fn exec_reason(env_key: &str, command: &[String], reason: Option<&str>) -> String {
+    let note = reason.map(|reason| format!(" ({reason})")).unwrap_or_default();
+    format!("inject env {env_key} into `{}`{note}", command.join(" "))
+}
+
 fn handle_secret_cli(sock: &std::path::Path, action: SecretAction, as_json: bool) -> Result<()> {
     match action {
         SecretAction::List { query } => {
@@ -1063,9 +1068,16 @@ fn handle_secret_cli(sock: &std::path::Path, action: SecretAction, as_json: bool
         }
         SecretAction::Delete { id } => {
             let ulid = ulid::Ulid::from_string(&id)?;
-            if send_request(sock, &IpcRequest::DeleteSecret { id: ulid }).is_err() {
-                kopipe_store::Store::open_default()?.delete_secret(ulid)?;
-            }
+            let deleted = mcp::request_or_local(
+                sock,
+                &IpcRequest::DeleteSecret { id: ulid },
+                |reply| match reply {
+                    IpcResponse::Deleted { deleted } => Some(deleted),
+                    _ => None,
+                },
+                |store| store.delete_secret(ulid),
+            )?;
+            anyhow::ensure!(deleted, "secret {ulid} not found");
             if as_json {
                 println!(
                     "{}",
@@ -1132,18 +1144,12 @@ fn handle_secret_cli(sock: &std::path::Path, action: SecretAction, as_json: bool
                 };
                 let env_key = env_key.trim();
                 let ulid = ulid::Ulid::from_string(id_str.trim())?;
-                let effective_reason = reason.clone().or_else(|| {
-                    Some(format!(
-                        "inject env {env_key} into `{}`",
-                        command.join(" ")
-                    ))
-                });
                 let resp = send_request_with_timeout(
                     sock,
                     &IpcRequest::RequestSecretAccess {
                         id: ulid,
                         requester: requester.clone(),
-                        reason: effective_reason,
+                        reason: Some(exec_reason(env_key, &command, reason.as_deref())),
                     },
                     std::time::Duration::from_secs(35),
                 )?;
@@ -1319,23 +1325,7 @@ fn handle_snippet_cli(sock: &std::path::Path, action: SnippetAction, as_json: bo
             folder,
             keyword,
         } => {
-            let req = IpcRequest::UpsertSnippet {
-                id: None,
-                folder_name: folder.clone(),
-                title: title.clone(),
-                body: body.clone(),
-                shortcut_keyword: keyword.clone(),
-            };
-            let saved = match send_request(sock, &req) {
-                Ok(IpcResponse::SnippetSaved { snippet }) => snippet,
-                _ => kopipe_store::Store::open_default()?.upsert_snippet(
-                    None,
-                    folder.as_deref(),
-                    title,
-                    body,
-                    keyword,
-                )?,
-            };
+            let saved = LiveMcpBackend::default_live().save_snippet(folder, title, body, keyword)?;
             if as_json {
                 println!("{}", serde_json::to_string_pretty(&saved)?);
             } else {
@@ -1344,9 +1334,8 @@ fn handle_snippet_cli(sock: &std::path::Path, action: SnippetAction, as_json: bo
         }
         SnippetAction::Delete { id } => {
             let ulid = ulid::Ulid::from_string(&id)?;
-            if send_request(sock, &IpcRequest::DeleteSnippet { id: ulid }).is_err() {
-                kopipe_store::Store::open_default()?.delete_snippet(ulid)?;
-            }
+            let deleted = LiveMcpBackend::default_live().delete_snippet(ulid)?;
+            anyhow::ensure!(deleted, "snippet {ulid} not found");
             if as_json {
                 println!(
                     "{}",
@@ -1379,8 +1368,8 @@ fn toggle_ui() -> Result<()> {
     {
         #[cfg(unix)]
         {
-            let proc_dir = format!("/proc/{pid}");
-            if std::path::Path::new(&proc_dir).exists() {
+            // A crashed popup leaves its file behind, and the system can reuse the PID.
+            if fs::read_to_string(format!("/proc/{pid}/comm")).is_ok_and(|name| name.trim() == "kopipe") {
                 let _ = Command::new("kill").arg(pid.to_string()).status();
                 let _ = fs::remove_file(&pid_path);
                 return Ok(());
@@ -1388,14 +1377,23 @@ fn toggle_ui() -> Result<()> {
         }
         #[cfg(windows)]
         {
-            let status = Command::new("taskkill")
-                .args(["/PID", &pid.to_string(), "/F"])
+            // A crashed popup leaves its file behind, and Windows can reuse the PID.
+            let is_kopipe = Command::new("tasklist")
+                .args(["/NH", "/FI", &format!("PID eq {pid}"), "/FI", "IMAGENAME eq kopipe.exe"])
                 .stdin(std::process::Stdio::null())
-                .stdout(std::process::Stdio::null())
                 .stderr(std::process::Stdio::null())
-                .status();
+                .output()
+                .is_ok_and(|out| String::from_utf8_lossy(&out.stdout).contains("kopipe.exe"));
             let _ = fs::remove_file(&pid_path);
-            if status.is_ok_and(|s| s.success()) {
+            if is_kopipe
+                && Command::new("taskkill")
+                    .args(["/PID", &pid.to_string(), "/F"])
+                    .stdin(std::process::Stdio::null())
+                    .stdout(std::process::Stdio::null())
+                    .stderr(std::process::Stdio::null())
+                    .status()
+                    .is_ok_and(|s| s.success())
+            {
                 return Ok(());
             }
         }
@@ -1448,7 +1446,15 @@ fn handle_pick_color(sock: &std::path::Path, fmt: ColorFormat, reopen_ui: bool) 
         });
     }
 
-    let copied = PlatformClipboardBackend.set_content(&ClipboardPayload::text(&formatted));
+    // Only the daemon can tell its watcher that this write is not a new copy.
+    let req = IpcRequest::WriteClipboard {
+        text: formatted.clone(),
+        record: false,
+        source_app: None,
+    };
+    let copied = kopipe_ipc::write_clipboard_or_local(sock, &req, || {
+        PlatformClipboardBackend.set_content(&ClipboardPayload::text(&formatted))
+    });
     println!("{formatted}");
 
     if reopen_ui {
@@ -1466,7 +1472,7 @@ fn handle_pick_color(sock: &std::path::Path, fmt: ColorFormat, reopen_ui: bool) 
             let _ = Command::new(exe).args(["ui", "--tab", "colors"]).spawn();
         }
     }
-    copied.map_err(|_| kopipe_ipc::ClipboardWriteError::Failed.into())
+    Ok(copied?)
 }
 
 fn handle_ocr(
@@ -1525,29 +1531,11 @@ fn handle_ocr(
         (tmp, true)
     };
 
-    let try_tess = |lang: &str| {
-        Command::new("tesseract")
-            .arg(&img_path)
-            .arg("stdout")
-            .args(["-l", lang])
-            .output()
-    };
-    let out = match try_tess("jpn+eng") {
-        Ok(o) if o.status.success() => o,
-        _ => try_tess("eng").map_err(|e| {
-            anyhow::anyhow!("tesseract not found (install tesseract-ocr to enable OCR): {e}")
-        })?,
-    };
+    let text = kopipe_ui::ocr_image_file(&img_path);
     if cleanup_tmp {
         let _ = fs::remove_file(&img_path);
     }
-    if !out.status.success() {
-        anyhow::bail!(
-            "tesseract failed: {}",
-            String::from_utf8_lossy(&out.stderr).trim()
-        );
-    }
-    let text = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    let text = text?;
     if text.is_empty() {
         if as_json {
             println!("{}", serde_json::to_string_pretty(&json!({ "text": "" }))?);
@@ -1584,6 +1572,14 @@ fn handle_ocr(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn command_approval_scope_always_names_the_command() {
+        let scope = |command: &str| exec_reason("T", &[command.into()], Some("deploy"));
+        assert_eq!(scope("./deploy.sh"), "inject env T into `./deploy.sh` (deploy)");
+        assert_ne!(scope("./deploy.sh"), scope("curl"));
+        assert_eq!(exec_reason("T", &["a".into(), "b".into()], None), "inject env T into `a b`");
+    }
 
     #[test]
     fn generates_bash_and_zsh_completions() {

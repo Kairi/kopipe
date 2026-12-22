@@ -1346,6 +1346,9 @@ fn handle_request_secret_access(
 }
 
 fn run_background_tesseract(path: &std::path::Path) -> Option<String> {
+    // Several images copied in a row must not start as many processes.
+    static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+    let _guard = ONE_AT_A_TIME.lock();
     for lang in ["jpn+eng", "eng"] {
         if let Ok(out) = std::process::Command::new("tesseract")
             .arg(path)
