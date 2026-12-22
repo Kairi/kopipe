@@ -2,39 +2,80 @@ use super::*;
 use gpui_kit::base::TestSupportExt as _;
 
 impl KopipeWindow {
+    pub(super) fn refresh_recording(&mut self, cx: &mut Context<Self>) {
+        self.update_recording(None, cx);
+    }
+
     pub(super) fn toggle_recording(&mut self, cx: &mut Context<Self>) {
-        let t = self.l10n();
-        let message = if self.daemon_status == DaemonStatus::Offline {
-            t.start_recording()
+        self.update_recording(Some(self.daemon_status), cx);
+    }
+
+    fn update_recording(&mut self, clicked: Option<DaemonStatus>, cx: &mut Context<Self>) {
+        if !self.history_loaded || self.changing_recording {
+            return;
+        }
+        let toggle = clicked.filter(|state| *state != DaemonStatus::Offline);
+        let first_copies = self.items.is_empty();
+        // A previous status read must not overwrite a newer pause/resume.
+        self.recording_refresh = None;
+        self.changing_recording = toggle.is_some();
+        let task = cx.spawn(async move |this, cx| {
+            let (changed, status, items) = cx
+                .background_executor()
+                .spawn(async move {
+                    let changed = toggle.and_then(backend::toggle_daemon_pause);
+                    let status = changed.unwrap_or_else(backend::recording_status);
+                    let items = first_copies
+                        .then(backend::recent_history)
+                        .unwrap_or_default();
+                    (changed, status, items)
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                this.changing_recording = false;
+                this.recording_refresh = None;
+                this.daemon_status = status;
+                // A draft may be open, or a new entry saved, while the read is in flight.
+                if this.items.is_empty() && !items.is_empty() {
+                    this.items = items;
+                    this.history_changed(cx);
+                }
+                let t = this.l10n();
+                if toggle.is_some() {
+                    let message = match changed {
+                        Some(DaemonStatus::Paused) => t.pick(
+                            "Recording paused",
+                            "記録を一時停止しました",
+                            "已暂停记录",
+                            "기록이 일시 중지되었습니다",
+                        ),
+                        Some(DaemonStatus::Live) => t.pick(
+                            "Recording resumed",
+                            "記録を再開しました",
+                            "已恢复记录",
+                            "기록을 다시 시작했습니다",
+                        ),
+                        _ => t.pick(
+                            "Could not change recording. Check kopipe status.",
+                            "記録を切り替えられません。kopipe status で状態を確認してください。",
+                            "无法切换记录。请运行 kopipe status 查看状态。",
+                            "기록 상태를 변경하지 못했습니다. kopipe status로 확인하세요.",
+                        ),
+                    };
+                    this.show_toast(message, cx);
+                } else if clicked.is_some() && status == DaemonStatus::Offline {
+                    this.show_toast(t.start_recording(), cx);
+                }
+                cx.notify();
+            });
+        });
+        if self.changing_recording {
+            // An explicit pause or resume should still take effect if the popup closes.
+            task.detach();
         } else {
-            match backend::toggle_daemon_pause(self.daemon_status == DaemonStatus::Paused) {
-                Some(true) => {
-                    self.daemon_status = DaemonStatus::Paused;
-                    t.pick(
-                        "Recording paused",
-                        "記録を一時停止しました",
-                        "已暂停记录",
-                        "기록이 일시 중지되었습니다",
-                    )
-                }
-                Some(false) => {
-                    self.daemon_status = DaemonStatus::Live;
-                    t.pick(
-                        "Recording resumed",
-                        "記録を再開しました",
-                        "已恢复记录",
-                        "기록을 다시 시작했습니다",
-                    )
-                }
-                None => t.pick(
-                    "Could not change recording. Check kopipe status.",
-                    "記録を切り替えられません。kopipe status で状態を確認してください。",
-                    "无法切换记录。请运行 kopipe status 查看状态。",
-                    "기록 상태를 변경하지 못했습니다. kopipe status로 확인하세요.",
-                ),
-            }
-        };
-        self.show_toast(message, cx);
+            self.recording_refresh = Some(task);
+        }
+        cx.notify();
     }
 
     pub(super) fn empty_history(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -231,24 +272,46 @@ impl KopipeWindow {
                     .child(div().flex_1().min_w_0().child(text))
             }))
             .child(
-                div().h_flex().pt_1().text_xs().child(
-                    action_button_with_icon(
-                        icons::PLUS,
-                        t.pick(
-                            "Add text manually  Ctrl+Shift+A",
-                            "手入力で追加  Ctrl+Shift+A",
-                            "手动添加文字  Ctrl+Shift+A",
-                            "직접 추가  Ctrl+Shift+A",
-                        ),
-                        false,
-                        p,
-                        "first-add",
+                div()
+                    .h_flex()
+                    .flex_wrap()
+                    .gap_2()
+                    .pt_1()
+                    .text_xs()
+                    .child(
+                        action_button(
+                            if self.recording_refresh.is_some() || self.changing_recording {
+                                t.pick("Checking…", "確認中…", "正在检查…", "확인 중…")
+                            } else {
+                                t.refresh_recording()
+                            },
+                            self.daemon_status == DaemonStatus::Offline,
+                            p,
+                            "refresh-recording",
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| this.refresh_recording(cx)))
+                        .test_support(),
                     )
-                    .on_click(
-                        cx.listener(|this, _, window, cx| this.open_new_history_form(window, cx)),
-                    )
-                    .test_support(),
-                ),
+                    .child(
+                        action_button_with_icon(
+                            icons::PLUS,
+                            t.pick(
+                                "Add text manually  Ctrl+Shift+A",
+                                "手入力で追加  Ctrl+Shift+A",
+                                "手动添加文字  Ctrl+Shift+A",
+                                "직접 추가  Ctrl+Shift+A",
+                            ),
+                            false,
+                            p,
+                            "first-add",
+                        )
+                        .on_click(
+                            cx.listener(|this, _, window, cx| {
+                                this.open_new_history_form(window, cx)
+                            }),
+                        )
+                        .test_support(),
+                    ),
             )
             .test_support()
     }

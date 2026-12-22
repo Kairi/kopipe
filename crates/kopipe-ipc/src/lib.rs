@@ -217,6 +217,7 @@ pub enum UiCommand {
     },
     Close,
     ReloadConfig,
+    DaemonStarted,
     PromptSecretApproval {
         request_id: String,
         secret_id: Ulid,

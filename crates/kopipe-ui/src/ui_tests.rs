@@ -362,7 +362,7 @@ fn manual_history_save_keeps_private_text_in_the_form(cx: &mut TestAppContext) {
         w.render_frame(cx);
         w.press("ctrl-shift-a", cx);
         w.render_frame(cx);
-        let RightPaneMode::NewHistoryForm { body_input } = &view.read(cx).right_mode else {
+        let RightPaneMode::NewHistoryForm { body_input, .. } = &view.read(cx).right_mode else {
             panic!("missing new history form")
         };
         let input = body_input.clone();
@@ -857,6 +857,78 @@ fn first_paste_guide_follows_recording_state_and_manual_entry(cx: &mut TestAppCo
         assert!(w.try_find("first-paste-guide").is_none());
         assert_eq!(view.read(cx).items.len(), 1);
         assert_eq!(view.read(cx).items[0].text_content.as_deref(), Some("My first note"));
+    });
+}
+
+#[gpui_kit::test]
+fn first_paste_refresh_finds_first_copies_and_daemon_stop(cx: &mut TestAppContext) {
+    use super::DaemonStatus;
+
+    let env = TempKopipeEnv::new("refresh");
+    let (window, view) = open_test_kopipe_window(cx, CategoryTab::All);
+    interact(cx, window, |w, cx| {
+        assert_eq!(view.read(cx).daemon_status, DaemonStatus::Offline);
+        assert!(w.try_find("refresh-recording").is_some(), "no way to refresh recording");
+        view.update(cx, |v, cx| {
+            v.daemon_status = DaemonStatus::Live;
+            cx.notify();
+        });
+    });
+    env.seed_sample_store();
+    interact(cx, window, |w, cx| w.click("refresh-recording", cx));
+    interact(cx, window, |w, cx| {
+        assert_eq!(view.read(cx).daemon_status, DaemonStatus::Offline);
+        assert_eq!(view.read(cx).items.len(), 5);
+        assert!(w.try_find("first-paste-guide").is_none());
+    });
+}
+
+#[gpui_kit::test]
+fn first_paste_daemon_start_preserves_unsaved_text(cx: &mut TestAppContext) {
+    use super::popup::{ResidentPopup, dispatch};
+    use kopipe_ipc::UiCommand;
+    use std::time::Instant;
+
+    let env = TempKopipeEnv::new("restart");
+    let (window, view) = open_test_kopipe_window(cx, CategoryTab::All);
+    let mut active = Some(ResidentPopup::new(window.into(), &view));
+    interact(cx, window, |w, cx| {
+        w.click("first-add", cx);
+        w.input("unsaved", cx);
+    });
+    env.seed_sample_store();
+    cx.update(|cx| {
+        assert!(dispatch(&mut active, UiCommand::DaemonStarted, Instant::now(), cx).is_none());
+    });
+    cx.run_until_parked();
+    interact(cx, window, |_, cx| {
+        let state = view.read(cx);
+        assert_eq!(state.items.len(), 5);
+        let RightPaneMode::NewHistoryForm { body_input, .. } = &state.right_mode else {
+            panic!("refresh closed the draft");
+        };
+        assert_eq!(body_input.read(cx).value().to_string(), "unsaved");
+    });
+}
+
+#[gpui_kit::test]
+fn first_paste_resume_detects_stopped_daemon(cx: &mut TestAppContext) {
+    use super::DaemonStatus;
+
+    let _env = TempKopipeEnv::new("resume");
+    let (window, view) = open_test_kopipe_window(cx, CategoryTab::All);
+    interact(cx, window, |w, cx| {
+        view.update(cx, |v, cx| {
+            v.daemon_status = DaemonStatus::Paused;
+            cx.notify();
+        });
+        w.render_frame(cx);
+        w.click("resume-recording", cx);
+        assert_eq!(view.read(cx).daemon_status, DaemonStatus::Paused);
+    });
+    interact(cx, window, |w, cx| {
+        assert_eq!(view.read(cx).daemon_status, DaemonStatus::Offline);
+        assert!(w.try_find("recording-offline").is_some());
     });
 }
 
@@ -2878,6 +2950,8 @@ fn bundle_add_more_allows_another_search_then_enter_returns(cx: &mut TestAppCont
     assert_eq!(store.find_bundles("Windows CI", false).unwrap().len(), 1);
     assert_eq!(store.find_bundles("検索", false).unwrap().len(), 1);
 }
+
+mod drafts;
 
 #[gpui_kit::test]
 fn bundle_immediate_enter_adds_the_new_match_once(cx: &mut TestAppContext) {

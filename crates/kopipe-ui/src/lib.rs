@@ -1,6 +1,7 @@
 mod backend;
 mod bundles;
 mod command_palette;
+mod drafts;
 mod highlight;
 mod history;
 mod history_preview;
@@ -17,6 +18,7 @@ mod welcome;
 mod ui_tests;
 
 use backend::{DaemonStatus, load_initial_data};
+use drafts::Destination;
 use gpui_kit::base::TestSupportExt as _;
 use gpui_kit::component::input::{
     Escape as InputEscape, Input, InputEvent, InputState, Textarea, TextareaState,
@@ -69,6 +71,7 @@ gpui_kit::actions!(
         TogglePin,
         DeleteSelected,
         ConfirmPurge,
+        ConfirmDiscard,
         UndoDelete,
         EditSelected,
         NewSnippet,
@@ -328,6 +331,7 @@ enum RightPaneMode {
     InlineTextEdit {
         item_id: Ulid,
         editor: Entity<TextareaState>,
+        initial: Rope,
     },
     InlineImageEdit(ImageEditorState),
     SnippetVariableForm {
@@ -341,9 +345,11 @@ enum RightPaneMode {
         folder_input: Entity<InputState>,
         title_input: Entity<InputState>,
         body_input: Entity<TextareaState>,
+        initial: [Rope; 3],
     },
     NewHistoryForm {
         body_input: Entity<TextareaState>,
+        initial: Rope,
     },
     NewSecretForm {
         label_input: Entity<InputState>,
@@ -395,9 +401,12 @@ pub struct KopipeWindow {
     pending_approval: Option<SecretApprovalPrompt>,
     selected_idx: usize,
     daemon_status: DaemonStatus,
+    recording_refresh: Option<Task<()>>,
+    changing_recording: bool,
     target_window: Option<WindowContext>,
     blobs_dir: PathBuf,
     right_mode: RightPaneMode,
+    pending_discard: Option<drafts::DiscardPrompt>,
     layout_direction: PopupLayoutDirection,
     resident: bool,
     pub(crate) config: KopipeConfig,
@@ -457,9 +466,11 @@ impl KopipeWindow {
         });
         window.focus(&search_input.focus_handle(cx), cx);
 
-        let activation_sub = cx.observe_window_activation(window, |this, window, _| {
+        let activation_sub = cx.observe_window_activation(window, |this, window, cx| {
             if !window.is_window_active() {
                 this.pending_paste = None;
+            } else if this.items.is_empty() {
+                this.refresh_recording(cx);
             }
         });
         let keystroke_sub = cx.observe_keystrokes(|this, event, _window, cx| {
@@ -623,9 +634,12 @@ impl KopipeWindow {
             pending_approval: None,
             selected_idx: 0,
             daemon_status: DaemonStatus::Offline,
+            recording_refresh: None,
+            changing_recording: false,
             target_window,
             blobs_dir,
             right_mode: RightPaneMode::Preview,
+            pending_discard: None,
             layout_direction,
             resident,
             settings_draft: config.clone(),
@@ -1277,6 +1291,9 @@ impl KopipeWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.block_list_action(cx) {
+            return;
+        }
         if self.category == CategoryTab::Timeline {
             let Some(entry) = self.visible_timeline().into_iter().nth(index) else {
                 return;
@@ -1618,7 +1635,9 @@ impl KopipeWindow {
                 cx,
             );
         });
-        self.right_mode = RightPaneMode::InlineTextEdit { item_id, editor };
+        window.focus(&editor.focus_handle(cx), cx);
+        let initial = editor.read(cx).text().clone();
+        self.right_mode = RightPaneMode::InlineTextEdit { item_id, editor, initial };
         cx.notify();
     }
 
@@ -1627,8 +1646,16 @@ impl KopipeWindow {
             self.settings_select_section(idx, cx);
             return;
         }
-        let tabs = self.visible_tabs();
-        if let Some(&tab) = tabs.get(idx) {
+        if let Some(&tab) = self.visible_tabs().get(idx) {
+            self.switch_to_tab(tab, window, cx);
+        }
+    }
+
+    fn switch_to_tab(&mut self, tab: CategoryTab, window: &mut Window, cx: &mut Context<Self>) {
+        if self.ask_discard(Destination::Tab(tab), window, cx) {
+            return;
+        }
+        if let Some(idx) = self.visible_tabs().iter().position(|&t| t == tab) {
             self.category = tab;
             self.one_hand_paste_armed = false;
             self.selected_idx = 0;
@@ -1731,7 +1758,7 @@ impl KopipeWindow {
 
     fn open_in_external_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let (item_id, text) = match &self.right_mode {
-            RightPaneMode::InlineTextEdit { item_id, editor } => {
+            RightPaneMode::InlineTextEdit { item_id, editor, .. } => {
                 (Some(*item_id), editor.read(cx).value().to_string())
             }
             RightPaneMode::Preview => {
@@ -1864,6 +1891,9 @@ impl KopipeWindow {
     }
 
     fn open_new_snippet_form(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.ask_discard(Destination::Snippet, window, cx) {
+            return;
+        }
         self.open_new_snippet_prefilled("General", "", "", window, cx);
     }
 
@@ -1904,6 +1934,11 @@ impl KopipeWindow {
         self.compact_mode = false;
         self.category = CategoryTab::Snippets;
         self.right_mode = RightPaneMode::NewSnippetForm {
+            initial: [
+                folder_input.read(cx).text().clone(),
+                title_input.read(cx).text().clone(),
+                body_input.read(cx).text().clone(),
+            ],
             folder_input,
             title_input,
             body_input,
@@ -1917,6 +1952,7 @@ impl KopipeWindow {
                 folder_input,
                 title_input,
                 body_input,
+                ..
             } => (
                 folder_input.read(cx).value().to_string(),
                 title_input.read(cx).value().to_string(),
@@ -1937,6 +1973,9 @@ impl KopipeWindow {
     }
 
     fn open_new_history_form(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.ask_discard(Destination::History, window, cx) {
+            return;
+        }
         let initial = self.query.trim().to_string();
         let placeholder = self.l10n().pick(
             "Type text, a URL, code or a color. Press Enter for a new line.",
@@ -1954,13 +1993,14 @@ impl KopipeWindow {
         });
         window.focus(&body_input.focus_handle(cx), cx);
         self.compact_mode = false;
-        self.right_mode = RightPaneMode::NewHistoryForm { body_input };
+        let initial = body_input.read(cx).text().clone();
+        self.right_mode = RightPaneMode::NewHistoryForm { body_input, initial };
         cx.notify();
     }
 
     fn save_new_history_form(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let body = match &self.right_mode {
-            RightPaneMode::NewHistoryForm { body_input } => body_input.read(cx).value().to_string(),
+            RightPaneMode::NewHistoryForm { body_input, .. } => body_input.read(cx).value().to_string(),
             _ => return,
         };
         let source_app = if self.category == CategoryTab::Prompts {
@@ -1984,7 +2024,7 @@ impl KopipeWindow {
     }
 
     fn save_inline_text_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let RightPaneMode::InlineTextEdit { item_id, editor } = &self.right_mode else {
+        let RightPaneMode::InlineTextEdit { item_id, editor, .. } = &self.right_mode else {
             return;
         };
         let text = editor.read(cx).value().to_string();
@@ -2036,6 +2076,9 @@ impl KopipeWindow {
     }
 
     fn open_new_secret_form(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.ask_discard(Destination::Secret, window, cx) {
+            return;
+        }
         let label_input = cx.new(|cx| {
             InputState::new(window, cx).placeholder("Secret label (e.g. OpenAI API Key)...")
         });
@@ -2087,6 +2130,9 @@ impl KopipeWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.block_list_action(cx) {
+            return;
+        }
         self.pending_paste = None;
         let len = self.rendered_list_len();
         if self.waiting_for_best_match() || (len == 0 && self.history_pending()) {
@@ -3156,7 +3202,7 @@ impl KopipeWindow {
             self.multi_selected.clear();
             cx.notify();
         } else if !matches!(self.right_mode, RightPaneMode::Preview) {
-            self.exit_right_mode(window, cx);
+            self.cancel_form(window, cx);
         } else if !self.query.trim().is_empty() {
             self.set_search_query_text(String::new(), window, cx);
         } else {
@@ -3397,7 +3443,7 @@ impl KopipeWindow {
                                             "edit-cancel",
                                         )
                                             .on_click(cx.listener(|this, _, window, cx| {
-                                                this.exit_right_mode(window, cx);
+                                                this.cancel_form(window, cx);
                                             })),
                                     )
                                     .child(
@@ -3844,7 +3890,7 @@ impl KopipeWindow {
                                             "img-cancel",
                                         )
                                             .on_click(cx.listener(|this, _, window, cx| {
-                                                this.exit_right_mode(window, cx);
+                                                this.cancel_form(window, cx);
                                             })),
                                     )
                                     .child(
@@ -4024,7 +4070,7 @@ impl KopipeWindow {
                             .text_xs()
                             .child(action_button("Back", false, palette, "var-back").on_click(
                                 cx.listener(|this, _, window, cx| {
-                                    this.exit_right_mode(window, cx);
+                                    this.cancel_form(window, cx);
                                 }),
                             ))
                             .child(
@@ -4042,7 +4088,7 @@ impl KopipeWindow {
                     )
                     .into_any_element()
             }
-            RightPaneMode::NewHistoryForm { body_input } => {
+            RightPaneMode::NewHistoryForm { body_input, .. } => {
                 let t = self.l10n();
                 div()
                 .v_flex()
@@ -4080,7 +4126,7 @@ impl KopipeWindow {
                                     )
                                         .on_click(cx.listener(|this, _, window, cx| {
                                             this.open_new_snippet_form(window, cx);
-                                        })),
+                                        })).test_support(),
                                 )
                                 .child(
                                     action_button_with_icon(
@@ -4092,7 +4138,7 @@ impl KopipeWindow {
                                     )
                                         .on_click(cx.listener(|this, _, window, cx| {
                                             this.open_new_secret_form(window, cx);
-                                        })),
+                                        })).test_support(),
                                 ),
                         ),
                 )
@@ -4112,8 +4158,8 @@ impl KopipeWindow {
                                 "new-hist-cancel",
                             )
                                 .on_click(cx.listener(|this, _, window, cx| {
-                                    this.exit_right_mode(window, cx);
-                                })),
+                                    this.cancel_form(window, cx);
+                                })).test_support(),
                         )
                         .child(
                             action_button_with_icon(
@@ -4167,7 +4213,7 @@ impl KopipeWindow {
                                 "new-sec-cancel",
                             )
                                 .on_click(cx.listener(|this, _, window, cx| {
-                                    this.exit_right_mode(window, cx);
+                                    this.cancel_form(window, cx);
                                 })),
                         )
                         .child(
@@ -4188,6 +4234,7 @@ impl KopipeWindow {
                 folder_input,
                 title_input,
                 body_input,
+                ..
             } => div()
                 .v_flex()
                 .flex_1()
@@ -4243,7 +4290,7 @@ impl KopipeWindow {
                                 "new-snip-cancel",
                             ).on_click(
                                 cx.listener(|this, _, window, cx| {
-                                    this.exit_right_mode(window, cx);
+                                    this.cancel_form(window, cx);
                                 }),
                             ),
                         )
@@ -5814,6 +5861,9 @@ impl Render for KopipeWindow {
         if (f32::from(window.rem_size()) - self.preview_font_size).abs() > 0.05 {
             apply_font_size_to_window(self.preview_font_size, window, cx);
         }
+        if let Some(prompt) = &self.pending_discard {
+            return self.render_discard(prompt, cx);
+        }
         if let Some(prompt) = &self.pending_purge {
             return self.render_purge(prompt, cx);
         }
@@ -6763,8 +6813,7 @@ impl Render for KopipeWindow {
                         .text_xs()
                         .cursor_pointer()
                         .on_click(cx.listener(|this, _, window, cx| {
-                            backend::spawn_color_picker_and_reopen();
-                            this.close_popup(window, cx);
+                            this.pick_color_action(&PickColor, window, cx);
                         }))
                         .child(icons::icon_glyph(
                             icons::EYEDROPPER,
@@ -7084,7 +7133,7 @@ impl Render for KopipeWindow {
             let req_sess = req.request_id.clone();
             let req_deny = req.request_id.clone();
             let has_reason = req.reason.as_deref().is_some_and(|r| !r.trim().is_empty());
-            let close_after = req.close_after;
+            let close_after = req.close_after && matches!(self.right_mode, RightPaneMode::Preview);
             let reason_text = req
                 .reason
                 .clone()
@@ -7357,17 +7406,7 @@ impl Render for KopipeWindow {
                                 .text_color(fg)
                                 .cursor_pointer()
                                 .on_click(cx.listener(move |this, _, window, cx| {
-                                    this.category = tab;
-                                    this.one_hand_paste_armed = false;
-                                    this.multi_selected.clear();
-                                    this.selected_idx = 0;
-                                    this.scroll_list_to_selected();
-                                    this.tabs_scroll.scroll_to_item(tab_idx);
-                                    if !matches!(this.right_mode, RightPaneMode::Preview) {
-                                        this.exit_right_mode(window, cx);
-                                    } else {
-                                        cx.notify();
-                                    }
+                                    this.switch_to_tab(tab, window, cx);
                                 }))
                                 .when_some(shortcut_badge, |el, badge| {
                                     el.child(div().text_xs().opacity(0.55).child(badge))
@@ -8292,6 +8331,8 @@ fn action_button_with_icon(
 fn bind_kopipe_keys(cx: &mut App) {
     bundles::bind_keys(cx);
     cx.bind_keys([
+        KeyBinding::new("escape", Quit, Some("KopipeDiscard")),
+        KeyBinding::new("ctrl-shift-d", ConfirmDiscard, Some("KopipeDiscard")),
         KeyBinding::new("escape", Quit, Some("KopipePurge")),
         KeyBinding::new("ctrl-shift-d", ConfirmPurge, Some("KopipePurge")),
         KeyBinding::new("escape", Quit, Some("KopipePopup")),

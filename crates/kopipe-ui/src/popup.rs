@@ -36,6 +36,9 @@ impl KopipeWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        if self.ask_discard(Destination::Close, window, cx) {
+            return false;
+        }
         self.bundle_view.as_ref().is_none_or(|bundle| {
             bundle.update(cx, |bundle, cx| bundle.allow_popup_close(window, cx))
         })
@@ -77,7 +80,7 @@ impl KopipeWindow {
                 if let Some(prompt) = &this.pending_approval
                     && prompt.request_id == request_id
                 {
-                    let close = prompt.close_after;
+                    let close = prompt.close_after && matches!(this.right_mode, RightPaneMode::Preview);
                     this.pending_approval = None;
                     if close {
                         this.close_popup(window, cx);
@@ -109,6 +112,12 @@ pub(super) fn dispatch(
         UiCommand::Ping => return None,
         UiCommand::Quit => {
             cx.quit();
+            return None;
+        }
+        UiCommand::DaemonStarted => {
+            if let Some(popup) = active {
+                popup.update(cx, |view, _, cx| view.refresh_recording(cx));
+            }
             return None;
         }
         UiCommand::ReloadConfig => {

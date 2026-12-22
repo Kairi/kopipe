@@ -155,6 +155,9 @@ impl KopipeWindow {
             self.close_reader_view(window, cx);
             return;
         }
+        if self.block_list_action(cx) {
+            return;
+        }
         let Some((title, subtitle, text)) = self.extract_reader_payload() else {
             self.show_toast("No readable text selected", cx);
             return;

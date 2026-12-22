@@ -202,11 +202,11 @@ impl KopipeWindow {
             PaletteCommand {
                 id: PaletteCommandId::ToggleIncognito,
                 category: "App",
-                title: if self.daemon_status == DaemonStatus::Paused {
-                    t.cmd_resume_recording().to_string()
-                } else {
-                    t.cmd_pause_recording().to_string()
-                },
+                title: match self.daemon_status {
+                    DaemonStatus::Offline => t.refresh_recording(),
+                    DaemonStatus::Paused => t.cmd_resume_recording(),
+                    DaemonStatus::Live => t.cmd_pause_recording(),
+                }.to_string(),
                 keywords: "incognito pause resume privacy recording 一時停止 再開",
                 shortcut: "",
             },
@@ -508,24 +508,7 @@ impl KopipeWindow {
             PaletteCommandId::CycleScope => {
                 self.cycle_scope(&crate::CycleScope, window, cx);
             }
-            PaletteCommandId::ToggleIncognito => {
-                let currently_paused = self.daemon_status == DaemonStatus::Paused;
-                if let Some(now_paused) = backend::toggle_daemon_pause(currently_paused) {
-                    self.daemon_status = if now_paused {
-                        DaemonStatus::Paused
-                    } else {
-                        DaemonStatus::Live
-                    };
-                    self.show_toast(
-                        if now_paused {
-                            "Incognito mode: recording paused"
-                        } else {
-                            "Recording resumed"
-                        },
-                        cx,
-                    );
-                }
-            }
+            PaletteCommandId::ToggleIncognito => self.toggle_recording(cx),
             PaletteCommandId::OpenSettings => {
                 self.toggle_settings(&crate::OpenSettings, window, cx);
             }
@@ -565,12 +548,7 @@ impl KopipeWindow {
             PaletteCommandId::SwitchTab(tab) => {
                 self.settings_open = false;
                 self.reader_view = None;
-                self.category = tab;
-                self.multi_selected.clear();
-                self.one_hand_paste_armed = false;
-                self.selected_idx = 0;
-                self.scroll_list_to_selected();
-                cx.notify();
+                self.switch_to_tab(tab, window, cx);
             }
             PaletteCommandId::SetLanguage(code) => {
                 self.config.ui.language = code.to_string();

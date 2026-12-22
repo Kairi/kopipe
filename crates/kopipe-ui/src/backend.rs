@@ -227,17 +227,30 @@ pub fn open_url(url: &str) {
     let _ = Command::new("xdg-open").arg(url).spawn();
 }
 
-pub fn toggle_daemon_pause(currently_paused: bool) -> Option<bool> {
-    let sock = default_socket_path();
-    let req = if currently_paused {
-        IpcRequest::Resume
-    } else {
-        IpcRequest::Pause
-    };
-    if matches!(send_request(&sock, &req), Ok(IpcResponse::Ok)) {
-        return Some(!currently_paused);
+pub fn recording_status() -> DaemonStatus {
+    match send_request(&default_socket_path(), &IpcRequest::Status) {
+        Ok(IpcResponse::Status { paused: true, .. }) => DaemonStatus::Paused,
+        Ok(IpcResponse::Status { .. }) => DaemonStatus::Live,
+        _ => DaemonStatus::Offline,
     }
-    None
+}
+
+pub fn recent_history() -> Vec<HistoryItem> {
+    Store::open_default()
+        .and_then(|store| store.search_history(&HistoryQuery { limit: 500, ..Default::default() }))
+        .unwrap_or_default()
+}
+
+pub fn toggle_daemon_pause(current: DaemonStatus) -> Option<DaemonStatus> {
+    let (request, next) = match current {
+        DaemonStatus::Paused => (IpcRequest::Resume, DaemonStatus::Live),
+        DaemonStatus::Live => (IpcRequest::Pause, DaemonStatus::Paused),
+        DaemonStatus::Offline => return None,
+    };
+    matches!(
+        send_request(&default_socket_path(), &request),
+        Ok(IpcResponse::Ok)
+    ).then_some(next)
 }
 
 pub fn reveal_secret_value(id: Ulid) -> Option<String> {

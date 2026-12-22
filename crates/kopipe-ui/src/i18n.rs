@@ -197,12 +197,16 @@ impl L10n {
         )
     }
 
+    pub fn refresh_recording(self) -> &'static str {
+        self.pick("Refresh recording status", "記録状態を更新", "刷新记录状态", "기록 상태 새로고침")
+    }
+
     pub fn start_recording(self) -> &'static str {
         self.pick(
-            "To record copies, run kopipe daemon in a terminal.",
-            "コピーを記録するには、ターミナルで kopipe daemon を実行します。",
-            "在终端运行 kopipe daemon 即可记录复制的内容。",
-            "복사 기록을 시작하려면 터미널에서 kopipe daemon을 실행하세요.",
+            "Run kopipe daemon in a terminal and leave it open. For automatic startup, use kopipe setup instead.",
+            "ターミナルで kopipe daemon を実行し、そのまま開いておきます。自動起動を設定する場合は、代わりに kopipe setup を実行します。",
+            "在终端运行 kopipe daemon 并保持终端打开。若要设置自动启动，请改用 kopipe setup。",
+            "터미널에서 kopipe daemon을 실행하고 터미널을 열어 두세요. 자동 시작을 설정하려면 대신 kopipe setup을 실행하세요.",
         )
     }
 

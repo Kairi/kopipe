@@ -178,14 +178,9 @@ pub fn run_daemon() -> Result<()> {
 
 fn spawn_warm_ui_server() {
     let ui_sock = default_ui_socket_path();
-    // Ask any previous UI server to quit cleanly so binary upgrades take effect immediately.
-    if send_ui_command(&ui_sock, &UiCommand::Quit).is_ok() {
-        for _ in 0..20 {
-            if !ui_sock.exists() {
-                break;
-            }
-            thread::sleep(std::time::Duration::from_millis(25));
-        }
+    // Reuse a resident UI without discarding an open draft or approval prompt.
+    if send_ui_command(&ui_sock, &UiCommand::DaemonStarted).is_ok() {
+        return;
     }
     if let Ok(exe) = std::env::current_exe() {
         let mut cmd = std::process::Command::new(exe);
