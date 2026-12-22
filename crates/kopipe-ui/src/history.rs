@@ -107,7 +107,7 @@ impl KopipeWindow {
             let Some(token) = request.upgrade() else {
                 return;
             };
-            let _ = this.update(cx, |this, cx| {
+            let _ = this.update_in(cx, |this, window, cx| {
                 match result {
                     Ok((rows, hits)) => this.apply_history_matches(&token, rows, hits),
                     Err(err) => {
@@ -118,6 +118,7 @@ impl KopipeWindow {
                         this.show_toast(format!("History search failed: {err}"), cx);
                     }
                 }
+                this.finish_pending_paste(window, cx);
                 cx.notify();
             });
         })

@@ -568,7 +568,7 @@ impl KopipeWindow {
                 .background_executor()
                 .spawn(async { load_initial_data() })
                 .await;
-            let _ = this.update(cx, |this, cx| {
+            let _ = this.update_in(cx, |this, window, cx| {
                 this._host_id = data.host_id;
                 this.hostname = data.hostname;
                 this.daemon_status = data.status;
@@ -584,6 +584,7 @@ impl KopipeWindow {
                 this.show_current_tab();
                 this.refresh_history_search(cx);
                 this.scroll_list_to_selected();
+                this.finish_pending_paste(window, cx);
                 cx.notify();
             });
         })
@@ -6100,9 +6101,6 @@ impl Render for KopipeWindow {
                 .child(bundles.clone());
         }
         self.refresh_history_search(cx);
-        if self.pending_paste.is_some() && !self.history_pending() {
-            cx.defer_in(window, Self::finish_pending_paste);
-        }
         self.history_selection_lost = false;
         let rows = self.visible_rows();
         let visible_len = rows.len();

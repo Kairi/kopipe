@@ -36,6 +36,11 @@ impl CategoryTab {
 
 impl KopipeWindow {
     pub(super) fn finish_pending_paste(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // A query submitted during startup needs both the first read and the
+        // ranked results. Keep it queued until the final read finishes.
+        if self.pending_paste.is_none() || self.history_pending() {
+            return;
+        }
         let Some(paste) = self.pending_paste.take() else {
             return;
         };
@@ -43,7 +48,6 @@ impl KopipeWindow {
             || paste.query != self.query
             || paste.tab != self.category
             || paste.scope != self.scope
-            || self.history_pending()
             || !window.is_window_active()
             || !self.search_input.focus_handle(cx).is_focused(window)
             || !matches!(self.right_mode, RightPaneMode::Preview)
