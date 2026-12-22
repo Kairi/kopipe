@@ -14,7 +14,8 @@ use kopipe_core::{
 };
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
+use std::cmp::Reverse;
+use std::collections::{BTreeMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -425,22 +426,34 @@ impl Store {
         sql.push_str(" ORDER BY pinned DESC, last_used_at_ms DESC");
         if matcher.is_empty() {
             sql.push_str(" LIMIT ?");
-            bind_values.push((limit as i64).into());
+            bind_values.push(i64::try_from(limit).unwrap_or(i64::MAX).into());
         }
 
         let mut stmt = self.conn.prepare(&sql)?;
         let rows = stmt.query_map(rusqlite::params_from_iter(bind_values), row_to_history_item)?;
-        let mut items = Vec::new();
-        for row in rows {
-            items.push(row?);
+        if matcher.is_empty() {
+            return Ok(rows.collect::<rusqlite::Result<_>>()?);
         }
 
-        if !matcher.is_empty() {
-            items.retain(|item| matcher.matches_item(item));
-            items.sort_by_key(|item| std::cmp::Reverse(matcher.score_item(item)));
-            items.truncate(limit);
+        // Keep the best matches in rank order, using SQL order to break score ties.
+        let mut best = BTreeMap::new();
+        for (position, row) in rows.enumerate() {
+            let item = row?;
+            if !matcher.matches_item(&item) {
+                continue;
+            }
+            let rank = (Reverse(matcher.score_item(&item)), position);
+            if best.len() == limit
+                && let Some(worst) = best.last_entry()
+            {
+                if rank >= *worst.key() {
+                    continue;
+                }
+                worst.remove();
+            }
+            best.insert(rank, item);
         }
-        Ok(items)
+        Ok(best.into_values().collect())
     }
 
     pub fn toggle_pin(&self, id: Ulid) -> Result<Option<bool>> {
@@ -1463,6 +1476,7 @@ pub fn now_ms() -> i64 {
 #[cfg(test)]
 mod tests {
     mod deletion;
+    mod history_queries;
     use super::*;
     use kopipe_core::{ClipboardPayload, WindowContext, classify_text};
 
