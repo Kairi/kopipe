@@ -16,6 +16,59 @@ fn serve_once() -> std::thread::JoinHandle<IpcRequest> {
 }
 
 #[gpui_kit::test]
+fn clicking_a_settings_card_does_the_same_as_enter(cx: &mut TestAppContext) {
+    let _env = TempKopipeEnv::new("settings-cards");
+    let (win, view) = open_window_at_size(cx, CategoryTab::All, PopupLayoutDirection::TopToBottom, 1200., 1400.);
+    cx.run_until_parked();
+    let sections: [(SettingsSection, &[&'static str]); 5] = [
+        (SettingsSection::TabsAndLayout, &["layout-position", "layout-compact"]),
+        (
+            SettingsSection::Features,
+            &["feat-romaji", "feat-autopaste", "feat-shell", "feat-files", "feat-color", "feat-imgedit"],
+        ),
+        (SettingsSection::PrivacyAndSecrets, &["priv-secret-detect", "priv-pw-mgr", "priv-secret-ttl"]),
+        (
+            SettingsSection::AgentAndMcp,
+            &["mcp-secret-policy", "mcp-readonly", "agent-cap-enabled", "agent-cap-copy-resp", "agent-cap-copy-prompt"],
+        ),
+        (
+            SettingsSection::HistoryAndPaste,
+            &["paste-default-action", "hist-max-items", "hist-retention", "hist-export-dir"],
+        ),
+    ];
+    for (section, cards) in sections {
+        for (idx, &card) in cards.iter().enumerate() {
+            interact(cx, win, |w, cx| {
+                let reset = |cx: &mut App| {
+                    view.update(cx, |state, cx| {
+                        state.settings_open = true;
+                        state.settings_section = section;
+                        state.settings_focus_idx = 0;
+                        state.settings_draft = state.config.clone();
+                        state.settings_status = Some("old".into());
+                        cx.notify();
+                    })
+                };
+                reset(cx);
+                w.render_frame(cx);
+                w.click(card, cx);
+                let clicked = view.read(cx).settings_draft.clone();
+                assert!(clicked != view.read(cx).config, "{card}");
+                assert!(view.read(cx).settings_status.is_none(), "{card}");
+                assert_eq!(view.read(cx).settings_focus_idx, idx, "{card}");
+
+                reset(cx);
+                view.update(cx, |state, cx| {
+                    state.settings_focus_idx = idx;
+                    state.settings_activate_focused_item(w, cx);
+                });
+                assert!(clicked == view.read(cx).settings_draft, "{card}");
+            });
+        }
+    }
+}
+
+#[gpui_kit::test]
 fn clicking_a_row_drops_the_old_selection_and_colour_adjustment(cx: &mut TestAppContext) {
     let env = TempKopipeEnv::new("row-click");
     env.seed_sample_store();
