@@ -2007,6 +2007,24 @@ fn search_follows_the_best_match_until_the_user_moves_the_cursor(cx: &mut TestAp
 }
 
 #[gpui_kit::test]
+fn typing_and_enter_in_one_frame_wait_for_the_typed_query(cx: &mut TestAppContext) {
+    let _env = TempKopipeEnv::new("startup-enter-query");
+    let (win, view) = open_test_kopipe_window(cx, CategoryTab::All);
+    interact(cx, win, |w, cx| {
+        view.update(cx, |state, _| state.history_loaded = false);
+        w.input("kensaku", cx);
+        w.press("enter", cx);
+    });
+    interact(cx, win, |w, cx| {
+        let state = view.read(cx);
+        assert_eq!(state.query, "kensaku");
+        assert!(state.pending_paste.is_some());
+        w.input("x", cx);
+    });
+    view.read_with(cx, |state, _| assert!(state.pending_paste.is_none()));
+}
+
+#[gpui_kit::test]
 fn enter_at_startup_waits_for_the_initial_list_and_cancels_on_typing(cx: &mut TestAppContext) {
     let _env = TempKopipeEnv::new("startup-enter");
     let (win, view) = open_test_kopipe_window(cx, CategoryTab::All);
@@ -2962,6 +2980,7 @@ fn bundle_add_more_allows_another_search_then_enter_returns(cx: &mut TestAppCont
 }
 
 mod drafts;
+mod forms;
 mod layout;
 mod trash;
 

@@ -16,6 +16,40 @@ pub(super) struct DiscardPrompt {
 }
 
 impl RightPaneMode {
+    pub(super) fn cycle_field(&self, reverse: bool, window: &mut Window, cx: &mut App) {
+        let fields: Vec<_> = match self {
+            Self::NewSecretForm {
+                label_input,
+                value_input,
+            } => {
+                vec![label_input.focus_handle(cx), value_input.focus_handle(cx)]
+            }
+            Self::NewSnippetForm {
+                folder_input,
+                title_input,
+                body_input,
+                ..
+            } => vec![
+                folder_input.focus_handle(cx),
+                title_input.focus_handle(cx),
+                body_input.focus_handle(cx),
+            ],
+            Self::SnippetVariableForm { fields, .. } => fields
+                .iter()
+                .filter_map(|field| match field {
+                    PlaceholderField::Text(input) => Some(input.focus_handle(cx)),
+                    PlaceholderField::Choice { .. } => None,
+                })
+                .collect(),
+            _ => return,
+        };
+        let Some(index) = fields.iter().position(|field| field.is_focused(window)) else {
+            return;
+        };
+        let step = if reverse { fields.len() - 1 } else { 1 };
+        window.focus(&fields[(index + step) % fields.len()], cx);
+    }
+
     // Compare with the normalized input as opened. Rope snapshots share unchanged
     // text, and an undo back to the initial value needs no confirmation.
     fn changed(&self, cx: &App) -> bool {

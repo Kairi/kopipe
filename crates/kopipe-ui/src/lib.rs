@@ -1924,16 +1924,17 @@ impl KopipeWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let t = self.l10n();
         let folder_val = folder.to_string();
         let title_val = title.to_string();
         let body_val = body.to_string();
         let folder_input = cx.new(|cx| {
             InputState::new(window, cx)
-                .placeholder("Folder (e.g. Work, Shell)")
+                .placeholder(t.pick("Folder", "フォルダー", "文件夹", "폴더"))
                 .default_value(folder_val)
         });
         let title_input = cx.new(|cx| {
-            let s = InputState::new(window, cx).placeholder("Snippet title...");
+            let s = InputState::new(window, cx).placeholder(t.pick("Title", "タイトル", "标题", "제목"));
             if title_val.is_empty() {
                 s
             } else {
@@ -1942,7 +1943,12 @@ impl KopipeWindow {
         });
         let body_input = cx.new(|cx| {
             let s = TextareaState::new(window, cx)
-                .placeholder("Body (supports {{date}}, {{clipboard}}, {{name:default}}, {{env|dev|prod}})");
+                .placeholder(t.pick(
+                    "Text, e.g. Hello {{name}}",
+                    "本文（例　{{name}} さん、こんにちは）",
+                    "正文，例如 {{name}}，你好",
+                    "본문 (예시　{{name}}님 안녕하세요)",
+                ));
             if body_val.is_empty() {
                 s
             } else {
@@ -1966,28 +1972,40 @@ impl KopipeWindow {
     }
 
     fn save_new_snippet_form(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let (folder, title, body) = match &self.right_mode {
-            RightPaneMode::NewSnippetForm {
-                folder_input,
-                title_input,
-                body_input,
-                ..
-            } => (
-                folder_input.read(cx).value().to_string(),
-                title_input.read(cx).value().to_string(),
-                body_input.read(cx).value().to_string(),
-            ),
-            _ => return,
-        };
-        if title.trim().is_empty() || body.trim().is_empty() {
+        let RightPaneMode::NewSnippetForm { folder_input, title_input, body_input, .. } =
+            &self.right_mode else { return };
+        let t = self.l10n();
+        let title = title_input.read(cx).value();
+        if title.trim().is_empty() {
+            window.focus(&title_input.focus_handle(cx), cx);
+            self.show_toast(t.pick(
+                "Enter a title", "タイトルを入力してください", "请输入标题", "제목을 입력하세요",
+            ), cx);
             return;
         }
-        let folder_opt = (!folder.trim().is_empty()).then_some(folder);
-        if backend::upsert_snippet(folder_opt, title.trim().to_string(), body).is_some() {
+        let body = body_input.read(cx).value();
+        if body.trim().is_empty() {
+            window.focus(&body_input.focus_handle(cx), cx);
+            self.show_toast(t.pick(
+                "Enter the snippet text", "本文を入力してください", "请输入片段正文", "스니펫 본문을 입력하세요",
+            ), cx);
+            return;
+        }
+        let folder = folder_input.read(cx).value();
+        let folder = (!folder.trim().is_empty()).then(|| folder.trim().to_string());
+        if backend::upsert_snippet(folder, title.trim().to_string(), body.to_string()).is_some() {
             self.snippets = backend::reload_snippets();
             self.selected_idx = 0;
             self.exit_right_mode(window, cx);
-            self.show_toast("Saved to Snippets", cx);
+            self.show_toast(t.pick(
+                "Snippet saved", "スニペットを保存しました", "已保存片段", "스니펫을 저장했습니다",
+            ), cx);
+        } else {
+            self.show_toast(t.pick(
+                "Couldn’t confirm the save. Check Snippets.",
+                "保存を確認できません。スニペットを確認してください",
+                "无法确认保存。请检查片段列表", "저장 여부를 확인할 수 없습니다. 스니펫을 확인하세요",
+            ), cx);
         }
     }
 
@@ -2103,11 +2121,17 @@ impl KopipeWindow {
         if self.ask_discard(Destination::Secret, window, cx) {
             return;
         }
+        let t = self.l10n();
         let label_input = cx.new(|cx| {
-            InputState::new(window, cx).placeholder("Secret label (e.g. OpenAI API Key)...")
+            InputState::new(window, cx).placeholder(t.pick(
+                "Label (visible in lists)", "名前（一覧に表示されます）",
+                "名称（在列表中可见）", "이름 (목록에 표시됩니다)",
+            ))
         });
         let value_input = cx.new(|cx| {
-            InputState::new(window, cx).placeholder("Secret value (stored in isolated vault)...")
+            InputState::new(window, cx).masked(true).placeholder(t.pick(
+                "Secret value", "シークレットの値", "密钥值", "시크릿 값",
+            ))
         });
         window.focus(&label_input.focus_handle(cx), cx);
         self.compact_mode = false;
@@ -2120,25 +2144,41 @@ impl KopipeWindow {
     }
 
     fn save_new_secret_form(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let (label, value) = match &self.right_mode {
-            RightPaneMode::NewSecretForm {
-                label_input,
-                value_input,
-            } => (
-                label_input.read(cx).value().to_string(),
-                value_input.read(cx).value().to_string(),
-            ),
-            _ => return,
+        let RightPaneMode::NewSecretForm { label_input, value_input } = &self.right_mode else {
+            return;
         };
-        if label.trim().is_empty() || value.trim().is_empty() {
+        let t = self.l10n();
+        let label = label_input.read(cx).value();
+        if label.trim().is_empty() {
+            window.focus(&label_input.focus_handle(cx), cx);
+            self.show_toast(t.pick(
+                "Enter a label", "名前を入力してください", "请输入名称", "이름을 입력하세요",
+            ), cx);
             return;
         }
-        if let Some(sec) = backend::add_secret(label.trim().to_string(), value.trim().to_string()) {
+        let value = value_input.read(cx).value();
+        if value.trim().is_empty() {
+            window.focus(&value_input.focus_handle(cx), cx);
+            self.show_toast(t.pick(
+                "Enter a secret value", "シークレットの値を入力してください",
+                "请输入密钥值", "시크릿 값을 입력하세요",
+            ), cx);
+            return;
+        }
+        if let Some(sec) = backend::add_secret(label.trim().to_string(), value.to_string()) {
             self.secrets.retain(|s| s.id != sec.id);
             self.secrets.insert(0, sec);
             self.selected_idx = 0;
             self.exit_right_mode(window, cx);
-            self.show_toast("Added secret to Vault", cx);
+            self.show_toast(t.pick(
+                "Saved to Vault", "Vault に保存しました", "已保存到保险库", "볼트에 저장했습니다",
+            ), cx);
+        } else {
+            self.show_toast(t.pick(
+                "Couldn’t confirm the save. Check the Vault.",
+                "保存を確認できません。Vault を確認してください",
+                "无法确认保存。请检查保险库", "저장 여부를 확인할 수 없습니다. 볼트를 확인하세요",
+            ), cx);
         }
     }
 
@@ -2257,12 +2297,13 @@ impl KopipeWindow {
         }
     }
 
-    fn next_category(&mut self, _: &NextCategory, _window: &mut Window, cx: &mut Context<Self>) {
+    fn next_category(&mut self, _: &NextCategory, window: &mut Window, cx: &mut Context<Self>) {
         if self.settings_open {
             self.settings_move_section(1, cx);
             return;
         }
         if !matches!(self.right_mode, RightPaneMode::Preview) {
+            self.right_mode.cycle_field(false, window, cx);
             return;
         }
         let tabs = self.visible_tabs();
@@ -2277,12 +2318,13 @@ impl KopipeWindow {
         cx.notify();
     }
 
-    fn prev_category(&mut self, _: &PrevCategory, _window: &mut Window, cx: &mut Context<Self>) {
+    fn prev_category(&mut self, _: &PrevCategory, window: &mut Window, cx: &mut Context<Self>) {
         if self.settings_open {
             self.settings_move_section(-1, cx);
             return;
         }
         if !matches!(self.right_mode, RightPaneMode::Preview) {
+            self.right_mode.cycle_field(true, window, cx);
             return;
         }
         let tabs = self.visible_tabs();
@@ -2830,9 +2872,13 @@ impl KopipeWindow {
                 RightPaneMode::NewSecretForm { .. } => (
                     t.help_ctx_title("new_sec"),
                     vec![
-                        ("Tab", "Move between Label and Secret Value"),
-                        ("Ctrl+Enter / Ctrl+S", "Store encrypted/isolated in Vault"),
-                        ("Esc", "Cancel and return"),
+                        ("Tab / Shift+Tab", t.pick(
+                            "Move between label and value", "名前と値を移動", "切换名称与密钥值", "이름과 값 사이 이동",
+                        )),
+                        ("Ctrl+Enter / Ctrl+S", t.pick(
+                            "Save locally in plain text", "この端末に平文で保存", "在本机以明文保存", "이 기기에 평문으로 저장",
+                        )),
+                        ("Esc", t.cancel_btn()),
                     ],
                 ),
                 RightPaneMode::SnippetVariableForm { .. } => (
@@ -2856,10 +2902,12 @@ impl KopipeWindow {
                     CategoryTab::Secrets => (
                         t.help_ctx_title("secrets"),
                         vec![
-                            ("Ctrl+A", "Add new secret manually to Vault"),
-                            ("Ctrl+S", "Pin secret (never expires after 24h)"),
-                            ("Ctrl+D", "Delete secret from Vault"),
-                            ("Enter", "Copy/paste secret (masked by default)"),
+                            ("Ctrl+Shift+A", t.cmd_new_secret()),
+                            ("Ctrl+S", t.cmd_toggle_pin()),
+                            ("Ctrl+D", t.pick("Delete secret", "シークレットを削除", "删除密钥", "시크릿 삭제")),
+                            ("Enter / ⇧Enter", t.pick(
+                                "Paste / copy the full value", "値を貼り付け / コピー", "粘贴 / 复制完整密钥值", "전체 값 붙여넣기 / 복사",
+                            )),
                         ],
                     ),
                     CategoryTab::Prompts => (
@@ -3284,6 +3332,7 @@ impl KopipeWindow {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let palette = &self.palette;
+        let t = self.l10n();
         match &self.right_mode {
             RightPaneMode::InlineTextEdit { editor, .. } => {
                 let current_val = editor.read(cx).value().to_string();
@@ -4133,7 +4182,6 @@ impl KopipeWindow {
                     .into_any_element()
             }
             RightPaneMode::NewHistoryForm { body_input, .. } => {
-                let t = self.l10n();
                 div()
                 .v_flex()
                 .flex_1()
@@ -4238,10 +4286,21 @@ impl KopipeWindow {
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(rgb(palette.accent))
                         .child(icons::icon_glyph(icons::LOCK, rgb(palette.accent)))
-                        .child("Add Secret to Vault (Ctrl+Enter to save)"),
+                        .child(t.cmd_new_secret()),
+                )
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(rgb(palette.muted))
+                        .child(t.pick(
+                            "Values are hidden here and stored as plain text on this device.",
+                            "値は伏せ字で表示し、この端末に平文で保存します。",
+                            "密钥值会隐藏显示，并以明文保存在此设备上。",
+                            "값은 화면에서 가려지며 이 기기에 평문으로 저장됩니다.",
+                        )),
                 )
                 .child(Input::new(label_input))
-                .child(Input::new(value_input))
+                .child(Input::new(value_input).mask_toggle())
                 .child(
                     div()
                         .h_flex()
@@ -4251,7 +4310,7 @@ impl KopipeWindow {
                         .child(
                             action_button_with_icon(
                                 icons::CLOSE,
-                                "Cancel (Esc)",
+                                t.cancel_esc(),
                                 false,
                                 palette,
                                 "new-sec-cancel",
@@ -4263,7 +4322,7 @@ impl KopipeWindow {
                         .child(
                             action_button_with_icon(
                                 icons::SAVE,
-                                "Save Secret",
+                                t.save_record(),
                                 true,
                                 palette,
                                 "new-sec-save",
@@ -4297,13 +4356,13 @@ impl KopipeWindow {
                                 .text_sm()
                                 .text_color(rgb(palette.accent))
                                 .child(icons::icon_glyph(icons::SNIPPET, rgb(palette.accent)))
-                                .child("New Snippet"),
+                                .child(t.pick("New snippet", "新しいスニペット", "新建片段", "새 스니펫")),
                         )
                         .child(
                             div()
                                 .text_xs()
                                 .text_color(rgb(palette.muted))
-                                .child("Ctrl+S Save · Esc Cancel"),
+                                .child(t.pick("Ctrl+S Save", "Ctrl+S 保存", "Ctrl+S 保存", "Ctrl+S 저장")),
                         ),
                 )
                 .child(
@@ -4328,7 +4387,7 @@ impl KopipeWindow {
                         .child(
                             action_button_with_icon(
                                 icons::CLOSE,
-                                "Cancel",
+                                t.cancel_esc(),
                                 false,
                                 palette,
                                 "new-snip-cancel",
@@ -4341,7 +4400,7 @@ impl KopipeWindow {
                         .child(
                             action_button_with_icon(
                                 icons::SAVE,
-                                "Save Snippet",
+                                t.save_record(),
                                 true,
                                 palette,
                                 "new-snip-save",
