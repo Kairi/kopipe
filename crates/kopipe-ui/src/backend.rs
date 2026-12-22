@@ -623,7 +623,7 @@ pub fn add_history_text(text: String, source_app: &str) -> Result<HistoryItem, H
         return Err(HistorySaveError::Excluded);
     }
     let kind = kopipe_core::classify_text(text.trim());
-    let content_hash = ClipboardPayload::text(&text).content_hash();
+    let content_hash = kopipe_core::history_text_hash(&text);
     let byte_size = text.len() as u64;
     let entry = kopipe_core::NewHistoryEntry {
         source: Some(WindowContext {

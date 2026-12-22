@@ -219,6 +219,11 @@ impl ColorValue {
     }
 }
 
+/// History and clipboard echoes identify plain text by its exact UTF-8 bytes.
+pub fn history_text_hash(text: &str) -> String {
+    blake3::hash(text.as_bytes()).to_hex().to_string()
+}
+
 pub fn classify_text(text: &str) -> ContentKind {
     let trimmed = text.trim();
     if trimmed.starts_with("http://") || trimmed.starts_with("https://") {

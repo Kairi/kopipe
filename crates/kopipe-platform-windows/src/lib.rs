@@ -946,7 +946,7 @@ mod win32 {
             && text.len() <= max_bytes
         {
             let kind = classify_text(&text);
-            let hash = blake3::hash(text.as_bytes()).to_hex().to_string();
+            let hash = kopipe_core::history_text_hash(&text);
             let mut mimes = vec!["text/plain;charset=utf-8".to_string()];
             mimes.extend(extra_mimes);
             return Some(NewHistoryEntry {

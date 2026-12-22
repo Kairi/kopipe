@@ -85,3 +85,29 @@ fn offline_mutations_report_store_results() {
     assert!(delete_snippet(snippet.id));
     assert!(!delete_snippet(snippet.id));
 }
+
+#[test]
+fn manual_text_matches_watcher_history_with_exact_line_endings() {
+    let _env = TempKopipeEnv::new("manual");
+    let text = "  first\r\nsecond\r\n";
+    let store = Store::open_default().unwrap();
+    let original = store
+        .record_history(kopipe_core::NewHistoryEntry {
+            source: None,
+            kind: ContentKind::Text,
+            mime_types: vec!["text/plain".into()],
+            text_content: Some(text.into()),
+            blob_bytes: None,
+            image_width: None,
+            image_height: None,
+            content_hash: kopipe_core::history_text_hash(text),
+            byte_size: text.len() as u64,
+        })
+        .unwrap();
+
+    let saved = add_history_text(text.into(), "kopipe-ui").unwrap();
+    assert_eq!(recent_history().len(), 1);
+    assert_eq!(saved.id, original.id);
+    let lf = add_history_text(text.replace("\r\n", "\n"), "kopipe-ui").unwrap();
+    assert_ne!(lf.id, saved.id);
+}

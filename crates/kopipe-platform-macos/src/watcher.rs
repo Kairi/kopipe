@@ -134,7 +134,7 @@ fn read_snapshot<'a>(
             kind: classify_text(&text),
             mime_types,
             byte_size: text.len() as u64,
-            content_hash: blake3::hash(text.as_bytes()).to_hex().to_string(),
+            content_hash: kopipe_core::history_text_hash(&text),
             text_content: Some(text),
             blob_bytes: None,
             image_width: None,

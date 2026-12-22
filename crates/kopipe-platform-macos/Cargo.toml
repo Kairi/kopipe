@@ -6,7 +6,6 @@ license.workspace = true
 
 [dependencies]
 anyhow.workspace = true
-blake3.workspace = true
 kopipe-core = { path = "../kopipe-core" }
 
 [target.'cfg(target_os = "macos")'.dependencies]

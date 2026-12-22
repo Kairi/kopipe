@@ -4296,7 +4296,6 @@ name = "kopipe-platform-macos"
 version = "1.1.0"
 dependencies = [
  "anyhow",
- "blake3",
  "kopipe-core",
  "objc2 0.6.5",
  "objc2-app-kit 0.3.2",

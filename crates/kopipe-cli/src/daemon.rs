@@ -774,7 +774,7 @@ fn handle_write_clipboard(
     source_app: Option<String>,
 ) -> IpcResponse {
     let payload = ClipboardPayload::text(&text);
-    let text_hash = blake3::hash(text.as_bytes()).to_hex().to_string();
+    let text_hash = kopipe_core::history_text_hash(&text);
 
     if record {
         let cfg = state.current_config();
@@ -816,7 +816,7 @@ fn handle_paste_text(
     target: Option<WindowContext>,
 ) -> IpcResponse {
     let payload = ClipboardPayload::text(&text);
-    let text_hash = blake3::hash(text.as_bytes()).to_hex().to_string();
+    let text_hash = kopipe_core::history_text_hash(&text);
     if let Err(err) = state.write_clipboard(&payload, ClipboardEcho::Paste(text_hash)) {
         return IpcResponse::Error {
             message: format!("failed to set clipboard: {err}"),
@@ -1003,13 +1003,13 @@ fn handle_paste_item(
         (item, blob_bytes)
     };
 
-    let Some(payload) = item_to_clipboard_payload(&item, blob_bytes) else {
+    let Some((payload, echo)) = item_to_clipboard_payload(item, blob_bytes) else {
         return IpcResponse::Error {
             message: "item has no clipboard payload".to_string(),
         };
     };
 
-    if let Err(err) = state.write_clipboard(&payload, ClipboardEcho::Paste(item.content_hash)) {
+    if let Err(err) = state.write_clipboard(&payload, echo) {
         return IpcResponse::Error {
             message: format!("failed to set clipboard: {err}"),
         };
@@ -1032,32 +1032,35 @@ fn handle_paste_item(
     IpcResponse::Ok
 }
 
-fn item_to_clipboard_payload(item: &HistoryItem, blob: Option<Vec<u8>>) -> Option<ClipboardPayload> {
+fn item_to_clipboard_payload(
+    item: HistoryItem,
+    blob: Option<Vec<u8>>,
+) -> Option<(ClipboardPayload, ClipboardEcho)> {
     let mut entries = BTreeMap::new();
     match item.kind {
         ContentKind::Image => {
             let bytes = blob.filter(|bytes| !bytes.is_empty())?;
             let mime = item
                 .mime_types
-                .iter()
+                .into_iter()
                 .find(|m| m.starts_with("image/"))
-                .cloned()
                 .unwrap_or_else(|| "image/png".to_string());
             entries.insert(mime, bytes);
         }
         ContentKind::File => {
-            let text = item.text_content.as_deref()?;
-            entries.insert("text/uri-list".to_string(), text.as_bytes().to_vec());
+            entries.insert("text/uri-list".to_string(), item.text_content?.into_bytes());
         }
         _ => {
-            let text = item.text_content.as_deref()?;
-            entries.insert(
-                "text/plain;charset=utf-8".to_string(),
-                text.as_bytes().to_vec(),
-            );
+            // Older manual entries included MIME metadata in their stored hash.
+            let text = item.text_content?;
+            let echo = ClipboardEcho::Paste(kopipe_core::history_text_hash(&text));
+            return Some((ClipboardPayload::text(text), echo));
         }
     }
-    Some(ClipboardPayload { entries })
+    Some((
+        ClipboardPayload { entries },
+        ClipboardEcho::Paste(item.content_hash),
+    ))
 }
 
 fn handle_request_secret_access(
@@ -1417,6 +1420,31 @@ mod tests {
         }
         assert!(!echo(&state, "older selection"));
         assert!(echo(&state, secret));
+    }
+
+    #[test]
+    fn legacy_manual_text_from_trash_does_not_echo_into_history() {
+        let store = Store::open_in_memory().unwrap();
+        let text = "  first\r\nsecond\r\n";
+        let item = store
+            .record_history(NewHistoryEntry {
+                source: None,
+                kind: ContentKind::Text,
+                mime_types: vec!["text/plain;charset=utf-8".into()],
+                text_content: Some(text.into()),
+                blob_bytes: None,
+                image_width: None,
+                image_height: None,
+                content_hash: ClipboardPayload::text(text).content_hash(),
+                byte_size: text.len() as u64,
+            })
+            .unwrap();
+        assert!(store.soft_delete(item.id).unwrap());
+        let state = test_state(store);
+        let result = handle_paste_item(&state, item.id, true, PasteStrategy::CopyOnly, None);
+        assert!(matches!(result, IpcResponse::Ok));
+        assert!(echo(&state, text), "Trash copy would enter active history");
+        assert!(!echo(&state, text), "later independent copy was suppressed");
     }
 
     #[test]

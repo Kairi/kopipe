@@ -568,7 +568,7 @@ fn build_history_entry(
                 return None;
             }
             let kind = classify_text(&text);
-            let hash = blake3::hash(text.as_bytes()).to_hex().to_string();
+            let hash = kopipe_core::history_text_hash(&text);
             Some(NewHistoryEntry {
                 source,
                 kind,
