@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Configure opening shortcuts on standard Hyprland Lua setups, distinguish a stopped recorder from a running daemon and show how to recover.
+- Use Ctrl+A to replace a bundle search on macOS as well as Linux and Windows.
 - Search the full saved clipboard history, keep the selected result stable and paste multiple text clips in numbered order.
 - Save private task bundles with notes and suggestions, review text and images, then share a fixed version by ID. Reopen, update or revoke without altering the source clips.
 - **Compatibility change** — `clipboard_get_bundle` and `kopipe bundle get` require a share ID. Older bundles become private drafts. Recheck MCP client configuration and use `--bundle-only` for reviewed shares.

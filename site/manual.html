@@ -62,6 +62,10 @@
               <kbd>Enter</kbd>. Continue typing in your message. If automatic paste is unavailable,
               use your app’s usual paste shortcut. <kbd>Shift+Enter</kbd> copies only.</li>
           </ol>
+          <p>In the source preview, <code>RECORDING FAILED</code> means the daemon is running but
+            the watcher stopped. Check <code>kopipe doctor</code> and restart the daemon in a supported session.
+            If <code>kopipe status --json</code> reports <code>missing_data_control</code>, use a Wayland
+            compositor with <code>ext-data-control-v1</code> or <code>zwlr-data-control-v1</code>.</p>
           <h3 id="hotkey">Choose how to open kopipe</h3>
           <p>On Hyprland, setup can bind <kbd>Super+Ctrl+V</kbd>. Other desktops need a shortcut
             for <code>kopipe toggle</code>. Use the full executable path if your shortcut launcher
@@ -77,6 +81,7 @@
           </table>
           <p>If the launcher cannot expand <code>~</code> or <code>%LOCALAPPDATA%</code>,
             replace it with the full folder path. On macOS allow Accessibility access for automatic paste.</p>
+          <p>The source preview checks the active Hyprland bindings after setup. If your configuration is symlinked, generated, or uses a custom loader, check the file you actually load. Use <code>kopipe setup --no-bindings</code> to manage shortcuts yourself.</p>
           <p><strong>Hyprland.</strong> Try <kbd>Super+Ctrl+V</kbd>. If it opens nothing,
             check that the shortcut is free. With a stock <code>~/.config/hypr/hyprland.lua</code>,
             add this line once and reload the configuration.</p>
@@ -212,7 +217,7 @@
               </tr>
               <tr>
                 <td><code>Ctrl+A</code></td>
-                <td>Select a nonempty search query. With an empty query, add a record. <code>Ctrl+Shift+A</code> starts a new history item, snippet or secret while searching.</td>
+                <td>Select the text in history or bundle search. In an empty history search, add a record. <code>Ctrl+Shift+A</code> starts a new history item, snippet or secret while searching.</td>
               </tr>
               <tr>
                 <td><code>Ctrl+K</code></td>

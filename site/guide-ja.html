@@ -78,7 +78,7 @@
           </table>
           <p>アプリによっては <code>~</code> や <code>%LOCALAPPDATA%</code> を使えません。その場合は、<code>/Users/…</code> や <code>C:\Users\…</code> から始まる場所に書き換えます。</p>
 
-          <p><strong>Hyprland</strong>　標準の <code>~/.config/hypr/hyprland.lua</code> を使っていて、キーを押しても開かない場合は、同じ組み合わせが未使用か確認します。次の行を一度だけ追加し、設定を読み込み直します。</p>
+          <p><strong>Hyprland</strong>　標準の <code>~/.config/hypr/hyprland.lua</code> を使っていて、キーを押しても開かない場合は、同じ組み合わせが未使用か確認します。開発版の <code>kopipe setup</code> では登録時に競合や読み込み結果を確認します。手動で設定するなら、次の行を一度だけ追加し、設定を読み込み直します。</p>
           <div class="code-box"><pre>hl.bind("SUPER + CTRL + V", hl.dsp.exec_cmd("~/.local/bin/kopipe toggle"))</pre></div>
           <p><strong>macOS</strong>　「ショートカット」で新規作成し、「シェルスクリプトを実行」に表の macOS 用コマンドを入れます。「詳細」から<a href="https://support.apple.com/guide/shortcuts-mac/run-a-shortcut-from-another-app-apd163eb9f95/mac">キーボードショートカットを追加</a>します。</p>
           <p><strong>Windows</strong>　<a href="https://learn.microsoft.com/en-us/windows/powertoys/keyboard-manager">PowerToys の Keyboard Manager</a> を使う場合は、未使用のキーの組み合わせにアプリの起動を割り当てます。プログラムは <code>kopipe.exe</code>、引数は <code>toggle</code> です。起動済みでも別のプロセスを開始する設定にし、PowerToys は起動したままにします。</p>
@@ -102,6 +102,7 @@ kopipe doctor</pre></div>
             <tbody>
               <tr><td><code>PAUSED</code></td><td>記録が止まっています。<code>kopipe resume</code> で再開し、もう一度コピーします。</td></tr>
               <tr><td><code>OFFLINE</code></td><td><code>kopipe daemon</code> を実行し、そのターミナルを開いたままにします。直ったら、<code>kopipe setup</code> でログイン時の自動起動を設定できます。</td></tr>
+              <tr><td><code>RECORDING FAILED</code></td><td>開発版で「記録エラー」が出たら <code>kopipe doctor</code> を確認します。data control が使えない場合は、対応する Wayland 環境で常駐プログラムを起動し直します。一時停止の解除だけでは直りません。</td></tr>
               <tr><td><code>RUNNING</code></td><td>常駐プログラムは起動しています。普通の文をコピーし直しても一覧に出ない場合は、デスクトップが履歴の記録に対応しているか確認します。</td></tr>
             </tbody>
           </table>
@@ -222,7 +223,7 @@ kopipe doctor</pre></div>
           <h3>自分用に保存する</h3>
           <ol>
             <li>一覧で <kbd>Shift</kbd> <kbd>↓</kbd> を使って必要な文を選び、<kbd>Ctrl</kbd> <kbd>B</kbd> を押します。</li>
-            <li>作業名、試したこと、次の一手を書きます。欄は <kbd>Tab</kbd> で移ります。<kbd>Ctrl</kbd> <kbd>K</kbd> で候補とその理由を見て、必要な資料だけを選びます。</li>
+            <li>作業名、試したこと、次の一手を書きます。欄は <kbd>Tab</kbd> で移ります。<kbd>Ctrl</kbd> <kbd>K</kbd> で候補とその理由を見て、必要な資料だけを選びます。検索語を替えるには <kbd>Ctrl</kbd> <kbd>A</kbd> で選択し、次の語を入力します。</li>
             <li>一覧で <kbd>Alt</kbd> と上下の矢印で並べ替え、<kbd>Delete</kbd> で項目を外します。元の履歴には残ります。</li>
             <li><kbd>Ctrl</kbd> <kbd>S</kbd> で保存します。後で <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>B</kbd> を押すと、続きを開けます。</li>
           </ol>

@@ -75,10 +75,13 @@ Before switching builds, quit the old daemon and popup and make a private backup
 
 Run `./target/release/kopipe daemon` in one terminal, then `./target/release/kopipe status` and `./target/release/kopipe toggle` in another. On Windows use `.\target\release\kopipe.exe`. Bind the absolute path followed by `toggle` to open it while typing in another app.
 
+On Hyprland, `kopipe setup` checks for conflicting shortcuts, uses the executable path and verifies registration in an active session. Use `--no-bindings` to manage your own shortcuts. If a watcher stops, `kopipe status` reports `RECORDING FAILED` and `kopipe doctor` explains the next step. The popup also indicates the problem. In `status --json`, `running` describes the daemon and `recorder_error` appears only on failure.
+
 ### Keyboard shortcuts in the source preview
 
 | Action | Keys |
 | --- | --- |
+| Replace a history or bundle search | `Ctrl+A` selects the current query. Type the new one. |
 | Move, paste, copy only, go back | `↑` / `↓`, `Enter`, `Shift+Enter`, `Esc` |
 | Paste several text clips in numbered order | Extend the selection with `Shift+↑` / `Shift+↓`, then press `Enter`. With the link on top, `↓` then `Shift+↑` puts the time first. |
 | Switch tabs or fields | `Tab` or `Shift+Tab`. Use arrows for a snippet choice. |
@@ -128,7 +131,7 @@ This connection offers one tool. `--read-only` also exposes history and secret r
 
 Run `cargo test --workspace --locked`, including [headless GPUI tests](crates/kopipe-ui/src/ui_tests.rs). The [CI workflow](.github/workflows/ci.yml) also builds the release binary and opens the popup on Linux, macOS and Windows.
 
-At `f3af1e2`, all 261 Linux workspace tests passed locally. Isolated Wayland checks covered the first paste, text order, focus, snippet choices, Trash and a reviewed image handoff. A Windows MSVC cross-check compiled the application and test targets. Native desktop behavior still needs a check on each platform.
+At `75e6bd0`, all 272 Linux workspace tests passed locally, including the 108 tests in `kopipe-ui`. Isolated Wayland checks covered the first paste, text order, focus, snippet choices, Trash and a reviewed image handoff. A Windows MSVC cross-check compiled the application and test targets. Native desktop behavior still needs a check on each platform.
 
 - [Design and crate responsibilities](docs/design.md)
 - [Configuration](docs/configuration.md)
