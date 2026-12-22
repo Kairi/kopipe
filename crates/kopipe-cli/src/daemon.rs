@@ -752,14 +752,26 @@ pub(crate) fn record_entry(
     {
         return Ok(None);
     }
-    if let Some(value) = text
-        && let Some((detector, label)) = should_quarantine_entry(cfg, &entry)
-    {
-        store.record_secret(
-            label, detector, value.to_owned(), entry.source.map(|source| source.app_class),
-            cfg.privacy.secret_ttl_hours,
-        )?;
-        return Ok(None);
+    if let Some(value) = text {
+        let quarantine = should_quarantine_entry(cfg, &entry);
+        // Manual entries always keep their original expiry. Re-detected secrets
+        // still refresh below, but an ordinary copy can lose its source hint.
+        let include_detected = cfg.privacy.secret_detection && quarantine.is_none();
+        if entry.kind != ContentKind::Image
+            && store.has_active_secret_hash(&entry.content_hash, include_detected)?
+        {
+            return Ok(None);
+        }
+        if let Some((detector, label)) = quarantine {
+            store.record_secret(
+                label,
+                detector,
+                value.to_owned(),
+                entry.source.map(|source| source.app_class),
+                cfg.privacy.secret_ttl_hours,
+            )?;
+            return Ok(None);
+        }
     }
     store.record_history(entry).map(Some)
 }
@@ -1532,6 +1544,67 @@ mod tests {
         assert_eq!(current.use_count, item.use_count);
     }
 
+    fn observed_text(text: &str) -> NewHistoryEntry {
+        NewHistoryEntry {
+            source: Some(WindowContext {
+                address: None,
+                app_class: "editor".into(),
+                title: "Notes".into(),
+            }),
+            kind: kopipe_core::classify_text(text),
+            mime_types: vec!["text/plain;charset=utf-8".into()],
+            text_content: Some(text.into()),
+            blob_bytes: None,
+            image_width: None,
+            image_height: None,
+            content_hash: kopipe_core::history_text_hash(text),
+            byte_size: text.len() as u64,
+        }
+    }
+
+    #[test]
+    fn independent_copies_of_manual_vault_values_stay_out_of_history() -> Result<()> {
+        let cfg = KopipeConfig::default();
+        let store = Store::open_in_memory()?;
+        let value = "winter orchard";
+        let saved = store.record_secret("note".into(), "manual".into(), value.into(), None, 0)?;
+        assert!(should_quarantine_entry(&cfg, &observed_text(value)).is_none());
+        assert!(record_entry(&store, &cfg, observed_text(value))?.is_none());
+        assert!(record_entry(&store, &cfg, observed_text("winter orchard "))?.is_some());
+        assert!(record_entry(&store, &cfg, observed_text(value))?.is_none());
+        assert_eq!(store.history_count()?, 1);
+        assert_eq!(store.list_secrets("")?, vec![saved.clone()]);
+        assert!(store.delete_secret(saved.id)?);
+        assert!(record_entry(&store, &cfg, observed_text(value))?.is_some());
+        Ok(())
+    }
+
+    #[test]
+    fn saving_a_detected_value_manually_protects_it_across_policy_changes() -> Result<()> {
+        let mut cfg = KopipeConfig::default();
+        let store = Store::open_in_memory()?;
+        let value = "export BUILD_TOKEN=abcdef123456789";
+        assert!(record_entry(&store, &cfg, observed_text(value))?.is_none());
+        let detected = store.list_secrets("")?.pop().unwrap();
+        cfg.privacy.secret_ttl_hours = 0;
+        assert!(record_entry(&store, &cfg, observed_text(value))?.is_none());
+        let refreshed = store.list_secrets("")?.pop().unwrap();
+        assert_eq!(refreshed.id, detected.id);
+        assert_eq!(refreshed.detector, detected.detector);
+        assert_eq!(refreshed.expires_at_ms, None);
+
+        let saved = store.record_secret("build".into(), "manual".into(), value.into(), None, 1)?;
+        assert_eq!(saved.id, detected.id);
+        assert_eq!(saved.detector, "manual");
+        assert_eq!(saved.label, "build");
+        assert!(record_entry(&store, &cfg, observed_text(value))?.is_none());
+        cfg.privacy.secret_detection = false;
+        assert!(record_entry(&store, &cfg, observed_text(value))?.is_none());
+        assert_eq!(store.history_count()?, 0);
+        assert_eq!(store.list_secrets("")?, vec![saved]);
+        Ok(())
+    }
+
     #[test]
     fn quarantines_password_manager_mime_hint_under_quarantine_policy() {
         let mut cfg = KopipeConfig::default();
@@ -1565,6 +1638,8 @@ mod tests {
         assert!(store.list_secrets("").unwrap().is_empty());
         cfg.privacy.password_manager_policy = PasswordManagerPolicy::Quarantine;
         assert!(record_entry(&store, &cfg, entry.clone()).unwrap().is_none());
+        let unhinted = observed_text(entry.text_content.as_deref().unwrap());
+        assert!(record_entry(&store, &cfg, unhinted).unwrap().is_none());
         let mut image = entry;
         image.text_content = None;
         image.kind = ContentKind::Image;
@@ -1596,8 +1671,7 @@ mod tests {
         assert_eq!(q.0, "openai_key");
 
         let store = Store::open_in_memory().unwrap();
-        let mut entry = entry;
-        entry.text_content = Some("deploy log\nexport BUILD_TOKEN=abcdef123456789".into());
+        let entry = observed_text("deploy log\nexport BUILD_TOKEN=abcdef123456789");
         assert!(record_entry(&store, &cfg, entry.clone()).unwrap().is_none());
         assert_eq!(store.history_count().unwrap(), 0);
         assert_eq!(store.list_secrets("").unwrap().len(), 1);

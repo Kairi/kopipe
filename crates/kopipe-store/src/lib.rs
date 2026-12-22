@@ -216,6 +216,9 @@ impl Store {
             CREATE INDEX IF NOT EXISTS idx_secrets_active
                 ON secrets(deleted_at_ms, pinned DESC, created_at_ms DESC);
 
+            CREATE INDEX IF NOT EXISTS idx_secrets_content_hash ON secrets(content_hash)
+                WHERE deleted_at_ms IS NULL;
+
             CREATE INDEX IF NOT EXISTS idx_secrets_expiry ON secrets(expires_at_ms)
                 WHERE deleted_at_ms IS NULL AND pinned = 0;
 
@@ -998,6 +1001,22 @@ impl Store {
         Ok(changed)
     }
 
+    /// Check exact text matches without loading values or refreshing their expiry.
+    pub fn has_active_secret_hash(
+        &self,
+        content_hash: &str,
+        include_detected: bool,
+    ) -> Result<bool> {
+        let mut query = self.conn.prepare_cached(
+            "SELECT EXISTS(SELECT 1 FROM secrets
+             WHERE content_hash = ?1 AND deleted_at_ms IS NULL
+               AND (pinned = 1 OR expires_at_ms IS NULL OR expires_at_ms > ?2)
+               AND (detector = 'manual' OR ?3))",
+        )?;
+        let args = params![content_hash, now_ms(), include_detected];
+        Ok(query.query_row(args, |row| row.get(0))?)
+    }
+
     pub fn record_secret(
         &self,
         label: String,
@@ -1008,7 +1027,7 @@ impl Store {
     ) -> Result<SecretSummary> {
         self.purge_expired_secrets()?;
         let now = now_ms();
-        let content_hash = blake3::hash(value.as_bytes()).to_hex().to_string();
+        let content_hash = kopipe_core::history_text_hash(&value);
         let masked_preview = mask_secret(&value);
         let expires_at_ms = if ttl_hours == 0 {
             None
@@ -1016,35 +1035,25 @@ impl Store {
             Some(now + (ttl_hours as i64) * 60 * 60 * 1000)
         };
 
-        // Deduplicate active secret with identical hash
+        // Only an explicit save can convert a detected value into a manual one.
         if let Some(existing) = self
             .conn
             .query_row(
                 r#"
-                SELECT id, label, detector, masked_preview, source_app, pinned, created_at_ms, expires_at_ms
-                FROM secrets
-                WHERE content_hash = ?1 AND deleted_at_ms IS NULL
-                LIMIT 1
+                UPDATE secrets
+                SET created_at_ms = ?1, expires_at_ms = ?2, source_app = COALESCE(?3, source_app),
+                    label = CASE WHEN ?4 = 'manual' AND detector <> 'manual' THEN ?5 ELSE label END,
+                    detector = CASE WHEN ?4 = 'manual' THEN 'manual' ELSE detector END
+                WHERE id = (SELECT id FROM secrets
+                            WHERE content_hash = ?6 AND deleted_at_ms IS NULL LIMIT 1)
+                RETURNING id, label, detector, masked_preview, source_app, pinned, created_at_ms, expires_at_ms
                 "#,
-                params![content_hash],
+                params![now, expires_at_ms, source_app, detector, label, content_hash],
                 row_to_secret_summary,
             )
             .optional()?
         {
-            self.conn.execute(
-                r#"
-                UPDATE secrets
-                SET created_at_ms = ?1, expires_at_ms = ?2, source_app = COALESCE(?3, source_app)
-                WHERE id = ?4
-                "#,
-                params![now, expires_at_ms, source_app, existing.id.to_string()],
-            )?;
-            return Ok(SecretSummary {
-                created_at_ms: now,
-                expires_at_ms,
-                source_app: source_app.or(existing.source_app),
-                ..existing
-            });
+            return Ok(existing);
         }
 
         let id = Ulid::new();
@@ -1694,6 +1703,33 @@ mod tests {
 
         assert!(store.delete_snippet(s.id).expect("delete snippet"));
         assert_eq!(store.list_snippets("").expect("list after delete").snippets.len(), 0);
+    }
+
+    #[test]
+    fn vault_hash_lookup_survives_reopen_and_observes_expiry_without_purging() -> Result<()> {
+        let dir = std::env::temp_dir().join(format!("kopipe-vault-{}", Ulid::new()));
+        let store = Store::open_in_dir(&dir)?;
+        let value = "winter orchard";
+        let hash = kopipe_core::history_text_hash(value);
+        let saved = store.record_secret("note".into(), "manual".into(), value.into(), None, 0)?;
+        drop(store);
+
+        let store = Store::open_in_dir(&dir)?;
+        assert!(store.has_active_secret_hash(&hash, false)?);
+        store
+            .conn
+            .execute("UPDATE secrets SET expires_at_ms = 1", [])?;
+        assert!(!store.has_active_secret_hash(&hash, true)?);
+        store.conn.execute("UPDATE secrets SET pinned = 1", [])?;
+        assert!(store.has_active_secret_hash(&hash, false)?);
+        store
+            .conn
+            .execute("UPDATE secrets SET deleted_at_ms = 1", [])?;
+        assert!(!store.has_active_secret_hash(&hash, true)?);
+        assert!(store.get_secret_item(saved.id)?.is_none());
+        drop(store);
+        fs::remove_dir_all(dir)?;
+        Ok(())
     }
 
     #[test]
