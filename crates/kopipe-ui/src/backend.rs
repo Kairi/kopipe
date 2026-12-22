@@ -564,27 +564,11 @@ pub fn save_image_ocr_text(id: Ulid, ocr_text: String) {
 }
 
 pub fn add_history_text(text: String, source_app: &str) -> Result<HistoryItem, HistorySaveError> {
-    let (config, store, content_hash) = validate_history_text(&text)?;
+    let (config, store, _) = validate_history_text(&text)?;
     if config.is_app_excluded(source_app) {
         return Err(HistorySaveError::Excluded);
     }
-    let kind = kopipe_core::classify_text(text.trim());
-    let byte_size = text.len() as u64;
-    let entry = kopipe_core::NewHistoryEntry {
-        source: Some(WindowContext {
-            address: None,
-            app_class: source_app.to_string(),
-            title: "Manual Entry".to_string(),
-        }),
-        kind,
-        mime_types: vec!["text/plain;charset=utf-8".to_string()],
-        text_content: Some(text),
-        blob_bytes: None,
-        image_width: None,
-        image_height: None,
-        content_hash,
-        byte_size,
-    };
+    let entry = kopipe_core::NewHistoryEntry::text(source_app, "Manual Entry", text);
     store.record_history(entry)
         .map_err(|_| HistorySaveError::Unavailable)
 }

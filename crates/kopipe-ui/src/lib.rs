@@ -19,6 +19,7 @@ mod welcome;
 #[cfg(test)]
 mod ui_tests;
 
+pub use backend::ocr_image_file;
 use backend::{DaemonStatus, load_initial_data};
 use drafts::Destination;
 use gpui_kit::base::TestSupportExt as _;
@@ -8213,8 +8214,8 @@ pub fn run_ui_server(
 
     let (tx, rx) = mpsc::channel();
     thread::spawn(move || {
-        for incoming in listener.incoming() {
-            let Ok(stream) = incoming else {
+        loop {
+            let Ok(stream) = listener.accept() else {
                 continue;
             };
             let tx = tx.clone();

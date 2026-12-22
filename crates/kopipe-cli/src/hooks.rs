@@ -1,7 +1,6 @@
-use anyhow::Result;
+use anyhow::{Context, Result};
 use kopipe_core::{
-    ClipboardBackend, ClipboardPayload, KopipeConfig, NewHistoryEntry, WindowContext,
-    classify_text, contains_secret, history_text_hash,
+    ClipboardBackend, ClipboardPayload, KopipeConfig, NewHistoryEntry, contains_secret,
 };
 use kopipe_ipc::{IpcRequest, write_clipboard_or_local};
 use kopipe_platform::PlatformClipboardBackend;
@@ -32,7 +31,15 @@ pub fn handle_hook_event(
     explicit_text: Option<String>,
     force_copy: Option<bool>,
 ) -> Result<()> {
-    let cfg = KopipeConfig::load_or_default();
+    // Defaults would ignore a capture opt-out and the user's secret patterns.
+    let cfg = match KopipeConfig::load() {
+        Ok(cfg) => cfg,
+        Err(err) => {
+            tracing::warn!("skipped agent capture: {err:#}");
+            print_empty_hook_ack();
+            return Ok(());
+        }
+    };
     if !cfg.agent_capture.enabled {
         print_empty_hook_ack();
         return Ok(());
@@ -89,8 +96,8 @@ pub fn handle_hook_event(
     }
 
     let store = kopipe_store::Store::open_default()?;
-    let hash = history_text_hash(&text);
-    if store.has_active_secret_hash(&hash, cfg.privacy.secret_detection)? {
+    let entry = NewHistoryEntry::text(source_app.clone(), &source_app, text.clone());
+    if store.has_active_secret_hash(&entry.content_hash, cfg.privacy.secret_detection)? {
         print_empty_hook_ack();
         return Ok(());
     }
@@ -99,15 +106,15 @@ pub fn handle_hook_event(
         let req = IpcRequest::WriteClipboard {
             text: text.clone(),
             record: true,
-            source_app: Some(source_app.clone()),
+            source_app: Some(source_app),
         };
         write_clipboard_or_local(sock, &req, || {
-            record_history_offline(&store, &text, hash, &source_app)?;
+            store.record_history(entry)?;
             PlatformClipboardBackend.set_content(&ClipboardPayload::text(&text))
         })?;
     } else {
         // Record in kopipe history only, without overwriting the live OS clipboard.
-        record_history_offline(&store, &text, hash, &source_app)?;
+        store.record_history(entry)?;
     }
 
     print_empty_hook_ack();
@@ -117,31 +124,6 @@ pub fn handle_hook_event(
 fn print_empty_hook_ack() {
     // Both Claude Code and Antigravity accept `{}` on stdout as a clean no-op hook response.
     println!("{{}}");
-}
-
-fn record_history_offline(
-    store: &kopipe_store::Store,
-    text: &str,
-    content_hash: String,
-    source_app: &str,
-) -> Result<()> {
-    let entry = NewHistoryEntry {
-        source: Some(WindowContext {
-            address: None,
-            app_class: source_app.to_string(),
-            title: source_app.to_string(),
-        }),
-        kind: classify_text(text),
-        mime_types: vec!["text/plain;charset=utf-8".to_string()],
-        byte_size: text.len() as u64,
-        content_hash,
-        text_content: Some(text.to_string()),
-        blob_bytes: None,
-        image_width: None,
-        image_height: None,
-    };
-    let _ = store.record_history(entry)?;
-    Ok(())
 }
 
 /// Parses Claude Code hook JSON, Antigravity hook JSON (including `transcriptPath`),
@@ -352,75 +334,67 @@ pub fn install_agent_hooks(target: &str) -> Result<()> {
     Ok(())
 }
 
+fn read_hook_config(path: &Path) -> Result<Value> {
+    let raw = match fs::read_to_string(path) {
+        Ok(raw) => raw,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(json!({})),
+        Err(err) => return Err(err).with_context(|| format!("Read {}", path.display())),
+    };
+    serde_json::from_str(&raw)
+        .ok()
+        .filter(Value::is_object)
+        .with_context(|| format!("Expected a JSON object in {}. File left unchanged", path.display()))
+}
+
 fn install_claude_hooks(path: &Path, exe: &str) -> Result<()> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
-    let mut doc: Value = if path.exists() {
-        let raw = fs::read_to_string(path)?;
-        serde_json::from_str(&raw).unwrap_or_else(|_| json!({}))
-    } else {
-        json!({})
-    };
-    if !doc.is_object() {
-        doc = json!({});
-    }
+    let mut doc = read_hook_config(path)?;
     let hooks = doc
         .as_object_mut()
         .unwrap()
         .entry("hooks")
-        .or_insert_with(|| json!({}));
-    if !hooks.is_object() {
-        *hooks = json!({});
-    }
-    let hooks_obj = hooks.as_object_mut().unwrap();
+        .or_insert_with(|| json!({}))
+        .as_object_mut()
+        .with_context(|| format!("Expected a hooks object in {}", path.display()))?;
 
-    upsert_claude_event(
-        hooks_obj,
-        "UserPromptSubmit",
-        &format!("{exe} hook prompt --agent claude"),
-    );
-    upsert_claude_event(
-        hooks_obj,
-        "Stop",
-        &format!("{exe} hook response --agent claude"),
-    );
+    upsert_claude_event(hooks, "UserPromptSubmit", exe, "hook prompt --agent claude")?;
+    upsert_claude_event(hooks, "Stop", exe, "hook response --agent claude")?;
 
     fs::write(path, serde_json::to_string_pretty(&doc)? + "\n")?;
     Ok(())
 }
 
-fn upsert_claude_event(hooks: &mut serde_json::Map<String, Value>, event: &str, cmd: &str) {
-    let arr = hooks.entry(event.to_string()).or_insert_with(|| json!([]));
-    if !arr.is_array() {
-        *arr = json!([]);
+fn upsert_claude_event(hooks: &mut serde_json::Map<String, Value>, event: &str, exe: &str, args: &str) -> Result<()> {
+    let list = hooks
+        .entry(event)
+        .or_insert_with(|| json!([]))
+        .as_array_mut()
+        .with_context(|| format!("Expected an array for hooks.{event}"))?;
+    // The executable can be quoted, renamed or kopipe.exe, so match only its arguments.
+    for entry in list.iter_mut() {
+        if let Some(commands) = entry.get_mut("hooks").and_then(Value::as_array_mut) {
+            commands.retain(|hook| !hook["command"].as_str().is_some_and(|cmd| cmd.ends_with(args)));
+        }
     }
-    let list = arr.as_array_mut().unwrap();
-    // Remove any previous kopipe hook entry for idempotency
-    list.retain(|entry| !entry.to_string().contains("kopipe hook "));
+    list.retain(|entry| entry["hooks"].as_array().is_none_or(|commands| !commands.is_empty()));
     list.push(json!({
         "hooks": [
             {
                 "type": "command",
-                "command": cmd
+                "command": format!("{exe} {args}")
             }
         ]
     }));
+    Ok(())
 }
 
 fn install_antigravity_hooks(path: &Path, exe: &str) -> Result<()> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
-    let mut doc: Value = if path.exists() {
-        let raw = fs::read_to_string(path)?;
-        serde_json::from_str(&raw).unwrap_or_else(|_| json!({}))
-    } else {
-        json!({})
-    };
-    if !doc.is_object() {
-        doc = json!({});
-    }
+    let mut doc = read_hook_config(path)?;
     doc.as_object_mut().unwrap().insert(
         "kopipe-capture".to_string(),
         json!({

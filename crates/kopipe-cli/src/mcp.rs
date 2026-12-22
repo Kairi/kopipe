@@ -3,18 +3,18 @@ use anyhow::{Context, Result};
 use kopipe_core::{
     BundleContent, ClipboardBackend, ClipboardPayload, ContentKind, ContextBundle, HistoryItem,
     HistoryQuery, KopipeConfig, NewHistoryEntry, PrivacyConfig, SecretItem, SecretSummary,
-    SharedBundle, SnippetBundle, StatsSummary, WindowContext, classify_text, contains_secret,
-    extract_custom_placeholders,
+    SharedBundle, SnippetBundle, StatsSummary, contains_secret, extract_custom_placeholders,
 };
 use kopipe_ipc::{
-    IpcRequest, IpcResponse, default_socket_path, send_request, send_request_with_timeout,
+    IpcRequest, IpcResponse, default_socket_path, send_request, send_request_if_running,
+    send_request_with_timeout,
 };
 use kopipe_platform::{PlatformClipboardBackend, ShellHistoryEntry, scan_shell_history};
 use kopipe_store::{BlobStore, Store};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use ulid::Ulid;
 
 const SERVER_NAME: &str = "kopipe";
@@ -59,6 +59,24 @@ pub trait McpBackend {
         item_ids: Vec<Ulid>,
         combined_text: String,
     ) -> Result<ContextBundle>;
+}
+
+/// Only an absent daemon permits a local change. A lost reply can follow a completed one.
+pub fn request_or_local<T>(
+    sock: &Path,
+    req: &IpcRequest,
+    expect: impl FnOnce(IpcResponse) -> Option<T>,
+    local: impl FnOnce(Store) -> Result<T>,
+) -> Result<T> {
+    match send_request_if_running(sock, req) {
+        Ok(None) => local(Store::open_default()?),
+        Ok(Some(IpcResponse::Error { message })) => anyhow::bail!(message),
+        reply => reply
+            .ok()
+            .flatten()
+            .and_then(expect)
+            .context("change unconfirmed, check before retrying"),
+    }
 }
 
 pub struct LiveMcpBackend {
@@ -129,21 +147,8 @@ impl McpBackend for LiveMcpBackend {
         kopipe_ipc::write_clipboard_or_local(&self.socket_path, &req, || {
             if record {
                 let store = Store::open_default()?;
-                let entry = NewHistoryEntry {
-                    source: Some(WindowContext {
-                        address: None,
-                        app_class: source_app.unwrap_or_else(|| "mcp-agent".to_string()),
-                        title: "MCP Write".to_string(),
-                    }),
-                    kind: classify_text(&text),
-                    mime_types: vec!["text/plain;charset=utf-8".to_string()],
-                    byte_size: text.len() as u64,
-                    content_hash: blake3::hash(text.as_bytes()).to_hex().to_string(),
-                    text_content: Some(text.clone()),
-                    blob_bytes: None,
-                    image_width: None,
-                    image_height: None,
-                };
+                let app = source_app.unwrap_or_else(|| "mcp-agent".to_string());
+                let entry = NewHistoryEntry::text(app, "MCP Write", text.clone());
                 crate::daemon::record_entry(&store, &KopipeConfig::load()?, entry)?;
             }
             PlatformClipboardBackend.set_content(&ClipboardPayload::text(text))
@@ -178,28 +183,39 @@ impl McpBackend for LiveMcpBackend {
             body: body.clone(),
             shortcut_keyword: keyword.clone(),
         };
-        if let Ok(IpcResponse::SnippetSaved { snippet }) = send_request(&self.socket_path, &req) {
-            return Ok(snippet);
-        }
-        Store::open_default()?.upsert_snippet(None, folder.as_deref(), title, body, keyword)
+        request_or_local(
+            &self.socket_path,
+            &req,
+            |reply| match reply {
+                IpcResponse::SnippetSaved { snippet } => Some(snippet),
+                _ => None,
+            },
+            |store| store.upsert_snippet(None, folder.as_deref(), title, body, keyword),
+        )
     }
 
     fn delete_snippet(&self, id: Ulid) -> Result<bool> {
-        match send_request(&self.socket_path, &IpcRequest::DeleteSnippet { id }) {
-            Ok(IpcResponse::Deleted { deleted }) => return Ok(deleted),
-            Ok(IpcResponse::Ok) => return Ok(true),
-            _ => {}
-        }
-        Store::open_default()?.delete_snippet(id)
+        request_or_local(
+            &self.socket_path,
+            &IpcRequest::DeleteSnippet { id },
+            |reply| match reply {
+                IpcResponse::Deleted { deleted } => Some(deleted),
+                _ => None,
+            },
+            |store| store.delete_snippet(id),
+        )
     }
 
     fn toggle_pin(&self, id: Ulid) -> Result<Option<bool>> {
-        if let Ok(IpcResponse::PinState { pinned }) =
-            send_request(&self.socket_path, &IpcRequest::TogglePin { id })
-        {
-            return Ok(Some(pinned));
-        }
-        Store::open_default()?.toggle_pin(id)
+        request_or_local(
+            &self.socket_path,
+            &IpcRequest::TogglePin { id },
+            |reply| match reply {
+                IpcResponse::PinState { pinned } => Some(Some(pinned)),
+                _ => None,
+            },
+            |store| store.toggle_pin(id),
+        )
     }
 
     fn search_shell_history(
@@ -313,6 +329,14 @@ impl McpOptions {
             args.push("--bundle-only".to_string());
         }
         args
+    }
+}
+
+pub fn shell_query(query: &str, dir: Option<&str>) -> String {
+    match dir.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(d) if query.trim().is_empty() => format!("dir:{d}"),
+        Some(d) => format!("dir:{d} {}", query.trim()),
+        None => query.to_string(),
     }
 }
 
@@ -956,16 +980,7 @@ impl<B: McpBackend> McpServer<B> {
 
     fn tool_shell_history_search(&self, args: &Value) -> Result<Vec<Value>> {
         let raw_query = args.get("query").and_then(|v| v.as_str()).unwrap_or("");
-        let dir = args
-            .get("dir")
-            .and_then(|v| v.as_str())
-            .map(str::trim)
-            .filter(|s| !s.is_empty());
-        let query = match dir {
-            Some(d) if raw_query.trim().is_empty() => format!("dir:{d}"),
-            Some(d) => format!("dir:{d} {}", raw_query.trim()),
-            None => raw_query.to_string(),
-        };
+        let query = shell_query(raw_query, args.get("dir").and_then(|v| v.as_str()));
         let limit = args
             .get("limit")
             .and_then(|v| v.as_u64())
@@ -1296,21 +1311,8 @@ mod tests {
         ) -> Result<()> {
             *self.last_written.lock().unwrap() = Some(text.clone());
             if record {
-                let entry = NewHistoryEntry {
-                    source: Some(WindowContext {
-                        address: None,
-                        app_class: source_app.unwrap_or_else(|| "mcp-agent".to_string()),
-                        title: "MCP Write".to_string(),
-                    }),
-                    kind: classify_text(&text),
-                    mime_types: vec!["text/plain;charset=utf-8".to_string()],
-                    byte_size: text.len() as u64,
-                    content_hash: blake3::hash(text.as_bytes()).to_hex().to_string(),
-                    text_content: Some(text),
-                    blob_bytes: None,
-                    image_width: None,
-                    image_height: None,
-                };
+                let app = source_app.unwrap_or_else(|| "mcp-agent".to_string());
+                let entry = NewHistoryEntry::text(app, "MCP Write", text);
                 self.store.lock().unwrap().record_history(entry)?;
             }
             Ok(())

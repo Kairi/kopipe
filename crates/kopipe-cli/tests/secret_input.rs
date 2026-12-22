@@ -13,15 +13,29 @@ impl Sandbox {
         Self(dir)
     }
 
-    fn add(&self, args: &[&str], input: &[u8]) -> Output {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_kopipe"))
+    fn command(&self) -> Command {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_kopipe"));
+        command
             .env("HOME", &self.0)
             .env("USERPROFILE", &self.0)
             .env("APPDATA", &self.0)
             .env("LOCALAPPDATA", &self.0)
             .env("XDG_DATA_HOME", &self.0)
             .env("XDG_CONFIG_HOME", &self.0)
-            .env("XDG_RUNTIME_DIR", &self.0)
+            .env("XDG_RUNTIME_DIR", &self.0);
+        command
+    }
+
+    fn socket(&self) -> PathBuf {
+        #[cfg(unix)]
+        return self.0.join("kopipe.sock");
+        #[cfg(windows)]
+        self.0.join("kopipe/run/kopipe.sock")
+    }
+
+    fn add(&self, args: &[&str], input: &[u8]) -> Output {
+        let mut child = self
+            .command()
             .args(["secret", "add", "--label", "example"])
             .args(args)
             .stdin(Stdio::piped())
@@ -115,11 +129,7 @@ fn daemon_rejection_and_lost_reply_do_not_trigger_local_writes() {
     use kopipe_ipc::{IpcRequest, IpcResponse, bind_listener, handle_connection};
 
     let home = Sandbox::new();
-    #[cfg(unix)]
-    let socket = home.0.join("kopipe.sock");
-    #[cfg(windows)]
-    let socket = home.0.join("kopipe/run/kopipe.sock");
-    let listener = bind_listener(&socket).unwrap();
+    let listener = bind_listener(&home.socket()).unwrap();
     let server = std::thread::spawn(move || {
         handle_connection(listener.accept().unwrap(), |request| {
             let IpcRequest::AddSecret { value, .. } = request else {
@@ -139,4 +149,68 @@ fn daemon_rejection_and_lost_reply_do_not_trigger_local_writes() {
     }
     server.join().unwrap();
     assert!(home.store().list_secrets("").unwrap().is_empty());
+}
+
+#[test]
+fn changes_report_missing_items_and_never_run_twice() {
+    use kopipe_ipc::{IpcResponse, bind_listener, handle_connection};
+
+    let home = Sandbox::new();
+    let run = |args: &[&str]| home.command().args(args).output().unwrap();
+    let missing = Ulid::new().to_string();
+    for kind in ["secret", "snippet"] {
+        let output = run(&[kind, "delete", &missing]);
+        assert!(!output.status.success());
+        assert!(String::from_utf8_lossy(&output.stderr).contains("not found"));
+    }
+    let add = ["snippet", "add", "--title", "a", "--body", "b"];
+    assert!(run(&add).status.success());
+    let secret = home
+        .store()
+        .record_secret("label".into(), "manual".into(), "value".into(), None, 0)
+        .unwrap()
+        .id
+        .to_string();
+    let item = home
+        .store()
+        .record_history(kopipe_core::NewHistoryEntry {
+            source: None,
+            kind: kopipe_core::ContentKind::Text,
+            mime_types: Vec::new(),
+            text_content: Some("note".into()),
+            blob_bytes: None,
+            image_width: None,
+            image_height: None,
+            content_hash: "note".into(),
+            byte_size: 4,
+        })
+        .unwrap()
+        .id;
+    let pin = item.to_string();
+
+    let changes: [&[&str]; 4] =
+        [&add, &["pin", &pin], &["secret", "delete", &secret], &["clear"]];
+    let listener = bind_listener(&home.socket()).unwrap();
+    let server = std::thread::spawn(move || {
+        for _ in 0..4 {
+            drop(listener.accept().unwrap());
+            handle_connection(listener.accept().unwrap(), |_| IpcResponse::Error {
+                message: "disk full".into(),
+            })
+            .unwrap();
+        }
+    });
+    for args in changes {
+        for expected in ["unconfirmed", "disk full"] {
+            let output = run(args);
+            assert!(!output.status.success(), "{args:?}");
+            let error = String::from_utf8_lossy(&output.stderr);
+            assert!(error.contains(expected), "{args:?}: {error}");
+        }
+    }
+    server.join().unwrap();
+    let store = home.store();
+    assert_eq!(store.list_snippets("").unwrap().snippets.len(), 1);
+    assert_eq!(store.list_secrets("").unwrap().len(), 1);
+    assert!(!store.get_history_item(item).unwrap().unwrap().pinned);
 }
