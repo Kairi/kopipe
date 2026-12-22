@@ -83,7 +83,7 @@ function draw(composing) {
       row.id = `demo-item-${i}`;
       row.setAttribute("role", "option");
       row.setAttribute("aria-selected", i === picked);
-      app.textContent = item.app + (item === copied[0] ? text.last : text.first);
+      app.textContent = item.app + (item === samples.link ? text.last : text.first);
       row.append(item.text, app);
       // Keeps the focus in the search field, so no phone keyboard flashes.
       row.addEventListener("mousedown", (event) => event.preventDefault());
@@ -113,12 +113,14 @@ function closePop() {
 function paste(item) {
   if (sent.has(item)) {
     search.value = "";
-    picked = copied.findIndex((clip) => !sent.has(clip));
+    picked = 0;
     draw();
     say.textContent = text.already;
     return;
   }
   sent.add(item);
+  // Like the popup, reopen on the clip just used. Copy order stays in the labels.
+  copied = [item, ...copied.filter((clip) => clip !== item)];
   const line = document.createElement("div");
   line.textContent = item.text;
   pasted.append(line);
@@ -162,7 +164,7 @@ copyLink.addEventListener("click", () =>
 );
 openButton.addEventListener("click", () => {
   search.value = "";
-  picked = copied.findIndex((item) => !sent.has(item));
+  picked = 0;
   say.textContent = "";
   pop.hidden = false;
   openButton.hidden = true;
@@ -181,7 +183,7 @@ pop.addEventListener("keydown", (event) => {
   if (event.isComposing || event.keyCode === 229) return;
   const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
   if (step) {
-    picked += step;
+    if (shown.length) picked = (picked + step + shown.length) % shown.length;
     draw();
   } else if (event.key === "Enter") {
     if (shown[picked]) paste(shown[picked]);
