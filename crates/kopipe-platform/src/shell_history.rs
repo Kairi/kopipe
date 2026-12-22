@@ -1,8 +1,8 @@
 use rusqlite::{Connection, OpenFlags};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
-use std::fs::{self, OpenOptions};
-use std::io::Write;
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -35,6 +35,23 @@ struct KopipeShellLogLine {
 
 pub fn kopipe_shell_history_log_path() -> PathBuf {
     kopipe_core::default_data_dir().join("shell_history.jsonl")
+}
+
+// shortcut: only the newest 4 MiB are scanned, rotate the log when older commands or full counts matter.
+const MAX_LOG_BYTES: u64 = 4 * 1024 * 1024;
+
+fn read_log_tail(path: &Path, max: u64) -> io::Result<Vec<u8>> {
+    let mut file = File::open(path)?;
+    let start = file.metadata()?.len().saturating_sub(max);
+    // Include the byte before the cut, so a record starting there is kept.
+    file.seek(SeekFrom::Start(start.saturating_sub(1)))?;
+    let mut bytes = Vec::new();
+    file.read_to_end(&mut bytes)?;
+    if start > 0 {
+        let end = bytes.iter().position(|&b| b == b'\n').map_or(bytes.len(), |i| i + 1);
+        bytes.drain(..end);
+    }
+    Ok(bytes)
 }
 
 /// Append a single shell command with its working directory to kopipe's local shell log.
@@ -82,8 +99,10 @@ add-zsh-hook preexec _kopipe_preexec
         "bash" => Ok(r#"# kopipe shell history hook (records command + working directory)
 _kopipe_prompt_cmd() {
   local last_cmd
-  last_cmd=$(HISTTIMEFORMAT= history 1 | sed 's/^[[:space:]]*[0-9]\+[[:space:]]*//')
-  if [[ -n "$last_cmd" && "$last_cmd" != "${_KOPIPE_LAST_CMD:-}" ]]; then
+  last_cmd=$(HISTTIMEFORMAT= history 1 | sed 's/^[[:space:]]*[0-9][0-9]*[[:space:]]*//')
+  # The first prompt still shows the previous session's last command.
+  if [[ -z "${_KOPIPE_LAST_CMD+x}" ]]; then _KOPIPE_LAST_CMD="$last_cmd"; return; fi
+  if [[ -n "$last_cmd" && "$last_cmd" != "$_KOPIPE_LAST_CMD" ]]; then
     _KOPIPE_LAST_CMD="$last_cmd"
     (kopipe shell-record --shell bash --cwd "$PWD" --cmd "$last_cmd" >/dev/null 2>&1 &)
   fi
@@ -93,7 +112,8 @@ PROMPT_COMMAND="_kopipe_prompt_cmd${PROMPT_COMMAND:+; $PROMPT_COMMAND}"
         .to_string()),
         "fish" => Ok(r#"# kopipe shell history hook (records command + working directory)
 function _kopipe_preexec --on-event fish_preexec
-    if test -n "$argv[1]"
+    # fish keeps commands typed after a space out of its own history.
+    if test -n "$argv[1]"; and not string match -qr '^\s' -- "$argv[1]"
         kopipe shell-record --shell fish --cwd "$PWD" --cmd "$argv[1]" >/dev/null 2>&1 &
     end
 end
@@ -106,7 +126,10 @@ function prompt {
     $last = Get-History -Count 1 -ErrorAction SilentlyContinue
     if ($null -ne $last -and $last.Id -ne $global:_KopipeLastHistoryId) {
         $global:_KopipeLastHistoryId = $last.Id
-        Start-Process -NoNewWindow -FilePath "kopipe" -ArgumentList @("shell-record", "--shell", "powershell", "--cwd", (Get-Location).Path, "--cmd", $last.CommandLine) -ErrorAction SilentlyContinue
+        # Start-Process joins its arguments with spaces and does not quote them.
+        $kopipeArgs = @("shell-record", "--shell", "powershell", "--cwd", (Get-Location).Path, "--cmd", $last.CommandLine) |
+            ForEach-Object { '"' + ($_ -replace '(\\*)"', '$1$1\"' -replace '(\\+)$', '$1$1') + '"' }
+        Start-Process -NoNewWindow -FilePath "kopipe" -ArgumentList $kopipeArgs -ErrorAction SilentlyContinue
     }
     & $function:_KopipeOrigPrompt
 }
@@ -144,7 +167,7 @@ pub fn scan_shell_history(limit: usize) -> Vec<ShellHistoryEntry> {
 
     // 1. kopipe's own cwd-aware shell history log (highest fidelity for cwd).
     let log_path = kopipe_shell_history_log_path();
-    if let Ok(bytes) = fs::read(&log_path) {
+    if let Ok(bytes) = read_log_tail(&log_path, MAX_LOG_BYTES) {
         parse_kopipe_shell_log(&bytes, &mut raw, &mut seq);
     }
 
@@ -634,6 +657,80 @@ fn deduplicate_and_sort(raw: Vec<RawEntry>, limit: usize) -> Vec<ShellHistoryEnt
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn log_tail_keeps_only_whole_records() {
+        let path = std::env::temp_dir().join(format!("kopipe-log-tail-{}", std::process::id()));
+        fs::write(&path, "one\n日本\nthree\n").unwrap();
+        // The file is 17 bytes long and "three" starts at byte 11.
+        let results = [100, 17, 16, 8, 6, 5, 1].map(|max| read_log_tail(&path, max).unwrap());
+        fs::remove_file(&path).unwrap();
+        let all = "one\n日本\nthree\n";
+        let expected = [all, all, "日本\nthree\n", "three\n", "three\n", "", ""];
+        assert_eq!(results.map(|b| String::from_utf8(b).unwrap()), expected);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn bash_hook_skips_the_previous_sessions_last_command() {
+        use std::os::unix::fs::PermissionsExt;
+        use std::process::{Command, Stdio};
+        use std::time::{Duration, Instant};
+
+        if Command::new("bash").arg("--version").output().is_err() {
+            return;
+        }
+        let home = std::env::temp_dir().join(format!("kopipe-bash-hook-{}", std::process::id()));
+        fs::create_dir_all(&home).unwrap();
+        let log = home.join("log");
+        let stub = home.join("kopipe");
+        fs::write(&stub, "#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"$HOME/log\"\n").unwrap();
+        fs::set_permissions(&stub, fs::Permissions::from_mode(0o700)).unwrap();
+        fs::write(home.join(".bash_history"), "echo previous\n").unwrap();
+        fs::write(home.join("rc"), shell_init_script("bash").unwrap()).unwrap();
+
+        let path = std::env::var("PATH").unwrap_or_default();
+        let mut bash = Command::new("bash")
+            .arg("--rcfile")
+            .arg(home.join("rc"))
+            .arg("-i")
+            .env("HOME", &home)
+            .env("PATH", format!("{}:{path}", home.display()))
+            .env_remove("HISTFILE")
+            .env_remove("HISTCONTROL")
+            .env_remove("PROMPT_COMMAND")
+            .env_remove("_KOPIPE_LAST_CMD")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        bash.stdin.take().unwrap().write_all(b"cd /\nexit\n").unwrap();
+        bash.wait().unwrap();
+
+        // The hook records in the background.
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let recorded = loop {
+            let recorded = fs::read_to_string(&log).unwrap_or_default();
+            if !recorded.is_empty() || Instant::now() >= deadline {
+                break recorded;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        };
+        let _ = fs::remove_dir_all(&home);
+        assert_eq!(recorded, "shell-record --shell bash --cwd / --cmd cd /\n");
+    }
+
+    #[test]
+    fn hooks_keep_hidden_commands_out_and_quote_arguments() {
+        let fish = shell_init_script("fish").unwrap();
+        assert!(fish.contains(r#"not string match -qr '^\s' -- "$argv[1]""#));
+        let powershell = shell_init_script("powershell").unwrap();
+        assert!(powershell.contains(
+            r#"'"' + ($_ -replace '(\\*)"', '$1$1\"' -replace '(\\+)$', '$1$1') + '"'"#
+        ));
+        assert!(powershell.contains("-ArgumentList $kopipeArgs"));
+    }
 
     #[test]
     fn parses_zsh_extended_multiline_and_metafied_utf8() {
