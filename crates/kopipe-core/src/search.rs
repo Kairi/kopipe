@@ -1142,8 +1142,9 @@ impl NumericFilter {
     }
 }
 
-/// Convert a `YYYY-MM-DD` date string to Unix epoch milliseconds (00:00:00 UTC of that date).
-fn parse_ymd_ms(s: &str, end_of_day: bool) -> Option<i64> {
+/// Convert a `YYYY-MM-DD` date string to the epoch milliseconds of local midnight,
+/// where local time is `utc_offset_ms` ahead of UTC.
+fn parse_ymd_ms(s: &str, end_of_day: bool, utc_offset_ms: i64) -> Option<i64> {
     let mut parts = s.split('-');
     let y: i64 = parts.next()?.parse().ok()?;
     let m: i64 = parts.next()?.parse().ok()?;
@@ -1151,15 +1152,7 @@ fn parse_ymd_ms(s: &str, end_of_day: bool) -> Option<i64> {
     if parts.next().is_some() || !(1970..=9999).contains(&y) || !(1..=12).contains(&m) || !(1..=31).contains(&d) {
         return None;
     }
-    // Howard Hinnant's civil-from-days inverse (days since 1970-01-01).
-    let y_adj = if m <= 2 { y - 1 } else { y };
-    let era = y_adj.div_euclid(400);
-    let yoe = y_adj.rem_euclid(400);
-    let mp = if m > 2 { m - 3 } else { m + 9 };
-    let doy = (153 * mp + 2) / 5 + d - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    let days = era * 146_097 + doe - 719_468;
-    let base_ms = days.saturating_mul(86_400_000);
+    let base_ms = crate::snippet::days_from_civil(y, m, d) * 86_400_000 - utc_offset_ms;
     if end_of_day {
         Some(base_ms.saturating_add(86_400_000 - 1))
     } else {
@@ -1172,7 +1165,7 @@ fn parse_time_filter_ms(rest: &str, end_of_day: bool) -> Option<i64> {
     if low.is_empty() {
         return None;
     }
-    if let Some(abs_ms) = parse_ymd_ms(&low, end_of_day) {
+    if let Some(abs_ms) = parse_ymd_ms(&low, end_of_day, crate::snippet::local_utc_offset_ms()) {
         return Some(abs_ms);
     }
     let delta_ms: i64 = match low.as_str() {
@@ -1813,9 +1806,20 @@ mod tests {
     }
 
     #[test]
+    fn date_filters_follow_the_local_day() {
+        const HOUR: i64 = 3_600_000;
+        // 2026-12-20 08:00 in Tokyo is 2026-12-19 23:00 UTC.
+        let morning = 1_797_721_200_000;
+        let start = parse_ymd_ms("2026-12-20", false, 9 * HOUR).unwrap();
+        let end = parse_ymd_ms("2026-12-20", true, 9 * HOUR).unwrap();
+        assert_eq!(start, morning - 8 * HOUR);
+        assert_eq!(end, start + 24 * HOUR - 1);
+    }
+
+    #[test]
     fn supports_date_range_and_dir_filters() {
-        let dec20 = parse_ymd_ms("2026-12-20", false).unwrap();
-        let dec22 = parse_ymd_ms("2026-12-22", false).unwrap();
+        let dec20 = parse_ymd_ms("2026-12-20", false, 0).unwrap();
+        let dec22 = parse_ymd_ms("2026-12-22", false, 0).unwrap();
 
         let after_m = KopipeMatcher::new("after:2026-12-21");
         assert!(!after_m.matches_timestamp(Some(dec20)));

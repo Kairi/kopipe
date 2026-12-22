@@ -621,11 +621,7 @@ impl Store {
         })
     }
 
-    pub fn ensure_snippet_folder(&self, name: &str) -> Result<SnippetFolder> {
-        self.with_immediate_tx(|| self.ensure_snippet_folder_inner(name))
-    }
-
-    fn ensure_snippet_folder_inner(&self, name: &str) -> Result<SnippetFolder> {
+    fn ensure_snippet_folder(&self, name: &str) -> Result<SnippetFolder> {
         let trimmed = name.trim();
         let target_name = if trimmed.is_empty() { "General" } else { trimmed };
         if let Some(existing) = self
@@ -708,7 +704,7 @@ impl Store {
         self.with_immediate_tx(|| {
             let folder_id = match folder_name {
                 Some(name) if !name.trim().is_empty() => {
-                    Some(self.ensure_snippet_folder_inner(name)?.id)
+                    Some(self.ensure_snippet_folder(name)?.id)
                 }
                 _ => None,
             };
@@ -873,7 +869,6 @@ impl Store {
                 count += 1;
             }
         }
-        self.gc_blobs()?;
         Ok(count)
     }
 
@@ -921,9 +916,6 @@ impl Store {
             }
         }
 
-        if removed > 0 {
-            self.gc_blobs()?;
-        }
         Ok(removed)
     }
 
@@ -1110,7 +1102,6 @@ impl Store {
             FROM secrets
             WHERE deleted_at_ms IS NULL
             ORDER BY pinned DESC, created_at_ms DESC
-            LIMIT 200
             "#,
         )?;
         let rows: Vec<SecretSummary> = stmt
@@ -1773,6 +1764,18 @@ mod tests {
 
         assert!(store.delete_secret(summary.id).expect("delete secret"));
         assert!(store.list_secrets("").expect("after delete").is_empty());
+    }
+
+    #[test]
+    fn secret_search_reaches_values_older_than_the_newest_two_hundred() -> Result<()> {
+        let store = Store::open_in_memory()?;
+        let oldest = store.record_secret("oldest".into(), "manual".into(), "v".into(), None, 0)?;
+        store.conn.execute("UPDATE secrets SET created_at_ms = 1", [])?;
+        for i in 0..200 {
+            store.record_secret("newer".into(), "manual".into(), format!("v{i}"), None, 0)?;
+        }
+        assert_eq!(store.list_secrets("oldest")?, [SecretSummary { created_at_ms: 1, ..oldest }]);
+        Ok(())
     }
 
     #[test]

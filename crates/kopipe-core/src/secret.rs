@@ -35,21 +35,6 @@ impl SecretSummary {
     }
 }
 
-impl From<&SecretItem> for SecretSummary {
-    fn from(item: &SecretItem) -> Self {
-        Self {
-            id: item.id,
-            label: item.label.clone(),
-            detector: item.detector.clone(),
-            masked_preview: item.masked_preview.clone(),
-            source_app: item.source_app.clone(),
-            pinned: item.pinned,
-            created_at_ms: item.created_at_ms,
-            expires_at_ms: item.expires_at_ms,
-        }
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SecretAuditRecord {
     pub id: Ulid,

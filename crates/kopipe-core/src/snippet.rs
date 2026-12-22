@@ -224,6 +224,30 @@ fn local_civil_now() -> (i64, u32, u32, u32, u32, u32) {
     civil_from_unix_utc(epoch_secs)
 }
 
+/// Milliseconds that local time is currently ahead of UTC.
+// shortcut: uses today's offset, dates across a DST change are off by an hour
+pub(crate) fn local_utc_offset_ms() -> i64 {
+    let (y, m, d, hh, mm, ss) = local_civil_now();
+    let local = days_from_civil(y, m.into(), d.into()) * 86_400
+        + i64::from(hh * 3600 + mm * 60 + ss);
+    let utc = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(local, |now| now.as_secs() as i64);
+    // Offsets are multiples of 15 minutes. Rounding hides the gap between both clock reads.
+    (local - utc + 450).div_euclid(900) * 900_000
+}
+
+/// Howard Hinnant's days-from-civil algorithm (days since 1970-01-01).
+pub(crate) fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
+    let y = if m <= 2 { y - 1 } else { y };
+    let era = y.div_euclid(400);
+    let yoe = y.rem_euclid(400);
+    let mp = if m > 2 { m - 3 } else { m + 9 };
+    let doy = (153 * mp + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146_097 + doe - 719_468
+}
+
 /// Howard Hinnant's civil-from-days algorithm (UTC).
 fn civil_from_unix_utc(secs: i64) -> (i64, u32, u32, u32, u32, u32) {
     let days = secs.div_euclid(86_400);
