@@ -538,12 +538,9 @@ impl KopipeWindow {
             window,
             |this, state, event: &InputEvent, window, cx| match event {
                 InputEvent::Change => {
-                    this.pending_paste = None;
                     this.query = state.read(cx).value().to_string();
-                    this.one_hand_paste_armed = false;
-                    this.multi_selected.clear();
+                    this.reset_search_selection();
                     this.refresh_history_search(cx);
-                    this.selected_idx = 0;
                     this.scroll_list_to_selected();
                     cx.notify();
                 }
@@ -1018,8 +1015,7 @@ impl KopipeWindow {
         }
         self.palette = popup_palette(&cfg.theme.preset, kopipe_platform::load_platform_theme(), cx);
         if self.config.features.romaji_search != cfg.features.romaji_search {
-            self.selected_idx = 0;
-            self.multi_selected.clear();
+            self.reset_search_selection();
         }
         if self.config.features.shell_history != cfg.features.shell_history
             || self.config.sources.shell_history_limit != cfg.sources.shell_history_limit
@@ -1029,9 +1025,7 @@ impl KopipeWindow {
             self.shell_scan = Self::scan_commands(&cfg, cx);
             self.shell_loaded = self.shell_scan.is_none();
             if matches!(self.category, CategoryTab::Shell | CategoryTab::Timeline) {
-                self.multi_selected.clear();
-                self.selected_idx = 0;
-                self.one_hand_paste_armed = false;
+                self.reset_search_selection();
             }
         }
         self.config = cfg.clone();
@@ -1042,8 +1036,7 @@ impl KopipeWindow {
         let visible = CategoryTab::visible_tabs_from_config(&self.config);
         if !visible.contains(&self.category) {
             self.category = visible[0];
-            self.multi_selected.clear();
-            self.selected_idx = 0;
+            self.reset_search_selection();
             self.scroll_list_to_selected();
         }
     }
@@ -1452,12 +1445,9 @@ impl KopipeWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.pending_paste = None;
         self.query = new_query.clone();
-        self.one_hand_paste_armed = false;
+        self.reset_search_selection();
         self.refresh_history_search(cx);
-        self.selected_idx = 0;
-        self.multi_selected.clear();
         self.search_input.update(cx, |input, cx| {
             input.set_value(new_query, window, cx);
         });
@@ -1758,9 +1748,7 @@ impl KopipeWindow {
         }
         if let Some(idx) = self.visible_tabs().iter().position(|&t| t == tab) {
             self.category = tab;
-            self.one_hand_paste_armed = false;
-            self.selected_idx = 0;
-            self.multi_selected.clear();
+            self.reset_search_selection();
             self.scroll_list_to_selected();
             self.tabs_scroll.scroll_to_item(idx);
             if !matches!(self.right_mode, RightPaneMode::Preview) {
@@ -2447,9 +2435,7 @@ impl KopipeWindow {
         }
         let tabs = self.visible_tabs();
         self.category = self.category.next_in(&tabs);
-        self.one_hand_paste_armed = false;
-        self.multi_selected.clear();
-        self.selected_idx = 0;
+        self.reset_search_selection();
         self.scroll_list_to_selected();
         if let Some(idx) = tabs.iter().position(|&t| t == self.category) {
             self.tabs_scroll.scroll_to_item(idx);
@@ -2468,9 +2454,7 @@ impl KopipeWindow {
         }
         let tabs = self.visible_tabs();
         self.category = self.category.prev_in(&tabs);
-        self.one_hand_paste_armed = false;
-        self.multi_selected.clear();
-        self.selected_idx = 0;
+        self.reset_search_selection();
         self.scroll_list_to_selected();
         if let Some(idx) = tabs.iter().position(|&t| t == self.category) {
             self.tabs_scroll.scroll_to_item(idx);
@@ -2483,9 +2467,7 @@ impl KopipeWindow {
             return;
         }
         self.scope = self.scope.next();
-        self.one_hand_paste_armed = false;
-        self.multi_selected.clear();
-        self.selected_idx = 0;
+        self.reset_search_selection();
         self.scroll_list_to_selected();
         cx.notify();
     }
@@ -6960,9 +6942,7 @@ impl Render for KopipeWindow {
                             .tooltip(make_tooltip(t.tip_scope()))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.scope = this.scope.next();
-                                this.one_hand_paste_armed = false;
-                                this.multi_selected.clear();
-                                this.selected_idx = 0;
+                                this.reset_search_selection();
                                 this.scroll_list_to_selected();
                                 cx.notify();
                             }))
@@ -8021,9 +8001,7 @@ impl Render for KopipeWindow {
                                 .cursor_pointer()
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     this.prompt_role_filter = role;
-                                    this.one_hand_paste_armed = false;
-                                    this.multi_selected.clear();
-                                    this.selected_idx = 0;
+                                    this.reset_search_selection();
                                     this.scroll_list_to_selected();
                                     cx.notify();
                                 }))

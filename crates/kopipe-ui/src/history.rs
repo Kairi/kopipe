@@ -181,6 +181,20 @@ impl KopipeWindow {
                 .is_none_or(|search| search.phase == SearchPhase::Provisional)
     }
 
+    pub(super) fn reset_search_selection(&mut self) {
+        self.pending_paste = None;
+        self.one_hand_paste_armed = false;
+        self.history_selection_lost = false;
+        self.multi_selected.clear();
+        self.selected_idx = 0;
+        // Filters reuse the scan, but its old cursor no longer selects a specific item.
+        if let Some(search) = &mut self.history_search
+            && search.pending()
+        {
+            search.phase = SearchPhase::Provisional;
+        }
+    }
+
     pub(super) fn anchor_history_cursor(&mut self) {
         if self.category.is_active_history()
             && let Some(search) = &mut self.history_search

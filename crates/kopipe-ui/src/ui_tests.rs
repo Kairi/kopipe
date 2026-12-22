@@ -2215,6 +2215,58 @@ fn entering_a_query_then_changing_course_cancels_the_early_paste(cx: &mut TestAp
 }
 
 #[gpui_kit::test]
+fn changing_romaji_search_cancels_a_queued_paste(cx: &mut TestAppContext) {
+    let _env = TempKopipeEnv::new("paste-romaji");
+    let (win, view) = open_test_kopipe_window(cx, CategoryTab::All);
+    interact(cx, win, |window, cx| {
+        view.update(cx, |state, cx| {
+            state.set_search_query_text("kensaku".into(), window, cx);
+            state.activate_selected(super::PasteStrategy::Auto, window, cx);
+            let mut config = state.config.clone();
+            state.apply_config(config.clone(), window, cx);
+            assert!(state.pending_paste.is_some());
+
+            config.features.romaji_search = !config.features.romaji_search;
+            state.apply_config(config, window, cx);
+            assert!(state.pending_paste.is_none());
+        });
+    });
+}
+
+#[gpui_kit::test]
+fn changing_scope_or_tab_waits_for_the_best_match_of_the_same_scan(cx: &mut TestAppContext) {
+    let _env = TempKopipeEnv::new("paste-filters");
+    let (win, view) = open_test_kopipe_window(cx, CategoryTab::All);
+    interact(cx, win, |window, cx| {
+        view.update(cx, |state, cx| {
+            let a = sample_history_item("match A", ContentKind::Text);
+            let b = sample_history_item("match B", ContentKind::Text);
+            state.items = vec![a.clone(), b.clone()];
+            state.set_search_query_text("match".into(), window, cx);
+            let token = state.current_search().unwrap().token.clone();
+
+            state.extend_select_next(&super::ExtendSelectNext, window, cx);
+            state.cycle_scope(&super::CycleScope, window, cx);
+            assert!(state.waiting_for_best_match());
+            state.activate_selected(super::PasteStrategy::Auto, window, cx);
+            assert!(state.pending_paste.is_some());
+            state.next_category(&super::NextCategory, window, cx);
+            state.prev_category(&super::PrevCategory, window, cx);
+            assert!(state.pending_paste.is_none());
+
+            state.select_next(&super::SelectNext, window, cx);
+            state.switch_to_tab(CategoryTab::Text, window, cx);
+            assert!(state.waiting_for_best_match());
+            let best = sample_history_item("match", ContentKind::Text);
+            state.apply_history_matches(&token, vec![best.clone(), a, b], Default::default());
+            assert_eq!(state.visible_history()[state.selected_idx].id, best.id);
+            state.cycle_scope(&super::CycleScope, window, cx);
+            assert!(!state.history_pending());
+        });
+    });
+}
+
+#[gpui_kit::test]
 fn replace_the_current_query_without_creating_a_record(cx: &mut TestAppContext) {
     let env = TempKopipeEnv::new("replace-query");
     env.seed_sample_store();
