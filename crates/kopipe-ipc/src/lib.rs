@@ -518,7 +518,7 @@ fn exchange(client: IpcStream, req: &IpcRequest, timeout: Duration) -> Result<Ip
     Ok(resp)
 }
 
-const MAX_IPC_LINE_BYTES: u64 = 16 * 1024 * 1024;
+pub const MAX_IPC_LINE_BYTES: u64 = 16 * 1024 * 1024;
 
 fn read_bounded_line<R: BufRead>(reader: &mut R) -> Result<Option<String>> {
     let mut line = String::new();

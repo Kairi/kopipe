@@ -13,7 +13,8 @@ use kopipe_core::{
 };
 use kopipe_ipc::{
     IpcRequest, IpcResponse, UiCommand, UiResponse, default_socket_path, default_ui_pid_path,
-    default_ui_socket_path, send_request, send_request_with_timeout, send_ui_command,
+    default_ui_socket_path, send_request, send_request_if_running, send_request_with_timeout,
+    send_ui_command,
 };
 use kopipe_platform::{
     PlatformClipboardBackend, PlatformColorPickerBackend, PlatformWindowBackend,
@@ -346,11 +347,16 @@ enum SecretAction {
         query: String,
     },
     /// Manually store a secret in the isolated vault
+    #[command(group(clap::ArgGroup::new("input").required(true).args(["stdin", "value"])))]
     Add {
         #[arg(long)]
         label: String,
+        /// Read UTF-8 from a file or pipe, removing one final LF or CRLF
         #[arg(long)]
-        value: String,
+        stdin: bool,
+        /// Literal value visible in process arguments and shell history. Prefer --stdin
+        #[arg(long)]
+        value: Option<String>,
     },
     /// Delete a secret by ULID
     Delete { id: String },
@@ -956,6 +962,31 @@ fn generate_completion(shell: Shell, out: &mut impl std::io::Write) {
     clap_complete::generate(shell, &mut cmd, "kopipe", out);
 }
 
+fn read_secret_stdin() -> Result<String> {
+    use std::io::{IsTerminal, Read};
+
+    let stdin = std::io::stdin();
+    if stdin.is_terminal() {
+        anyhow::bail!("--stdin requires a file or pipe to avoid showing the secret on screen");
+    }
+    let mut value = String::new();
+    stdin
+        .lock()
+        .take(kopipe_ipc::MAX_IPC_LINE_BYTES + 1)
+        .read_to_string(&mut value)
+        .map_err(|_| anyhow::anyhow!("could not read UTF-8 secret from stdin"))?;
+    if value.len() as u64 > kopipe_ipc::MAX_IPC_LINE_BYTES {
+        anyhow::bail!("secret exceeds the IPC size limit");
+    }
+    if value.ends_with('\n') {
+        value.pop();
+        if value.ends_with('\r') {
+            value.pop();
+        }
+    }
+    Ok(value)
+}
+
 fn handle_secret_cli(sock: &std::path::Path, action: SecretAction, as_json: bool) -> Result<()> {
     match action {
         SecretAction::List { query } => {
@@ -987,24 +1018,39 @@ fn handle_secret_cli(sock: &std::path::Path, action: SecretAction, as_json: bool
                 }
             }
         }
-        SecretAction::Add { label, value } => {
-            let cfg = KopipeConfig::load_or_default();
-            let saved = match send_request(
-                sock,
-                &IpcRequest::AddSecret {
-                    label: label.clone(),
-                    value: value.clone(),
-                    source_app: Some("kopipe-cli".to_string()),
-                },
-            ) {
-                Ok(IpcResponse::SecretSaved { secret }) => secret,
-                _ => kopipe_store::Store::open_default()?.record_secret(
+        SecretAction::Add {
+            label,
+            stdin,
+            value,
+        } => {
+            let value = match (stdin, value) {
+                (true, None) => read_secret_stdin()?,
+                (false, Some(value)) => value,
+                _ => anyhow::bail!("provide exactly one of --stdin or --value"),
+            };
+            if value.is_empty() || value.contains('\0') {
+                anyhow::bail!("a secret must be nonempty and contain no NUL bytes");
+            }
+            let request = IpcRequest::AddSecret {
+                label: label.clone(),
+                value: value.clone(),
+                source_app: Some("kopipe-cli".to_string()),
+            };
+            // JSON escaping can expand the request even when the input fits.
+            if serde_json::to_vec(&request)?.len() as u64 > kopipe_ipc::MAX_IPC_LINE_BYTES {
+                anyhow::bail!("secret request exceeds the IPC size limit");
+            }
+            let saved = match send_request_if_running(sock, &request) {
+                Ok(Some(IpcResponse::SecretSaved { secret })) => secret,
+                Ok(None) => kopipe_store::Store::open_default()?.record_secret(
                     label,
                     "manual".to_string(),
                     value,
                     Some("kopipe-cli".to_string()),
-                    cfg.privacy.secret_ttl_hours,
+                    KopipeConfig::load_or_default().privacy.secret_ttl_hours,
                 )?,
+                Ok(Some(IpcResponse::Error { .. })) => anyhow::bail!("daemon rejected secret"),
+                _ => anyhow::bail!("secret save unconfirmed, check the vault before retrying"),
             };
             if as_json {
                 println!("{}", serde_json::to_string_pretty(&saved)?);
