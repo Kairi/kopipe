@@ -9,6 +9,7 @@
 - Read `after:YYYY-MM-DD` and `before:YYYY-MM-DD` as local dates instead of UTC. Search all Vault entries, not only the newest 200.
 - Keep a clip that is pinned while history is being cleared.
 - Keep `config.toml` unchanged when it has a syntax error, and show the error instead of saving defaults over it.
+- On macOS, open the external editor with `Ctrl+Shift+E` while editing text.
 - Keep unsaved inline edits when the external editor closes without changes. If an edit cannot be saved, keep its file and show the path.
 - Give every image export its own file name, save in the selected format and ask before `Esc` discards image edits.
 - Paste the image, not its label, from the timeline buttons. Clicking a row clears the previous multi-selection.

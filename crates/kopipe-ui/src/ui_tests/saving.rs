@@ -92,9 +92,9 @@ fn edit_externally(cx: &mut TestAppContext, env: &TempKopipeEnv, script: &str, r
         w.input(" and after", cx);
     });
     cx.update_window(win.into(), |_, w, cx| w.press("ctrl-shift-e", cx)).unwrap();
+    assert!(!cx.update(|cx| cx.windows().contains(&win.into())), "the editor did not open");
     handle_ui_connection(ui.accept().unwrap(), |_| UiResponse::Ok).unwrap();
     cx.run_until_parked();
-    assert!(!cx.update(|cx| cx.windows().contains(&win.into())));
     store.get_history_item(item.id).unwrap().unwrap()
 }
 

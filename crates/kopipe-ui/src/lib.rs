@@ -7823,7 +7823,8 @@ fn bind_kopipe_keys(cx: &mut App) {
         KeyBinding::new("ctrl-=", SwitchTab12, Some("KopipePopup")),
         KeyBinding::new("ctrl-shift-s", SaveToFile, Some("KopipePopup")),
         KeyBinding::new("ctrl-shift-e", OpenExternalEditor, Some("KopipePopup")),
-        KeyBinding::new("ctrl-shift-e", OpenExternalEditor, Some("KopipeSearchInput > Input")),
+        // Every input: on macOS they bind this key to selecting up to the end of the line.
+        KeyBinding::new("ctrl-shift-e", OpenExternalEditor, Some("KopipePopup > Input")),
         KeyBinding::new("alt-v", OneHandCycle, Some("KopipePopup")),
         KeyBinding::new("alt-v", OneHandCycle, Some("KopipeSearchInput > Input")),
         KeyBinding::new("ctrl-shift-o", GrabScreenText, Some("KopipePopup")),
