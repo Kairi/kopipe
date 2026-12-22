@@ -3335,3 +3335,58 @@ fn saved_edit_survives_failed_paste_without_a_discard_prompt(cx: &mut TestAppCon
         assert_eq!(view.read(cx).visible_history()[0].text_content.as_deref(), Some("saved edit"));
     });
 }
+
+#[gpui_kit::test]
+fn batch_after_unpin_keeps_the_surviving_clip_as_the_paste_target(cx: &mut TestAppContext) {
+    let _env = TempKopipeEnv::new("batch-unpin");
+    let store = Store::open_default().unwrap();
+    for text in ["first", "second", "third"] {
+        store.toggle_pin(record_test_clip(&store, text).id).unwrap();
+    }
+    let (win, view) = open_test_kopipe_window(cx, CategoryTab::Pinned);
+    interact(cx, win, |w, cx| {
+        let survivor = view.read(cx).visible_history()[0].id;
+        w.press("shift-down", cx);
+        assert_eq!(view.read(cx).multi_selected, [0, 1]);
+        w.press("ctrl-s", cx);
+        w.render_frame(cx);
+        let state = view.read(cx);
+        let rows = state.visible_history();
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[state.selected_idx].id, survivor);
+        assert!(state.multi_selected.is_empty());
+    });
+}
+
+#[gpui_kit::test]
+fn batch_after_cancelled_promotion_does_not_select_unrelated_snippets(cx: &mut TestAppContext) {
+    let _env = TempKopipeEnv::new("batch-promote");
+    let store = Store::open_default().unwrap();
+    for text in ["first", "second"] {
+        record_test_clip(&store, text);
+        store
+            .upsert_snippet(None, None, text.into(), format!("unrelated {text}"), None)
+            .unwrap();
+    }
+    let (win, view) = open_test_kopipe_window(cx, CategoryTab::All);
+    interact(cx, win, |w, cx| {
+        w.press("shift-down", cx);
+        assert_eq!(view.read(cx).multi_selected, [0, 1]);
+        let focused = view.read(cx).visible_history()[1].id;
+        w.press("ctrl-t", cx);
+        w.render_frame(cx);
+        assert!(matches!(view.read(cx).right_mode, RightPaneMode::NewSnippetForm { .. }));
+        w.click("new-snip-cancel", cx);
+        let state = view.read(cx);
+        assert!(matches!(state.right_mode, RightPaneMode::Preview));
+        assert_eq!(state.category, CategoryTab::All);
+        assert_eq!(state.visible_history()[state.selected_idx].id, focused);
+        assert!(state.multi_selected.is_empty());
+        w.press("ctrl-t", cx);
+        w.render_frame(cx);
+        w.press("ctrl-enter", cx);
+        let state = view.read(cx);
+        assert_eq!(state.category, CategoryTab::Snippets);
+        assert!(!state.visible_snippets()[state.selected_idx].body.starts_with("unrelated"));
+    });
+}

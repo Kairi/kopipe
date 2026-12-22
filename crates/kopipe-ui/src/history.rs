@@ -241,7 +241,7 @@ impl KopipeWindow {
         let visible = self.visible_history();
         let next = visible.iter().position(|item| Some(item.id) == cursor);
         let lost = cursor.is_some() && next.is_none();
-        let next = next.unwrap_or_else(|| self.selected_idx.min(visible.len().saturating_sub(1)));
+        let fallback = self.selected_idx.min(visible.len().saturating_sub(1));
         self.multi_selected = if selected.is_empty() {
             Vec::new()
         } else {
@@ -260,7 +260,14 @@ impl KopipeWindow {
             self.one_hand_paste_armed = false;
             self.history_selection_lost = true;
         }
-        self.selected_idx = next;
+        // Unpinning can remove the cursor from Pinned without removing
+        // earlier choices. Keep Enter on one of those surviving clips.
+        self.selected_idx = next
+            .or_else(|| self.multi_selected.last().copied())
+            .unwrap_or(fallback);
+        if self.multi_selected.len() == 1 {
+            self.multi_selected.clear();
+        }
         self.scroll_list_to_selected();
     }
 }

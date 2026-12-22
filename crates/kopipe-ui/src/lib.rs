@@ -1993,15 +1993,29 @@ impl KopipeWindow {
         self.close_popup(window, cx);
     }
 
+    fn prepare_add_form(&mut self, tab: CategoryTab) {
+        self.pending_paste = None;
+        self.one_hand_paste_armed = false;
+        self.multi_selected.clear();
+        self.compact_mode = false;
+        if self.category != tab {
+            self.category = tab;
+            self.selected_idx = 0;
+            self.scroll_list_to_selected();
+            self.show_current_tab();
+        }
+    }
+
     fn open_new_snippet_form(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.ask_discard(Destination::Snippet, window, cx) {
             return;
         }
-        self.open_new_snippet_prefilled("General", "", "", window, cx);
+        self.open_new_snippet_prefilled(CategoryTab::Snippets, "General", "", "", window, cx);
     }
 
     fn open_new_snippet_prefilled(
         &mut self,
+        source_tab: CategoryTab,
         folder: &str,
         title: &str,
         body: &str,
@@ -2040,9 +2054,7 @@ impl KopipeWindow {
             }
         });
         window.focus(&title_input.focus_handle(cx), cx);
-        self.compact_mode = false;
-        self.category = CategoryTab::Snippets;
-        self.show_current_tab();
+        self.prepare_add_form(source_tab);
         self.right_mode = RightPaneMode::NewSnippetForm {
             initial: [
                 folder_input.read(cx).text().clone(),
@@ -2081,6 +2093,7 @@ impl KopipeWindow {
         if let Some(saved) =
             backend::upsert_snippet(folder, title.trim().to_string(), body.to_string())
         {
+            self.category = CategoryTab::Snippets;
             self.snippets = backend::reload_snippets();
             // A new snippet can rank below the popup's visible rows by use count.
             let id = saved.id;
@@ -2140,7 +2153,7 @@ impl KopipeWindow {
             }
         });
         window.focus(&body_input.focus_handle(cx), cx);
-        self.compact_mode = false;
+        self.prepare_add_form(self.category);
         let initial = body_input.read(cx).text().clone();
         self.right_mode = RightPaneMode::NewHistoryForm { body_input, initial };
         cx.notify();
@@ -2258,9 +2271,7 @@ impl KopipeWindow {
             ))
         });
         window.focus(&label_input.focus_handle(cx), cx);
-        self.compact_mode = false;
-        self.category = CategoryTab::Secrets;
-        self.show_current_tab();
+        self.prepare_add_form(CategoryTab::Secrets);
         self.right_mode = RightPaneMode::NewSecretForm {
             label_input,
             value_input,
@@ -2735,7 +2746,7 @@ impl KopipeWindow {
             return;
         };
         let (title, tpl) = kopipe_core::promote_prompt_to_snippet_template(text);
-        self.open_new_snippet_prefilled("Prompts", &title, &tpl, window, cx);
+        self.open_new_snippet_prefilled(self.category, "Prompts", &title, &tpl, window, cx);
         self.show_toast("Extracted {{placeholders}} — review & save snippet", cx);
     }
 
@@ -4566,7 +4577,7 @@ impl KopipeWindow {
                                 false,
                                 palette,
                                 "new-snip-cancel",
-                            ).on_click(
+                            ).test_support().on_click(
                                 cx.listener(|this, _, window, cx| {
                                     this.cancel_form(window, cx);
                                 }),
@@ -5321,6 +5332,7 @@ impl KopipeWindow {
                                     )
                                     .on_click(cx.listener(move |this, _, window, cx| {
                                         this.open_new_snippet_prefilled(
+                                            this.category,
                                             "Shell",
                                             &title_for_snip,
                                             &cmd_for_snip,
@@ -6045,6 +6057,7 @@ impl KopipeWindow {
                                                 let snip_title: String = snip_body.lines().next()
                                                     .unwrap_or("Snippet").trim().chars().take(36).collect();
                                                 this.open_new_snippet_prefilled(
+                                                    this.category,
                                                     "General",
                                                     &snip_title,
                                                     &snip_body,
