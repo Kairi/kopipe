@@ -1115,30 +1115,65 @@ fn update_json_config(raw: Option<&str>, exe: &str, options: McpOptions) -> Resu
 }
 
 fn update_codex_config(raw: Option<&str>, exe: &str, options: McpOptions) -> Result<String> {
-    let mut doc: toml::Table = toml::from_str(raw.unwrap_or(""))
+    let raw = raw.unwrap_or_default();
+    let mut doc = raw
+        .parse::<toml_edit::DocumentMut>()
         .map_err(|_| anyhow::anyhow!("Invalid Codex configuration TOML"))?;
-    let entry = doc
-        .entry("mcp_servers")
-        .or_insert_with(|| toml::Value::Table(toml::Table::new()))
-        .as_table_mut()
+    let servers = doc.entry("mcp_servers").or_insert_with(|| {
+        let mut table = toml_edit::Table::new();
+        table.set_implicit(true);
+        toml_edit::Item::Table(table)
+    });
+    // Inline tables can only serialize values, not nested section headers.
+    let inline = servers.is_inline_table();
+    let entry = servers
+        .as_table_like_mut()
         .context("Expected an mcp_servers table")?
         .entry("kopipe")
-        .or_insert_with(|| toml::Value::Table(toml::Table::new()))
-        .as_table_mut()
+        .or_insert_with(|| {
+            if inline {
+                toml_edit::value(toml_edit::InlineTable::new())
+            } else {
+                toml_edit::table()
+            }
+        })
+        .as_table_like_mut()
         .context("Expected an mcp_servers.kopipe table")?;
-    anyhow::ensure!(
-        entry.get("command").is_none_or(toml::Value::is_str),
-        "Expected a string for mcp_servers.kopipe.command"
-    );
+
+    let command = entry
+        .entry("command")
+        .or_insert_with(|| toml_edit::value(exe))
+        .as_value_mut()
+        .filter(|value| value.is_str())
+        .context("Expected a string for mcp_servers.kopipe.command")?;
+    if command.as_str() != Some(exe) {
+        let decor = command.decor().clone();
+        *command = toml_edit::Value::from(exe);
+        *command.decor_mut() = decor;
+    }
+
+    // Keep comments and formatting on existing arguments, including multi-line arrays.
     let args = entry
-        .remove("args")
-        .map(toml::Value::try_into)
-        .transpose()
-        .context("Expected a string array for mcp_servers.kopipe.args")?
-        .unwrap_or_default();
-    entry.insert("command".to_string(), toml::Value::String(exe.to_string()));
-    entry.insert("args".to_string(), toml::Value::try_from(options.merge_args(args))?);
-    Ok(toml::to_string_pretty(&doc)?)
+        .entry("args")
+        .or_insert_with(|| toml_edit::value(toml_edit::Array::new()))
+        .as_array_mut()
+        .filter(|args| args.iter().all(toml_edit::Value::is_str))
+        .context("Expected a string array for mcp_servers.kopipe.args")?;
+    for arg in options.merge_args(Vec::new()) {
+        if !args.iter().any(|value| value.as_str() == Some(&arg)) {
+            if arg == "mcp" {
+                args.insert(0, arg);
+            } else {
+                args.push(arg);
+            }
+        }
+    }
+    let updated = doc.to_string();
+    if raw.contains("\r\n") {
+        Ok(updated.replace('\n', "\r\n"))
+    } else {
+        Ok(updated)
+    }
 }
 
 pub fn print_mcp_config(options: McpOptions) -> Result<()> {

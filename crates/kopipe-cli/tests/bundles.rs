@@ -504,6 +504,77 @@ LANG = "ja"
 }
 
 #[test]
+fn codex_bundle_install_preserves_comments_and_order_across_setup() {
+    let sandbox = Sandbox::new();
+    let path = sandbox.0.join(".codex/config.toml");
+    std::fs::create_dir(path.parent().unwrap()).unwrap();
+    let raw = r#"# Personal settings
+model = 'example'
+approval_policy = "on-request" # keep
+
+[mcp_servers.other]
+command = "other"
+
+[mcp_servers.kopipe]
+command = "old" # installed locally
+args = ["mcp", "--read-only"] # keep restricted
+enabled = false
+
+[features]
+example = true
+"#;
+    std::fs::write(&path, raw).unwrap();
+    for args in [
+        &["mcp", "--bundle-only", "install", "--target", "codex"][..],
+        &["setup", "--mcp", "--no-service", "--no-bindings"],
+        &["mcp", "install", "--target", "codex"],
+        &["mcp", "--bundle-only", "install", "--target", "codex"],
+    ] {
+        let output = sandbox.kopipe().args(args).output().unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let updated = std::fs::read_to_string(&path).unwrap();
+        let doc: toml::Table = toml::from_str(&updated).unwrap();
+        let command = &doc["mcp_servers"]["kopipe"]["command"];
+        assert_ne!(command.as_str().unwrap(), "old");
+        let expected = raw
+            .replace(r#""old""#, &command.to_string())
+            .replace(r#""--read-only""#, r#""--read-only", "--bundle-only""#);
+        assert_eq!(updated, expected);
+    }
+}
+
+#[test]
+fn codex_can_add_kopipe_to_inline_servers_with_windows_line_endings() {
+    let sandbox = Sandbox::new();
+    let path = sandbox.0.join(".codex/config.toml");
+    std::fs::create_dir(path.parent().unwrap()).unwrap();
+    let raw = "# MCP\r\nmcp_servers = { other = { command = 'other' } } # keep\r\n";
+    std::fs::write(&path, raw).unwrap();
+    let output = sandbox
+        .kopipe()
+        .args(["mcp", "--bundle-only", "install", "--target", "codex"])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let updated = std::fs::read_to_string(&path).unwrap();
+    let doc: toml::Table = toml::from_str(&updated).unwrap();
+    assert_eq!(
+        doc["mcp_servers"]["other"]["command"].as_str(),
+        Some("other")
+    );
+    assert_eq!(
+        serde_json::to_value(&doc["mcp_servers"]["kopipe"]["args"]).unwrap(),
+        json!(["mcp", "--bundle-only"])
+    );
+    assert!(updated.starts_with("# MCP\r\n"));
+    assert!(updated.ends_with(" # keep\r\n"));
+}
+
+#[test]
 fn invalid_client_configs_remain_byte_for_byte_intact() {
     let sandbox = Sandbox::new();
     std::fs::create_dir(sandbox.0.join(".codex")).unwrap();
@@ -528,6 +599,9 @@ fn invalid_client_configs_remain_byte_for_byte_intact() {
                 "mcp_servers = 42",
                 "[mcp_servers]\nkopipe = true",
                 "[mcp_servers.kopipe]\nargs = [42]",
+                "[mcp_servers.kopipe]\nargs = ['mcp', 42]",
+                "[mcp_servers.kopipe]\nargs = 'mcp'",
+                "mcp_servers = { kopipe = { command = false } }",
                 "[mcp_servers.kopipe]\ncommand = false",
             ][..],
         ),
