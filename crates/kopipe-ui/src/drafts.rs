@@ -55,7 +55,8 @@ impl RightPaneMode {
     // text, and an undo back to the initial value needs no confirmation.
     pub(super) fn changed(&self, cx: &App) -> bool {
         match self {
-            Self::Preview | Self::InlineImageEdit(_) => false,
+            Self::Preview => false,
+            Self::InlineImageEdit(state) => !state.ops.is_empty(),
             Self::NewHistoryForm {
                 body_input,
                 initial,

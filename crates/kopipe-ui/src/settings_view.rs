@@ -1,4 +1,5 @@
 use crate::{KopipeWindow, backend, icons};
+use gpui_kit::base::TestSupportExt as _;
 use gpui_kit::component::*;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -44,11 +45,10 @@ fn setting_toggle_card(
     title: &str,
     description: &str,
     enabled: bool,
-    focused: bool,
+    (idx, focused_idx): (usize, usize),
     t: crate::i18n::L10n,
     surface_bg: Rgba,
     palette: &kopipe_core::ThemePalette,
-    on_click: impl Fn(&mut KopipeWindow, &ClickEvent, &mut Window, &mut Context<KopipeWindow>) + 'static,
     cx: &mut Context<KopipeWindow>,
 ) -> impl IntoElement {
     let (pill_bg, pill_fg, pill_text) = if enabled {
@@ -56,9 +56,11 @@ fn setting_toggle_card(
     } else {
         (rgb(palette.background), rgb(palette.muted), t.off_label())
     };
+    let focused = idx == focused_idx;
     let hover_bg = crate::hex_alpha(palette.selection_bg, 0.45);
     div()
         .id(id)
+        .test_support()
         .flex_shrink_0()
         .w_full()
         .h_flex()
@@ -77,7 +79,10 @@ fn setting_toggle_card(
         })
         .hover(move |s| s.bg(hover_bg))
         .cursor_pointer()
-        .on_click(cx.listener(on_click))
+        .on_click(cx.listener(move |this, _, window, cx| {
+            this.settings_focus_idx = idx;
+            this.settings_activate_focused_item(window, cx);
+        }))
         .child(
             div()
                 .v_flex()
@@ -134,15 +139,16 @@ fn setting_choice_card(
     title: &str,
     description: &str,
     value_label: String,
-    focused: bool,
+    (idx, focused_idx): (usize, usize),
     surface_bg: Rgba,
     palette: &kopipe_core::ThemePalette,
-    on_click: impl Fn(&mut KopipeWindow, &ClickEvent, &mut Window, &mut Context<KopipeWindow>) + 'static,
     cx: &mut Context<KopipeWindow>,
 ) -> impl IntoElement {
+    let focused = idx == focused_idx;
     let hover_bg = crate::hex_alpha(palette.selection_bg, 0.45);
     div()
         .id(id)
+        .test_support()
         .flex_shrink_0()
         .w_full()
         .h_flex()
@@ -161,7 +167,10 @@ fn setting_choice_card(
         })
         .hover(move |s| s.bg(hover_bg))
         .cursor_pointer()
-        .on_click(cx.listener(on_click))
+        .on_click(cx.listener(move |this, _, window, cx| {
+            this.settings_focus_idx = idx;
+            this.settings_activate_focused_item(window, cx);
+        }))
         .child(
             div()
                 .v_flex()
@@ -266,8 +275,6 @@ impl KopipeWindow {
                 let cur = self.settings_draft.ui.language.trim().to_ascii_lowercase();
                 let pos = langs.iter().position(|&c| c == cur).unwrap_or(0);
                 self.settings_draft.ui.language = langs[(pos + 1) % langs.len()].to_string();
-                self.settings_status = None;
-                cx.notify();
             }
             (SettingsSection::Appearance, 1) => {
                 let sizes = [13.0f32, 14.0, 16.0, 18.0, 20.0];
@@ -304,8 +311,6 @@ impl KopipeWindow {
                 let next = steps[(pos + 1) % steps.len()];
                 self.settings_draft.theme.opacity = next;
                 self.preview_opacity = next;
-                self.settings_status = None;
-                cx.notify();
             }
             (SettingsSection::Appearance, 4) => {
                 let cur = self.settings_draft.theme.preset.to_ascii_lowercase();
@@ -320,8 +325,6 @@ impl KopipeWindow {
                     kopipe_platform::load_platform_theme(),
                     cx,
                 );
-                self.settings_status = None;
-                cx.notify();
             }
             (SettingsSection::TabsAndLayout, 0) => {
                 self.settings_draft.ui.position =
@@ -330,120 +333,82 @@ impl KopipeWindow {
                         "mouse" => "center".to_string(),
                         _ => "cursor".to_string(),
                     };
-                self.settings_status = None;
-                cx.notify();
             }
             (SettingsSection::TabsAndLayout, 1) => {
                 self.settings_draft.ui.compact_mode = !self.settings_draft.ui.compact_mode;
-                self.settings_status = None;
-                cx.notify();
             }
             (SettingsSection::Features, 0) => {
                 self.settings_draft.features.romaji_search =
                     !self.settings_draft.features.romaji_search;
-                self.settings_status = None;
-                cx.notify();
             }
             (SettingsSection::Features, 1) => {
                 self.settings_draft.features.auto_paste = !self.settings_draft.features.auto_paste;
-                self.settings_status = None;
-                cx.notify();
             }
             (SettingsSection::Features, 2) => {
                 self.settings_draft.features.shell_history =
                     !self.settings_draft.features.shell_history;
-                self.settings_status = None;
-                cx.notify();
             }
             (SettingsSection::Features, 3) => {
                 self.settings_draft.features.recent_files =
                     !self.settings_draft.features.recent_files;
-                self.settings_status = None;
-                cx.notify();
             }
             (SettingsSection::Features, 4) => {
                 self.settings_draft.features.color_picker =
                     !self.settings_draft.features.color_picker;
-                self.settings_status = None;
-                cx.notify();
             }
             (SettingsSection::Features, 5) => {
                 self.settings_draft.features.image_editor =
                     !self.settings_draft.features.image_editor;
-                self.settings_status = None;
-                cx.notify();
             }
             (SettingsSection::PrivacyAndSecrets, 0) => {
                 self.settings_draft.privacy.secret_detection =
                     !self.settings_draft.privacy.secret_detection;
-                self.settings_status = None;
-                cx.notify();
             }
             (SettingsSection::PrivacyAndSecrets, 1) => {
                 self.settings_draft.privacy.password_manager_policy =
                     self.settings_draft.privacy.password_manager_policy.next();
-                self.settings_status = None;
-                cx.notify();
             }
             (SettingsSection::PrivacyAndSecrets, 2) => {
                 self.settings_draft.privacy.secret_ttl_hours = cycle_u64(
                     self.settings_draft.privacy.secret_ttl_hours,
                     &[1, 6, 24, 168, 0],
                 );
-                self.settings_status = None;
-                cx.notify();
             }
             (SettingsSection::AgentAndMcp, 0) => {
                 self.settings_draft.mcp.secret_access_policy =
                     self.settings_draft.mcp.secret_access_policy.next();
-                self.settings_status = None;
-                cx.notify();
             }
             (SettingsSection::AgentAndMcp, 1) => {
                 self.settings_draft.mcp.default_read_only =
                     !self.settings_draft.mcp.default_read_only;
-                self.settings_status = None;
-                cx.notify();
             }
             (SettingsSection::AgentAndMcp, 2) => {
                 self.settings_draft.agent_capture.enabled =
                     !self.settings_draft.agent_capture.enabled;
-                self.settings_status = None;
-                cx.notify();
             }
             (SettingsSection::AgentAndMcp, 3) => {
                 self.settings_draft.agent_capture.copy_response_to_clipboard =
                     !self.settings_draft.agent_capture.copy_response_to_clipboard;
-                self.settings_status = None;
-                cx.notify();
             }
             (SettingsSection::AgentAndMcp, 4) => {
                 self.settings_draft.agent_capture.copy_prompt_to_clipboard =
                     !self.settings_draft.agent_capture.copy_prompt_to_clipboard;
-                self.settings_status = None;
-                cx.notify();
             }
             (SettingsSection::HistoryAndPaste, 0) => {
                 self.settings_draft.paste.default_action =
                     self.settings_draft.paste.default_action.next();
-                self.settings_status = None;
-                cx.notify();
             }
             (SettingsSection::HistoryAndPaste, 1) => {
                 self.settings_draft.history.max_history_items = cycle_usize(
                     self.settings_draft.history.max_history_items,
                     &[500, 1000, 2500, 5000],
                 );
-                self.settings_status = None;
-                cx.notify();
             }
             (SettingsSection::HistoryAndPaste, 2) => {
                 self.settings_draft.history.retention_days = cycle_u64(
                     self.settings_draft.history.retention_days,
                     &[7, 30, 90, 365],
                 );
-                self.settings_status = None;
-                cx.notify();
             }
             (SettingsSection::HistoryAndPaste, 3) => {
                 self.settings_draft.ui.export_dir = match self.settings_draft.ui.export_dir.as_str()
@@ -453,11 +418,11 @@ impl KopipeWindow {
                     "~/Documents" => "~/Pictures".to_string(),
                     _ => "~/Downloads".to_string(),
                 };
-                self.settings_status = None;
-                cx.notify();
             }
             _ => {}
         }
+        self.settings_status = None;
+        cx.notify();
     }
 
     pub(crate) fn set_draft_font_size(
@@ -523,10 +488,10 @@ impl KopipeWindow {
             Ok(()) => {
                 self.apply_config(self.settings_draft.clone(), window, cx);
                 self.settings_status = None;
-                self.show_toast("Settings saved", cx);
+                self.show_toast(self.l10n().pick("Settings saved", "設定を保存しました", "设置已保存", "설정을 저장했습니다"), cx);
             }
             Err(err) => {
-                self.settings_status = Some(format!("Save failed: {err}"));
+                self.settings_status = Some(self.config_save_failed(&err));
             }
         }
         cx.notify();
@@ -824,7 +789,7 @@ impl KopipeWindow {
                                         icons::FILE_EDIT,
                                         rgb(palette.foreground),
                                     ))
-                                    .child("Open config.toml"),
+                                    .child(t.pick("Open config.toml", "config.toml を開く", "打开 config.toml", "config.toml 열기")),
                             )
                             .child(
                                 div()
@@ -841,7 +806,7 @@ impl KopipeWindow {
                                     .text_color(rgb(palette.muted))
                                     .text_xs()
                                     .cursor_pointer()
-                                    .on_click(cx.listener(|this, _, window, cx| {
+                                    .on_click(cx.listener(move |this, _, window, cx| {
                                         let defaults = KopipeConfig::default();
                                         this.preview_opacity = defaults.theme.opacity.clamp(0.55, 1.0);
                                         this.palette = crate::popup_palette(
@@ -862,7 +827,7 @@ impl KopipeWindow {
                                         );
                                         this.settings_draft = defaults;
                                         this.settings_status = Some(
-                                            "Defaults loaded — click Save & Apply".to_string(),
+                                            t.pick("Defaults loaded — click Save & Apply", "初期設定を読み込みました。保存して適用してください", "已载入默认设置，请点击保存并应用", "기본값을 불러왔습니다. 저장 및 적용을 누르세요").to_string(),
                                         );
                                         cx.notify();
                                     }))
@@ -924,6 +889,7 @@ impl KopipeWindow {
     }
 
     fn render_settings_appearance_section(&self, cx: &mut Context<Self>) -> AnyElement {
+        let os_theme = kopipe_platform::load_platform_theme();
         let palette = &self.palette;
         let t = self.l10n();
         let draft = &self.settings_draft;
@@ -1505,10 +1471,7 @@ impl KopipeWindow {
                         |(ti, (id, label))| {
                             let active = current_preset == id
                                 || (id == "auto" && current_preset == "omarchy");
-                            let sample = ThemePalette::resolve_with_preset(
-                                id,
-                                kopipe_platform::load_platform_theme(),
-                            );
+                            let sample = ThemePalette::resolve_with_preset(id, os_theme.clone());
                             let id_owned = id.to_string();
                             let hover_bg = crate::hex_alpha(palette.selection_bg, 0.45);
                             div()
@@ -1649,19 +1612,9 @@ impl KopipeWindow {
                 "Popup Position",
                 "Anchor kopipe to the corner closest to your active caret or pointer (automatically flipping bottom-to-top near the bottom edge), or center on screen.",
                 pos_label.to_string(),
-                self.settings_focus_idx == 0,
+                (0, self.settings_focus_idx),
                 surf,
                 palette,
-                |this, _, _, cx| {
-                    this.settings_draft.ui.position =
-                        match this.settings_draft.ui.position.to_ascii_lowercase().as_str() {
-                            "cursor" => "mouse".to_string(),
-                            "mouse" => "center".to_string(),
-                            _ => "cursor".to_string(),
-                        };
-                    this.settings_status = None;
-                    cx.notify();
-                },
                 cx,
             ))
             .child(setting_toggle_card(
@@ -1669,15 +1622,10 @@ impl KopipeWindow {
                 "Compact Mode (Single-Pane List)",
                 "Hide the right preview pane by default for a tighter list view (toggle anytime with Ctrl+/).",
                 draft.ui.compact_mode,
-                self.settings_focus_idx == 1,
+                (1, self.settings_focus_idx),
                 t,
                 surf,
                 palette,
-                |this, _, _, cx| {
-                    this.settings_draft.ui.compact_mode = !this.settings_draft.ui.compact_mode;
-                    this.settings_status = None;
-                    cx.notify();
-                },
                 cx,
             ))
             .child(
@@ -1939,16 +1887,10 @@ impl KopipeWindow {
                 "CJK Romanized Search (JP / ZH / KO)",
                 "Match Japanese Kanji/Kana (kensaku), Chinese Pinyin (zhongwen / zw), and Korean Hangul (hangugeo) with IME off.",
                 draft.features.romaji_search,
-                self.settings_focus_idx == 0,
+                (0, self.settings_focus_idx),
                 t,
                 surf,
                 palette,
-                |this, _, _, cx| {
-                    this.settings_draft.features.romaji_search =
-                        !this.settings_draft.features.romaji_search;
-                    this.settings_status = None;
-                    cx.notify();
-                },
                 cx,
             ))
             .child(setting_toggle_card(
@@ -1956,16 +1898,10 @@ impl KopipeWindow {
                 "Smart Auto-Paste",
                 "Automatically paste into the previously focused window (Ctrl+Shift+V for terminals, Ctrl+V for GUI apps, Cmd+V on macOS).",
                 draft.features.auto_paste,
-                self.settings_focus_idx == 1,
+                (1, self.settings_focus_idx),
                 t,
                 surf,
                 palette,
-                |this, _, _, cx| {
-                    this.settings_draft.features.auto_paste =
-                        !this.settings_draft.features.auto_paste;
-                    this.settings_status = None;
-                    cx.notify();
-                },
                 cx,
             ))
             .child(setting_toggle_card(
@@ -1973,16 +1909,10 @@ impl KopipeWindow {
                 "Shell History Integration",
                 "Index recent commands from ~/.bash_history, ~/.zsh_history, and fish_history.",
                 draft.features.shell_history,
-                self.settings_focus_idx == 2,
+                (2, self.settings_focus_idx),
                 t,
                 surf,
                 palette,
-                |this, _, _, cx| {
-                    this.settings_draft.features.shell_history =
-                        !this.settings_draft.features.shell_history;
-                    this.settings_status = None;
-                    cx.notify();
-                },
                 cx,
             ))
             .child(setting_toggle_card(
@@ -1990,16 +1920,10 @@ impl KopipeWindow {
                 "Recent Files Browser",
                 "Show recently modified files from Downloads, Desktop, and Pictures.",
                 draft.features.recent_files,
-                self.settings_focus_idx == 3,
+                (3, self.settings_focus_idx),
                 t,
                 surf,
                 palette,
-                |this, _, _, cx| {
-                    this.settings_draft.features.recent_files =
-                        !this.settings_draft.features.recent_files;
-                    this.settings_status = None;
-                    cx.notify();
-                },
                 cx,
             ))
             .child(setting_toggle_card(
@@ -2007,16 +1931,10 @@ impl KopipeWindow {
                 "Screen Color Picker",
                 "Sample screen colors and convert between HEX, RGB, HSL, and OKLCH.",
                 draft.features.color_picker,
-                self.settings_focus_idx == 4,
+                (4, self.settings_focus_idx),
                 t,
                 surf,
                 palette,
-                |this, _, _, cx| {
-                    this.settings_draft.features.color_picker =
-                        !this.settings_draft.features.color_picker;
-                    this.settings_status = None;
-                    cx.notify();
-                },
                 cx,
             ))
             .child(setting_toggle_card(
@@ -2024,16 +1942,10 @@ impl KopipeWindow {
                 "Inline Image Editor",
                 "Crop, highlight, mosaic-redact, and resize copied images directly inside kopipe (Ctrl+E).",
                 draft.features.image_editor,
-                self.settings_focus_idx == 5,
+                (5, self.settings_focus_idx),
                 t,
                 surf,
                 palette,
-                |this, _, _, cx| {
-                    this.settings_draft.features.image_editor =
-                        !this.settings_draft.features.image_editor;
-                    this.settings_status = None;
-                    cx.notify();
-                },
                 cx,
             ))
             .into_any_element()
@@ -2063,16 +1975,10 @@ impl KopipeWindow {
                 "Auto-Quarantine Secrets (API Keys & Tokens)",
                 "Detect sk-, ghp_, AKIA, JWT, PEM private keys, and env secrets and isolate them in the Secrets tab.",
                 draft.privacy.secret_detection,
-                self.settings_focus_idx == 0,
+                (0, self.settings_focus_idx),
                 t,
                 surf,
                 palette,
-                |this, _, _, cx| {
-                    this.settings_draft.privacy.secret_detection =
-                        !this.settings_draft.privacy.secret_detection;
-                    this.settings_status = None;
-                    cx.notify();
-                },
                 cx,
             ))
             .child(setting_choice_card(
@@ -2080,15 +1986,9 @@ impl KopipeWindow {
                 "Password Manager Copies (1Password, Bitwarden, KeePassXC)",
                 "Choose whether copies from password managers are ignored completely or isolated in the Secrets Vault.",
                 pw_label.to_string(),
-                self.settings_focus_idx == 1,
+                (1, self.settings_focus_idx),
                 surf,
                 palette,
-                |this, _, _, cx| {
-                    this.settings_draft.privacy.password_manager_policy =
-                        this.settings_draft.privacy.password_manager_policy.next();
-                    this.settings_status = None;
-                    cx.notify();
-                },
                 cx,
             ))
             .child(setting_choice_card(
@@ -2096,17 +1996,9 @@ impl KopipeWindow {
                 "Secret Auto-Expiration TTL",
                 "Unpinned secrets are automatically deleted after this duration. Pinned secrets never expire.",
                 ttl_label,
-                self.settings_focus_idx == 2,
+                (2, self.settings_focus_idx),
                 surf,
                 palette,
-                |this, _, _, cx| {
-                    this.settings_draft.privacy.secret_ttl_hours = cycle_u64(
-                        this.settings_draft.privacy.secret_ttl_hours,
-                        &[1, 6, 24, 168, 0],
-                    );
-                    this.settings_status = None;
-                    cx.notify();
-                },
                 cx,
             ))
             .into_any_element()
@@ -2132,15 +2024,9 @@ impl KopipeWindow {
                 "Agent Secret Access Permission",
                 "Controls what happens when an AI agent requests a secret via `secret_get` or `kopipe secret exec`. All attempts are audit-logged.",
                 policy_label.to_string(),
-                self.settings_focus_idx == 0,
+                (0, self.settings_focus_idx),
                 surf,
                 palette,
-                |this, _, _, cx| {
-                    this.settings_draft.mcp.secret_access_policy =
-                        this.settings_draft.mcp.secret_access_policy.next();
-                    this.settings_status = None;
-                    cx.notify();
-                },
                 cx,
             ))
             .child(setting_toggle_card(
@@ -2148,16 +2034,10 @@ impl KopipeWindow {
                 "MCP Default Read-Only Mode",
                 "Disable write tools (clipboard_write, snippet_save, snippet_delete, clipboard_pin) when running `kopipe mcp`.",
                 draft.mcp.default_read_only,
-                self.settings_focus_idx == 1,
+                (1, self.settings_focus_idx),
                 t,
                 surf,
                 palette,
-                |this, _, _, cx| {
-                    this.settings_draft.mcp.default_read_only =
-                        !this.settings_draft.mcp.default_read_only;
-                    this.settings_status = None;
-                    cx.notify();
-                },
                 cx,
             ))
             .child(setting_toggle_card(
@@ -2165,16 +2045,10 @@ impl KopipeWindow {
                 "Auto-Capture Agent Prompts & Responses",
                 "Automatically record prompts and AI agent replies into kopipe history via `kopipe hook`.",
                 draft.agent_capture.enabled,
-                self.settings_focus_idx == 2,
+                (2, self.settings_focus_idx),
                 t,
                 surf,
                 palette,
-                |this, _, _, cx| {
-                    this.settings_draft.agent_capture.enabled =
-                        !this.settings_draft.agent_capture.enabled;
-                    this.settings_status = None;
-                    cx.notify();
-                },
                 cx,
             ))
             .child(setting_toggle_card(
@@ -2182,16 +2056,10 @@ impl KopipeWindow {
                 "Auto-Copy Agent Responses to Clipboard",
                 "Copy the agent's latest reply directly to the live OS clipboard so you can paste it immediately.",
                 draft.agent_capture.copy_response_to_clipboard,
-                self.settings_focus_idx == 3,
+                (3, self.settings_focus_idx),
                 t,
                 surf,
                 palette,
-                |this, _, _, cx| {
-                    this.settings_draft.agent_capture.copy_response_to_clipboard =
-                        !this.settings_draft.agent_capture.copy_response_to_clipboard;
-                    this.settings_status = None;
-                    cx.notify();
-                },
                 cx,
             ))
             .child(setting_toggle_card(
@@ -2199,16 +2067,10 @@ impl KopipeWindow {
                 "Auto-Copy Prompts to Clipboard",
                 "Also copy your submitted prompts to the live OS clipboard (when off, prompts are still saved in kopipe history).",
                 draft.agent_capture.copy_prompt_to_clipboard,
-                self.settings_focus_idx == 4,
+                (4, self.settings_focus_idx),
                 t,
                 surf,
                 palette,
-                |this, _, _, cx| {
-                    this.settings_draft.agent_capture.copy_prompt_to_clipboard =
-                        !this.settings_draft.agent_capture.copy_prompt_to_clipboard;
-                    this.settings_status = None;
-                    cx.notify();
-                },
                 cx,
             ))
             .child(
@@ -2273,15 +2135,9 @@ impl KopipeWindow {
                 "Default Enter Key Action",
                 "Choose whether pressing Enter immediately pastes into your previous app or only copies to clipboard.",
                 action_label.to_string(),
-                self.settings_focus_idx == 0,
+                (0, self.settings_focus_idx),
                 surf,
                 palette,
-                |this, _, _, cx| {
-                    this.settings_draft.paste.default_action =
-                        this.settings_draft.paste.default_action.next();
-                    this.settings_status = None;
-                    cx.notify();
-                },
                 cx,
             ))
             .child(setting_choice_card(
@@ -2289,17 +2145,9 @@ impl KopipeWindow {
                 "Maximum History Items",
                 "Older unpinned clipboard items beyond this limit are automatically pruned.",
                 format!("{} items", draft.history.max_history_items),
-                self.settings_focus_idx == 1,
+                (1, self.settings_focus_idx),
                 surf,
                 palette,
-                |this, _, _, cx| {
-                    this.settings_draft.history.max_history_items = cycle_usize(
-                        this.settings_draft.history.max_history_items,
-                        &[500, 1000, 2500, 5000],
-                    );
-                    this.settings_status = None;
-                    cx.notify();
-                },
                 cx,
             ))
             .child(setting_choice_card(
@@ -2307,17 +2155,9 @@ impl KopipeWindow {
                 "History Retention Period",
                 "Unpinned items older than this number of days are automatically cleaned up.",
                 format!("{} days", draft.history.retention_days),
-                self.settings_focus_idx == 2,
+                (2, self.settings_focus_idx),
                 surf,
                 palette,
-                |this, _, _, cx| {
-                    this.settings_draft.history.retention_days = cycle_u64(
-                        this.settings_draft.history.retention_days,
-                        &[7, 30, 90, 365],
-                    );
-                    this.settings_status = None;
-                    cx.notify();
-                },
                 cx,
             ))
             .child(setting_choice_card(
@@ -2325,19 +2165,9 @@ impl KopipeWindow {
                 "Default File Export Folder",
                 "Where Save to File (Ctrl+Shift+S) and kopipe export write files (custom path via: kopipe config set ui.export_dir <path>).",
                 draft.ui.export_dir.clone(),
-                self.settings_focus_idx == 3,
+                (3, self.settings_focus_idx),
                 surf,
                 palette,
-                |this, _, _, cx| {
-                    this.settings_draft.ui.export_dir = match this.settings_draft.ui.export_dir.as_str() {
-                        "~/Downloads" => "~/Desktop".to_string(),
-                        "~/Desktop" => "~/Documents".to_string(),
-                        "~/Documents" => "~/Pictures".to_string(),
-                        _ => "~/Downloads".to_string(),
-                    };
-                    this.settings_status = None;
-                    cx.notify();
-                },
                 cx,
             ))
             .into_any_element()

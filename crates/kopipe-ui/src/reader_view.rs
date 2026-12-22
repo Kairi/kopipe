@@ -34,14 +34,14 @@ pub(crate) struct ReaderState {
 }
 
 impl ReaderState {
-    pub(crate) fn recompute_matches(&mut self) {
+    pub(crate) fn recompute_matches(&mut self, romaji: bool) {
         self.match_lines.clear();
         self.active_match = 0;
         let q = self.search_query.trim();
         if q.is_empty() {
             return;
         }
-        let matcher = kopipe_core::KopipeMatcher::new(q);
+        let matcher = kopipe_core::KopipeMatcher::with_romaji(q, romaji);
         for (idx, line) in self.lines.iter().enumerate() {
             if matcher.matches_text(line) {
                 self.match_lines.push(idx);
@@ -179,7 +179,7 @@ impl KopipeWindow {
             self.toast = None;
         }
         let Some((title, subtitle, text, source)) = self.extract_reader_payload() else {
-            self.show_toast("No readable text selected", cx);
+            self.show_toast(self.l10n().pick("No readable text selected", "読めるテキストがありません", "没有可阅读的文本", "읽을 텍스트가 없습니다"), cx);
             return;
         };
 
@@ -204,7 +204,7 @@ impl KopipeWindow {
                     let q = state.read(cx).value().to_string();
                     if let Some(reader) = &mut this.reader_view {
                         reader.search_query = q;
-                        reader.recompute_matches();
+                        reader.recompute_matches(this.config.features.romaji_search);
                         cx.notify();
                     }
                 }
@@ -335,7 +335,7 @@ impl KopipeWindow {
                 let text = reader.text.clone();
                 let target = self.target_window.clone();
                 let write = backend::paste_text(text, PasteStrategy::CopyOnly, target);
-                self.show_copy_result(write, "Copied full text", cx);
+                self.show_copy_result(write, self.l10n().copied_full_text(), cx);
             }
             ("enter", false, false) => {
                 let text = reader.text.clone();
@@ -453,11 +453,13 @@ impl KopipeWindow {
                             .child(if line.is_empty() {
                                 " ".into_any_element()
                             } else {
-                                highlight::styled_code_or_search_element(
+                                highlight::styled_text_with_romaji(
                                     line.clone(),
                                     is_code,
-                                    &search_query,
+                                    // Building a matcher for every line makes long logs lag.
+                                    if is_match { &search_query } else { "" },
                                     palette,
+                                    self.config.features.romaji_search,
                                 )
                             }),
                     )

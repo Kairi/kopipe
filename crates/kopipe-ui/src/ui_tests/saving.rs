@@ -1,0 +1,130 @@
+use super::*;
+use crate::ImageEditorState;
+use kopipe_core::KopipeConfig;
+
+fn export_dir_files() -> usize {
+    std::fs::read_dir(KopipeConfig::default().ui.resolved_export_dir()).map_or(0, |dir| dir.count())
+}
+
+#[gpui_kit::test]
+fn a_config_with_a_typo_is_never_replaced_by_defaults(cx: &mut TestAppContext) {
+    use crate::command_palette::PaletteCommandId;
+
+    let _env = TempKopipeEnv::new("broken-config");
+    let path = kopipe_core::default_config_path();
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let broken = "[privacy]\nexcluded_apps = [\"bank\"\n";
+    std::fs::write(&path, broken).unwrap();
+    let (win, view) = open_test_kopipe_window(cx, CategoryTab::All);
+    interact(cx, win, |w, cx| {
+        view.update(cx, |state, cx| {
+            let failed = state.l10n().pick("Settings not saved", "設定を保存できません", "设置未保存", "설정을 저장하지 못했습니다");
+            for command in [
+                PaletteCommandId::AdjustFontSize(1),
+                PaletteCommandId::ResetFontSize,
+                PaletteCommandId::SetWindowSize(820, 540),
+                PaletteCommandId::SetLanguage("en"),
+            ] {
+                state.toast = None;
+                state.execute_palette_command(command, w, cx);
+                assert!(state.toast.as_deref().is_some_and(|toast| toast.starts_with(failed)
+                    || toast.starts_with("Settings not saved")), "{:?}", state.toast);
+            }
+            state.save_settings_draft(w, cx);
+            assert!(state.settings_status.is_some());
+        });
+    });
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), broken);
+
+    std::fs::remove_file(&path).unwrap();
+    interact(cx, win, |w, cx| {
+        view.update(cx, |state, cx| state.execute_palette_command(PaletteCommandId::AdjustFontSize(1), w, cx));
+    });
+    assert!(KopipeConfig::load().unwrap().ui.font_size > KopipeConfig::default().ui.font_size);
+}
+
+#[gpui_kit::test]
+fn image_exports_never_overwrite_and_escape_asks_before_dropping_edits(cx: &mut TestAppContext) {
+    let _env = TempKopipeEnv::new("image-edits");
+    let (win, view) = open_test_kopipe_window(cx, CategoryTab::All);
+    interact(cx, win, |w, cx| {
+        view.update(cx, |state, cx| {
+            let mut editor = ImageEditorState::from_bytes(keybind_help::small_bmp().to_vec()).unwrap();
+            editor.set_export_format(kopipe_core::ImageExportFormat::Jpeg);
+            state.right_mode = RightPaneMode::InlineImageEdit(editor);
+            w.focus(&state.image_focus, cx);
+            state.save_current_to_file(cx);
+            let RightPaneMode::InlineImageEdit(editor) = &mut state.right_mode else { unreachable!() };
+            editor.push_op(kopipe_core::ImageEditOp::ResizePercent(50));
+            state.save_current_to_file(cx);
+            assert!(state.toast.as_deref().unwrap().ends_with(".jpg"), "{:?}", state.toast);
+            cx.notify();
+        });
+        assert_eq!(export_dir_files(), 2);
+        w.render_frame(cx);
+        w.press("escape", cx);
+        assert!(view.read(cx).pending_discard.is_some());
+        assert!(matches!(view.read(cx).right_mode, RightPaneMode::InlineImageEdit(_)));
+        w.render_frame(cx);
+        w.press("ctrl-shift-d", cx);
+        assert!(matches!(view.read(cx).right_mode, RightPaneMode::Preview));
+    });
+}
+
+/// Runs `script` as the external editor on a clip with an unsaved inline edit,
+/// then waits for the request to reopen the popup.
+#[cfg(unix)]
+fn edit_externally(cx: &mut TestAppContext, env: &TempKopipeEnv, script: &str, resident: bool) -> HistoryItem {
+    use kopipe_ipc::{UiResponse, bind_ui_listener, default_ui_socket_path, handle_ui_connection};
+
+    let store = Store::open_default().unwrap();
+    let item = record_test_clip(&store, "before");
+    let editor = env.root.join("editor.sh");
+    std::fs::write(&editor, script).unwrap();
+    // SAFETY: TempKopipeEnv holds ENV_LOCK and restores VISUAL.
+    unsafe { std::env::set_var("VISUAL", format!("sh {}", editor.display())) };
+
+    let ui = bind_ui_listener(&default_ui_socket_path()).unwrap();
+    let (win, view) = open_test_kopipe_window(cx, CategoryTab::All);
+    interact(cx, win, |w, cx| {
+        view.update(cx, |state, _| state.resident = resident);
+        w.press("ctrl-e", cx);
+        w.input(" and after", cx);
+    });
+    cx.update_window(win.into(), |_, w, cx| w.press("ctrl-shift-e", cx)).unwrap();
+    handle_ui_connection(ui.accept().unwrap(), |_| UiResponse::Ok).unwrap();
+    cx.run_until_parked();
+    assert!(!cx.update(|cx| cx.windows().contains(&win.into())));
+    store.get_history_item(item.id).unwrap().unwrap()
+}
+
+#[cfg(unix)]
+#[gpui_kit::test]
+fn closing_the_external_editor_unchanged_keeps_inline_edits(cx: &mut TestAppContext) {
+    let env = TempKopipeEnv::new("external-unchanged");
+    for resident in [true, false] {
+        let item = edit_externally(cx, &env, "exit 0", resident);
+        assert_eq!(item.text_content.as_deref(), Some("before and after"));
+        let _ = std::fs::remove_file(kopipe_ipc::default_ui_socket_path());
+    }
+}
+
+#[cfg(unix)]
+#[gpui_kit::test]
+fn an_external_edit_that_cannot_be_saved_stays_in_its_file(cx: &mut TestAppContext) {
+    let env = TempKopipeEnv::new("external-refused");
+    for (script, kept) in [
+        ("printf 'sk-test-1234567890abcdef1234567890' > \"$1\"", "sk-test-1234567890abcdef1234567890"),
+        ("exit 1", "before and after"),
+    ] {
+        let item = edit_externally(cx, &env, script, true);
+        assert_eq!(item.text_content.as_deref(), Some("before"));
+        let _ = std::fs::remove_file(kopipe_ipc::default_ui_socket_path());
+
+        let (_, view) = open_test_kopipe_window(cx, CategoryTab::All);
+        let toast = view.read_with(cx, |state, _| state.toast.clone()).expect("the next popup reports the file");
+        let path = PathBuf::from(&toast[toast.find(std::env::temp_dir().to_str().unwrap()).unwrap()..]);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), kept);
+        std::fs::remove_file(path).unwrap();
+    }
+}

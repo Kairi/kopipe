@@ -40,7 +40,7 @@ use kopipe_core::{
     matches_snippet, parse_color,
 };
 use kopipe_ipc::{
-    UiCommand, UiResponse, bind_ui_listener, default_ui_socket_path, handle_ui_connection,
+    UiCommand, UiResponse, bind_ui_listener, default_ui_pid_path, default_ui_socket_path, handle_ui_connection,
     send_ui_command,
 };
 use kopipe_platform::{PlatformWindowBackend, RecentFile, ShellHistoryEntry, shorten_display_dir};
@@ -90,7 +90,6 @@ gpui_kit::actions!(
         PasteSelected,
         CopyOnlySelected,
         ConfirmEditPaste,
-        SaveEditAndPaste,
         QuickPaste1,
         QuickPaste2,
         QuickPaste3,
@@ -166,24 +165,6 @@ impl CategoryTab {
         Self::Trash,
     ];
 
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::All => "All",
-            Self::Pinned => "Pinned",
-            Self::Snippets => "Snippets",
-            Self::Prompts => "Prompts",
-            Self::Timeline => "Timeline",
-            Self::Text => "Text",
-            Self::Images => "Images",
-            Self::Links => "Links",
-            Self::Files => "Files",
-            Self::Shell => "Shell",
-            Self::Colors => "Colors",
-            Self::Secrets => "Secrets",
-            Self::Trash => "Trash",
-        }
-    }
-
     pub fn as_str(self) -> &'static str {
         match self {
             Self::All => "all",
@@ -221,30 +202,7 @@ impl CategoryTab {
     }
 
     pub fn visible_tabs_from_config(config: &KopipeConfig) -> Vec<Self> {
-        let mut tabs: Vec<Self> = config
-            .normalized_tabs()
-            .into_iter()
-            .filter_map(|id| match id.as_str() {
-                "all" => Some(Self::All),
-                "pinned" => Some(Self::Pinned),
-                "snippets" => Some(Self::Snippets),
-                "prompts" => Some(Self::Prompts),
-                "timeline" => Some(Self::Timeline),
-                "text" => Some(Self::Text),
-                "images" => Some(Self::Images),
-                "links" => Some(Self::Links),
-                "files" => Some(Self::Files),
-                "shell" => Some(Self::Shell),
-                "colors" => Some(Self::Colors),
-                "secrets" => Some(Self::Secrets),
-                "trash" => Some(Self::Trash),
-                _ => None,
-            })
-            .collect();
-        if tabs.is_empty() {
-            tabs.push(Self::All);
-        }
-        tabs
+        config.normalized_tabs().iter().map(|id| Self::from_str_name(id)).collect()
     }
 
     pub fn next_in(self, tabs: &[Self]) -> Self {
@@ -429,7 +387,6 @@ pub struct KopipeWindow {
     query: String,
     category: CategoryTab,
     scope: SearchScope,
-    _host_id: String,
     hostname: String,
     items: Vec<HistoryItem>,
     history_loaded: bool,
@@ -496,6 +453,9 @@ pub struct KopipeWindow {
     bundle_view: Option<Entity<bundles::BundleView>>,
     _subscriptions: Vec<Subscription>,
 }
+
+/// Set by the external-editor thread, shown by the next popup.
+static UNSAVED_EDIT: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
 
 // A user can save a row before the background read finishes.
 fn merge_initial_rows<T>(rows: &mut Vec<T>, initial: Vec<T>, id: impl Fn(&T) -> Ulid) {
@@ -571,7 +531,6 @@ impl KopipeWindow {
                 .spawn(async { load_initial_data() })
                 .await;
             let _ = this.update_in(cx, |this, window, cx| {
-                this._host_id = data.host_id;
                 this.hostname = data.hostname;
                 this.daemon_status = data.status;
                 merge_initial_rows(&mut this.items, data.items, |item| item.id);
@@ -662,7 +621,6 @@ impl KopipeWindow {
             query: String::new(),
             category: effective_tab,
             scope: initial_scope,
-            _host_id: String::new(),
             hostname: String::new(),
             items: Vec::new(),
             history_loaded: false,
@@ -716,7 +674,8 @@ impl KopipeWindow {
             color_adjust: (0.0, 0.0, 0.0),
             link_previews: HashMap::new(),
             revealed_secret: None,
-            toast: None,
+            // No timer: the path must stay readable.
+            toast: UNSAVED_EDIT.lock().unwrap_or_else(|e| e.into_inner()).take(),
             last_trashed_id: None,
             pending_purge: None,
             prompt_role_filter: PromptRoleFilter::All,
@@ -831,9 +790,9 @@ impl KopipeWindow {
             self.expanded_preview = false;
         }
         let label = if self.compact_mode {
-            "Compact mode ON"
+            self.l10n().pick("Compact mode ON", "1ペイン表示にしました", "已切换为单栏", "단일 창으로 바꿨습니다")
         } else {
-            "2-pane mode ON"
+            self.l10n().pick("2-pane mode ON", "2ペイン表示にしました", "已切换为双栏", "2단 보기로 바꿨습니다")
         };
         self.show_toast(label, cx);
     }
@@ -850,9 +809,9 @@ impl KopipeWindow {
         }
         self.show_toast(
             if self.expanded_preview {
-                "Expanded preview ON"
+                self.l10n().pick("Expanded preview ON", "プレビューを広げました", "已展开预览", "미리 보기를 넓혔습니다")
             } else {
-                "2-pane mode ON"
+                self.l10n().pick("2-pane mode ON", "2ペイン表示にしました", "已切换为双栏", "2단 보기로 바꿨습니다")
             },
             cx,
         );
@@ -866,7 +825,7 @@ impl KopipeWindow {
     ) {
         if let Some(url) = self.selected_url() {
             backend::open_url(&url);
-            self.show_toast("Opened URL in browser", cx);
+            self.show_toast(self.l10n().pick("Opened URL in browser", "ブラウザーで開きました", "已在浏览器中打开", "브라우저에서 열었습니다"), cx);
         }
     }
 
@@ -1102,6 +1061,26 @@ impl KopipeWindow {
         }
     }
 
+    fn decide_approval(&mut self, decision: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(prompt) = &self.pending_approval else { return };
+        if backend::submit_secret_approval(prompt.request_id.clone(), decision).is_err() {
+            let message = self.l10n().pick(
+                "Could not send your decision. Please try again.",
+                "回答を送信できませんでした。もう一度お試しください",
+                "无法发送你的决定，请重试",
+                "응답을 보내지 못했습니다. 다시 시도하세요",
+            );
+            return self.show_toast(message, cx);
+        }
+        let close = prompt.close_after && matches!(self.right_mode, RightPaneMode::Preview);
+        self.pending_approval = None;
+        if close {
+            self.close_popup(window, cx);
+        } else {
+            cx.notify();
+        }
+    }
+
     fn builtin_context(&self) -> BuiltinContext {
         let latest_clip = self
             .items
@@ -1158,7 +1137,6 @@ impl KopipeWindow {
             self.category,
             query,
             app_filter,
-            None,
             self.config.features.romaji_search,
         );
         if self.category == CategoryTab::Prompts && self.prompt_role_filter != PromptRoleFilter::All {
@@ -1177,7 +1155,7 @@ impl KopipeWindow {
     }
 
     fn visible_snippets(&self) -> Vec<&Snippet> {
-        filter_snippets_with_romaji(
+        filter_snippets(
             &self.snippets,
             &self.query,
             self.config.features.romaji_search,
@@ -1185,7 +1163,7 @@ impl KopipeWindow {
     }
 
     fn visible_recent_files(&self) -> Vec<&RecentFile> {
-        filter_recent_files_with_romaji(
+        filter_recent_files(
             &self.recent_files,
             &self.query,
             self.config.features.romaji_search,
@@ -1193,7 +1171,7 @@ impl KopipeWindow {
     }
 
     fn visible_shell_history(&self) -> Vec<&ShellHistoryEntry> {
-        let entries = filter_shell_history_with_romaji(
+        let entries = filter_shell_history(
             &self.shell_history,
             &self.query,
             self.config.features.romaji_search,
@@ -1223,67 +1201,54 @@ impl KopipeWindow {
             return Vec::new();
         }
         let matcher = KopipeMatcher::with_romaji(&self.query, self.config.features.romaji_search);
-        let mut entries = Vec::with_capacity(self.items.len() + self.shell_history.len());
+        // Sort light keys first, so only the rows shown clone their text.
+        let mut keys = Vec::with_capacity(self.items.len() + self.shell_history.len());
         for (idx, item) in self.items.iter().enumerate() {
-            if kopipe_core::is_agent_prompt_or_response(item.source_app.as_deref()) {
-                continue;
+            if !kopipe_core::is_agent_prompt_or_response(item.source_app.as_deref())
+                && (matcher.is_empty() || matcher.matches_item(item))
+            {
+                keys.push((item.last_used_at_ms, TimelineSource::Clipboard, idx));
             }
-            let text = item.text_content.clone().unwrap_or_else(|| {
-                if item.kind == ContentKind::Image {
-                    format!(
-                        "[Image {}x{}]",
-                        item.image_width.unwrap_or(0),
-                        item.image_height.unwrap_or(0)
-                    )
-                } else {
-                    format!("[{}]", item.kind.label())
-                }
-            });
-            let origin = item
-                .source_app
-                .clone()
-                .unwrap_or_else(|| "clipboard".to_string());
-            if !matcher.is_empty() && !matcher.matches_item(item) {
-                continue;
-            }
-            entries.push(TimelineEntry {
-                source: TimelineSource::Clipboard,
-                timestamp_ms: item.last_used_at_ms,
-                origin,
-                text,
-                history_idx: Some(idx),
-            });
         }
         let fallback_now = now_ms();
-        for (si, sh) in self.shell_history.iter().enumerate() {
-            if !matcher.is_empty()
-                && !matcher.matches_shell_entry(
-                    &sh.command,
-                    &sh.shell,
-                    sh.cwd.as_deref(),
-                    sh.timestamp_ms,
-                )
+        for (idx, sh) in self.shell_history.iter().enumerate() {
+            if matcher.is_empty()
+                || matcher.matches_shell_entry(&sh.command, &sh.shell, sh.cwd.as_deref(), sh.timestamp_ms)
             {
-                continue;
+                let ts = sh.timestamp_ms.unwrap_or_else(|| fallback_now - (idx as i64) * 60_000);
+                keys.push((ts, TimelineSource::Shell, idx));
             }
-            let ts = sh
-                .timestamp_ms
-                .unwrap_or_else(|| fallback_now - (si as i64) * 60_000);
-            let origin = match sh.cwd.as_deref() {
-                Some(dir) => format!("{} · {}", sh.shell, shorten_display_dir(dir)),
-                None => sh.shell.clone(),
-            };
-            entries.push(TimelineEntry {
-                source: TimelineSource::Shell,
-                timestamp_ms: ts,
-                origin,
-                text: sh.command.clone(),
-                history_idx: None,
-            });
         }
-        entries.sort_by(|a, b| b.timestamp_ms.cmp(&a.timestamp_ms));
-        entries.truncate(150);
-        entries
+        keys.sort_by_key(|&(ts, ..)| std::cmp::Reverse(ts));
+        keys.truncate(150);
+        keys.into_iter()
+            .map(|(timestamp_ms, source, idx)| match source {
+                TimelineSource::Clipboard => {
+                    let item = &self.items[idx];
+                    let text = item.text_content.clone().unwrap_or_else(|| {
+                        if item.kind == ContentKind::Image {
+                            format!(
+                                "[Image {}x{}]",
+                                item.image_width.unwrap_or(0),
+                                item.image_height.unwrap_or(0)
+                            )
+                        } else {
+                            format!("[{}]", item.kind.label())
+                        }
+                    });
+                    let origin = item.source_app.clone().unwrap_or_else(|| "clipboard".to_string());
+                    TimelineEntry { source, timestamp_ms, origin, text, history_idx: Some(idx) }
+                }
+                TimelineSource::Shell => {
+                    let sh = &self.shell_history[idx];
+                    let origin = match sh.cwd.as_deref() {
+                        Some(dir) => format!("{} · {}", sh.shell, shorten_display_dir(dir)),
+                        None => sh.shell.clone(),
+                    };
+                    TimelineEntry { source, timestamp_ms, origin, text: sh.command.clone(), history_idx: None }
+                }
+            })
+            .collect()
     }
 
     fn visible_rows(&self) -> ListRows {
@@ -1349,6 +1314,17 @@ impl KopipeWindow {
     fn quick_paste(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         if matches!(self.right_mode, RightPaneMode::Preview) && !self.history_pending() {
             self.activate_index(index, PasteStrategy::Auto, window, cx);
+        }
+    }
+
+    fn click_row(&mut self, idx: usize, activate: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.multi_selected.clear();
+        self.one_hand_paste_armed = false;
+        self.color_adjust = (0.0, 0.0, 0.0);
+        self.selected_idx = idx;
+        cx.notify();
+        if activate {
+            self.activate_index(idx, PasteStrategy::Auto, window, cx);
         }
     }
 
@@ -1649,7 +1625,7 @@ impl KopipeWindow {
         }
         if self.category == CategoryTab::Files {
             if !self.config.features.image_editor {
-                self.show_toast("Image editor disabled in settings", cx);
+                self.show_toast(self.l10n().pick("Image editor disabled in settings", "画像エディターは設定でオフになっています", "图片编辑器已在设置中关闭", "설정에서 이미지 편집기가 꺼져 있습니다"), cx);
                 return;
             }
             let visible = self.visible_recent_files();
@@ -1678,7 +1654,7 @@ impl KopipeWindow {
         };
         if item.kind == ContentKind::Image {
             if !self.config.features.image_editor {
-                self.show_toast("Image editor disabled in settings", cx);
+                self.show_toast(self.l10n().pick("Image editor disabled in settings", "画像エディターは設定でオフになっています", "图片编辑器已在设置中关闭", "설정에서 이미지 편집기가 꺼져 있습니다"), cx);
                 return;
             }
             if let Some(hash) = item.blob_hash.as_deref()
@@ -1757,17 +1733,7 @@ impl KopipeWindow {
                 let text = editor.read(cx).value().to_string();
                 kopipe_core::export_text_to_dir(&export_dir, &text)
             }
-            RightPaneMode::InlineImageEdit(state) => {
-                let ext = state
-                    .preview_path
-                    .extension()
-                    .and_then(|e| e.to_str())
-                    .unwrap_or("png");
-                match std::fs::read(&state.preview_path) {
-                    Ok(bytes) => kopipe_core::export_bytes_to_dir(&export_dir, ext, &bytes),
-                    Err(err) => Err(err.into()),
-                }
-            }
+            RightPaneMode::InlineImageEdit(state) => state.export_to_dir(&export_dir),
             _ => {
                 if self.category == CategoryTab::Snippets {
                     let visible = self.visible_snippets();
@@ -1828,18 +1794,18 @@ impl KopipeWindow {
                 } else {
                     display
                 };
-                self.show_toast(format!("Saved to {short}"), cx);
+                self.show_toast(format!("{} {short}", self.l10n().pick("Saved to", "保存しました:", "已保存到", "저장 위치:")), cx);
             }
             Err(err) => {
-                self.show_toast(format!("Export failed: {err}"), cx);
+                self.show_toast(format!("{}: {err}", self.l10n().pick("Export failed", "保存できませんでした", "导出失败", "내보내지 못했습니다")), cx);
             }
         }
     }
 
     fn open_in_external_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let (item_id, text) = match &self.right_mode {
-            RightPaneMode::InlineTextEdit { item_id, editor, .. } => {
-                (Some(*item_id), editor.read(cx).value().to_string())
+        let (item_id, saved_text, text) = match &self.right_mode {
+            RightPaneMode::InlineTextEdit { item_id, editor, initial } => {
+                (*item_id, initial.to_string(), editor.read(cx).value().to_string())
             }
             RightPaneMode::Preview => {
                 let visible = self.visible_history();
@@ -1852,7 +1818,8 @@ impl KopipeWindow {
                 if item.kind == ContentKind::Image {
                     return;
                 }
-                (Some(item.id), item.text_content.clone().unwrap_or_default())
+                let text = item.text_content.clone().unwrap_or_default();
+                (item.id, text.clone(), text)
             }
             _ => return,
         };
@@ -1860,7 +1827,7 @@ impl KopipeWindow {
         let ext = kopipe_core::infer_text_extension(&text);
         let tmp_path = std::env::temp_dir().join(format!("kopipe-edit-{}.{ext}", Ulid::new()));
         if let Err(err) = std::fs::write(&tmp_path, &text) {
-            self.show_toast(format!("Temp file error: {err}"), cx);
+            self.show_toast(format!("{}: {err}", self.l10n().pick("Temp file error", "一時ファイルを作成できません", "无法创建临时文件", "임시 파일을 만들지 못했습니다")), cx);
             return;
         }
 
@@ -1874,11 +1841,11 @@ impl KopipeWindow {
             .filter(|s| !s.trim().is_empty())
             .or_else(|| std::env::var("EDITOR").ok().filter(|s| !s.trim().is_empty()))
             .unwrap_or_else(|| default_editor.to_string());
-        let original = text;
+        let t = self.l10n();
         let target_window = self.target_window.clone();
         let return_tab = self.category.as_str().to_string();
 
-        thread::spawn(move || {
+        let editing = thread::spawn(move || {
             let bin = editor_cmd
                 .split_whitespace()
                 .next()
@@ -1938,18 +1905,28 @@ impl KopipeWindow {
                 cmd.status().ok()
             };
 
-            if status.is_some_and(|s| s.success())
-                && let Ok(edited) = std::fs::read_to_string(&tmp_path)
-                && edited != original
-            {
-                if let Some(id) = item_id {
-                    let _ = backend::update_history_text(id, edited.clone());
+            let saved = match std::fs::read_to_string(&tmp_path) {
+                Ok(edited) if edited == saved_text => true,
+                Ok(edited) if status.is_some_and(|s| s.success()) => {
+                    let saved = backend::update_history_text(item_id, edited.clone()).is_ok();
+                    if let Err(err) = backend::paste_text(edited, PasteStrategy::CopyOnly, target_window) {
+                        eprintln!("kopipe: {err}");
+                    }
+                    saved
                 }
-                if let Err(err) = backend::paste_text(edited, PasteStrategy::CopyOnly, target_window) {
-                    eprintln!("kopipe: {err}");
-                }
+                _ => false,
+            };
+            if saved {
+                let _ = std::fs::remove_file(&tmp_path);
+            } else {
+                let message = format!(
+                    "{} {}",
+                    t.pick("Edit not saved. Your text is in", "編集を保存できませんでした。内容の保存先:", "编辑未保存。内容保留在", "편집을 저장하지 못했습니다. 내용 위치:"),
+                    tmp_path.display()
+                );
+                eprintln!("kopipe: {message}");
+                *UNSAVED_EDIT.lock().unwrap_or_else(|e| e.into_inner()) = Some(message);
             }
-            let _ = std::fs::remove_file(&tmp_path);
 
             // Reopen kopipe on the original tab after the external editor closes.
             let ui_sock = default_ui_socket_path();
@@ -1969,7 +1946,19 @@ impl KopipeWindow {
             }
         });
 
-        self.close_popup(window, cx);
+        if self.resident {
+            return self.close_popup(window, cx);
+        }
+        // A one-shot process must outlive its window to save the edit. Without the
+        // PID file, `kopipe toggle` can't mistake it for an open popup and kill it.
+        let _ = std::fs::remove_file(default_ui_pid_path());
+        cx.set_quit_mode(QuitMode::Explicit);
+        window.remove_window();
+        cx.spawn(async move |_, cx| {
+            cx.background_executor().spawn(async move { editing.join() }).await.ok();
+            cx.update(|cx| cx.quit());
+        })
+        .detach();
     }
 
     fn prepare_add_form(&mut self, tab: CategoryTab) {
@@ -2685,6 +2674,7 @@ impl KopipeWindow {
             self.selected_idx = (self.selected_idx + 1) % len;
         }
         self.multi_selected.clear();
+        self.color_adjust = (0.0, 0.0, 0.0);
         self.scroll_selection(len);
         cx.notify();
     }
@@ -2707,12 +2697,12 @@ impl KopipeWindow {
             return;
         };
         let Some(text) = item.text_content.as_deref().filter(|t| !t.trim().is_empty()) else {
-            self.show_toast("Selected item has no text to promote", cx);
+            self.show_toast(self.l10n().pick("Selected item has no text to promote", "テキストがないためスニペットにできません", "所选项目没有可转换的文本", "스니펫으로 만들 텍스트가 없습니다"), cx);
             return;
         };
         let (title, tpl) = kopipe_core::promote_prompt_to_snippet_template(text);
         self.open_new_snippet_prefilled(self.category, "Prompts", &title, &tpl, window, cx);
-        self.show_toast("Extracted {{placeholders}} — review & save snippet", cx);
+        self.show_toast(self.l10n().pick("Extracted {{placeholders}} — review & save snippet", "{{変数}} を抽出しました。確認して保存してください", "已提取 {{变量}}，请检查后保存", "{{변수}}를 추출했습니다. 확인 후 저장하세요"), cx);
     }
 
     fn confirm_edit_paste(
@@ -2764,15 +2754,6 @@ impl KopipeWindow {
         }
     }
 
-    fn save_edit_and_paste(
-        &mut self,
-        _: &SaveEditAndPaste,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.toggle_pin(&TogglePin, window, cx);
-    }
-
     fn paste_selected(&mut self, _: &PasteSelected, window: &mut Window, cx: &mut Context<Self>) {
         if self.command_palette.is_some() {
             self.execute_selected_palette_command(window, cx);
@@ -2814,7 +2795,7 @@ impl KopipeWindow {
             let text = reader.text.clone();
             let target = self.target_window.clone();
             let write = backend::paste_text(text, PasteStrategy::CopyOnly, target);
-            self.show_copy_result(write, "Copied full text", cx);
+            self.show_copy_result(write, self.l10n().copied_full_text(), cx);
             return;
         }
         if !self.settings_open && matches!(self.right_mode, RightPaneMode::Preview) {
@@ -2895,6 +2876,7 @@ impl KopipeWindow {
         &self,
         now: i64,
         selected_history_item: Option<&HistoryItem>,
+        timeline_entry: Option<(usize, &TimelineEntry)>,
         compact_preview: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -2971,7 +2953,7 @@ impl KopipeWindow {
                                     .child(
                                         action_button_with_icon(
                                             icons::CUT,
-                                            "Trim",
+                                            t.pick("Trim", "前後の空白を削除", "去除首尾空白", "앞뒤 공백 제거"),
                                             false,
                                             palette,
                                             "edit-tf-trim",
@@ -3003,7 +2985,7 @@ impl KopipeWindow {
                                     .child(
                                         action_button_with_icon(
                                             icons::CODE_JSON,
-                                            "Format JSON",
+                                            t.pick("Format JSON", "JSON を整形", "格式化 JSON", "JSON 정렬"),
                                             false,
                                             palette,
                                             "edit-tf-json",
@@ -3014,14 +2996,14 @@ impl KopipeWindow {
                                                     Ok(pretty) => {
                                                         ed_json.update(cx, |s, cx| s.set_value(pretty, window, cx));
                                                     }
-                                                    Err(_) => this.show_toast("Not valid JSON", cx),
+                                                    Err(_) => this.show_toast(t.pick("Not valid JSON", "JSON として読み取れません", "不是有效的 JSON", "올바른 JSON이 아닙니다"), cx),
                                                 }
                                             })),
                                     )
                                     .child(
                                         action_button_with_icon(
                                             icons::CODE_TAGS,
-                                            "Code Block",
+                                            t.pick("Code Block", "コードブロック", "代码块", "코드 블록"),
                                             false,
                                             palette,
                                             "edit-tf-code",
@@ -3035,7 +3017,7 @@ impl KopipeWindow {
                                     .child(
                                         action_button_with_icon(
                                             icons::QUOTE,
-                                            "Quote",
+                                            t.pick("Quote", "引用", "引用", "인용"),
                                             false,
                                             palette,
                                             "edit-tf-quote",
@@ -3080,7 +3062,7 @@ impl KopipeWindow {
                             .child(
                                 action_button_with_icon(
                                     icons::SAVE,
-                                    "Save to File (Ctrl+Shift+S)",
+                                    &format!("{} (Ctrl+Shift+S)", t.save_file()),
                                     false,
                                     palette,
                                     "edit-save-file",
@@ -3241,7 +3223,7 @@ impl KopipeWindow {
                                             .child(
                                                 action_button_with_icon(
                                                     icons::RESTORE,
-                                                    "Reset",
+                                                    t.pick("Reset", "リセット", "重置", "초기화"),
                                                     false,
                                                     palette,
                                                     "img-reset",
@@ -3373,63 +3355,12 @@ impl KopipeWindow {
                                     .child(
                                         action_button_with_icon(
                                             icons::SAVE,
-                                            &format!("Export {}", active_fmt.label()),
+                                            &format!("{} {}", t.pick("Export", "書き出し", "导出", "내보내기"), active_fmt.label()),
                                             false,
                                             palette,
                                             "img-export-fmt",
                                         )
-                                        .on_click(cx.listener(move |this, _, _, cx| {
-                                            let export_dir = this.config.ui.resolved_export_dir();
-                                            if let RightPaneMode::InlineImageEdit(st) =
-                                                &mut this.right_mode
-                                            {
-                                                let fmt = st.export_format;
-                                                match st.export_to_dir(&export_dir, fmt) {
-                                                    Ok((p, sz)) => this.show_toast(
-                                                        format!(
-                                                            "Saved {} ({})",
-                                                            p.file_name()
-                                                                .and_then(|n| n.to_str())
-                                                                .unwrap_or("image"),
-                                                            format_bytes(sz as u64)
-                                                        ),
-                                                        cx,
-                                                    ),
-                                                    Err(e) => this.show_toast(
-                                                        format!("Export failed: {e}"),
-                                                        cx,
-                                                    ),
-                                                }
-                                            }
-                                        })),
-                                    )
-                                    .child(
-                                        action_button("WebP", false, palette, "img-export-webp")
-                                            .on_click(cx.listener(|this, _, _, cx| {
-                                                let export_dir = this.config.ui.resolved_export_dir();
-                                                if let RightPaneMode::InlineImageEdit(st) =
-                                                    &mut this.right_mode
-                                                {
-                                                    match st
-                                                        .export_to_dir(&export_dir, ImageExportFormat::Webp)
-                                                    {
-                                                        Ok((p, sz)) => this.show_toast(
-                                                            format!(
-                                                                "Saved {} ({})",
-                                                                p.file_name()
-                                                                    .and_then(|n| n.to_str())
-                                                                    .unwrap_or("image.webp"),
-                                                                format_bytes(sz as u64)
-                                                            ),
-                                                            cx,
-                                                        ),
-                                                        Err(e) => this.show_toast(
-                                                            format!("Export failed: {e}"),
-                                                            cx,
-                                                        ),
-                                                    }
-                                                }
-                                            })),
+                                        .on_click(cx.listener(|this, _, _, cx| this.save_current_to_file(cx))),
                                     ),
                             ),
                     )
@@ -3532,7 +3463,7 @@ impl KopipeWindow {
                                     .child(
                                         action_button_with_icon(
                                             icons::SAVE,
-                                            "Save to File",
+                                            t.save_file(),
                                             false,
                                             palette,
                                             "img-save-file",
@@ -3544,7 +3475,7 @@ impl KopipeWindow {
                                     .child(
                                         action_button_with_icon(
                                             icons::CLOSE,
-                                            "Cancel",
+                                            t.cancel_btn(),
                                             false,
                                             palette,
                                             "img-cancel",
@@ -3556,7 +3487,7 @@ impl KopipeWindow {
                                     .child(
                                         action_button_with_icon(
                                             icons::SAVE,
-                                            "Save & Paste",
+                                            t.save_and_paste_btn(),
                                             false,
                                             palette,
                                             "img-save-paste",
@@ -3574,7 +3505,7 @@ impl KopipeWindow {
                                     .child(
                                         action_button_with_icon(
                                             icons::PASTE,
-                                            "Paste Edited",
+                                            t.paste_edited_btn(),
                                             true,
                                             palette,
                                             "img-paste",
@@ -4132,9 +4063,7 @@ impl KopipeWindow {
                         };
                         return render_empty_state(icon, msg, loading, palette);
                     };
-                    let uri_for_paste = file.file_uri.clone();
-                    let path_for_copy = file.path.to_string_lossy().to_string();
-                    let path_display = path_for_copy.clone();
+                    let path_display = file.path.to_string_lossy().to_string();
                     let (f_icon, f_icon_color) = icons::file_icon(&file.file_name, file.is_image);
                     return div()
                         .v_flex()
@@ -4223,35 +4152,25 @@ impl KopipeWindow {
                                 .child(
                                     action_button_with_icon(
                                         icons::COPY,
-                                        "Copy Path (Shift+Enter)",
+                                        t.pick("Copy Path (Shift+Enter)", "パスをコピー (Shift+Enter)", "复制路径 (Shift+Enter)", "경로 복사 (Shift+Enter)"),
                                         false,
                                         palette,
                                         "file-copy-path",
                                     )
                                         .on_click(cx.listener(move |this, _, window, cx| {
-                                            let write = backend::paste_text(
-                                                path_for_copy.clone(),
-                                                PasteStrategy::CopyOnly,
-                                                this.target_window.clone(),
-                                            );
-                                            this.finish_paste(write, window, cx);
+                                            this.activate_index(idx, PasteStrategy::CopyOnly, window, cx);
                                         })),
                                 )
                                 .child(
                                     action_button_with_icon(
                                         icons::PASTE,
-                                        "Paste File (Enter)",
+                                        t.paste_enter_btn(),
                                         true,
                                         palette,
                                         "file-paste-uri",
                                     )
                                         .on_click(cx.listener(move |this, _, window, cx| {
-                                            let write = backend::paste_file_uri(
-                                                uri_for_paste.clone(),
-                                                PasteStrategy::Auto,
-                                                this.target_window.clone(),
-                                            );
-                                            this.finish_paste(write, window, cx);
+                                            this.activate_index(idx, PasteStrategy::Auto, window, cx);
                                         })),
                                 ),
                         )
@@ -4259,9 +4178,7 @@ impl KopipeWindow {
                 }
 
                 if self.category == CategoryTab::Timeline {
-                    let visible = self.visible_timeline();
-                    let idx = self.selected_idx.min(visible.len().saturating_sub(1));
-                    let Some(entry) = visible.get(idx).cloned() else {
+                    let Some((idx, entry)) = timeline_entry else {
                         return render_empty_state(
                             icons::HISTORY,
                             self.l10n().empty_timeline(),
@@ -4273,8 +4190,6 @@ impl KopipeWindow {
                         TimelineSource::Clipboard => (icons::CLIPBOARD, "CLIPBOARD", rgb(palette.accent)),
                         TimelineSource::Shell => (icons::TERMINAL, "SHELL", rgb(0x34D399)),
                     };
-                    let paste_text_val = entry.text.clone();
-                    let copy_text_val = entry.text.clone();
                     return div()
                         .v_flex()
                         .flex_1()
@@ -4312,7 +4227,7 @@ impl KopipeWindow {
                                 .bg(rgb(palette.background))
                                 .text_sm()
                                 .overflow_hidden()
-                                .child(entry.text),
+                                .child(entry.text.clone()),
                         )
                         .child(
                             div()
@@ -4329,13 +4244,8 @@ impl KopipeWindow {
                                         "timeline-copy",
                                     )
                                         .on_click(cx.listener(move |this, _, window, cx| {
-                                            let write = backend::paste_text(
-                                                copy_text_val.clone(),
-                                                PasteStrategy::CopyOnly,
-                                                this.target_window.clone(),
-                                            );
-                                            this.finish_paste(write, window, cx);
-                                        })),
+                                            this.activate_index(idx, PasteStrategy::CopyOnly, window, cx);
+                                        })).test_support(),
                                 )
                                 .child(
                                     action_button_with_icon(
@@ -4346,13 +4256,8 @@ impl KopipeWindow {
                                         "timeline-paste",
                                     )
                                         .on_click(cx.listener(move |this, _, window, cx| {
-                                            let write = backend::paste_text(
-                                                paste_text_val.clone(),
-                                                PasteStrategy::Auto,
-                                                this.target_window.clone(),
-                                            );
-                                            this.finish_paste(write, window, cx);
-                                        })),
+                                            this.activate_index(idx, PasteStrategy::Auto, window, cx);
+                                        })).test_support(),
                                 ),
                         )
                         .into_any_element();
@@ -4460,12 +4365,7 @@ impl KopipeWindow {
                                         .text_xs()
                                         .cursor_pointer()
                                         .on_click(cx.listener(move |this, _, window, cx| {
-                                            let write = backend::copy_secret(
-                                                sec_id,
-                                                PasteStrategy::Auto,
-                                                this.target_window.clone(),
-                                            );
-                                            this.finish_paste(write, window, cx);
+                                            this.activate_index(idx, PasteStrategy::Auto, window, cx);
                                         }))
                                         .child(icons::icon_glyph(
                                             icons::PASTE,
@@ -4489,12 +4389,7 @@ impl KopipeWindow {
                                         .text_xs()
                                         .cursor_pointer()
                                         .on_click(cx.listener(move |this, _, window, cx| {
-                                            let write = backend::copy_secret(
-                                                sec_id,
-                                                PasteStrategy::CopyOnly,
-                                                this.target_window.clone(),
-                                            );
-                                            this.finish_paste(write, window, cx);
+                                            this.activate_index(idx, PasteStrategy::CopyOnly, window, cx);
                                         }))
                                         .child(icons::icon_glyph(
                                             icons::COPY,
@@ -4607,8 +4502,6 @@ impl KopipeWindow {
                         };
                         return render_empty_state(icon, msg, loading, palette);
                     };
-                    let cmd_for_copy = entry.command.clone();
-                    let cmd_for_paste = entry.command.clone();
                     let cmd_for_snip = entry.command.clone();
                     let title_for_snip: String = entry.command.chars().take(36).collect();
                     let when_label = entry
@@ -4705,7 +4598,7 @@ impl KopipeWindow {
                                                 icons::FILTER,
                                                 rgb(palette.accent),
                                             ))
-                                            .child("Filter dir"),
+                                            .child(t.pick("Filter dir", "このフォルダで絞り込む", "按此目录筛选", "이 폴더로 필터링")),
                                     ),
                             )
                         })
@@ -4731,11 +4624,12 @@ impl KopipeWindow {
                                 .overflow_hidden()
                                 .text_sm()
                                 .text_color(rgb(palette.foreground))
-                                .child(highlight::styled_code_or_search_element(
+                                .child(highlight::styled_text_with_romaji(
                                     entry.command,
                                     true,
                                     &self.query,
                                     palette,
+                                    self.config.features.romaji_search,
                                 )),
                         )
                         .child(
@@ -4747,7 +4641,7 @@ impl KopipeWindow {
                                 .child(
                                     action_button_with_icon(
                                         icons::SNIPPET,
-                                        "Save as Snippet",
+                                        t.pick("Save as Snippet", "スニペットとして保存", "存为片段", "스니펫으로 저장"),
                                         false,
                                         palette,
                                         "shell-save-snippet",
@@ -4766,35 +4660,25 @@ impl KopipeWindow {
                                 .child(
                                     action_button_with_icon(
                                         icons::COPY,
-                                        "Copy Only (Shift+Enter)",
+                                        t.pick("Copy Only (Shift+Enter)", "コピーのみ (Shift+Enter)", "仅复制 (Shift+Enter)", "복사만 (Shift+Enter)"),
                                         false,
                                         palette,
                                         "shell-copy-only",
                                     )
                                     .on_click(cx.listener(move |this, _, window, cx| {
-                                        let write = backend::paste_text(
-                                            cmd_for_copy.clone(),
-                                            PasteStrategy::CopyOnly,
-                                            this.target_window.clone(),
-                                        );
-                                        this.finish_paste(write, window, cx);
+                                        this.activate_index(idx, PasteStrategy::CopyOnly, window, cx);
                                     })),
                                 )
                                 .child(
                                     action_button_with_icon(
                                         icons::PASTE,
-                                        "Paste Command (Enter)",
+                                        t.paste_enter_btn(),
                                         true,
                                         palette,
                                         "shell-paste-cmd",
                                     )
                                     .on_click(cx.listener(move |this, _, window, cx| {
-                                        let write = backend::paste_text(
-                                            cmd_for_paste.clone(),
-                                            PasteStrategy::Auto,
-                                            this.target_window.clone(),
-                                        );
-                                        this.finish_paste(write, window, cx);
+                                        this.activate_index(idx, PasteStrategy::Auto, window, cx);
                                     })),
                                 ),
                         )
@@ -4922,7 +4806,7 @@ impl KopipeWindow {
                                         el.child(
                                             action_button_with_icon(
                                                 icons::RESTORE,
-                                                "Reset",
+                                                t.pick("Reset", "リセット", "重置", "초기화"),
                                                 false,
                                                 palette,
                                                 "color-reset",
@@ -5170,7 +5054,7 @@ impl KopipeWindow {
                                                                     );
                                                                     this.show_copy_result(
                                                                         write,
-                                                                        format!("Copied OCR text ({n} chars)"),
+                                                                        format!("{} ({n})", t.pick("Copied OCR text", "OCR テキストをコピーしました", "已复制 OCR 文字", "OCR 텍스트를 복사했습니다")),
                                                                         cx,
                                                                     );
                                                                 },
@@ -5225,7 +5109,7 @@ impl KopipeWindow {
                                         .on_click(cx.listener(move |this, _, _, cx| {
                                             let p = ocr_path.clone();
                                             let target = this.target_window.clone();
-                                            this.show_toast("Running OCR...", cx);
+                                            this.show_toast(t.pick("Running OCR...", "文字を抽出しています…", "正在识别文字…", "텍스트를 추출하는 중…"), cx);
                                             cx.spawn(async move |this, cx| {
                                                 let res = cx
                                                     .background_executor()
@@ -5250,16 +5134,16 @@ impl KopipeWindow {
                                                         );
                                                         this.show_copy_result(
                                                             write,
-                                                            format!("OCR indexed & copied {n} chars"),
+                                                            format!("{} ({n})", t.pick("OCR text indexed & copied", "抽出した文字をコピーしました", "已复制识别出的文字", "추출한 텍스트를 복사했습니다")),
                                                             cx,
                                                         );
                                                     }
                                                     Ok(_) => this.show_toast(
-                                                        "OCR found no text",
+                                                        t.pick("OCR found no text", "文字が見つかりませんでした", "未识别到文字", "텍스트를 찾지 못했습니다"),
                                                         cx,
                                                     ),
                                                     Err(err) => this.show_toast(
-                                                        format!("OCR error: {err}"),
+                                                        format!("{}: {err}", t.pick("OCR error", "文字を抽出できませんでした", "识别失败", "텍스트를 추출하지 못했습니다")),
                                                         cx,
                                                     ),
                                                 });
@@ -5270,7 +5154,7 @@ impl KopipeWindow {
                                     .child(
                                         action_button_with_icon(
                                             icons::SAVE,
-                                            "Save to File",
+                                            t.save_file(),
                                             false,
                                             palette,
                                             "preview-img-save-file",
@@ -5359,9 +5243,8 @@ impl KopipeWindow {
                                         .when(is_url, |el| {
                                             el.child(
                                                 quick_action(icons::OPEN_EXTERNAL, self.l10n().open_url_btn(), "quick-open-url")
-                                                .on_click(cx.listener(move |this, _, _, cx| {
-                                                    backend::open_url(&url_to_open);
-                                                    this.show_toast("Opened URL in browser", cx);
+                                                .on_click(cx.listener(|this, _, window, cx| {
+                                                    this.open_selected_url(&OpenSelectedUrl, window, cx);
                                                 })),
                                             )
                                         })
@@ -5391,7 +5274,7 @@ impl KopipeWindow {
                                                         PasteStrategy::CopyOnly,
                                                         this.target_window.clone(),
                                                     );
-                                                    this.show_copy_result(write, "Copied as single line", cx);
+                                                    this.show_copy_result(write, t.pick("Copied as single line", "1行にまとめてコピーしました", "已复制为单行", "한 줄로 복사했습니다"), cx);
                                                 })),
                                             )
                                         })
@@ -5552,7 +5435,11 @@ impl Render for KopipeWindow {
         } else {
             self.prepare_text_preview(history_idx);
             let selected = history_idx.map(|i| &self.active_history_slice()[i]);
-            self.render_right_pane(now, selected, compact_preview, cx)
+            let entry = match &rows {
+                ListRows::Timeline(entries) => entries.get(selected_idx).map(|entry| (selected_idx, entry)),
+                _ => None,
+            };
+            self.render_right_pane(now, selected, entry, compact_preview, cx)
         };
 
         let is_reversed = self.layout_direction.is_reversed();
@@ -5612,12 +5499,7 @@ impl Render for KopipeWindow {
                         .text_color(row_fg)
                         .cursor_pointer()
                         .on_click(cx.listener(move |this, _, window, cx| {
-                            if this.selected_idx == idx {
-                                this.activate_index(idx, PasteStrategy::Auto, window, cx);
-                            } else {
-                                this.selected_idx = idx;
-                                cx.notify();
-                            }
+                            this.click_row(idx, this.selected_idx == idx, window, cx);
                         }))
                         .child(
                             div()
@@ -5707,12 +5589,7 @@ impl Render for KopipeWindow {
                         .text_color(row_fg)
                         .cursor_pointer()
                         .on_click(cx.listener(move |this, _, window, cx| {
-                            if this.selected_idx == idx {
-                                this.activate_index(idx, PasteStrategy::Auto, window, cx);
-                            } else {
-                                this.selected_idx = idx;
-                                cx.notify();
-                            }
+                            this.click_row(idx, this.selected_idx == idx, window, cx);
                         }))
                         .child(
                             div()
@@ -5825,12 +5702,7 @@ impl Render for KopipeWindow {
                                 .text_color(row_fg)
                                 .cursor_pointer()
                                 .on_click(cx.listener(move |this, ev: &ClickEvent, window, cx| {
-                                    if ev.click_count() >= 2 {
-                                        this.activate_index(idx, PasteStrategy::Auto, window, cx);
-                                    } else {
-                                        this.selected_idx = idx;
-                                        cx.notify();
-                                    }
+                                    this.click_row(idx, ev.click_count() >= 2, window, cx);
                                 }))
                                 .child(
                                     div()
@@ -5895,12 +5767,7 @@ impl Render for KopipeWindow {
                         .text_color(row_fg)
                         .cursor_pointer()
                         .on_click(cx.listener(move |this, _, window, cx| {
-                            if this.selected_idx == idx {
-                                this.activate_index(idx, PasteStrategy::Auto, window, cx);
-                            } else {
-                                this.selected_idx = idx;
-                                cx.notify();
-                            }
+                            this.click_row(idx, this.selected_idx == idx, window, cx);
                         }))
                         .child(
                             div()
@@ -5981,12 +5848,7 @@ impl Render for KopipeWindow {
                         .text_color(row_fg)
                         .cursor_pointer()
                         .on_click(cx.listener(move |this, _, window, cx| {
-                            if this.selected_idx == idx {
-                                this.activate_index(idx, PasteStrategy::Auto, window, cx);
-                            } else {
-                                this.selected_idx = idx;
-                                cx.notify();
-                            }
+                            this.click_row(idx, this.selected_idx == idx, window, cx);
                         }))
                         .child(
                             div()
@@ -6109,13 +5971,7 @@ impl Render for KopipeWindow {
                                         return;
                                     };
                                     this.anchor_history_cursor();
-                                    this.multi_selected.clear();
-                                    if this.selected_idx == idx {
-                                        this.activate_index(idx, PasteStrategy::Auto, window, cx);
-                                    } else {
-                                        this.selected_idx = idx;
-                                        cx.notify();
-                                    }
+                                    this.click_row(idx, this.selected_idx == idx, window, cx);
                                 }))
                                 .child(
                                     div()
@@ -6389,7 +6245,7 @@ impl Render for KopipeWindow {
                             icons::EYEDROPPER,
                             rgb(palette.background),
                         ))
-                        .child("Pick Color"),
+                        .child(t.pick("Pick Color", "色を取得", "取色", "색상 추출")),
                 )
             })
             .when(self.category == CategoryTab::Snippets, |el| {
@@ -6410,7 +6266,7 @@ impl Render for KopipeWindow {
                             this.open_new_snippet_form(window, cx);
                         }))
                         .child(icons::icon_glyph(icons::PLUS, rgb(palette.background)))
-                        .child("New"),
+                        .child(t.pick("New", "新規", "新建", "새로 만들기")),
                 )
             })
             .child({
@@ -6700,17 +6556,11 @@ impl Render for KopipeWindow {
             .into_any_element();
 
         let approval_banner: Option<AnyElement> = self.pending_approval.clone().map(|req| {
-            let req_once = req.request_id.clone();
-            let req_15m = req.request_id.clone();
-            let req_cmd = req.request_id.clone();
-            let req_sess = req.request_id.clone();
-            let req_deny = req.request_id.clone();
             let has_reason = req.reason.as_deref().is_some_and(|r| !r.trim().is_empty());
-            let close_after = req.close_after && matches!(self.right_mode, RightPaneMode::Preview);
             let reason_text = req
                 .reason
                 .clone()
-                .unwrap_or_else(|| "No reason provided".to_string());
+                .unwrap_or_else(|| t.pick("No reason provided", "理由の記載なし", "未提供理由", "사유 없음").to_string());
             div()
                 .v_flex()
                 .gap_2()
@@ -6737,7 +6587,8 @@ impl Render for KopipeWindow {
                                     rgb(palette.accent),
                                 ))
                                 .child(format!(
-                                    "MCP Secret Access Request · requester: {}",
+                                    "{} · {}",
+                                    t.pick("MCP secret access request", "MCP からのシークレット使用要求", "MCP 密钥访问请求", "MCP 시크릿 접근 요청"),
                                     req.requester
                                 )),
                         )
@@ -6752,7 +6603,7 @@ impl Render for KopipeWindow {
                     div()
                         .text_xs()
                         .text_color(rgb(palette.foreground))
-                        .child(format!("Secret: {} — {}", req.secret_label, reason_text)),
+                        .child(format!("{} — {}", req.secret_label, reason_text)),
                 )
                 .child(
                     div()
@@ -6761,6 +6612,7 @@ impl Render for KopipeWindow {
                         .child(
                             div()
                                 .id("approve-once-btn")
+                                .test_support()
                                 .h_flex()
                                 .items_center()
                                 .gap_1()
@@ -6772,14 +6624,8 @@ impl Render for KopipeWindow {
                                 .text_xs()
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .cursor_pointer()
-                                .on_click(cx.listener(move |this, _, window, cx| {
-                                    backend::submit_secret_approval(req_once.clone(), "once");
-                                    this.pending_approval = None;
-                                    if close_after {
-                                        this.close_popup(window, cx);
-                                    } else {
-                                        cx.notify();
-                                    }
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.decide_approval("once", window, cx);
                                 }))
                                 .child(icons::icon_glyph(
                                     icons::CHECK,
@@ -6790,6 +6636,7 @@ impl Render for KopipeWindow {
                         .child(
                             div()
                                 .id("approve-15m-btn")
+                                .test_support()
                                 .px_2p5()
                                 .py_1()
                                 .rounded_md()
@@ -6799,14 +6646,8 @@ impl Render for KopipeWindow {
                                 .text_color(rgb(palette.accent))
                                 .text_xs()
                                 .cursor_pointer()
-                                .on_click(cx.listener(move |this, _, window, cx| {
-                                    backend::submit_secret_approval(req_15m.clone(), "15m");
-                                    this.pending_approval = None;
-                                    if close_after {
-                                        this.close_popup(window, cx);
-                                    } else {
-                                        cx.notify();
-                                    }
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.decide_approval("15m", window, cx);
                                 }))
                                 .child(t.allow_15m()),
                         )
@@ -6814,6 +6655,7 @@ impl Render for KopipeWindow {
                             el.child(
                                 div()
                                     .id("approve-cmd-btn")
+                                    .test_support()
                                     .px_2p5()
                                     .py_1()
                                     .rounded_md()
@@ -6823,14 +6665,8 @@ impl Render for KopipeWindow {
                                     .text_color(rgb(palette.accent))
                                     .text_xs()
                                     .cursor_pointer()
-                                    .on_click(cx.listener(move |this, _, window, cx| {
-                                        backend::submit_secret_approval(req_cmd.clone(), "command");
-                                        this.pending_approval = None;
-                                        if close_after {
-                                            this.close_popup(window, cx);
-                                        } else {
-                                            cx.notify();
-                                        }
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.decide_approval("command", window, cx);
                                     }))
                                     .child(t.allow_command()),
                             )
@@ -6838,6 +6674,7 @@ impl Render for KopipeWindow {
                         .child(
                             div()
                                 .id("approve-session-btn")
+                                .test_support()
                                 .px_2p5()
                                 .py_1()
                                 .rounded_md()
@@ -6847,20 +6684,15 @@ impl Render for KopipeWindow {
                                 .text_color(rgb(palette.accent))
                                 .text_xs()
                                 .cursor_pointer()
-                                .on_click(cx.listener(move |this, _, window, cx| {
-                                    backend::submit_secret_approval(req_sess.clone(), "session");
-                                    this.pending_approval = None;
-                                    if close_after {
-                                        this.close_popup(window, cx);
-                                    } else {
-                                        cx.notify();
-                                    }
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.decide_approval("session", window, cx);
                                 }))
                                 .child(t.allow_session()),
                         )
                         .child(
                             div()
                                 .id("deny-secret-btn")
+                                .test_support()
                                 .h_flex()
                                 .items_center()
                                 .gap_1()
@@ -6873,14 +6705,8 @@ impl Render for KopipeWindow {
                                 .text_color(rgb(palette.muted))
                                 .text_xs()
                                 .cursor_pointer()
-                                .on_click(cx.listener(move |this, _, window, cx| {
-                                    backend::submit_secret_approval(req_deny.clone(), "deny");
-                                    this.pending_approval = None;
-                                    if close_after {
-                                        this.close_popup(window, cx);
-                                    } else {
-                                        cx.notify();
-                                    }
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.decide_approval("deny", window, cx);
                                 }))
                                 .child(icons::icon_glyph(icons::CLOSE, rgb(palette.muted)))
                                 .child(t.deny()),
@@ -7533,7 +7359,6 @@ impl Render for KopipeWindow {
             .on_action(cx.listener(Self::paste_selected))
             .on_action(cx.listener(Self::copy_only_selected))
             .on_action(cx.listener(Self::confirm_edit_paste))
-            .on_action(cx.listener(Self::save_edit_and_paste))
             .on_action(cx.listener(|this, _: &QuickPaste1, window, cx| {
                 this.quick_paste(0, window, cx);
             }))
@@ -8318,31 +8143,17 @@ pub(crate) fn configure_system_fonts(cx: &mut App) {
     theme.mono_font_family = EMBEDDED_FONT_FAMILY.into();
 }
 
-pub fn filter_history_items<'a>(
-    items: &'a [HistoryItem],
-    category: CategoryTab,
-    query: &str,
-    app_filter: Option<&str>,
-    host_filter: Option<&str>,
-) -> Vec<&'a HistoryItem> {
-    filter_history_indices(items, category, query, app_filter, host_filter, true)
-        .into_iter()
-        .map(|i| &items[i])
-        .collect()
-}
-
 fn filter_history_indices(
     items: &[HistoryItem],
     category: CategoryTab,
     query: &str,
     app_filter: Option<&str>,
-    host_filter: Option<&str>,
     romaji_search: bool,
 ) -> Vec<usize> {
     if items.is_empty() {
         return Vec::new();
     }
-    if query.is_empty() && app_filter.is_none() && host_filter.is_none() && matches!(category, CategoryTab::All | CategoryTab::Trash) {
+    if query.is_empty() && app_filter.is_none() && matches!(category, CategoryTab::All | CategoryTab::Trash) {
         return (0..items.len()).collect();
     }
     let matcher = KopipeMatcher::with_romaji(query, romaji_search);
@@ -8361,11 +8172,6 @@ fn filter_history_indices(
             {
                 return false;
             }
-            if let Some(host) = host_filter
-                && item.host_id != host
-            {
-                return false;
-            }
             matcher.matches_item(item)
         })
         .map(|(i, _)| i)
@@ -8376,11 +8182,7 @@ fn filter_history_indices(
     filtered
 }
 
-pub fn filter_snippets<'a>(bundle: &'a SnippetBundle, query: &str) -> Vec<&'a Snippet> {
-    filter_snippets_with_romaji(bundle, query, true)
-}
-
-fn filter_snippets_with_romaji<'a>(
+fn filter_snippets<'a>(
     bundle: &'a SnippetBundle,
     query: &str,
     romaji_search: bool,
@@ -8404,11 +8206,7 @@ fn filter_snippets_with_romaji<'a>(
         .collect()
 }
 
-pub fn filter_recent_files<'a>(files: &'a [RecentFile], query: &str) -> Vec<&'a RecentFile> {
-    filter_recent_files_with_romaji(files, query, true)
-}
-
-fn filter_recent_files_with_romaji<'a>(
+fn filter_recent_files<'a>(
     files: &'a [RecentFile],
     query: &str,
     romaji_search: bool,
@@ -8425,14 +8223,7 @@ fn filter_recent_files_with_romaji<'a>(
         .collect()
 }
 
-pub fn filter_shell_history<'a>(
-    entries: &'a [ShellHistoryEntry],
-    query: &str,
-) -> Vec<&'a ShellHistoryEntry> {
-    filter_shell_history_with_romaji(entries, query, true)
-}
-
-fn filter_shell_history_with_romaji<'a>(
+fn filter_shell_history<'a>(
     entries: &'a [ShellHistoryEntry],
     query: &str,
     romaji_search: bool,
@@ -8529,7 +8320,7 @@ fn format_bytes(bytes: u64) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{CategoryTab, filter_history_items, format_bytes};
+    use super::{CategoryTab, filter_history_indices, format_bytes};
     use kopipe_core::{ContentKind, HistoryItem};
     use ulid::Ulid;
 
@@ -8566,23 +8357,15 @@ mod tests {
         ];
 
         assert_eq!(
-            filter_history_items(&items, CategoryTab::All, "kennsaku", None, None).len(),
+            filter_history_indices(&items, CategoryTab::All, "kennsaku", None, true).len(),
             1
         );
         assert_eq!(
-            filter_history_items(&items, CategoryTab::All, "", Some("firefox"), None).len(),
+            filter_history_indices(&items, CategoryTab::All, "", Some("firefox"), true).len(),
             1
         );
         assert_eq!(
-            filter_history_items(&items, CategoryTab::All, "", None, Some("host-1")).len(),
-            3
-        );
-        assert_eq!(
-            filter_history_items(&items, CategoryTab::All, "", None, Some("host-2")).len(),
-            0
-        );
-        assert_eq!(
-            filter_history_items(&items, CategoryTab::Pinned, "", None, None).len(),
+            filter_history_indices(&items, CategoryTab::Pinned, "", None, true).len(),
             1
         );
     }

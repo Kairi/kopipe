@@ -187,6 +187,7 @@ impl KopipeWindow {
         self.one_hand_paste_armed = false;
         self.history_selection_lost = false;
         self.multi_selected.clear();
+        self.color_adjust = (0.0, 0.0, 0.0);
         self.selected_idx = 0;
         // Filters reuse the scan, but its old cursor no longer selects a specific item.
         if let Some(search) = &mut self.history_search

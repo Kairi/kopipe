@@ -540,16 +540,14 @@ impl KopipeWindow {
                 self.config.ui.font_size = next;
                 self.settings_draft.ui.font_size = next;
                 self.set_preview_font_size(next, window, cx);
-                let _ = backend::save_and_reload_config(&self.config);
-                self.show_toast(format!("Font size: {}px", next.round() as u32), cx);
+                self.save_config_toast(format!("{}: {}px", self.l10n().font_size_title(), next.round() as u32), cx);
             }
             PaletteCommandId::ResetFontSize => {
                 let default_sz = kopipe_core::UiConfig::DEFAULT_FONT_SIZE;
                 self.config.ui.font_size = default_sz;
                 self.settings_draft.ui.font_size = default_sz;
                 self.set_preview_font_size(default_sz, window, cx);
-                let _ = backend::save_and_reload_config(&self.config);
-                self.show_toast(format!("Font size: {}px", default_sz as u32), cx);
+                self.save_config_toast(format!("{}: {}px", self.l10n().font_size_title(), default_sz as u32), cx);
             }
             PaletteCommandId::SetWindowSize(w, h) => {
                 let wf = w as f32;
@@ -559,8 +557,7 @@ impl KopipeWindow {
                 self.settings_draft.ui.width = wf;
                 self.settings_draft.ui.height = hf;
                 self.set_preview_window_size(wf, hf, window, cx);
-                let _ = backend::save_and_reload_config(&self.config);
-                self.show_toast(format!("UI size: {w}×{h}"), cx);
+                self.save_config_toast(format!("{}: {w}×{h}", self.l10n().window_size_title()), cx);
             }
             PaletteCommandId::SwitchTab(tab) => {
                 self.settings_open = false;
@@ -570,10 +567,21 @@ impl KopipeWindow {
             PaletteCommandId::SetLanguage(code) => {
                 self.config.ui.language = code.to_string();
                 self.settings_draft.ui.language = code.to_string();
-                let _ = backend::save_and_reload_config(&self.config);
-                self.show_toast(&format!("Language: {code}"), cx);
+                self.save_config_toast(format!("{}: {code}", self.l10n().language_title()), cx);
             }
         }
+    }
+
+    fn save_config_toast(&mut self, done: String, cx: &mut Context<Self>) {
+        let message = match backend::save_and_reload_config(&self.config) {
+            Ok(()) => done,
+            Err(err) => self.config_save_failed(&err),
+        };
+        self.show_toast(message, cx);
+    }
+
+    pub(crate) fn config_save_failed(&self, err: &anyhow::Error) -> String {
+        format!("{}: {err}", self.l10n().pick("Settings not saved", "設定を保存できません", "设置未保存", "설정을 저장하지 못했습니다"))
     }
 
     pub(crate) fn render_command_palette_overlay(

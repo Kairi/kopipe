@@ -425,6 +425,10 @@ impl L10n {
         self.pick("Copy", "コピー", "复制", "복사")
     }
 
+    pub fn copied_full_text(self) -> &'static str {
+        self.pick("Copied full text", "全文をコピーしました", "已复制全文", "전체 텍스트를 복사했습니다")
+    }
+
     pub fn paste_enter_btn(self) -> &'static str {
         self.pick("Paste (Enter)", "貼付 (Enter)", "粘贴 (Enter)", "붙여넣기 (Enter)")
     }

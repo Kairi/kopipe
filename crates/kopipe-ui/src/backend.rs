@@ -58,7 +58,6 @@ impl DaemonStatus {
 
 pub struct InitialData {
     pub status: DaemonStatus,
-    pub host_id: String,
     pub hostname: String,
     pub items: Vec<HistoryItem>,
     pub snippets: SnippetBundle,
@@ -69,7 +68,7 @@ pub fn load_initial_data() -> InitialData {
     if let Ok(IpcResponse::Bootstrap {
         paused,
         recorder_error,
-        host_id,
+        host_id: _,
         hostname,
         items,
         trashed_items: _, // Older daemons include only the newest deletions.
@@ -78,7 +77,6 @@ pub fn load_initial_data() -> InitialData {
     {
         return InitialData {
             status: DaemonStatus::from_daemon(paused, recorder_error),
-            host_id,
             hostname,
             items,
             snippets,
@@ -91,7 +89,6 @@ pub fn load_initial_data() -> InitialData {
         ..Default::default()
     };
     if let Ok(store) = Store::open_default() {
-        let host_id = store.host_id().to_string();
         let hostname = store.hostname().to_string();
         let items = store.search_history(&query).unwrap_or_default();
         let snippets = store.list_snippets("").unwrap_or(SnippetBundle {
@@ -100,7 +97,6 @@ pub fn load_initial_data() -> InitialData {
         });
         return InitialData {
             status: DaemonStatus::Offline,
-            host_id,
             hostname,
             items,
             snippets,
@@ -109,7 +105,6 @@ pub fn load_initial_data() -> InitialData {
 
     InitialData {
         status: DaemonStatus::Offline,
-        host_id: String::new(),
         hostname: "local".to_string(),
         items: Vec::new(),
         snippets: SnippetBundle {
@@ -189,18 +184,14 @@ pub fn delete_secret(id: Ulid) -> bool {
     change_deletion(IpcRequest::DeleteSecret { id }, |store| store.delete_secret(id))
 }
 
-pub fn submit_secret_approval(request_id: String, decision: &str) {
-    let sock = default_socket_path();
-    let _ = send_request(
-        &sock,
-        &IpcRequest::SubmitSecretApproval {
-            request_id,
-            decision: decision.to_string(),
-        },
-    );
+pub fn submit_secret_approval(request_id: String, decision: &str) -> anyhow::Result<()> {
+    let decision = decision.to_string();
+    send_request(&default_socket_path(), &IpcRequest::SubmitSecretApproval { request_id, decision }).map(drop)
 }
 
 pub fn save_and_reload_config(config: &KopipeConfig) -> anyhow::Result<()> {
+    // The UI falls back to defaults when the file has a typo. Never save those over it.
+    KopipeConfig::load()?;
     config.save()?;
     let sock = default_socket_path();
     let _ = send_request(&sock, &IpcRequest::ReloadConfig);
@@ -212,28 +203,17 @@ pub fn open_config_file() {
     if !path.exists() {
         let _ = KopipeConfig::default().save();
     }
-    #[cfg(target_os = "macos")]
-    let _ = Command::new("open").arg(&path).spawn();
-    #[cfg(target_os = "windows")]
-    {
-        use std::os::windows::process::CommandExt;
-        let _ = Command::new("cmd")
-            .args(["/C", "start", ""])
-            .arg(&path)
-            .creation_flags(0x0800_0000)
-            .spawn();
-    }
-    #[cfg(all(not(target_os = "macos"), not(target_os = "windows")))]
-    let _ = Command::new("xdg-open").arg(&path).spawn();
+    open_url(path);
 }
 
-pub fn open_url(url: &str) {
+pub fn open_url(url: impl AsRef<std::ffi::OsStr>) {
+    let url = url.as_ref();
     #[cfg(target_os = "macos")]
     let _ = Command::new("open").arg(url).spawn();
     #[cfg(target_os = "windows")]
     {
         // Not `cmd /C start`: cmd would run whatever follows an `&` in the URL.
-        let _ = Command::new("rundll32").args(["url.dll,FileProtocolHandler", url]).spawn();
+        let _ = Command::new("rundll32").arg("url.dll,FileProtocolHandler").arg(url).spawn();
     }
     #[cfg(all(not(target_os = "macos"), not(target_os = "windows")))]
     let _ = Command::new("xdg-open").arg(url).spawn();

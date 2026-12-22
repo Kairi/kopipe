@@ -1,6 +1,6 @@
 use super::{
     CategoryTab, EMBEDDED_CJK_FONT_FAMILY, EMBEDDED_FONT_FAMILY, KopipeWindow, RightPaneMode,
-    SecretApprovalPrompt, bind_kopipe_keys, configure_system_fonts, filter_history_items,
+    SecretApprovalPrompt, bind_kopipe_keys, configure_system_fonts, filter_history_indices,
     fit_popup_size_to_display, settings_view::SettingsSection,
 };
 use gpui_kit::base::Root;
@@ -48,6 +48,7 @@ impl TempKopipeEnv {
             ("XDG_STATE_HOME", &data_home),
             ("ZDOTDIR", &root),
             ("HISTFILE", &root.join(".bash_history")),
+            ("VISUAL", &root.join("no-editor")),
         ];
         let previous = paths
             .into_iter()
@@ -329,7 +330,7 @@ fn searches_with_romaji_navigates_and_renders_settings(cx: &mut TestAppContext) 
             let state = view.read(cx);
             assert_eq!(state.query, "kurippu");
             assert_eq!(
-                filter_history_items(&state.items, state.category, &state.query, None, None).len(),
+                filter_history_indices(&state.items, state.category, &state.query, None, true).len(),
                 1
             );
         }
@@ -2385,6 +2386,36 @@ fn timeline_pastes_all_selected_text_and_never_substitutes_ocr(cx: &mut TestAppC
 }
 
 #[gpui_kit::test]
+fn timeline_keeps_the_newest_150_and_source_order_on_ties(cx: &mut TestAppContext) {
+    let _env = TempKopipeEnv::new("timeline-order");
+    let (_, view) = open_test_kopipe_window(cx, CategoryTab::Timeline);
+    view.update(cx, |state, _| {
+        state.items = (0..100)
+            .map(|i| {
+                let mut item = sample_history_item(&format!("clip {i}"), ContentKind::Text);
+                item.last_used_at_ms = 1_000 - i / 2;
+                item
+            })
+            .collect();
+        state.shell_history = (0..100)
+            .map(|i| kopipe_platform::ShellHistoryEntry {
+                command: format!("command {i}"), shell: "bash".into(), cwd: None,
+                timestamp_ms: Some(1_000 - i / 2), frequency: 1,
+            })
+            .collect();
+        let texts: Vec<_> = state.visible_timeline().into_iter().map(|entry| entry.text).collect();
+        let expected: Vec<_> = (0..50)
+            .flat_map(|t| ["clip", "command"].map(|kind| [2 * t, 2 * t + 1].map(|i| format!("{kind} {i}"))))
+            .flatten()
+            .take(150)
+            .collect();
+        assert_eq!(texts, expected);
+        state.query = "command 9".into();
+        assert_eq!(state.visible_timeline().len(), 19);
+    });
+}
+
+#[gpui_kit::test]
 fn selection_follows_the_order_of_the_meeting_invitation(cx: &mut TestAppContext) {
     let _env = TempKopipeEnv::new("meeting-order");
     let (win, view) = open_test_kopipe_window(cx, CategoryTab::All);
@@ -3242,6 +3273,8 @@ fn bundle_add_more_allows_another_search_then_enter_returns(cx: &mut TestAppCont
     assert_eq!(store.find_bundles("検索", false).unwrap().len(), 1);
 }
 
+mod saving;
+mod clicks;
 mod drafts;
 mod forms;
 mod layout;

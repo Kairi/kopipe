@@ -398,7 +398,7 @@ fn ctrl_help_esc_closes_pinned_help_before_the_search_or_form(cx: &mut TestAppCo
     });
 }
 
-fn small_bmp() -> [u8; 102] {
+pub(super) fn small_bmp() -> [u8; 102] {
     let mut bmp = [0u8; 102];
     bmp[..2].copy_from_slice(b"BM");
     for (offset, value) in [(2, 102u32), (10, 54), (14, 40), (18, 4), (22, 4)] {

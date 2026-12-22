@@ -195,15 +195,6 @@ pub fn syntax_highlights(text: &str, palette: &ThemePalette) -> Vec<(Range<usize
 
 /// Combine optional syntax highlights with higher-priority search-match highlights,
 /// guaranteeing sorted, non-overlapping UTF-8 char boundary spans for `StyledText`.
-pub fn styled_code_or_search_element(
-    text: String,
-    syntax: bool,
-    search_query: &str,
-    palette: &ThemePalette,
-) -> AnyElement {
-    styled_text_with_romaji(text, syntax, search_query, palette, true)
-}
-
 pub fn styled_text_with_romaji(
     text: String,
     syntax: bool,
