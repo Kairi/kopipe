@@ -30,6 +30,7 @@ pub(crate) fn bind_keys(cx: &mut App) {
         KeyBinding::new("tab", NextField, Some("BundleImage")),
         KeyBinding::new("shift-tab", PreviousField, Some("BundleImage")),
         KeyBinding::new("escape", Back, Some("BundleImage")),
+        KeyBinding::new("ctrl-a", gpui_kit::component::input::SelectAll, Some("BundleQuery > Input")),
         KeyBinding::new("up", PreviousRow, Some("BundleQuery > Input")),
         KeyBinding::new("down", NextRow, Some("BundleQuery > Input")),
         KeyBinding::new("enter", Choose, Some("BundleQuery > Input")),
