@@ -96,7 +96,7 @@ On Hyprland, `kopipe setup` checks for conflicting shortcuts, uses the executabl
 | Paste from Trash or restore without pasting | `Enter` or `Ctrl+Enter` |
 | Delete permanently in Trash, Snippets or Secrets | `Ctrl+D` to review, `Ctrl+Shift+D` to confirm, `Esc` to cancel |
 | Read long text, edit, toggle compact view | `Ctrl+R`, `Ctrl+E`, `Ctrl+/` |
-| Add a clip, snippet or secret in its tab | `Ctrl+Shift+A`, then `Ctrl+Enter` to save |
+| Add a clip, snippet or secret in its tab | `Ctrl+Shift+A`, then `Ctrl+Enter` to save. The new item stays selected even after search results arrive. |
 | Open settings | `Ctrl+,` |
 
 In Snippets, save `Hello {{name}}, see you on {{day|Tuesday|Friday}}.` and press `Enter` on the newly selected template. Type a name, press `Tab`, choose Friday with `→` and press `Enter`. More [examples](https://kairi.github.io/kopipe/examples.html) cover the shell, OCR, screenshots, colors and themes.
@@ -137,7 +137,7 @@ This connection offers one tool. `--read-only` also exposes history and secret r
 
 Run `cargo test --workspace --locked`, including [headless GPUI tests](crates/kopipe-ui/src/ui_tests.rs). The [CI workflow](.github/workflows/ci.yml) also builds the release binary and opens the popup on Linux, macOS and Windows.
 
-At `43eb5c2`, all 290 Linux workspace tests passed locally, including 109 tests in `kopipe-ui`. Isolated Wayland checks covered the first paste, text order, focus, snippet choices, Trash and a reviewed image handoff. A Windows MSVC cross-check compiled the application and test targets. Native desktop behavior still needs a check on each platform.
+At `6c442fd`, all 300 Linux workspace tests passed locally, including 96 headless GPUI tests. Isolated Wayland checks covered the first paste, text order, focus, saving while filtered, snippet choices, Trash and a reviewed image handoff. A Windows MSVC cross-check compiled the application and test targets. Native desktop behavior still needs a check on each platform.
 
 - [Design and crate responsibilities](docs/design.md)
 - [Configuration](docs/configuration.md)
