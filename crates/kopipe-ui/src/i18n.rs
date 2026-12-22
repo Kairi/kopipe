@@ -20,6 +20,7 @@ impl L10n {
             Live => self.pick("Recording", "記録中", "记录中", "기록 중"),
             Paused => self.pick("Paused", "一時停止", "已暂停", "일시 정지"),
             Offline => self.pick("Offline", "未接続", "未连接", "연결 안 됨"),
+            Failed(_) => self.pick("Recording failed", "記録エラー", "记录失败", "기록 실패"),
         }
     }
 
@@ -280,6 +281,23 @@ impl L10n {
 
     pub fn refresh_recording(self) -> &'static str {
         self.pick("Refresh recording status", "記録状態を更新", "刷新记录状态", "기록 상태 새로고침")
+    }
+
+    pub fn recorder_hint(self, error: kopipe_ipc::RecorderError) -> &'static str {
+        match error {
+            kopipe_ipc::RecorderError::MissingDataControl => self.pick(
+                "This Wayland session cannot record copies. Use a desktop with clipboard data control and restart the kopipe daemon.",
+                "この Wayland 環境ではコピーを記録できません。データコントロールに対応した環境に切り替えて、Kopipe デーモンを再起動してください。",
+                "当前 Wayland 会话无法记录复制内容。请切换到支持剪贴板数据控制的桌面，然后重启 kopipe 守护进程。",
+                "이 Wayland 환경에서는 복사 내용을 기록할 수 없습니다. 클립보드 데이터 제어를 지원하는 데스크톱으로 전환하고 kopipe 데몬을 다시 시작하세요.",
+            ),
+            kopipe_ipc::RecorderError::Stopped => self.pick(
+                "Recording stopped. Check your desktop session with kopipe doctor and restart the kopipe daemon.",
+                "記録が停止しました。kopipe doctor で環境を確認し、Kopipe デーモンを再起動してください。",
+                "记录已停止。请运行 kopipe doctor 检查桌面环境，然后重启 kopipe 守护进程。",
+                "기록이 중단되었습니다. kopipe doctor로 환경을 확인하고 kopipe 데몬을 다시 시작하세요.",
+            ),
+        }
     }
 
     pub fn start_recording(self) -> &'static str {

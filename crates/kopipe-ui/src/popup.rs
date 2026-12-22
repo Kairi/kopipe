@@ -114,9 +114,13 @@ pub(super) fn dispatch(
             cx.quit();
             return None;
         }
-        UiCommand::DaemonStarted => {
+        UiCommand::DaemonStarted | UiCommand::RecorderStopped => {
             if let Some(popup) = active {
-                popup.update(cx, |view, _, cx| view.refresh_recording(cx));
+                popup.update(cx, |view, _, cx| {
+                    // Bootstrap and explicit pause/resume replies may predate this event.
+                    view.recording_refresh_pending = true;
+                    view.refresh_recording(cx);
+                });
             }
             return None;
         }

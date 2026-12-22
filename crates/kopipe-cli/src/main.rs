@@ -494,12 +494,14 @@ fn main() -> Result<()> {
         },
         CommandArg::Resume => match send_request(&sock, &IpcRequest::Resume) {
             Ok(IpcResponse::Ok) => println!("kopipe: resumed"),
+            Ok(IpcResponse::Error { message }) => anyhow::bail!("kopipe: {message}"),
             Ok(other) => anyhow::bail!("kopipe: unexpected response: {other:?}"),
             Err(err) => anyhow::bail!("kopipe daemon not running: {err}"),
         },
         CommandArg::Status => match send_request(&sock, &IpcRequest::Status) {
             Ok(IpcResponse::Status {
                 paused,
+                recorder_error,
                 history_count,
                 pinned_count,
                 sync_record_count,
@@ -507,27 +509,35 @@ fn main() -> Result<()> {
                 hostname,
             }) => {
                 if as_json {
-                    println!(
-                        "{}",
-                        serde_json::to_string_pretty(&json!({
-                            "running": true,
-                            "paused": paused,
-                            "host_id": host_id,
-                            "hostname": hostname,
-                            "history_count": history_count,
-                            "pinned_count": pinned_count,
-                            "sync_record_count": sync_record_count,
-                        }))?
-                    );
+                    let mut status = json!({
+                        "running": true,
+                        "paused": paused,
+                        "host_id": host_id,
+                        "hostname": hostname,
+                        "history_count": history_count,
+                        "pinned_count": pinned_count,
+                        "sync_record_count": sync_record_count,
+                    });
+                    if let Some(error) = recorder_error {
+                        status["recorder_error"] = json!(error);
+                    }
+                    println!("{}", serde_json::to_string_pretty(&status)?);
                 } else {
                     println!(
                         "kopipe daemon: {} | host={} | items={} (pinned={}) | sync_records={}",
-                        if paused { "PAUSED" } else { "RUNNING" },
+                        match (recorder_error, paused) {
+                            (Some(_), _) => "RECORDING FAILED",
+                            (None, true) => "PAUSED",
+                            (None, false) => "RUNNING",
+                        },
                         hostname,
                         history_count,
                         pinned_count,
                         sync_record_count
                     );
+                    if let Some(error) = recorder_error {
+                        println!("{}", setup::recorder_hint(error));
+                    }
                 }
             }
             Ok(other) => println!("kopipe: unexpected response: {other:?}"),

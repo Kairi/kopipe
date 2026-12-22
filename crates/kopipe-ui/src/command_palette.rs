@@ -209,7 +209,7 @@ impl KopipeWindow {
                 id: PaletteCommandId::ToggleIncognito,
                 category: "App",
                 title: match self.daemon_status {
-                    DaemonStatus::Offline => t.refresh_recording(),
+                    DaemonStatus::Offline | DaemonStatus::Failed(_) => t.refresh_recording(),
                     DaemonStatus::Paused => t.cmd_resume_recording(),
                     DaemonStatus::Live => t.cmd_pause_recording(),
                 }.to_string(),

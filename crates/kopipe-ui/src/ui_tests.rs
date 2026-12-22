@@ -871,6 +871,45 @@ fn first_paste_guide_follows_recording_state_and_manual_entry(cx: &mut TestAppCo
 }
 
 #[gpui_kit::test]
+fn first_paste_failed_recorder_offers_refresh_and_manual_entry(cx: &mut TestAppContext) {
+    use super::DaemonStatus;
+    use kopipe_ipc::RecorderError;
+
+    let _env = TempKopipeEnv::new("failed-recorder");
+    let (window, view) = open_test_kopipe_window(cx, CategoryTab::All);
+    interact(cx, window, |w, cx| {
+        for (paused, error) in [
+            (false, RecorderError::MissingDataControl),
+            (true, RecorderError::Stopped),
+        ] {
+            view.update(cx, |v, cx| {
+                v.daemon_status = DaemonStatus::from_daemon(paused, Some(error));
+                cx.notify();
+            });
+            w.render_frame(cx);
+            assert!(w.try_find("recording-failed").is_some());
+            assert!(w.try_find("recording-offline").is_none());
+            assert!(w.try_find("resume-recording").is_none());
+            assert!(w.try_find("refresh-recording").is_some());
+            let v = view.read(cx);
+            assert!(v.build_palette_commands().iter().any(|command| {
+                command.title == v.l10n().refresh_recording()
+            }));
+        }
+        w.click("first-add", cx);
+        assert!(matches!(view.read(cx).right_mode, RightPaneMode::NewHistoryForm { .. }));
+        w.press("escape", cx);
+        w.render_frame(cx);
+        w.click("daemon-status-pill", cx);
+        assert!(!view.read(cx).changing_recording);
+    });
+    interact(cx, window, |w, _| {
+        assert!(w.try_find("recording-failed").is_none());
+        assert!(w.try_find("recording-offline").is_some());
+    });
+}
+
+#[gpui_kit::test]
 fn first_paste_refresh_finds_first_copies_and_daemon_stop(cx: &mut TestAppContext) {
     use super::DaemonStatus;
 

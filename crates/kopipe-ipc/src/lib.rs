@@ -139,12 +139,23 @@ pub enum IpcRequest {
     },
 }
 
+/// Only these public reasons may leave the watcher. Never forward backend errors.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RecorderError {
+    MissingDataControl,
+    #[serde(other)]
+    Stopped,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum IpcResponse {
     Pong,
     Status {
         paused: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        recorder_error: Option<RecorderError>,
         history_count: u64,
         pinned_count: u64,
         sync_record_count: u64,
@@ -153,6 +164,8 @@ pub enum IpcResponse {
     },
     Bootstrap {
         paused: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        recorder_error: Option<RecorderError>,
         host_id: String,
         hostname: String,
         items: Vec<HistoryItem>,
@@ -220,6 +233,7 @@ pub enum UiCommand {
     Close,
     ReloadConfig,
     DaemonStarted,
+    RecorderStopped,
     PromptSecretApproval {
         request_id: String,
         secret_id: Ulid,
@@ -657,6 +671,28 @@ where
 mod tests {
     use super::*;
     use std::thread;
+
+    #[test]
+    fn recorder_failure_survives_status_and_bootstrap_without_changing_legacy_replies() {
+        use serde_json::json;
+        for mut reply in [
+            json!({
+                "type": "status", "paused": false, "host_id": "id", "hostname": "host",
+                "history_count": 1, "pinned_count": 0, "sync_record_count": 0
+            }),
+            json!({
+                "type": "bootstrap", "paused": true, "host_id": "id", "hostname": "host",
+                "items": [], "trashed_items": [], "snippets": {"folders": [], "snippets": []}
+            }),
+        ] {
+            let round_trip = |value| {
+                serde_json::to_value(serde_json::from_value::<IpcResponse>(value).unwrap()).unwrap()
+            };
+            assert_eq!(round_trip(reply.clone()), reply);
+            reply["recorder_error"] = json!("missing_data_control");
+            assert_eq!(round_trip(reply.clone()), reply);
+        }
+    }
 
     #[test]
     fn older_paste_requests_only_access_active_history() {

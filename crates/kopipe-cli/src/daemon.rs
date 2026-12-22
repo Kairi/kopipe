@@ -5,7 +5,7 @@ use kopipe_core::{
     detect_secret_with_policy, has_sensitive_mime_hint,
 };
 use kopipe_ipc::{
-    IpcRequest, IpcResponse, UiCommand, bind_listener, default_socket_path,
+    IpcRequest, IpcResponse, RecorderError, UiCommand, bind_listener, default_socket_path,
     default_ui_socket_path, handle_connection, send_ui_command,
 };
 use kopipe_platform::{
@@ -14,7 +14,7 @@ use kopipe_platform::{
 };
 use kopipe_store::Store;
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
-use std::sync::{Arc, Mutex, RwLock, mpsc};
+use std::sync::{Arc, Mutex, OnceLock, RwLock, mpsc};
 use std::time::{Duration, Instant, SystemTime};
 use std::thread;
 
@@ -39,6 +39,7 @@ struct DaemonState {
     store: Mutex<Store>,
     config: Arc<RwLock<KopipeConfig>>,
     recording: ClipboardRecording,
+    recorder_error: OnceLock<RecorderError>,
     pending_echoes: Mutex<VecDeque<ClipboardEcho>>,
     pending_approvals: Mutex<HashMap<String, mpsc::Sender<String>>>,
     session_secret_grants: Mutex<HashSet<String>>,
@@ -120,6 +121,7 @@ pub fn run_daemon() -> Result<()> {
         store: Mutex::new(store),
         config: config.clone(),
         recording: recording.clone(),
+        recorder_error: OnceLock::new(),
         pending_echoes: Default::default(),
         pending_approvals: Mutex::new(HashMap::new()),
         session_secret_grants: Mutex::new(HashSet::new()),
@@ -153,11 +155,16 @@ pub fn run_daemon() -> Result<()> {
 
     // Spawn native clipboard watcher thread.
     let (tx, rx) = mpsc::channel();
-    let watcher_config = config.clone();
+    let watcher_state = state.clone();
     thread::spawn(move || {
-        if let Err(err) = run_clipboard_watcher(watcher_config, recording, tx) {
-            tracing::error!("clipboard watcher exited: {err:#}");
-        }
+        let result = std::panic::catch_unwind(|| run_clipboard_watcher(config, recording, tx));
+        let failure = watcher_exit_reason(result);
+        let _ = watcher_state.recorder_error.set(failure);
+        tracing::error!(
+            "clipboard watcher exited: {}",
+            crate::setup::recorder_hint(failure)
+        );
+        let _ = send_ui_command(&default_ui_socket_path(), &UiCommand::RecorderStopped);
     });
 
     // Spawn store-ingestion thread for observed clipboard entries.
@@ -227,6 +234,17 @@ pub fn run_daemon() -> Result<()> {
     Ok(())
 }
 
+fn watcher_exit_reason(result: thread::Result<Result<()>>) -> RecorderError {
+    // The watcher must run for the daemon's lifetime. Even a clean return stops recording.
+    match result {
+        #[cfg(target_os = "linux")]
+        Ok(Err(err)) if err.is::<kopipe_platform::MissingDataControl>() => {
+            RecorderError::MissingDataControl
+        }
+        _ => RecorderError::Stopped,
+    }
+}
+
 fn spawn_warm_ui_server() {
     let ui_sock = default_ui_socket_path();
     // Reuse a resident UI without discarding an open draft or approval prompt.
@@ -258,12 +276,19 @@ fn dispatch_request(state: &DaemonState, req: IpcRequest) -> IpcResponse {
             }
             IpcResponse::Ok
         }
-        IpcRequest::Resume => match state.recording.resume() {
-            Ok(()) => IpcResponse::Ok,
-            Err(err) => IpcResponse::Error {
-                message: err.to_string(),
-            },
-        },
+        IpcRequest::Resume => {
+            if let Some(&failure) = state.recorder_error.get() {
+                return IpcResponse::Error {
+                    message: crate::setup::recorder_hint(failure).into(),
+                };
+            }
+            match state.recording.resume() {
+                Ok(()) => IpcResponse::Ok,
+                Err(err) => IpcResponse::Error {
+                    message: err.to_string(),
+                },
+            }
+        }
         IpcRequest::Status => {
             let Ok(store) = state.store.lock() else {
                 return IpcResponse::Error {
@@ -273,6 +298,7 @@ fn dispatch_request(state: &DaemonState, req: IpcRequest) -> IpcResponse {
             match store.stats() {
                 Ok(stats) => IpcResponse::Status {
                     paused: state.recording.is_paused(),
+                    recorder_error: state.recorder_error.get().copied(),
                     history_count: stats.total_items,
                     pinned_count: stats.pinned_items,
                     sync_record_count: stats.sync_record_count,
@@ -312,6 +338,7 @@ fn dispatch_request(state: &DaemonState, req: IpcRequest) -> IpcResponse {
             };
             IpcResponse::Bootstrap {
                 paused: state.recording.is_paused(),
+                recorder_error: state.recorder_error.get().copied(),
                 host_id: store.host_id().to_string(),
                 hostname: store.hostname().to_string(),
                 items,
@@ -1309,6 +1336,7 @@ mod tests {
             store: Mutex::new(store),
             config: Default::default(),
             recording: Default::default(),
+            recorder_error: OnceLock::new(),
             pending_echoes: Default::default(),
             pending_approvals: Default::default(),
             session_secret_grants: Default::default(),
@@ -1320,6 +1348,42 @@ mod tests {
 
     fn echo(state: &DaemonState, text: &str) -> bool {
         state.is_clipboard_echo(&blake3::hash(text.as_bytes()).to_hex())
+    }
+
+    #[test]
+    fn recorder_exit_reasons_discard_private_details() {
+        let private = anyhow::anyhow!("private backend details");
+        assert_eq!(watcher_exit_reason(Ok(Err(private))), RecorderError::Stopped);
+        let panic = Err(Box::new("private panic") as Box<dyn std::any::Any + Send>);
+        assert_eq!(watcher_exit_reason(panic), RecorderError::Stopped);
+        #[cfg(target_os = "linux")]
+        assert_eq!(
+            watcher_exit_reason(Ok(Err(kopipe_platform::MissingDataControl.into()))),
+            RecorderError::MissingDataControl
+        );
+    }
+
+    #[test]
+    fn recorder_clean_exit_survives_pause_and_cannot_be_resumed() {
+        let state = test_state(Store::open_in_memory().unwrap());
+        assert!(matches!(
+            dispatch_request(&state, IpcRequest::Status),
+            IpcResponse::Status { paused: false, recorder_error: None, .. }
+        ));
+        state.recorder_error.set(watcher_exit_reason(Ok(Ok(())))).unwrap();
+        assert!(matches!(
+            dispatch_request(&state, IpcRequest::Status),
+            IpcResponse::Status { paused: false, recorder_error: Some(RecorderError::Stopped), .. }
+        ));
+        assert_eq!(dispatch_request(&state, IpcRequest::Pause), IpcResponse::Ok);
+        assert!(matches!(
+            dispatch_request(&state, IpcRequest::Resume),
+            IpcResponse::Error { .. }
+        ));
+        assert!(matches!(
+            dispatch_request(&state, IpcRequest::Bootstrap { history_limit: 10 }),
+            IpcResponse::Bootstrap { paused: true, recorder_error: Some(RecorderError::Stopped), .. }
+        ));
     }
 
     #[test]

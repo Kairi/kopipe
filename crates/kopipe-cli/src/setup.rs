@@ -1,7 +1,7 @@
 use anyhow::{Context, Result};
 use kopipe_core::KopipeConfig;
 use kopipe_ipc::{
-    IpcRequest, IpcResponse, UiCommand, UiResponse, default_socket_path, default_ui_socket_path,
+    IpcRequest, IpcResponse, RecorderError, UiCommand, UiResponse, default_socket_path, default_ui_socket_path,
     send_request, send_ui_command,
 };
 use std::fs;
@@ -54,6 +54,17 @@ fn check_linux_clipboard(show_ready: bool) {
         println!("[MISS] wl-copy is missing. Install wl-clipboard to paste from history.");
     } else if show_ready {
         println!("[ OK ] wl-copy      (Wayland clipboard write)");
+    }
+}
+
+pub fn recorder_hint(error: RecorderError) -> &'static str {
+    match error {
+        RecorderError::MissingDataControl => {
+            "This Wayland session lacks clipboard data control. Use a compositor with ext-data-control-v1 or zwlr-data-control-v1 and restart the kopipe daemon."
+        }
+        RecorderError::Stopped => {
+            "The clipboard watcher stopped. Check your desktop session and restart the kopipe daemon."
+        }
     }
 }
 
@@ -149,6 +160,7 @@ pub fn run_doctor() -> Result<()> {
     match send_request(&sock, &IpcRequest::Status) {
         Ok(IpcResponse::Status {
             paused,
+            recorder_error,
             history_count,
             pinned_count,
             ..
@@ -156,7 +168,9 @@ pub fn run_doctor() -> Result<()> {
             println!(
                 "[ OK ] Daemon: running (paused={paused}, items={history_count}, pinned={pinned_count})"
             );
-            if paused {
+            if let Some(error) = recorder_error {
+                println!("[FAIL] Recording: {}", recorder_hint(error));
+            } else if paused {
                 println!("[INFO] Recording paused. Run `kopipe resume` to record new copies.");
             }
         }

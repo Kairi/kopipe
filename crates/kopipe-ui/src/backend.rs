@@ -3,7 +3,7 @@ use kopipe_core::{
     PasteBackend, PasteStrategy, SecretSummary, Snippet, SnippetBundle, WindowContext,
 };
 use kopipe_ipc::{
-    ClipboardWriteError, IpcRequest, IpcResponse, default_socket_path, send_request,
+    ClipboardWriteError, IpcRequest, IpcResponse, RecorderError, default_socket_path, send_request,
     send_request_if_running, write_clipboard_or_local,
 };
 use kopipe_platform::{
@@ -33,6 +33,21 @@ pub enum DaemonStatus {
     Live,
     Paused,
     Offline,
+    Failed(RecorderError),
+}
+
+impl DaemonStatus {
+    pub fn from_daemon(paused: bool, error: Option<RecorderError>) -> Self {
+        match (error, paused) {
+            (Some(error), _) => Self::Failed(error),
+            (None, true) => Self::Paused,
+            (None, false) => Self::Live,
+        }
+    }
+
+    pub fn can_toggle(self) -> bool {
+        matches!(self, Self::Live | Self::Paused)
+    }
 }
 
 pub struct InitialData {
@@ -47,6 +62,7 @@ pub fn load_initial_data() -> InitialData {
     let sock = default_socket_path();
     if let Ok(IpcResponse::Bootstrap {
         paused,
+        recorder_error,
         host_id,
         hostname,
         items,
@@ -55,11 +71,7 @@ pub fn load_initial_data() -> InitialData {
     }) = send_request(&sock, &IpcRequest::Bootstrap { history_limit: 500 })
     {
         return InitialData {
-            status: if paused {
-                DaemonStatus::Paused
-            } else {
-                DaemonStatus::Live
-            },
+            status: DaemonStatus::from_daemon(paused, recorder_error),
             host_id,
             hostname,
             items,
@@ -210,8 +222,9 @@ pub fn open_url(url: &str) {
 
 pub fn recording_status() -> DaemonStatus {
     match send_request(&default_socket_path(), &IpcRequest::Status) {
-        Ok(IpcResponse::Status { paused: true, .. }) => DaemonStatus::Paused,
-        Ok(IpcResponse::Status { .. }) => DaemonStatus::Live,
+        Ok(IpcResponse::Status { paused, recorder_error, .. }) => {
+            DaemonStatus::from_daemon(paused, recorder_error)
+        }
         _ => DaemonStatus::Offline,
     }
 }
@@ -226,7 +239,7 @@ pub fn toggle_daemon_pause(current: DaemonStatus) -> Option<DaemonStatus> {
     let (request, next) = match current {
         DaemonStatus::Paused => (IpcRequest::Resume, DaemonStatus::Live),
         DaemonStatus::Live => (IpcRequest::Pause, DaemonStatus::Paused),
-        DaemonStatus::Offline => return None,
+        DaemonStatus::Offline | DaemonStatus::Failed(_) => return None,
     };
     matches!(
         send_request(&default_socket_path(), &request),

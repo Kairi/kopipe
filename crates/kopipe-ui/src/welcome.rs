@@ -14,7 +14,8 @@ impl KopipeWindow {
         if !self.history_loaded || self.changing_recording {
             return;
         }
-        let toggle = clicked.filter(|state| *state != DaemonStatus::Offline);
+        self.recording_refresh_pending = false;
+        let toggle = clicked.filter(|state| state.can_toggle());
         let first_copies = self.items.is_empty();
         // A previous status read must not overwrite a newer pause/resume.
         self.recording_refresh = None;
@@ -41,7 +42,13 @@ impl KopipeWindow {
                     this.history_changed(cx);
                 }
                 let t = this.l10n();
-                if toggle.is_some() {
+                if this.recording_refresh_pending {
+                    this.refresh_recording(cx);
+                } else if let DaemonStatus::Failed(error) = status
+                    && clicked.is_some()
+                {
+                    this.show_toast(t.recorder_hint(error), cx);
+                } else if toggle.is_some() {
                     let message = match changed {
                         Some(DaemonStatus::Paused) => t.pick(
                             "Recording paused",
@@ -172,6 +179,10 @@ impl KopipeWindow {
     fn first_paste_guide(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let t = self.l10n();
         let p = &self.palette;
+        let failure = match self.daemon_status {
+            DaemonStatus::Failed(error) => Some(error),
+            _ => None,
+        };
         let steps = [
             t.pick(
                 "Close kopipe with Esc. Copy two different lines, one at a time.",
@@ -192,6 +203,7 @@ impl KopipeWindow {
                 "첫 문장의 단어를 검색하고 Enter로 붙여넣으세요.",
             ),
         ];
+        let steps = if failure.is_some() { &[][..] } else { &steps[..] };
         div()
             .id("first-paste-guide")
             .v_flex()
@@ -208,13 +220,26 @@ impl KopipeWindow {
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_lg()
                     .child(icons::icon_glyph(icons::CLIPBOARD, rgb(p.accent)))
-                    .child(t.pick(
-                        "Paste the first thing you copied",
-                        "先にコピーした文を貼ってみよう",
-                        "试试粘贴先复制的文字",
-                        "먼저 복사한 문장을 붙여보세요",
-                    )),
+                    .child(if failure.is_some() {
+                        t.recording_status(self.daemon_status)
+                    } else {
+                        t.pick(
+                            "Paste the first thing you copied",
+                            "先にコピーした文を貼ってみよう",
+                            "试试粘贴先复制的文字",
+                            "먼저 복사한 문장을 붙여보세요",
+                        )
+                    }),
             )
+            .when_some(failure, |el, error| {
+                el.child(
+                    div()
+                        .id("recording-failed")
+                        .text_color(rgb(p.accent))
+                        .child(t.recorder_hint(error))
+                        .test_support(),
+                )
+            })
             .when(self.daemon_status == DaemonStatus::Offline, |el| {
                 el.child(
                     div()
@@ -258,7 +283,7 @@ impl KopipeWindow {
                         ),
                 )
             })
-            .children(steps.into_iter().enumerate().map(|(i, text)| {
+            .children(steps.iter().copied().enumerate().map(|(i, text)| {
                 div()
                     .h_flex()
                     .items_start()
@@ -285,7 +310,7 @@ impl KopipeWindow {
                             } else {
                                 t.refresh_recording()
                             },
-                            self.daemon_status == DaemonStatus::Offline,
+                            !self.daemon_status.can_toggle(),
                             p,
                             "refresh-recording",
                         )

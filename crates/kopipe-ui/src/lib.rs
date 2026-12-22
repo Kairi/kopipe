@@ -417,6 +417,7 @@ pub struct KopipeWindow {
     selected_idx: usize,
     daemon_status: DaemonStatus,
     recording_refresh: Option<Task<()>>,
+    recording_refresh_pending: bool,
     changing_recording: bool,
     target_window: Option<WindowContext>,
     blobs_dir: PathBuf,
@@ -544,6 +545,9 @@ impl KopipeWindow {
                     this.snippets = data.snippets;
                 }
                 this.history_loaded = true;
+                if this.recording_refresh_pending {
+                    this.refresh_recording(cx);
+                }
                 this.show_current_tab();
                 this.refresh_history_search(cx);
                 this.scroll_list_to_selected();
@@ -656,6 +660,7 @@ impl KopipeWindow {
             selected_idx: 0,
             daemon_status: DaemonStatus::Offline,
             recording_refresh: None,
+            recording_refresh_pending: false,
             changing_recording: false,
             target_window,
             blobs_dir,
@@ -6057,6 +6062,7 @@ impl Render for KopipeWindow {
         let status_badge = match self.daemon_status {
             DaemonStatus::Live => rgb(palette.accent),
             DaemonStatus::Paused | DaemonStatus::Offline => rgb(palette.muted),
+            DaemonStatus::Failed(_) => rgb(0xF59E0B),
         };
 
         let t = self.l10n();
@@ -7286,21 +7292,21 @@ impl Render for KopipeWindow {
                     .text_color(status_badge)
                     .text_xs()
                     .cursor_pointer()
-                    .tooltip(make_tooltip(if self.daemon_status == DaemonStatus::Offline {
-                        t.start_recording()
-                    } else {
-                        t.tip_daemon_status()
+                    .tooltip(make_tooltip(match self.daemon_status {
+                        DaemonStatus::Offline => t.start_recording(),
+                        DaemonStatus::Failed(error) => t.recorder_hint(error),
+                        _ => t.tip_daemon_status(),
                     }))
                     .on_click(cx.listener(|this, _, _, cx| this.toggle_recording(cx)))
                     .child(icons::icon_glyph(
                         match self.daemon_status {
                             DaemonStatus::Live => icons::DOT_SOLID,
                             DaemonStatus::Paused => icons::INCOGNITO,
-                            DaemonStatus::Offline => icons::PLUG_OFF,
+                            DaemonStatus::Offline | DaemonStatus::Failed(_) => icons::PLUG_OFF,
                         },
                         match self.daemon_status {
                             DaemonStatus::Live => rgb(0x34D399),
-                            DaemonStatus::Paused => rgb(0xF59E0B),
+                            DaemonStatus::Paused | DaemonStatus::Failed(_) => rgb(0xF59E0B),
                             DaemonStatus::Offline => rgb(palette.muted),
                         },
                     ))

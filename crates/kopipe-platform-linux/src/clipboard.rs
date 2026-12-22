@@ -263,6 +263,7 @@ impl Dispatch<ExtDataControlDeviceV1, ()> for WatcherState {
         _: &QueueHandle<Self>,
     ) {
         match event {
+            ext_data_control_device_v1::Event::Finished => state.ext_device = None,
             ext_data_control_device_v1::Event::DataOffer { id } => {
                 state.offer_mimes.entry(id.id().protocol_id()).or_default();
             }
@@ -307,6 +308,7 @@ impl Dispatch<ZwlrDataControlDeviceV1, ()> for WatcherState {
         _: &QueueHandle<Self>,
     ) {
         match event {
+            zwlr_data_control_device_v1::Event::Finished => state.wlr_device = None,
             zwlr_data_control_device_v1::Event::DataOffer { id } => {
                 state.offer_mimes.entry(id.id().protocol_id()).or_default();
             }
@@ -341,6 +343,17 @@ impl Dispatch<ZwlrDataControlDeviceV1, ()> for WatcherState {
     ]);
 }
 
+#[derive(Debug)]
+pub struct MissingDataControl;
+
+impl std::fmt::Display for MissingDataControl {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Wayland compositor supports neither ext-data-control-v1 nor zwlr-data-control-v1")
+    }
+}
+
+impl std::error::Error for MissingDataControl {}
+
 /// Runs a blocking Wayland clipboard watcher loop using `ext-data-control-v1` (preferred)
 /// or `zwlr-data-control-v1`, sending sanitized `NewHistoryEntry` records over `tx`.
 pub fn run_wayland_clipboard_watcher(
@@ -369,9 +382,7 @@ pub fn run_wayland_clipboard_watcher(
         tracing::info!("clipboard watcher bound zwlr-data-control-v1");
         state.wlr_device = Some(wlr_mgr.get_data_device(&seat, &qh, ()));
     } else {
-        anyhow::bail!(
-            "Wayland compositor supports neither ext-data-control-v1 nor zwlr-data-control-v1"
-        );
+        anyhow::bail!(MissingDataControl);
     }
 
     queue
@@ -380,6 +391,10 @@ pub fn run_wayland_clipboard_watcher(
     // Drop the initial pre-existing selection on startup if needed? Actually capturing it or ignoring is fine;
     // keep it if non-empty, handled uniformly below.
     loop {
+        anyhow::ensure!(
+            state.ext_device.is_some() || state.wlr_device.is_some(),
+            "Wayland clipboard device stopped"
+        );
         if let Some((offer, mimes)) = state.pending_selection.take() {
             let current_cfg = config.read().map(|g| g.clone()).unwrap_or_default();
             let hypr = HyprlandBackend::new(current_cfg.clone());
