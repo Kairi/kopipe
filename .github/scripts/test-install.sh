@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Run the public installation command against a local release in a fresh home.
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+export HOME="$work/home" KOPIPE_BIN_DIR="$work/home/Local Tools"
+export ARCHIVE="$work/kopipe.tar.gz" PATH="$work/stub:$PATH"
+mkdir -p "$KOPIPE_BIN_DIR" "$work/stub"
+cat > "$work/stub/curl" <<'SH'
+#!/usr/bin/env bash
+set -eu
+case "$2" in
+  *.sha256) sha256sum "$ARCHIVE" > "$4" ;;
+  *.tar.gz) cp "$ARCHIVE" "$4" ;;
+  *) exit 22 ;;
+esac
+SH
+chmod +x "$work/stub/curl"
+
+cat > "$work/kopipe" <<'SH'
+#!/usr/bin/env bash
+echo 'libm.so.6: version GLIBC_2.43 not found' >&2
+exit 1
+SH
+chmod +x "$work/kopipe"
+tar -czf "$ARCHIVE" -C "$work" kopipe
+echo 'previous installation' > "$KOPIPE_BIN_DIR/kopipe"
+if bash install.sh 2> "$work/error"; then
+  echo 'An incompatible binary should fail before setup' >&2
+  exit 1
+fi
+grep -q GLIBC_2.43 "$work/error"
+grep -qx 'previous installation' "$KOPIPE_BIN_DIR/kopipe"
+
+cat > "$work/kopipe" <<'SH'
+#!/usr/bin/env bash
+set -eu
+case "$1" in
+  --help) exit 0 ;;
+  setup) printf '%s\n' "$0" "$*" >> "$HOME/setup" ;;
+  *) exit 1 ;;
+esac
+SH
+chmod +x "$work/kopipe"
+tar -czf "$ARCHIVE" -C "$work" kopipe
+bash install.sh --no-bindings --no-service
+printf '%s\n' "$KOPIPE_BIN_DIR/kopipe" 'setup --no-bindings --no-service' | diff -u - "$HOME/setup"
+test "$(ls -A "$KOPIPE_BIN_DIR")" = kopipe

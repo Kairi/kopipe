@@ -55,7 +55,7 @@ try {
         $CargoToml = Join-Path $ScriptDir "Cargo.toml"
         if ((Test-Path $CargoToml) -and (Get-Command cargo -ErrorAction SilentlyContinue)) {
             Write-Host "==> Release archive not available yet; building locally with cargo..."
-            & cargo build --release --bin kopipe --manifest-path $CargoToml
+            & cargo build --locked --release --bin kopipe --manifest-path $CargoToml
             if ($LASTEXITCODE -ne 0) {
                 throw "cargo build failed with exit code $LASTEXITCODE"
             }
@@ -76,6 +76,11 @@ try {
 
     Write-Host "==> Running kopipe setup..."
     & $DestExe setup @args
+    if ($LASTEXITCODE -ne 0) {
+        throw "kopipe setup failed with exit code $LASTEXITCODE"
+    }
+    Write-Host "Clipboard history works without AI setup. You can skip MCP registration."
+    Write-Host "Registering unrestricted MCP gives connected tools access to your history."
 } finally {
     Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $TmpDir
 }

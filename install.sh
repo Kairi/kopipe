@@ -34,7 +34,8 @@ else
 fi
 
 mkdir -p "${BIN_DIR}"
-TMP_DIR="$(mktemp -d)"
+# Stage beside the destination so the tested executable can replace it atomically.
+TMP_DIR="$(mktemp -d "${BIN_DIR}/.kopipe-install.XXXXXXXX")"
 trap 'rm -rf "${TMP_DIR}"' EXIT
 
 echo "==> Installing kopipe (${OS_TAG}/${ARCH_TAG}) to ${BIN_DIR}/kopipe"
@@ -59,13 +60,13 @@ if command -v curl >/dev/null 2>&1 && curl -fsSL "${URL}" -o "${TMP_DIR}/${ASSET
     fi
   fi
   tar -xzf "${TMP_DIR}/${ASSET}" -C "${TMP_DIR}"
-  install -m755 "${TMP_DIR}/kopipe" "${BIN_DIR}/kopipe"
+  chmod 755 "${TMP_DIR}/kopipe"
 else
   SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd || true)"
   if [ -n "${SCRIPT_DIR}" ] && [ -f "${SCRIPT_DIR}/Cargo.toml" ] && command -v cargo >/dev/null 2>&1; then
     echo "==> Release archive not available yet; building locally with cargo..."
-    cargo build --release --bin kopipe --manifest-path "${SCRIPT_DIR}/Cargo.toml"
-    install -m755 "${SCRIPT_DIR}/target/release/kopipe" "${BIN_DIR}/kopipe"
+    cargo build --locked --release --bin kopipe --manifest-path "${SCRIPT_DIR}/Cargo.toml"
+    install -m755 "${SCRIPT_DIR}/target/release/kopipe" "${TMP_DIR}/kopipe"
   else
     echo "Failed to download ${URL} and no local Cargo.toml found." >&2
     echo "Ensure a release exists or clone https://github.com/${REPO} and run ./install.sh." >&2
@@ -73,8 +74,21 @@ else
   fi
 fi
 
+if ! "${TMP_DIR}/kopipe" --help </dev/null >/dev/null; then
+  echo "This build cannot start on your system. No installation was changed." >&2
+  echo "Check the library error above or build from source: https://github.com/${REPO}#build-the-source-preview" >&2
+  exit 1
+fi
+if [ -d "${BIN_DIR}/kopipe" ]; then
+  echo "Cannot replace a directory at ${BIN_DIR}/kopipe." >&2
+  exit 1
+fi
+mv -f "${TMP_DIR}/kopipe" "${BIN_DIR}/kopipe"
+
 echo "==> Running kopipe setup..."
 "${BIN_DIR}/kopipe" setup "$@"
+echo "Clipboard history works without AI setup. You can skip MCP registration."
+echo "Registering unrestricted MCP gives connected tools access to your history."
 
 case ":${PATH}:" in
   *":${BIN_DIR}:"*) ;;

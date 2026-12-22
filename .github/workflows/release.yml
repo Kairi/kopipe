@@ -14,7 +14,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-latest
+          - os: ubuntu-24.04
             target: x86_64-unknown-linux-gnu
             asset: kopipe-linux-x86_64.tar.gz
           - os: ubuntu-24.04-arm
@@ -42,7 +42,10 @@ jobs:
           targets: ${{ matrix.target }}
       - uses: Swatinem/rust-cache@v2
       - name: Build release binary
-        run: cargo build --release --target ${{ matrix.target }} --bin kopipe
+        run: cargo build --locked --release --target ${{ matrix.target }} --bin kopipe
+      - name: Check Linux release starts on Ubuntu 24.04
+        if: runner.os == 'Linux'
+        run: target/${{ matrix.target }}/release/kopipe --help
       - name: Package archive (Unix)
         if: runner.os != 'Windows'
         run: |

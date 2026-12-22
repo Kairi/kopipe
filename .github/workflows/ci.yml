@@ -11,7 +11,7 @@ env:
 
 jobs:
   test-linux:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - name: Install Linux build and UI smoke dependencies
@@ -31,6 +31,8 @@ jobs:
             fonts-noto-cjk
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+      - name: Check installer preserves a working binary on startup failure
+        run: bash .github/scripts/test-install.sh
       - name: Run workspace tests (Linux)
         run: cargo test --workspace
       - name: Build release binary (Linux)
