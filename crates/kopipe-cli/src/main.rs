@@ -8,8 +8,8 @@ use anyhow::Result;
 use clap::{CommandFactory, Parser, Subcommand, ValueEnum};
 use clap_complete::Shell;
 use kopipe_core::{
-    ClipboardBackend, ClipboardPayload, ColorFormat, ColorPickerBackend, ContentKind, HistoryQuery,
-    KopipeConfig, NewHistoryEntry, WindowContext, WindowContextBackend, classify_text,
+    ClipboardBackend, ClipboardPayload, ColorFormat, ColorPickerBackend, HistoryQuery,
+    KopipeConfig, WindowContextBackend,
 };
 use kopipe_ipc::{
     IpcRequest, IpcResponse, UiCommand, UiResponse, default_socket_path, default_ui_pid_path,
@@ -18,7 +18,7 @@ use kopipe_ipc::{
 };
 use kopipe_platform::{
     PlatformClipboardBackend, PlatformColorPickerBackend, PlatformWindowBackend,
-    record_shell_command, scan_shell_history, shell_init_script, shorten_display_dir,
+    record_shell_command, shell_init_script, shorten_display_dir,
 };
 use kopipe_ui::CategoryTab;
 use mcp::{LiveMcpBackend, McpBackend as _};
@@ -750,44 +750,19 @@ fn main() -> Result<()> {
             source_app,
         } => {
             let record = !no_record;
-            let req = IpcRequest::WriteClipboard {
-                text: text.clone(),
-                record,
-                source_app: Some(source_app.clone()),
-            };
-            kopipe_ipc::write_clipboard_or_local(&sock, &req, || {
-                if record {
-                    let store = kopipe_store::Store::open_default()?;
-                    let entry = NewHistoryEntry {
-                        source: Some(WindowContext {
-                            address: None,
-                            app_class: source_app,
-                            title: "CLI Write".to_string(),
-                        }),
-                        kind: classify_text(&text),
-                        mime_types: vec!["text/plain;charset=utf-8".to_string()],
-                        byte_size: text.len() as u64,
-                        content_hash: blake3::hash(text.as_bytes()).to_hex().to_string(),
-                        text_content: Some(text.clone()),
-                        blob_bytes: None,
-                        image_width: None,
-                        image_height: None,
-                    };
-                    daemon::record_entry(&store, &KopipeConfig::load()?, entry)?;
-                }
-                PlatformClipboardBackend.set_content(&ClipboardPayload::text(&text))
-            })?;
+            let bytes = text.len();
+            LiveMcpBackend::default_live().write_clipboard(text, record, Some(source_app))?;
             if as_json {
                 println!(
                     "{}",
                     serde_json::to_string_pretty(&json!({
                         "ok": true,
-                        "bytes": text.len(),
+                        "bytes": bytes,
                         "recorded": record,
                     }))?
                 );
             } else {
-                println!("Copied {} bytes to clipboard", text.len());
+                println!("Copied {bytes} bytes to clipboard");
             }
         }
         CommandArg::Pin { id } => {
@@ -813,29 +788,8 @@ fn main() -> Result<()> {
         }
         CommandArg::ShellHistory { query, dir, limit } => {
             let cfg = KopipeConfig::load_or_default();
-            let all = scan_shell_history(cfg.sources.shell_history_limit.max(limit));
-            let combined_query = match dir.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
-                Some(d) if query.trim().is_empty() => format!("dir:{d}"),
-                Some(d) => format!("dir:{d} {}", query.trim()),
-                None => query,
-            };
-            let matcher = kopipe_core::KopipeMatcher::with_romaji(
-                &combined_query,
-                cfg.features.romaji_search,
-            );
-            let entries: Vec<_> = all
-                .into_iter()
-                .filter(|e| {
-                    matcher.is_empty()
-                        || matcher.matches_shell_entry(
-                            &e.command,
-                            &e.shell,
-                            e.cwd.as_deref(),
-                            e.timestamp_ms,
-                        )
-                })
-                .take(limit)
-                .collect();
+            let query = mcp::shell_query(&query, dir.as_deref());
+            let entries = LiveMcpBackend::default_live().search_shell_history(&query, limit, &cfg)?;
             if as_json {
                 println!("{}", serde_json::to_string_pretty(&entries)?);
             } else {
@@ -1425,25 +1379,7 @@ fn handle_pick_color(sock: &std::path::Path, fmt: ColorFormat, reopen_ui: bool) 
 
     if send_request(sock, &IpcRequest::RecordColor { hex: hex.clone() }).is_err() {
         let store = kopipe_store::Store::open_default()?;
-        let _ = store.record_history(NewHistoryEntry {
-            source: Some(WindowContext {
-                address: None,
-                app_class: if cfg!(target_os = "linux") {
-                    "hyprpicker".to_string()
-                } else {
-                    "color-picker".to_string()
-                },
-                title: "Color Picker".to_string(),
-            }),
-            kind: ContentKind::Color,
-            mime_types: vec!["text/plain;charset=utf-8".to_string()],
-            byte_size: hex.len() as u64,
-            content_hash: blake3::hash(hex.as_bytes()).to_hex().to_string(),
-            text_content: Some(hex),
-            blob_bytes: None,
-            image_width: None,
-            image_height: None,
-        });
+        let _ = store.record_history(daemon::color_entry(hex));
     }
 
     // Only the daemon can tell its watcher that this write is not a new copy.

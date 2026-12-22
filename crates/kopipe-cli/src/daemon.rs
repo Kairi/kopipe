@@ -288,6 +288,29 @@ fn spawn_warm_ui_server() {
     }
 }
 
+fn with_store(state: &DaemonState, run: impl FnOnce(&Store) -> Result<IpcResponse>) -> IpcResponse {
+    let Ok(store) = state.store.lock() else {
+        return IpcResponse::Error {
+            message: "store lock poisoned".to_string(),
+        };
+    };
+    run(&store).unwrap_or_else(|err| IpcResponse::Error {
+        message: err.to_string(),
+    })
+}
+
+fn auto_paste(state: &DaemonState, strategy: PasteStrategy, target: Option<WindowContext>) {
+    if strategy == PasteStrategy::CopyOnly {
+        return;
+    }
+    let window = PlatformWindowBackend::new(state.current_config());
+    thread::spawn(move || {
+        if let Err(err) = window.paste_into(target.as_ref(), strategy) {
+            tracing::warn!("auto-paste failed: {err:#}");
+        }
+    });
+}
+
 fn dispatch_request(state: &DaemonState, req: IpcRequest) -> IpcResponse {
     match req {
         IpcRequest::Ping => IpcResponse::Pong,
@@ -323,54 +346,26 @@ fn dispatch_request(state: &DaemonState, req: IpcRequest) -> IpcResponse {
                 },
             }
         }
-        IpcRequest::Status => {
-            let Ok(store) = state.store.lock() else {
-                return IpcResponse::Error {
-                    message: "store lock poisoned".to_string(),
-                };
-            };
-            match store.stats() {
-                Ok(stats) => IpcResponse::Status {
-                    paused: state.recording.is_paused(),
-                    recorder_error: state.recorder_error.get().copied(),
-                    history_count: stats.total_items,
-                    pinned_count: stats.pinned_items,
-                    sync_record_count: stats.sync_record_count,
-                    host_id: store.host_id().to_string(),
-                    hostname: store.hostname().to_string(),
-                },
-                Err(err) => IpcResponse::Error {
-                    message: err.to_string(),
-                },
-            }
-        }
-        IpcRequest::Bootstrap { history_limit } => {
-            let Ok(store) = state.store.lock() else {
-                return IpcResponse::Error {
-                    message: "store lock poisoned".to_string(),
-                };
-            };
+        IpcRequest::Status => with_store(state, |store| {
+            let stats = store.stats()?;
+            Ok(IpcResponse::Status {
+                paused: state.recording.is_paused(),
+                recorder_error: state.recorder_error.get().copied(),
+                history_count: stats.total_items,
+                pinned_count: stats.pinned_items,
+                sync_record_count: stats.sync_record_count,
+                host_id: store.host_id().to_string(),
+                hostname: store.hostname().to_string(),
+            })
+        }),
+        IpcRequest::Bootstrap { history_limit } => with_store(state, |store| {
             let query = kopipe_core::HistoryQuery {
                 limit: history_limit,
                 ..Default::default()
             };
-            let items = match store.search_history(&query) {
-                Ok(items) => items,
-                Err(err) => {
-                    return IpcResponse::Error {
-                        message: err.to_string(),
-                    };
-                }
-            };
-            let snippets = match store.list_snippets("") {
-                Ok(bundle) => bundle,
-                Err(err) => {
-                    return IpcResponse::Error {
-                        message: err.to_string(),
-                    };
-                }
-            };
-            IpcResponse::Bootstrap {
+            let items = store.search_history(&query)?;
+            let snippets = store.list_snippets("")?;
+            Ok(IpcResponse::Bootstrap {
                 paused: state.recording.is_paused(),
                 recorder_error: state.recorder_error.get().copied(),
                 host_id: store.host_id().to_string(),
@@ -378,29 +373,17 @@ fn dispatch_request(state: &DaemonState, req: IpcRequest) -> IpcResponse {
                 items,
                 trashed_items: Vec::new(),
                 snippets,
-            }
-        }
+            })
+        }),
         IpcRequest::Search { query } => {
             let romaji = state.current_config().features.romaji_search;
-            let Ok(store) = state.store.lock() else {
-                return IpcResponse::Error {
-                    message: "store lock poisoned".to_string(),
-                };
-            };
-            match store.search_history_with_romaji(&query, romaji) {
-                Ok(items) => IpcResponse::HistoryList { items },
-                Err(err) => IpcResponse::Error {
-                    message: err.to_string(),
-                },
-            }
+            with_store(state, |store| {
+                let items = store.search_history_with_romaji(&query, romaji)?;
+                Ok(IpcResponse::HistoryList { items })
+            })
         }
-        IpcRequest::GetItem { id } => {
-            let Ok(store) = state.store.lock() else {
-                return IpcResponse::Error {
-                    message: "store lock poisoned".to_string(),
-                };
-            };
-            let res = match id {
+        IpcRequest::GetItem { id } => with_store(state, |store| {
+            let item = match id {
                 Some(ulid) => store.get_history_item(ulid),
                 None => store
                     .search_history(&kopipe_core::HistoryQuery {
@@ -408,185 +391,71 @@ fn dispatch_request(state: &DaemonState, req: IpcRequest) -> IpcResponse {
                         ..Default::default()
                     })
                     .map(|mut list| list.pop()),
-            };
-            match res {
-                Ok(item) => IpcResponse::HistoryItemDetail { item },
-                Err(err) => IpcResponse::Error {
-                    message: err.to_string(),
-                },
-            }
-        }
+            }?;
+            Ok(IpcResponse::HistoryItemDetail { item })
+        }),
         IpcRequest::WriteClipboard {
             text,
             record,
             source_app,
         } => handle_write_clipboard(state, text, record, source_app),
-        IpcRequest::TogglePin { id } => {
-            let Ok(store) = state.store.lock() else {
-                return IpcResponse::Error {
-                    message: "store lock poisoned".to_string(),
-                };
-            };
-            match store.toggle_pin(id) {
-                Ok(Some(pinned)) => IpcResponse::PinState { pinned },
-                Ok(None) => IpcResponse::Error {
-                    message: "item not found".to_string(),
-                },
-                Err(err) => IpcResponse::Error {
-                    message: err.to_string(),
-                },
-            }
-        }
-        IpcRequest::Delete { id } => {
-            let Ok(store) = state.store.lock() else {
-                return IpcResponse::Error {
-                    message: "store lock poisoned".to_string(),
-                };
-            };
-            match store.soft_delete(id) {
-                Ok(deleted) => IpcResponse::Deleted { deleted },
-                Err(err) => IpcResponse::Error {
-                    message: err.to_string(),
-                },
-            }
-        }
-        IpcRequest::ListTrash { limit } => {
-            let Ok(store) = state.store.lock() else {
-                return IpcResponse::Error {
-                    message: "store lock poisoned".to_string(),
-                };
-            };
-            match store.list_trashed_history(limit) {
-                Ok(items) => IpcResponse::HistoryList { items },
-                Err(err) => IpcResponse::Error {
-                    message: err.to_string(),
-                },
-            }
-        }
-        IpcRequest::RestoreHistoryItem { id } => {
-            let Ok(store) = state.store.lock() else {
-                return IpcResponse::Error {
-                    message: "store lock poisoned".to_string(),
-                };
-            };
-            match store.restore_history_item(id) {
-                Ok(deleted) => IpcResponse::Deleted { deleted },
-                Err(err) => IpcResponse::Error {
-                    message: err.to_string(),
-                },
-            }
-        }
-        IpcRequest::PurgeHistoryItem { id } => {
-            let Ok(store) = state.store.lock() else {
-                return IpcResponse::Error {
-                    message: "store lock poisoned".to_string(),
-                };
-            };
-            match store.purge_history_item(id) {
-                Ok(deleted) => IpcResponse::Deleted { deleted },
-                Err(err) => IpcResponse::Error {
-                    message: err.to_string(),
-                },
-            }
-        }
-        IpcRequest::ClearUnpinned => {
-            let Ok(store) = state.store.lock() else {
-                return IpcResponse::Error {
-                    message: "store lock poisoned".to_string(),
-                };
-            };
-            match store.clear_unpinned() {
-                Ok(count) => IpcResponse::Cleared { count },
-                Err(err) => IpcResponse::Error {
-                    message: err.to_string(),
-                },
-            }
-        }
-        IpcRequest::Stats => {
-            let Ok(store) = state.store.lock() else {
-                return IpcResponse::Error {
-                    message: "store lock poisoned".to_string(),
-                };
-            };
-            match store.stats() {
-                Ok(summary) => IpcResponse::Stats { summary },
-                Err(err) => IpcResponse::Error {
-                    message: err.to_string(),
-                },
-            }
-        }
+        IpcRequest::TogglePin { id } => with_store(state, |store| {
+            let pinned = store.toggle_pin(id)?.context("item not found")?;
+            Ok(IpcResponse::PinState { pinned })
+        }),
+        IpcRequest::Delete { id } => with_store(state, |store| {
+            Ok(IpcResponse::Deleted { deleted: store.soft_delete(id)? })
+        }),
+        IpcRequest::ListTrash { limit } => with_store(state, |store| {
+            Ok(IpcResponse::HistoryList { items: store.list_trashed_history(limit)? })
+        }),
+        IpcRequest::RestoreHistoryItem { id } => with_store(state, |store| {
+            Ok(IpcResponse::Deleted { deleted: store.restore_history_item(id)? })
+        }),
+        IpcRequest::PurgeHistoryItem { id } => with_store(state, |store| {
+            Ok(IpcResponse::Deleted { deleted: store.purge_history_item(id)? })
+        }),
+        IpcRequest::ClearUnpinned => with_store(state, |store| {
+            Ok(IpcResponse::Cleared { count: store.clear_unpinned()? })
+        }),
+        IpcRequest::Stats => with_store(state, |store| {
+            Ok(IpcResponse::Stats { summary: store.stats()? })
+        }),
         IpcRequest::ReloadConfig => match state.reload_config() {
             Ok(()) => IpcResponse::Ok,
             Err(err) => IpcResponse::Error {
                 message: err.to_string(),
             },
         },
-        IpcRequest::ListSecrets { query } => {
-            let Ok(store) = state.store.lock() else {
-                return IpcResponse::Error {
-                    message: "store lock poisoned".to_string(),
-                };
-            };
-            match store.list_secrets(&query) {
-                Ok(secrets) => IpcResponse::SecretList { secrets },
-                Err(err) => IpcResponse::Error {
-                    message: err.to_string(),
-                },
-            }
-        }
+        IpcRequest::ListSecrets { query } => with_store(state, |store| {
+            Ok(IpcResponse::SecretList { secrets: store.list_secrets(&query)? })
+        }),
         IpcRequest::AddSecret {
             label,
             value,
             source_app,
         } => {
             let cfg = state.current_config();
-            let Ok(store) = state.store.lock() else {
-                return IpcResponse::Error {
-                    message: "store lock poisoned".to_string(),
-                };
-            };
-            match store.record_secret(
-                label,
-                "manual".to_string(),
-                value,
-                source_app,
-                cfg.privacy.secret_ttl_hours,
-            ) {
-                Ok(secret) => IpcResponse::SecretSaved { secret },
-                Err(err) => IpcResponse::Error {
-                    message: err.to_string(),
-                },
-            }
+            with_store(state, |store| {
+                let secret = store.record_secret(
+                    label,
+                    "manual".to_string(),
+                    value,
+                    source_app,
+                    cfg.privacy.secret_ttl_hours,
+                )?;
+                Ok(IpcResponse::SecretSaved { secret })
+            })
         }
-        IpcRequest::DeleteSecret { id } => {
-            let Ok(store) = state.store.lock() else {
-                return IpcResponse::Error {
-                    message: "store lock poisoned".to_string(),
-                };
-            };
-            match store.delete_secret(id) {
-                Ok(deleted) => IpcResponse::Deleted { deleted },
-                Err(err) => IpcResponse::Error {
-                    message: err.to_string(),
-                },
-            }
-        }
-        IpcRequest::ToggleSecretPin { id } => {
-            let Ok(store) = state.store.lock() else {
-                return IpcResponse::Error {
-                    message: "store lock poisoned".to_string(),
-                };
-            };
-            match store.toggle_secret_pin(id) {
-                Ok(Some(pinned)) => IpcResponse::PinState { pinned },
-                Ok(None) => IpcResponse::Error {
-                    message: format!("secret {id} not found"),
-                },
-                Err(err) => IpcResponse::Error {
-                    message: err.to_string(),
-                },
-            }
-        }
+        IpcRequest::DeleteSecret { id } => with_store(state, |store| {
+            Ok(IpcResponse::Deleted { deleted: store.delete_secret(id)? })
+        }),
+        IpcRequest::ToggleSecretPin { id } => with_store(state, |store| {
+            let pinned = store
+                .toggle_secret_pin(id)?
+                .with_context(|| format!("secret {id} not found"))?;
+            Ok(IpcResponse::PinState { pinned })
+        }),
         IpcRequest::CopySecret {
             id,
             strategy,
@@ -619,14 +488,7 @@ fn dispatch_request(state: &DaemonState, req: IpcRequest) -> IpcResponse {
                     message: format!("failed to set clipboard: {err}"),
                 };
             }
-            if strategy != PasteStrategy::CopyOnly {
-                let hypr = PlatformWindowBackend::new(state.current_config());
-                thread::spawn(move || {
-                    if let Err(err) = hypr.paste_into(target.as_ref(), strategy) {
-                        tracing::warn!("auto-paste secret failed: {err:#}");
-                    }
-                });
-            }
+            auto_paste(state, strategy, target);
             IpcResponse::Ok
         }
         IpcRequest::SubmitSecretApproval {
@@ -645,32 +507,13 @@ fn dispatch_request(state: &DaemonState, req: IpcRequest) -> IpcResponse {
             requester,
             reason,
         } => handle_request_secret_access(state, id, requester, reason),
-        IpcRequest::SetImageOcrText { id, ocr_text } => {
-            let Ok(store) = state.store.lock() else {
-                return IpcResponse::Error {
-                    message: "store lock poisoned".to_string(),
-                };
-            };
-            match store.set_image_ocr_text(id, &ocr_text) {
-                Ok(_) => IpcResponse::Ok,
-                Err(err) => IpcResponse::Error {
-                    message: err.to_string(),
-                },
-            }
-        }
-        IpcRequest::ListSecretAudits { limit } => {
-            let Ok(store) = state.store.lock() else {
-                return IpcResponse::Error {
-                    message: "store lock poisoned".to_string(),
-                };
-            };
-            match store.list_secret_audits(limit) {
-                Ok(records) => IpcResponse::SecretAuditList { records },
-                Err(err) => IpcResponse::Error {
-                    message: err.to_string(),
-                },
-            }
-        }
+        IpcRequest::SetImageOcrText { id, ocr_text } => with_store(state, |store| {
+            store.set_image_ocr_text(id, &ocr_text)?;
+            Ok(IpcResponse::Ok)
+        }),
+        IpcRequest::ListSecretAudits { limit } => with_store(state, |store| {
+            Ok(IpcResponse::SecretAuditList { records: store.list_secret_audits(limit)? })
+        }),
         IpcRequest::PasteItem {
             id,
             from_trash,
@@ -693,36 +536,20 @@ fn dispatch_request(state: &DaemonState, req: IpcRequest) -> IpcResponse {
             target,
             save_to_history,
         } => handle_paste_image_file(state, png_path, strategy, target, save_to_history),
-        IpcRequest::RecordColor { hex } => handle_record_color(state, hex),
-        IpcRequest::UpdateHistoryText { id, text } => {
-            let Ok(store) = state.store.lock() else {
-                return IpcResponse::Error {
-                    message: "store lock poisoned".to_string(),
-                };
-            };
-            match store.update_history_text(id, text) {
-                Ok(Some(item)) => IpcResponse::HistoryUpdated { item },
-                Ok(None) => IpcResponse::Error {
-                    message: "item not found".to_string(),
-                },
-                Err(err) => IpcResponse::Error {
-                    message: err.to_string(),
-                },
-            }
-        }
+        IpcRequest::RecordColor { hex } => with_store(state, |store| {
+            let item = store.record_history(color_entry(hex.trim().to_string()))?;
+            Ok(IpcResponse::HistoryUpdated { item })
+        }),
+        IpcRequest::UpdateHistoryText { id, text } => with_store(state, |store| {
+            let item = store.update_history_text(id, text)?.context("item not found")?;
+            Ok(IpcResponse::HistoryUpdated { item })
+        }),
         IpcRequest::ListSnippets { query } => {
             let romaji = state.current_config().features.romaji_search;
-            let Ok(store) = state.store.lock() else {
-                return IpcResponse::Error {
-                    message: "store lock poisoned".to_string(),
-                };
-            };
-            match store.list_snippets_with_romaji(&query, romaji) {
-                Ok(bundle) => IpcResponse::SnippetList { bundle },
-                Err(err) => IpcResponse::Error {
-                    message: err.to_string(),
-                },
-            }
+            with_store(state, |store| {
+                let bundle = store.list_snippets_with_romaji(&query, romaji)?;
+                Ok(IpcResponse::SnippetList { bundle })
+            })
         }
         IpcRequest::UpsertSnippet {
             id,
@@ -730,45 +557,18 @@ fn dispatch_request(state: &DaemonState, req: IpcRequest) -> IpcResponse {
             title,
             body,
             shortcut_keyword,
-        } => {
-            let Ok(store) = state.store.lock() else {
-                return IpcResponse::Error {
-                    message: "store lock poisoned".to_string(),
-                };
-            };
-            match store.upsert_snippet(id, folder_name.as_deref(), title, body, shortcut_keyword) {
-                Ok(snippet) => IpcResponse::SnippetSaved { snippet },
-                Err(err) => IpcResponse::Error {
-                    message: err.to_string(),
-                },
-            }
-        }
-        IpcRequest::DeleteSnippet { id } => {
-            let Ok(store) = state.store.lock() else {
-                return IpcResponse::Error {
-                    message: "store lock poisoned".to_string(),
-                };
-            };
-            match store.delete_snippet(id) {
-                Ok(deleted) => IpcResponse::Deleted { deleted },
-                Err(err) => IpcResponse::Error {
-                    message: err.to_string(),
-                },
-            }
-        }
-        IpcRequest::MarkSnippetUsed { id } => {
-            let Ok(store) = state.store.lock() else {
-                return IpcResponse::Error {
-                    message: "store lock poisoned".to_string(),
-                };
-            };
-            match store.mark_snippet_used(id) {
-                Ok(_) => IpcResponse::Ok,
-                Err(err) => IpcResponse::Error {
-                    message: err.to_string(),
-                },
-            }
-        }
+        } => with_store(state, |store| {
+            let folder = folder_name.as_deref();
+            let snippet = store.upsert_snippet(id, folder, title, body, shortcut_keyword)?;
+            Ok(IpcResponse::SnippetSaved { snippet })
+        }),
+        IpcRequest::DeleteSnippet { id } => with_store(state, |store| {
+            Ok(IpcResponse::Deleted { deleted: store.delete_snippet(id)? })
+        }),
+        IpcRequest::MarkSnippetUsed { id } => with_store(state, |store| {
+            store.mark_snippet_used(id)?;
+            Ok(IpcResponse::Ok)
+        }),
     }
 }
 
@@ -852,21 +652,7 @@ fn handle_write_clipboard(
     if record && !state.config_invalid() {
         let cfg = state.current_config();
         let app = source_app.unwrap_or_else(|| "mcp-agent".to_string());
-        let entry = NewHistoryEntry {
-            source: Some(WindowContext {
-                address: None,
-                app_class: app.clone(),
-                title: "MCP Write".to_string(),
-            }),
-            kind: kopipe_core::classify_text(&text),
-            mime_types: vec!["text/plain;charset=utf-8".to_string()],
-            byte_size: text.len() as u64,
-            content_hash: text_hash.clone(),
-            text_content: Some(text.clone()),
-            blob_bytes: None,
-            image_width: None,
-            image_height: None,
-        };
+        let entry = NewHistoryEntry::text(app, "MCP Write", text);
         if let Ok(store) = state.store.lock()
             && let Ok(Some(_)) = record_entry(&store, &cfg, entry)
         {
@@ -895,14 +681,7 @@ fn handle_paste_text(
             message: format!("failed to set clipboard: {err}"),
         };
     }
-    if strategy != PasteStrategy::CopyOnly {
-        let hypr = PlatformWindowBackend::new(state.current_config());
-        thread::spawn(move || {
-            if let Err(err) = hypr.paste_into(target.as_ref(), strategy) {
-                tracing::warn!("auto-paste failed: {err:#}");
-            }
-        });
-    }
+    auto_paste(state, strategy, target);
     IpcResponse::Ok
 }
 
@@ -921,14 +700,7 @@ fn handle_paste_file_uri(
             message: format!("failed to set file clipboard: {err}"),
         };
     }
-    if strategy != PasteStrategy::CopyOnly {
-        let hypr = PlatformWindowBackend::new(state.current_config());
-        thread::spawn(move || {
-            if let Err(err) = hypr.paste_into(target.as_ref(), strategy) {
-                tracing::warn!("auto-paste file failed: {err:#}");
-            }
-        });
-    }
+    auto_paste(state, strategy, target);
     IpcResponse::Ok
 }
 
@@ -990,48 +762,15 @@ fn handle_paste_image_file(
         };
     }
 
-    if strategy != PasteStrategy::CopyOnly {
-        let hypr = PlatformWindowBackend::new(state.current_config());
-        thread::spawn(move || {
-            if let Err(err) = hypr.paste_into(target.as_ref(), strategy) {
-                tracing::warn!("auto-paste edited image failed: {err:#}");
-            }
-        });
-    }
+    auto_paste(state, strategy, target);
     IpcResponse::Ok
 }
 
-fn handle_record_color(state: &DaemonState, hex: String) -> IpcResponse {
-    let trimmed = hex.trim().to_string();
-    let entry = kopipe_core::NewHistoryEntry {
-        source: Some(WindowContext {
-            address: None,
-            app_class: if cfg!(target_os = "linux") {
-                "hyprpicker".to_string()
-            } else {
-                "color-picker".to_string()
-            },
-            title: "Color Picker".to_string(),
-        }),
+pub(crate) fn color_entry(hex: String) -> NewHistoryEntry {
+    let app = if cfg!(target_os = "linux") { "hyprpicker" } else { "color-picker" };
+    NewHistoryEntry {
         kind: ContentKind::Color,
-        mime_types: vec!["text/plain;charset=utf-8".to_string()],
-        byte_size: trimmed.len() as u64,
-        content_hash: blake3::hash(trimmed.as_bytes()).to_hex().to_string(),
-        text_content: Some(trimmed),
-        blob_bytes: None,
-        image_width: None,
-        image_height: None,
-    };
-    let Ok(store) = state.store.lock() else {
-        return IpcResponse::Error {
-            message: "store lock poisoned".to_string(),
-        };
-    };
-    match store.record_history(entry) {
-        Ok(item) => IpcResponse::HistoryUpdated { item },
-        Err(err) => IpcResponse::Error {
-            message: err.to_string(),
-        },
+        ..NewHistoryEntry::text(app, "Color Picker", hex)
     }
 }
 
@@ -1093,14 +832,7 @@ fn handle_paste_item(
         let _ = store.mark_used(id);
     }
 
-    if strategy != PasteStrategy::CopyOnly {
-        let hypr = PlatformWindowBackend::new(state.current_config());
-        thread::spawn(move || {
-            if let Err(err) = hypr.paste_into(target.as_ref(), strategy) {
-                tracing::warn!("auto-paste failed: {err:#}");
-            }
-        });
-    }
+    auto_paste(state, strategy, target);
 
     IpcResponse::Ok
 }

@@ -1,7 +1,6 @@
 use anyhow::{Context, Result};
 use kopipe_core::{
-    ClipboardBackend, ClipboardPayload, KopipeConfig, NewHistoryEntry, WindowContext,
-    classify_text, contains_secret, history_text_hash,
+    ClipboardBackend, ClipboardPayload, KopipeConfig, NewHistoryEntry, contains_secret,
 };
 use kopipe_ipc::{IpcRequest, write_clipboard_or_local};
 use kopipe_platform::PlatformClipboardBackend;
@@ -97,8 +96,8 @@ pub fn handle_hook_event(
     }
 
     let store = kopipe_store::Store::open_default()?;
-    let hash = history_text_hash(&text);
-    if store.has_active_secret_hash(&hash, cfg.privacy.secret_detection)? {
+    let entry = NewHistoryEntry::text(source_app.clone(), &source_app, text.clone());
+    if store.has_active_secret_hash(&entry.content_hash, cfg.privacy.secret_detection)? {
         print_empty_hook_ack();
         return Ok(());
     }
@@ -107,15 +106,15 @@ pub fn handle_hook_event(
         let req = IpcRequest::WriteClipboard {
             text: text.clone(),
             record: true,
-            source_app: Some(source_app.clone()),
+            source_app: Some(source_app),
         };
         write_clipboard_or_local(sock, &req, || {
-            record_history_offline(&store, &text, hash, &source_app)?;
+            store.record_history(entry)?;
             PlatformClipboardBackend.set_content(&ClipboardPayload::text(&text))
         })?;
     } else {
         // Record in kopipe history only, without overwriting the live OS clipboard.
-        record_history_offline(&store, &text, hash, &source_app)?;
+        store.record_history(entry)?;
     }
 
     print_empty_hook_ack();
@@ -125,31 +124,6 @@ pub fn handle_hook_event(
 fn print_empty_hook_ack() {
     // Both Claude Code and Antigravity accept `{}` on stdout as a clean no-op hook response.
     println!("{{}}");
-}
-
-fn record_history_offline(
-    store: &kopipe_store::Store,
-    text: &str,
-    content_hash: String,
-    source_app: &str,
-) -> Result<()> {
-    let entry = NewHistoryEntry {
-        source: Some(WindowContext {
-            address: None,
-            app_class: source_app.to_string(),
-            title: source_app.to_string(),
-        }),
-        kind: classify_text(text),
-        mime_types: vec!["text/plain;charset=utf-8".to_string()],
-        byte_size: text.len() as u64,
-        content_hash,
-        text_content: Some(text.to_string()),
-        blob_bytes: None,
-        image_width: None,
-        image_height: None,
-    };
-    let _ = store.record_history(entry)?;
-    Ok(())
 }
 
 /// Parses Claude Code hook JSON, Antigravity hook JSON (including `transcriptPath`),

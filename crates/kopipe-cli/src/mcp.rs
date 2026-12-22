@@ -3,8 +3,7 @@ use anyhow::{Context, Result};
 use kopipe_core::{
     BundleContent, ClipboardBackend, ClipboardPayload, ContentKind, ContextBundle, HistoryItem,
     HistoryQuery, KopipeConfig, NewHistoryEntry, PrivacyConfig, SecretItem, SecretSummary,
-    SharedBundle, SnippetBundle, StatsSummary, WindowContext, classify_text, contains_secret,
-    extract_custom_placeholders,
+    SharedBundle, SnippetBundle, StatsSummary, contains_secret, extract_custom_placeholders,
 };
 use kopipe_ipc::{
     IpcRequest, IpcResponse, default_socket_path, send_request, send_request_if_running,
@@ -148,21 +147,8 @@ impl McpBackend for LiveMcpBackend {
         kopipe_ipc::write_clipboard_or_local(&self.socket_path, &req, || {
             if record {
                 let store = Store::open_default()?;
-                let entry = NewHistoryEntry {
-                    source: Some(WindowContext {
-                        address: None,
-                        app_class: source_app.unwrap_or_else(|| "mcp-agent".to_string()),
-                        title: "MCP Write".to_string(),
-                    }),
-                    kind: classify_text(&text),
-                    mime_types: vec!["text/plain;charset=utf-8".to_string()],
-                    byte_size: text.len() as u64,
-                    content_hash: blake3::hash(text.as_bytes()).to_hex().to_string(),
-                    text_content: Some(text.clone()),
-                    blob_bytes: None,
-                    image_width: None,
-                    image_height: None,
-                };
+                let app = source_app.unwrap_or_else(|| "mcp-agent".to_string());
+                let entry = NewHistoryEntry::text(app, "MCP Write", text.clone());
                 crate::daemon::record_entry(&store, &KopipeConfig::load()?, entry)?;
             }
             PlatformClipboardBackend.set_content(&ClipboardPayload::text(text))
@@ -343,6 +329,14 @@ impl McpOptions {
             args.push("--bundle-only".to_string());
         }
         args
+    }
+}
+
+pub fn shell_query(query: &str, dir: Option<&str>) -> String {
+    match dir.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(d) if query.trim().is_empty() => format!("dir:{d}"),
+        Some(d) => format!("dir:{d} {}", query.trim()),
+        None => query.to_string(),
     }
 }
 
@@ -986,16 +980,7 @@ impl<B: McpBackend> McpServer<B> {
 
     fn tool_shell_history_search(&self, args: &Value) -> Result<Vec<Value>> {
         let raw_query = args.get("query").and_then(|v| v.as_str()).unwrap_or("");
-        let dir = args
-            .get("dir")
-            .and_then(|v| v.as_str())
-            .map(str::trim)
-            .filter(|s| !s.is_empty());
-        let query = match dir {
-            Some(d) if raw_query.trim().is_empty() => format!("dir:{d}"),
-            Some(d) => format!("dir:{d} {}", raw_query.trim()),
-            None => raw_query.to_string(),
-        };
+        let query = shell_query(raw_query, args.get("dir").and_then(|v| v.as_str()));
         let limit = args
             .get("limit")
             .and_then(|v| v.as_u64())
@@ -1326,21 +1311,8 @@ mod tests {
         ) -> Result<()> {
             *self.last_written.lock().unwrap() = Some(text.clone());
             if record {
-                let entry = NewHistoryEntry {
-                    source: Some(WindowContext {
-                        address: None,
-                        app_class: source_app.unwrap_or_else(|| "mcp-agent".to_string()),
-                        title: "MCP Write".to_string(),
-                    }),
-                    kind: classify_text(&text),
-                    mime_types: vec!["text/plain;charset=utf-8".to_string()],
-                    byte_size: text.len() as u64,
-                    content_hash: blake3::hash(text.as_bytes()).to_hex().to_string(),
-                    text_content: Some(text),
-                    blob_bytes: None,
-                    image_width: None,
-                    image_height: None,
-                };
+                let app = source_app.unwrap_or_else(|| "mcp-agent".to_string());
+                let entry = NewHistoryEntry::text(app, "MCP Write", text);
                 self.store.lock().unwrap().record_history(entry)?;
             }
             Ok(())

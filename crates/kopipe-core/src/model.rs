@@ -71,6 +71,27 @@ pub struct NewHistoryEntry {
     pub byte_size: u64,
 }
 
+impl NewHistoryEntry {
+    /// Text that kopipe wrote itself, rather than observed on the clipboard.
+    pub fn text(app: impl Into<String>, title: &str, text: String) -> Self {
+        Self {
+            source: Some(WindowContext {
+                address: None,
+                app_class: app.into(),
+                title: title.to_string(),
+            }),
+            kind: classify_text(&text),
+            mime_types: vec!["text/plain;charset=utf-8".to_string()],
+            content_hash: history_text_hash(&text),
+            byte_size: text.len() as u64,
+            text_content: Some(text),
+            blob_bytes: None,
+            image_width: None,
+            image_height: None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StatsSummary {
     pub total_items: u64,
