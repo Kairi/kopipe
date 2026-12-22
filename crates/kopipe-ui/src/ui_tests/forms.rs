@@ -47,6 +47,117 @@ fn vault_masks_the_value_and_preserves_exact_input(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn saved_secret_is_selected_even_if_an_older_label_was_filtered(cx: &mut TestAppContext) {
+    let _env = TempKopipeEnv::new("vault-filter");
+    let store = Store::open_default().unwrap();
+    store.record_secret("Previous".into(), "manual".into(), "older".into(), None, 0).unwrap();
+    let (win, view) = open_test_kopipe_window(cx, CategoryTab::Secrets);
+    interact(cx, win, |w, cx| w.input("previous", cx));
+    interact(cx, win, |w, cx| {
+        w.press("ctrl-shift-a", cx);
+        w.render_frame(cx);
+        w.input("Today", cx);
+        w.press("tab", cx);
+        w.input("fresh", cx);
+        w.press("ctrl-enter", cx);
+    });
+    view.read_with(cx, |state, _| {
+        let selected = state.visible_secrets()[state.selected_idx];
+        assert_eq!(selected.label, "Today");
+        assert_eq!(store.get_secret_item(selected.id).unwrap().unwrap().secret_value, "fresh");
+        assert!(state.query.is_empty());
+        assert!(state.multi_selected.is_empty());
+    });
+}
+
+#[gpui_kit::test]
+fn saved_history_is_selected_through_filters_and_late_ranking(cx: &mut TestAppContext) {
+    let _env = TempKopipeEnv::new("history-filter");
+    let store = Store::open_default().unwrap();
+    let old = record_test_clip(&store, "Previous");
+    store.toggle_pin(old.id).unwrap();
+    let (win, view) = open_test_kopipe_window(cx, CategoryTab::Pinned);
+    for (text, query) in [("Fresh sample", ""), ("Previous result", "previous")] {
+        interact(cx, win, |w, cx| w.input("previous", cx));
+        interact(cx, win, |w, cx| {
+            assert_eq!(view.read(cx).visible_history()[0].id, old.id);
+            w.press("ctrl-shift-a", cx);
+            w.render_frame(cx);
+            let RightPaneMode::NewHistoryForm { body_input, .. } = &view.read(cx).right_mode else {
+                panic!("history form missing");
+            };
+            body_input.clone().update(cx, |input, cx| input.set_value(text, w, cx));
+            w.press("ctrl-s", cx);
+        });
+        view.read_with(cx, |state, _| {
+            let selected = state.visible_history()[state.selected_idx];
+            assert_eq!(selected.text_content.as_deref(), Some(text));
+            assert_eq!(state.query, query);
+            assert!(state.multi_selected.is_empty());
+        });
+    }
+}
+
+#[gpui_kit::test]
+fn saving_before_startup_finishes_keeps_the_new_match_selected(cx: &mut TestAppContext) {
+    let _env = TempKopipeEnv::new("save-startup");
+    let store = Store::open_default().unwrap();
+    let old = record_test_clip(&store, "Agenda");
+    store.toggle_pin(old.id).unwrap();
+    let (win, view) = open_loading_window(cx, CategoryTab::All, PopupLayoutDirection::TopToBottom);
+    interact(cx, win, |w, cx| {
+        view.update(cx, |state, cx| {
+            assert!(!state.history_loaded);
+            state.set_search_query_text("Agenda".into(), w, cx);
+            state.open_new_history_form(w, cx);
+            let RightPaneMode::NewHistoryForm { body_input, .. } = &state.right_mode else {
+                panic!("history form missing");
+            };
+            body_input.update(cx, |input, cx| input.set_value("Agenda today", w, cx));
+            state.save_new_history_form(w, cx);
+        });
+    });
+    view.read_with(cx, |state, _| {
+        assert!(state.history_loaded);
+        assert_eq!(state.query, "Agenda");
+        let rows = state.visible_history();
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[state.selected_idx].text_content.as_deref(), Some("Agenda today"));
+        assert_eq!(state.items.len(), 2);
+    });
+}
+
+#[gpui_kit::test]
+fn temporary_save_destination_keeps_custom_tabs_and_paste_target(cx: &mut TestAppContext) {
+    let _env = TempKopipeEnv::new("save-hidden");
+    let (win, view) = open_test_kopipe_window(cx, CategoryTab::Links);
+    interact(cx, win, |w, cx| {
+        view.update(cx, |state, _| {
+            state.config.ui.tabs = vec!["links".into()];
+            state.scope = crate::SearchScope::CurrentApp;
+            state.target_window = Some(WindowContext {
+                address: None,
+                app_class: "editor".into(),
+                title: String::new(),
+            });
+        });
+        w.press("ctrl-shift-a", cx);
+        w.render_frame(cx);
+        w.input("Agenda", cx);
+        w.press("ctrl-s", cx);
+    });
+    interact(cx, win, |w, cx| {
+        let state = view.read(cx);
+        assert_eq!(state.visible_tabs(), [CategoryTab::Links, CategoryTab::All]);
+        assert_eq!(state.visible_history()[state.selected_idx].text_content.as_deref(), Some("Agenda"));
+        assert_eq!(state.target_window.as_ref().unwrap().app_class, "editor");
+        w.press("tab", cx);
+        assert_eq!(view.read(cx).visible_tabs(), [CategoryTab::Links]);
+        assert_eq!(view.read(cx).category, CategoryTab::Links);
+    });
+}
+
+#[gpui_kit::test]
 fn reader_never_keeps_a_temporary_reveal(cx: &mut TestAppContext) {
     let env = TempKopipeEnv::new("vault-reader");
     env.seed_sample_store();

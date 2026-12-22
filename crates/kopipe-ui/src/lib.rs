@@ -485,6 +485,16 @@ pub struct KopipeWindow {
     _subscriptions: Vec<Subscription>,
 }
 
+// A user can save a row before the background read finishes.
+fn merge_initial_rows<T>(rows: &mut Vec<T>, initial: Vec<T>, id: impl Fn(&T) -> Ulid) {
+    if rows.is_empty() {
+        *rows = initial;
+    } else {
+        let saved: std::collections::HashSet<_> = rows.iter().map(&id).collect();
+        rows.extend(initial.into_iter().filter(|row| !saved.contains(&id(row))));
+    }
+}
+
 impl KopipeWindow {
     pub fn new(
         palette: ThemePalette,
@@ -565,7 +575,7 @@ impl KopipeWindow {
                 this._host_id = data.host_id;
                 this.hostname = data.hostname;
                 this.daemon_status = data.status;
-                this.items = data.items;
+                merge_initial_rows(&mut this.items, data.items, |item| item.id);
                 // A save during startup has already loaded a newer list.
                 if this.snippets.snippets.is_empty() {
                     this.snippets = data.snippets;
@@ -611,7 +621,7 @@ impl KopipeWindow {
                 .spawn(async { backend::load_secrets() })
                 .await;
             let _ = this.update(cx, |this, cx| {
-                this.secrets = secrets;
+                merge_initial_rows(&mut this.secrets, secrets, |secret| secret.id);
                 this.secrets_loaded = true;
                 this.show_current_tab();
                 if this.category == CategoryTab::Secrets {
@@ -926,7 +936,12 @@ impl KopipeWindow {
     }
 
     pub(crate) fn visible_tabs(&self) -> Vec<CategoryTab> {
-        CategoryTab::visible_tabs_from_config(&self.config)
+        let mut tabs = CategoryTab::visible_tabs_from_config(&self.config);
+        // Show the destination of a save even if a custom tab list omits it.
+        if !tabs.contains(&self.category) {
+            tabs.push(self.category);
+        }
+        tabs
     }
 
     pub(crate) fn set_preview_font_size(
@@ -1024,7 +1039,7 @@ impl KopipeWindow {
         if let Some(bundle) = &self.bundle_view {
             bundle.update(cx, |bundle, cx| bundle.reload_config(self, cx));
         }
-        let visible = self.visible_tabs();
+        let visible = CategoryTab::visible_tabs_from_config(&self.config);
         if !visible.contains(&self.category) {
             self.category = visible[0];
             self.multi_selected.clear();
@@ -2071,13 +2086,8 @@ impl KopipeWindow {
             let id = saved.id;
             self.snippets.snippets.retain(|snippet| snippet.id != id);
             self.snippets.snippets.insert(0, saved);
-            if !self.query.is_empty() && self.visible_snippets().first().is_none_or(|s| s.id != id) {
-                self.set_search_query_text(String::new(), window, cx);
-            }
-            self.multi_selected.clear();
-            self.selected_idx = 0;
-            self.scroll_list_to_selected();
-            self.exit_right_mode(window, cx);
+            let index = self.visible_snippets().iter().position(|s| s.id == id);
+            self.select_saved_row(index, window, cx);
             self.show_toast(t.pick(
                 "Snippet saved", "スニペットを保存しました", "已保存片段", "스니펫을 저장했습니다",
             ), cx);
@@ -2088,6 +2098,26 @@ impl KopipeWindow {
                 "无法确认保存。请检查片段列表", "저장 여부를 확인할 수 없습니다. 스니펫을 확인하세요",
             ), cx);
         }
+    }
+
+    fn select_saved_row(
+        &mut self,
+        index: Option<usize>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.pending_paste = None;
+        self.one_hand_paste_armed = false;
+        self.history_selection_lost = false;
+        self.multi_selected.clear();
+        if let Some(index) = index {
+            self.selected_idx = index;
+            self.anchor_history_cursor();
+            self.scroll_list_to_selected();
+        } else {
+            self.set_search_query_text(String::new(), window, cx);
+        }
+        self.exit_right_mode(window, cx);
     }
 
     fn open_new_history_form(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -2130,12 +2160,25 @@ impl KopipeWindow {
             Ok(item) => item,
             Err(err) => return self.history_save_failed(err, cx),
         };
-        self.items.retain(|i| i.id != item.id);
+        let id = item.id;
+        let accepts = |tab: &CategoryTab| tab.is_active_history() && tab.matches_history(&item);
+        if !accepts(&self.category) {
+            self.category = self.visible_tabs().into_iter().find(accepts).unwrap_or(CategoryTab::All);
+        }
+        if self.category == CategoryTab::Prompts && !self.prompt_role_matches(&item) {
+            self.prompt_role_filter = PromptRoleFilter::All;
+        }
+        if self.history_app_filter().is_some_and(|app| !app.eq_ignore_ascii_case(source_app)) {
+            self.scope = SearchScope::Global;
+        }
+        self.items.retain(|i| i.id != id);
         self.items.insert(0, item);
-        self.multi_selected.clear();
-        self.history_changed(cx);
-        self.selected_idx = 0;
-        self.exit_right_mode(window, cx);
+        // Discard the previous result set before locating the new ID. A late
+        // full scan must follow this choice even if an older pin outranks it.
+        self.history_search = None;
+        self.refresh_history_search(cx);
+        let index = self.visible_history().iter().position(|row| row.id == id);
+        self.select_saved_row(index, window, cx);
         self.show_toast(self.l10n().pick(
             "Added record to History", "履歴に追加しました", "已添加至历史记录", "기록에 추가했습니다",
         ), cx);
@@ -2248,10 +2291,12 @@ impl KopipeWindow {
             return;
         }
         if let Some(sec) = backend::add_secret(label.trim().to_string(), value.to_string()) {
-            self.secrets.retain(|s| s.id != sec.id);
+            let id = sec.id;
+            self.secrets.retain(|s| s.id != id);
             self.secrets.insert(0, sec);
-            self.selected_idx = 0;
-            self.exit_right_mode(window, cx);
+            self.revealed_secret = None;
+            let index = self.visible_secrets().iter().position(|s| s.id == id);
+            self.select_saved_row(index, window, cx);
             self.show_toast(t.pick(
                 "Saved to Vault", "Vault に保存しました", "已保存到保险库", "볼트에 저장했습니다",
             ), cx);

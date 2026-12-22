@@ -39,7 +39,9 @@ impl KopipeWindow {
 
     pub(super) fn refresh_history_search(&mut self, cx: &mut Context<Self>) {
         self.refresh_trash(cx);
-        if !self.history_loaded || self.query.trim().is_empty() {
+        // A manual save can arrive first. Let it anchor the search by ID
+        // before the startup read introduces older, higher-ranked matches.
+        if (!self.history_loaded && self.items.is_empty()) || self.query.trim().is_empty() {
             self.history_search = None;
             return;
         }
