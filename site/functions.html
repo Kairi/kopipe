@@ -60,6 +60,9 @@
           <p>On the source preview, <code>kopipe setup</code> checks the Hyprland shortcut in an active session.
             If new copies don’t appear, check the popup and run <code>kopipe doctor</code>.
             A recording failure needs a <a href="manual.html#install">working clipboard watcher</a>.</p>
+          <p>Need a saved address while the recorder is offline? In the source preview, use a shortcut
+            for <a href="manual.html#standalone"><code>kopipe ui --one-shot</code></a> in your draft.
+            Choose the address and press <kbd>Enter</kbd>. Keep typing in the same draft.</p>
           <h3 id="paste-in-order">Paste both in one go <span class="tag">Source preview</span></h3>
           <p>With the newest copy at the top, press <kbd>↓</kbd> for the time, then
             <kbd>Shift+↑</kbd> to include the link. The right pane shows the time first, then the link,
@@ -200,7 +203,7 @@
           <h2>Use a deleted clip once</h2>
           <p>In the source preview, <kbd>Ctrl+D</kbd> moves a clip to Trash. Use <kbd>Ctrl+Z</kbd>
             to undo. In Trash, <kbd>Enter</kbd> pastes a clip without restoring it.
-            <kbd>Ctrl+Enter</kbd> puts it back in history without pasting.</p>
+            <kbd>Ctrl+Enter</kbd> restores only the selected clip and leaves the clipboard untouched.</p>
           <p>In Trash, Snippets or Secrets, <kbd>Ctrl+D</kbd> opens a permanent deletion prompt.
             Confirm with <kbd>Ctrl+Shift+D</kbd> or cancel with <kbd>Esc</kbd>.
             Snippets and secrets skip Trash. A separate copy saved in a bundle remains there.</p>

@@ -382,7 +382,13 @@ kopipe mcp --bundle-only print-config</pre>
               </tr>
               <tr>
                 <td><code>kopipe toggle</code> / <code>kopipe ui [--tab ...]</code></td>
-                <td>Toggle or open GPUI overlay on a specific tab</td>
+                <td>Toggle the popup or open it on a specific tab. <code>kopipe ui</code> keeps the UI ready for the next use.</td>
+              </tr>
+              <tr id="standalone">
+                <td><code>kopipe ui --one-shot</code></td>
+                <td>Open once and exit. In the source preview, bind this to a shortcut and use it in your destination app
+                  to paste saved text even when the recorder is offline. The popup closes before the paste key is sent.
+                  If your app needs manual paste, use <kbd>Shift+Enter</kbd> to copy only. New copies need the recorder.</td>
               </tr>
               <tr>
                 <td><code>kopipe status / pause / resume</code></td>

@@ -51,6 +51,8 @@ If the binary is missing, click the bar widget to install it.
 
 Run `kopipe doctor` and `kopipe status`. If your shell cannot find the command on Linux or macOS, use `~/.local/bin/kopipe`. If the service is offline, start `kopipe daemon` in a terminal and leave it running. Use `kopipe resume` if recording is paused. Bind `kopipe toggle` using its full path on desktops without a shortcut.
 
+In the source preview, a shortcut bound to `kopipe ui --one-shot` lets you paste a saved clip even when the recorder is offline. The popup closes before sending the paste key to a supported destination. Use `Shift+Enter` to copy only. Start the recorder to capture new clips.
+
 ## Try two copies
 
 1. Copy `Friday 8 January, 2:00 pm` and then `meet.example.com/design-review`.
@@ -137,7 +139,7 @@ This connection offers one tool. `--read-only` also exposes history and secret r
 
 Run `cargo test --workspace --locked`, including [headless GPUI tests](crates/kopipe-ui/src/ui_tests.rs). The [CI workflow](.github/workflows/ci.yml) also builds the release binary and opens the popup on Linux, macOS and Windows.
 
-At `1e6bea1`, all 306 Linux workspace tests passed locally, including 100 headless GPUI tests. Isolated Wayland checks covered the first paste, text order, focus, saving while filtered, snippet choices, Trash and a reviewed image handoff. A Windows MSVC cross-check compiled the application and test targets. Native desktop behavior still needs a check on each platform.
+At `72bb5e2`, all 310 Linux workspace tests passed locally, including 103 tests in the headless UI suite. Isolated Wayland checks covered the first paste, text order, focus, saving while filtered, snippet choices, restoring one of two clips from Trash, pasting with the recorder offline and a reviewed image handoff. A Windows MSVC cross-check compiled the application and test targets. Native desktop behavior still needs a check on each platform.
 
 - [Design and crate responsibilities](docs/design.md)
 - [Configuration](docs/configuration.md)
