@@ -147,7 +147,10 @@ fn percent_decode(input: &str) -> String {
 
 /// Encode any image supported by the `image` crate (PNG/JPEG/WebP/etc.) into a 32-bit BI_RGB `CF_DIB`.
 pub fn encode_png_to_dib(image_bytes: &[u8]) -> Option<Vec<u8>> {
-    let rgba = image::load_from_memory(image_bytes).ok()?.to_rgba8();
+    rgba_to_dib(image::load_from_memory(image_bytes).ok()?.into_rgba8())
+}
+
+fn rgba_to_dib(rgba: RgbaImage) -> Option<Vec<u8>> {
     let (w, h) = rgba.dimensions();
     if w == 0 || h == 0 {
         return None;
@@ -174,6 +177,45 @@ pub fn encode_png_to_dib(image_bytes: &[u8]) -> Option<Vec<u8>> {
         }
     }
     Some(dib)
+}
+
+#[cfg(any(target_os = "windows", test))]
+fn set_image<G>(
+    bytes: &[u8],
+    png_fmt: u32,
+    dib_fmt: u32,
+    open_for_write: impl FnOnce() -> Result<G>,
+    mut write: impl FnMut(u32, &[u8]) -> Result<()>,
+) -> Result<()> {
+    // Validate and prepare both formats before locking or emptying the clipboard.
+    let image = image::load_from_memory(bytes)?;
+    let mut encoded = Vec::new();
+    let png = if png_fmt == 0 {
+        None
+    } else if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        Some(bytes)
+    } else {
+        image
+            .write_to(&mut Cursor::new(&mut encoded), ImageFormat::Png)
+            .ok()
+            .map(|_| encoded.as_slice())
+    };
+    let dib = rgba_to_dib(image.into_rgba8());
+    let formats = [(png_fmt, png), (dib_fmt, dib.as_deref())];
+    let mut available = formats
+        .into_iter()
+        .filter_map(|(format, data)| data.map(|bytes| (format, bytes)));
+    let Some((format, bytes)) = available.next() else {
+        anyhow::bail!("failed to encode image for Windows clipboard");
+    };
+
+    let _guard = open_for_write()?;
+    let mut result = write(format, bytes);
+    for (format, bytes) in available {
+        // Offer every format, even after a successful write.
+        result = result.or(write(format, bytes));
+    }
+    result
 }
 
 /// Convert a Win32 `CF_DIB` buffer (24-bit or 32-bit BI_RGB / BI_BITFIELDS) into PNG bytes.
@@ -376,6 +418,14 @@ mod win32 {
             }
             anyhow::bail!("failed to open Windows clipboard after retries")
         }
+
+        fn open_for_write() -> Result<Self> {
+            let guard = Self::open()?;
+            if unsafe { EmptyClipboard() } == 0 {
+                anyhow::bail!("EmptyClipboard failed");
+            }
+            Ok(guard)
+        }
     }
 
     impl Drop for ClipboardGuard {
@@ -494,43 +544,21 @@ mod win32 {
     }
 
     pub fn set_content(payload: &ClipboardPayload) -> Result<()> {
-        let _guard = ClipboardGuard::open()?;
-        if unsafe { EmptyClipboard() } == 0 {
-            anyhow::bail!("EmptyClipboard failed");
-        }
-
-        if let Some((_mime, bytes)) = payload
+        if let Some((_, bytes)) = payload
             .entries
             .iter()
             .find(|(m, _)| m.starts_with("image/"))
         {
-            let png_fmt = register_format("PNG");
-            let png_bytes = if bytes.starts_with(&[0x89, b'P', b'N', b'G']) {
-                bytes.clone()
-            } else if let Ok(img) = image::load_from_memory(bytes) {
-                let mut buf = Vec::new();
-                if img
-                    .write_to(&mut Cursor::new(&mut buf), ImageFormat::Png)
-                    .is_ok()
-                {
-                    buf
-                } else {
-                    bytes.clone()
-                }
-            } else {
-                bytes.clone()
-            };
-            if png_fmt != 0 {
-                let _ = set_clipboard_bytes(png_fmt, &png_bytes);
-            }
-            if let Some(dib) = encode_png_to_dib(&png_bytes) {
-                set_clipboard_bytes(CF_DIB as u32, &dib)?;
-            } else if png_fmt == 0 {
-                anyhow::bail!("failed to encode image for Windows clipboard");
-            }
-            return Ok(());
+            return set_image(
+                bytes,
+                register_format("PNG"),
+                CF_DIB as u32,
+                ClipboardGuard::open_for_write,
+                set_clipboard_bytes,
+            );
         }
 
+        let _guard = ClipboardGuard::open_for_write()?;
         if let Some(uri_bytes) = payload.entries.get("text/uri-list") {
             let uri_str = String::from_utf8_lossy(uri_bytes);
             let paths = file_uris_to_windows_paths(&uri_str);
@@ -1206,6 +1234,88 @@ mod tests {
         let decoded = file_uris_to_windows_paths(&uri_list);
         assert_eq!(decoded[0], r"C:\Users\kairi\Downloads\hello world.png");
         assert_eq!(decoded[1], r"D:\Notes\日本語.txt");
+    }
+
+    #[test]
+    fn invalid_image_preserves_clipboard_and_reports_failure() {
+        let mut emptied = false;
+        let result = set_image(
+            b"\x89PNG\r\n\x1a\n",
+            100,
+            8,
+            || {
+                emptied = true;
+                Ok(())
+            },
+            |_, _| anyhow::bail!("write failed"),
+        );
+        assert!(
+            result.is_err(),
+            "invalid image reported success: {result:?}"
+        );
+        assert!(!emptied, "cleared clipboard before validating image");
+    }
+
+    #[test]
+    fn image_write_succeeds_if_either_format_is_accepted() {
+        let mut png = Vec::new();
+        DynamicImage::new_rgba8(2, 1)
+            .write_to(&mut Cursor::new(&mut png), ImageFormat::Png)
+            .unwrap();
+
+        for accepted in [100, 8, 0] {
+            let mut attempted = Vec::new();
+            let result = set_image(
+                &png,
+                100,
+                8,
+                || Ok(()),
+                |format, bytes| {
+                    attempted.push(format);
+                    if format == 100 {
+                        assert_eq!(bytes, png);
+                    } else {
+                        assert!(dib_to_png(bytes).is_some());
+                    }
+                    anyhow::ensure!(format == accepted, "format {format} rejected");
+                    Ok(())
+                },
+            );
+            assert_eq!(attempted, [100, 8]);
+            assert_eq!(
+                result.is_ok(),
+                accepted != 0,
+                "accepted {accepted}: {result:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn bmp_image_offers_dib_even_when_png_registration_fails() {
+        let mut bmp = Vec::new();
+        DynamicImage::new_rgb8(2, 1)
+            .write_to(&mut Cursor::new(&mut bmp), ImageFormat::Bmp)
+            .unwrap();
+        for png_fmt in [100, 0] {
+            let mut attempted = Vec::new();
+            set_image(
+                &bmp,
+                png_fmt,
+                8,
+                || Ok(()),
+                |format, bytes| {
+                    attempted.push(format);
+                    if format == 8 {
+                        assert!(dib_to_png(bytes).is_some());
+                    } else {
+                        assert_eq!(image::guess_format(bytes).unwrap(), ImageFormat::Png);
+                    }
+                    Ok(())
+                },
+            )
+            .unwrap();
+            assert_eq!(attempted, if png_fmt == 0 { vec![8] } else { vec![100, 8] });
+        }
     }
 
     #[test]
