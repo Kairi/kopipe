@@ -13,24 +13,78 @@ use kopipe_platform::{
     run_clipboard_watcher,
 };
 use kopipe_store::Store;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::sync::{Arc, Mutex, RwLock, mpsc};
 use std::time::{Duration, Instant, SystemTime};
 use std::thread;
+
+enum ClipboardEcho {
+    Paste(String),
+    Vault(String),
+}
+
+impl ClipboardEcho {
+    fn is_vault(&self) -> bool {
+        matches!(self, Self::Vault(_))
+    }
+
+    fn matches(&self, hash: &str) -> bool {
+        match self {
+            Self::Paste(expected) | Self::Vault(expected) => expected == hash,
+        }
+    }
+}
 
 struct DaemonState {
     store: Mutex<Store>,
     config: Arc<RwLock<KopipeConfig>>,
     recording: ClipboardRecording,
-    ignore_hash: Mutex<Option<String>>,
+    pending_echoes: Mutex<VecDeque<ClipboardEcho>>,
     pending_approvals: Mutex<HashMap<String, mpsc::Sender<String>>>,
     session_secret_grants: Mutex<HashSet<String>>,
     timed_secret_grants: Mutex<HashMap<String, Instant>>,
     command_secret_grants: Mutex<HashSet<String>>,
-    clipboard: PlatformClipboardBackend,
+    clipboard: Box<dyn ClipboardBackend>,
 }
 
 impl DaemonState {
+    fn write_clipboard(&self, payload: &ClipboardPayload, echo: ClipboardEcho) -> Result<()> {
+        // Serialize only writers and echo checks. A watcher can publish before
+        // set_content returns, so don't let it decide until we know the result.
+        let mut pending = self
+            .pending_echoes
+            .lock()
+            .ok()
+            .context("clipboard lock poisoned")?;
+        self.clipboard.set_content(payload)?;
+        if !self.recording.is_paused() || echo.is_vault() {
+            // Bound the backlog if the watcher stops or skips a format.
+            // Prefer discarding an ordinary paste over a delayed Vault write.
+            const MAX_PENDING: usize = 64;
+            pending.push_back(echo);
+            if pending.len() > MAX_PENDING {
+                let oldest = pending.iter().position(|old| !old.is_vault()).unwrap_or(0);
+                pending.remove(oldest);
+            }
+        }
+        Ok(())
+    }
+
+    fn is_clipboard_echo(&self, hash: &str) -> bool {
+        let Ok(mut pending) = self.pending_echoes.lock() else {
+            return true;
+        };
+        if let Some(index) = pending.iter().position(|echo| echo.matches(hash)) {
+            // Watchers publish in selection order, but can coalesce writes.
+            pending.drain(..=index);
+            return true;
+        }
+        // An unrelated copy supersedes any missing echo. Keep Vault guards
+        // because that copy may already have been queued before the secret.
+        pending.retain(ClipboardEcho::is_vault);
+        false
+    }
+
     fn current_config(&self) -> KopipeConfig {
         self.config.read().map(|g| g.clone()).unwrap_or_default()
     }
@@ -66,12 +120,12 @@ pub fn run_daemon() -> Result<()> {
         store: Mutex::new(store),
         config: config.clone(),
         recording: recording.clone(),
-        ignore_hash: Mutex::new(None),
+        pending_echoes: Default::default(),
         pending_approvals: Mutex::new(HashMap::new()),
         session_secret_grants: Mutex::new(HashSet::new()),
         timed_secret_grants: Mutex::new(HashMap::new()),
         command_secret_grants: Mutex::new(HashSet::new()),
-        clipboard: PlatformClipboardBackend,
+        clipboard: Box::new(PlatformClipboardBackend),
     });
 
     // Watch config.toml mtime so manual edits take effect automatically in daemon & resident UI.
@@ -111,10 +165,7 @@ pub fn run_daemon() -> Result<()> {
     thread::spawn(move || {
         while let Ok(entry) = rx.recv() {
             // Avoid recording our own paste write back into history as a new copy event.
-            if let Ok(mut guard) = ingest_state.ignore_hash.lock()
-                && guard.as_deref() == Some(entry.content_hash.as_str())
-            {
-                *guard = None;
+            if ingest_state.is_clipboard_echo(&entry.content_hash) {
                 continue;
             }
             let cfg = ingest_state.current_config();
@@ -202,6 +253,9 @@ fn dispatch_request(state: &DaemonState, req: IpcRequest) -> IpcResponse {
         IpcRequest::Ping => IpcResponse::Pong,
         IpcRequest::Pause => {
             state.recording.pause();
+            if let Ok(mut pending) = state.pending_echoes.lock() {
+                pending.retain(ClipboardEcho::is_vault);
+            }
             IpcResponse::Ok
         }
         IpcRequest::Resume => match state.recording.resume() {
@@ -498,13 +552,8 @@ fn dispatch_request(state: &DaemonState, req: IpcRequest) -> IpcResponse {
                 }
             };
             let hash = blake3::hash(item.secret_value.as_bytes()).to_hex().to_string();
-            if let Ok(mut guard) = state.ignore_hash.lock() {
-                *guard = Some(hash);
-            }
-            if let Err(err) = state
-                .clipboard
-                .set_content(&ClipboardPayload::text(&item.secret_value))
-            {
+            let payload = ClipboardPayload::text(item.secret_value);
+            if let Err(err) = state.write_clipboard(&payload, ClipboardEcho::Vault(hash)) {
                 return IpcResponse::Error {
                     message: format!("failed to set clipboard: {err}"),
                 };
@@ -752,10 +801,7 @@ fn handle_write_clipboard(
         }
     }
 
-    if let Ok(mut guard) = state.ignore_hash.lock() {
-        *guard = Some(text_hash);
-    }
-    if let Err(err) = state.clipboard.set_content(&payload) {
+    if let Err(err) = state.write_clipboard(&payload, ClipboardEcho::Paste(text_hash)) {
         return IpcResponse::Error {
             message: format!("failed to set clipboard: {err}"),
         };
@@ -771,10 +817,7 @@ fn handle_paste_text(
 ) -> IpcResponse {
     let payload = ClipboardPayload::text(&text);
     let text_hash = blake3::hash(text.as_bytes()).to_hex().to_string();
-    if let Ok(mut guard) = state.ignore_hash.lock() {
-        *guard = Some(text_hash);
-    }
-    if let Err(err) = state.clipboard.set_content(&payload) {
+    if let Err(err) = state.write_clipboard(&payload, ClipboardEcho::Paste(text_hash)) {
         return IpcResponse::Error {
             message: format!("failed to set clipboard: {err}"),
         };
@@ -800,10 +843,7 @@ fn handle_paste_file_uri(
     entries.insert("text/uri-list".to_string(), file_uri.as_bytes().to_vec());
     let payload = ClipboardPayload { entries };
     let uri_hash = blake3::hash(file_uri.as_bytes()).to_hex().to_string();
-    if let Ok(mut guard) = state.ignore_hash.lock() {
-        *guard = Some(uri_hash);
-    }
-    if let Err(err) = state.clipboard.set_content(&payload) {
+    if let Err(err) = state.write_clipboard(&payload, ClipboardEcho::Paste(uri_hash)) {
         return IpcResponse::Error {
             message: format!("failed to set file clipboard: {err}"),
         };
@@ -868,13 +908,10 @@ fn handle_paste_image_file(
         });
     }
 
-    if let Ok(mut guard) = state.ignore_hash.lock() {
-        *guard = Some(hash);
-    }
-
     let mut entries = BTreeMap::new();
     entries.insert("image/png".to_string(), bytes);
-    if let Err(err) = state.clipboard.set_content(&ClipboardPayload { entries }) {
+    let payload = ClipboardPayload { entries };
+    if let Err(err) = state.write_clipboard(&payload, ClipboardEcho::Paste(hash)) {
         return IpcResponse::Error {
             message: format!("failed to copy edited image: {err}"),
         };
@@ -972,10 +1009,7 @@ fn handle_paste_item(
         };
     };
 
-    if let Ok(mut guard) = state.ignore_hash.lock() {
-        *guard = Some(item.content_hash.clone());
-    }
-    if let Err(err) = state.clipboard.set_content(&payload) {
+    if let Err(err) = state.write_clipboard(&payload, ClipboardEcho::Paste(item.content_hash)) {
         return IpcResponse::Error {
             message: format!("failed to set clipboard: {err}"),
         };
@@ -1255,6 +1289,136 @@ fn run_background_tesseract(path: &std::path::Path) -> Option<String> {
 mod tests {
     use super::*;
 
+    struct TestClipboard;
+
+    impl ClipboardBackend for TestClipboard {
+        fn set_content(&self, payload: &ClipboardPayload) -> Result<()> {
+            anyhow::ensure!(
+                *payload != ClipboardPayload::text("blocked"),
+                "clipboard busy"
+            );
+            Ok(())
+        }
+    }
+
+    fn test_state(store: Store) -> DaemonState {
+        DaemonState {
+            store: Mutex::new(store),
+            config: Default::default(),
+            recording: Default::default(),
+            pending_echoes: Default::default(),
+            pending_approvals: Default::default(),
+            session_secret_grants: Default::default(),
+            timed_secret_grants: Default::default(),
+            command_secret_grants: Default::default(),
+            clipboard: Box::new(TestClipboard),
+        }
+    }
+
+    fn echo(state: &DaemonState, text: &str) -> bool {
+        state.is_clipboard_echo(&blake3::hash(text.as_bytes()).to_hex())
+    }
+
+    #[test]
+    fn failed_write_does_not_hide_a_subsequent_copy() {
+        let state = test_state(Store::open_in_memory().unwrap());
+        let response = handle_paste_text(&state, "blocked".into(), PasteStrategy::CopyOnly, None);
+        assert!(matches!(response, IpcResponse::Error { .. }));
+        assert!(
+            !echo(&state, "blocked"),
+            "genuine copy lost after failed write"
+        );
+    }
+
+    #[test]
+    fn pause_discards_missing_echoes_and_paused_writes_do_not_arm_new_ones() {
+        let state = test_state(Store::open_in_memory().unwrap());
+        let result = handle_write_clipboard(&state, "earlier".into(), false, None);
+        assert!(matches!(result, IpcResponse::Ok));
+        let result = dispatch_request(&state, IpcRequest::Pause);
+        assert!(matches!(result, IpcResponse::Ok));
+        assert!(!echo(&state, "earlier"), "pre-pause echo remained pending");
+
+        let result = handle_write_clipboard(&state, "draft".into(), false, None);
+        assert!(matches!(result, IpcResponse::Ok));
+        assert!(!echo(&state, "draft"), "paused write left a pending echo");
+    }
+
+    #[test]
+    fn superseded_write_does_not_hide_a_later_copy() {
+        let state = test_state(Store::open_in_memory().unwrap());
+        let response = handle_write_clipboard(&state, "draft".into(), false, None);
+        assert!(matches!(response, IpcResponse::Ok));
+        assert!(!echo(&state, "another copy"));
+        assert!(
+            !echo(&state, "draft"),
+            "genuine copy lost after another selection"
+        );
+    }
+
+    #[test]
+    fn coalesced_writes_expire_when_the_latest_echo_arrives() {
+        let state = test_state(Store::open_in_memory().unwrap());
+        for text in ["first", "second"] {
+            let result = handle_paste_text(&state, text.into(), PasteStrategy::CopyOnly, None);
+            assert!(matches!(result, IpcResponse::Ok));
+        }
+        assert!(echo(&state, "second"));
+        assert!(!echo(&state, "first"));
+        assert!(!echo(&state, "second"));
+    }
+
+    #[test]
+    fn delayed_vault_echo_survives_a_second_write() {
+        let store = Store::open_in_memory().unwrap();
+        let secret = store
+            .record_secret(
+                "private".into(),
+                "manual".into(),
+                "passphrase".into(),
+                None,
+                0,
+            )
+            .unwrap();
+        let state = test_state(store);
+        let response = dispatch_request(
+            &state,
+            IpcRequest::CopySecret {
+                id: secret.id,
+                strategy: PasteStrategy::CopyOnly,
+                target: None,
+            },
+        );
+        assert!(matches!(response, IpcResponse::Ok));
+        assert!(matches!(
+            handle_write_clipboard(&state, "next".into(), false, None),
+            IpcResponse::Ok
+        ));
+        assert!(
+            echo(&state, "passphrase"),
+            "Vault paste would enter history"
+        );
+        assert!(echo(&state, "next"));
+        assert!(!echo(&state, "next"));
+    }
+
+    #[test]
+    fn already_queued_selection_cannot_expose_a_vault_echo() {
+        let state = test_state(Store::open_in_memory().unwrap());
+        let secret = "passphrase";
+        let hash = blake3::hash(secret.as_bytes()).to_hex().to_string();
+        let payload = ClipboardPayload::text(secret);
+        state
+            .write_clipboard(&payload, ClipboardEcho::Vault(hash))
+            .unwrap();
+        for i in 0..100 {
+            let result = handle_write_clipboard(&state, format!("paste {i}"), false, None);
+            assert!(matches!(result, IpcResponse::Ok));
+        }
+        assert!(!echo(&state, "older selection"));
+        assert!(echo(&state, secret));
+    }
+
     #[test]
     fn failed_clipboard_write_does_not_count_as_a_use() {
         let store = Store::open_in_memory().unwrap();
@@ -1269,17 +1433,7 @@ mod tests {
             content_hash: "no-image-data".into(),
             byte_size: 0,
         }).unwrap();
-        let state = DaemonState {
-            store: Mutex::new(store),
-            config: Default::default(),
-            recording: Default::default(),
-            ignore_hash: Default::default(),
-            pending_approvals: Default::default(),
-            session_secret_grants: Default::default(),
-            timed_secret_grants: Default::default(),
-            command_secret_grants: Default::default(),
-            clipboard: PlatformClipboardBackend,
-        };
+        let state = test_state(store);
         let result = handle_paste_item(&state, item.id, false, PasteStrategy::CopyOnly, None);
         assert!(matches!(result, IpcResponse::Error { .. }));
         let current = state.store.lock().unwrap().get_history_item(item.id).unwrap().unwrap();
