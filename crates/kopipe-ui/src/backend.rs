@@ -19,16 +19,6 @@ pub enum DaemonStatus {
     Offline,
 }
 
-impl DaemonStatus {
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Live => "Live",
-            Self::Paused => "Paused",
-            Self::Offline => "Offline",
-        }
-    }
-}
-
 pub struct InitialData {
     pub status: DaemonStatus,
     pub host_id: String,

@@ -1,0 +1,61 @@
+use super::*;
+
+#[gpui_kit::test]
+fn narrow_popup_keeps_the_query_selection_and_preview_readable(cx: &mut TestAppContext) {
+    let _env = TempKopipeEnv::new("narrow-display");
+    let (window, view) = open_window_at_size(
+        cx,
+        CategoryTab::All,
+        PopupLayoutDirection::TopToBottom,
+        608.,
+        360.,
+    );
+    cx.run_until_parked();
+    interact(cx, window, |w, cx| {
+        view.update(cx, |this, cx| {
+            this.items = (0..40)
+                .map(|i| {
+                    sample_history_item(
+                        &format!("https://example.org/organization/qa/invitations/meeting-{i}"),
+                        ContentKind::Url,
+                    )
+                })
+                .collect();
+            this.config.ui.language = "ja".into();
+            this.settings_draft.ui.language = "ja".into();
+            this.set_preview_font_size(16., w, cx);
+            cx.notify();
+        });
+        w.render_frame(cx);
+        w.press("shift-down", cx);
+        w.render_frame(cx);
+        let document = view.read(cx);
+        let search = w.find("kopipe-search-input").bounds();
+        let status = w.find("daemon-status-pill").bounds();
+        let preview = w
+            .find(document.text_preview.as_ref().unwrap().scroll_id.clone())
+            .bounds();
+        assert!(
+            search.size.width >= px(170.),
+            "No room to type a query: {search:?}, status={status:?}"
+        );
+        assert!(status.right() <= w.viewport_size().width);
+        assert!(
+            preview.size.width >= px(240.),
+            "preview too narrow: {preview:?}"
+        );
+        assert!(
+            preview.size.height >= px(66.),
+            "preview too short: {preview:?}"
+        );
+        let list = document.history_list.viewport_bounds();
+        for index in 0..2usize {
+            let row = w.find(("history-row-body", index)).bounds();
+            assert!(
+                (row.size.width - list.size.width).abs() <= px(1.),
+                "{row:?} vs {list:?}"
+            );
+            assert!(row.right() < preview.left());
+        }
+    });
+}

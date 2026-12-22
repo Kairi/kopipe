@@ -304,9 +304,12 @@ impl KopipeWindow {
     }
 }
 
-pub(super) fn row_metadata(item: &HistoryItem, now: i64) -> String {
-    let app = item.source_app.as_deref().unwrap_or("unknown");
-    let when = format_relative_time(now, item.last_used_at_ms);
+pub(super) fn row_metadata(item: &HistoryItem, now: i64, t: i18n::L10n) -> String {
+    let app = item
+        .source_app
+        .as_deref()
+        .unwrap_or(t.pick("Unknown", "不明", "未知", "알 수 없음"));
+    let when = t.relative_time(now, item.last_used_at_ms);
     if item.kind == ContentKind::Url
         && let Some(title) = item
             .source_title
@@ -324,11 +327,11 @@ pub(super) fn compact_url(url: &str) -> String {
     let host = raw.split(['/', '?', '#']).next().unwrap_or_default();
     let host = host.rsplit('@').next().unwrap_or(host);
     let tail = &raw[raw.find(['/', '?', '#']).unwrap_or(raw.len())..];
-    let mut label: String = host.chars().take(24).collect();
+    let mut label: String = host.chars().take(80).collect();
     if label.len() < host.len() {
         label.push('…');
     }
-    let room = 36usize.saturating_sub(label.chars().count());
+    let room = 128usize.saturating_sub(label.chars().count());
     if let Some((start, _)) = tail.char_indices().rev().nth(room) {
         label.push('…');
         label.push_str(&tail[start..]);

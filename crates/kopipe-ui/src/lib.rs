@@ -3237,6 +3237,7 @@ impl KopipeWindow {
         &self,
         now: i64,
         selected_history_item: Option<&HistoryItem>,
+        compact_preview: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let palette = &self.palette;
@@ -3285,7 +3286,7 @@ impl KopipeWindow {
                                         div()
                                             .text_xs()
                                             .text_color(rgb(palette.muted))
-                                            .child(format!("{line_count} lines · {char_count} chars")),
+                                            .child(self.l10n().text_size(line_count, char_count)),
                                     ),
                             )
                             .child(
@@ -4359,7 +4360,7 @@ impl KopipeWindow {
                                             icons::FOLDER,
                                             rgb(palette.muted),
                                         ))
-                                        .child(format!("{folder} · {} uses", snip.use_count)),
+                                        .child(format!("{folder} · {}", self.l10n().use_count(snip.use_count))),
                                 ),
                         )
                         .when(!vars.is_empty(), |el| {
@@ -4499,7 +4500,7 @@ impl KopipeWindow {
                                         .text_color(rgb(palette.muted))
                                         .child(format!(
                                             "Modified {}",
-                                            format_relative_time(now, file.modified_ms)
+                                            self.l10n().relative_time(now, file.modified_ms)
                                         )),
                                 ),
                         )
@@ -4589,7 +4590,7 @@ impl KopipeWindow {
                                     div()
                                         .text_xs()
                                         .text_color(rgb(palette.muted))
-                                        .child(format_relative_time(now, entry.timestamp_ms)),
+                                        .child(self.l10n().relative_time(now, entry.timestamp_ms)),
                                 ),
                         )
                         .child(
@@ -4908,7 +4909,7 @@ impl KopipeWindow {
                     let title_for_snip: String = entry.command.chars().take(36).collect();
                     let when_label = entry
                         .timestamp_ms
-                        .map(|ts| format_relative_time(now, ts))
+                        .map(|ts| self.l10n().relative_time(now, ts))
                         .unwrap_or_else(|| "unknown time".to_string());
                     let meta = format!("{} · {}x · {}", entry.shell, entry.frequency, when_label);
                     let entry_cwd = entry.cwd.clone();
@@ -5117,15 +5118,18 @@ impl KopipeWindow {
                     .flex_1()
                     .min_h_0()
                     .gap_2p5()
+                    .when(compact_preview, |el| el.gap_1p5())
                     .child(
                         div()
                             .h_flex()
+                            .gap_2()
                             .justify_between()
                             .items_center()
                             .child(
                                 div()
                                     .h_flex()
                                     .items_center()
+                                    .flex_shrink_0()
                                     .gap_1p5()
                                     .text_sm()
                                     .text_color(rgb(palette.accent))
@@ -5142,18 +5146,22 @@ impl KopipeWindow {
                                     .when(item.pinned, |el| {
                                         el.child(pin_icon(rgb(palette.accent)))
                                     })
-                                    .child(item.kind.label()),
+                                    .child(self.l10n().content_kind(item.kind)),
                             )
                             .child(
                                 div()
+                                    .min_w_0()
+                                    .truncate()
                                     .text_xs()
                                     .text_color(rgb(palette.muted))
-                                    .child(format!(
-                                        "{} · {} uses · {}",
-                                        item.source_app.as_deref().unwrap_or("unknown"),
-                                        item.use_count,
-                                        format_bytes(item.byte_size)
-                                    )),
+                                    .child({
+                                        let source = item.source_app.as_deref().unwrap_or_default();
+                                        if compact_preview {
+                                            source.to_owned()
+                                        } else {
+                                            format!("{source} · {} · {}", self.l10n().use_count(item.use_count), format_bytes(item.byte_size))
+                                        }
+                                    }),
                             )
                             .when(self.category.is_active_history(), |el| {
                                 el.child(self.move_to_trash_button(item.id, cx))
@@ -5600,19 +5608,12 @@ impl KopipeWindow {
                         };
                         let url_meta = self.url_meta_cache.get(&url_to_open).and_then(Clone::clone);
                         let info_url = url_to_open.clone();
-                        el.when(is_url && !self.url_meta_cache.contains_key(&info_url), |el| {
-                            el.child(
-                                action_button_with_icon(
-                                    icons::LINK,
-                                    self.l10n().pick("Fetch page info", "ページ情報を取得", "获取网页信息", "페이지 정보 가져오기"),
-                                    false, palette, "fetch-url-info",
-                                )
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.ensure_url_metadata_loaded(&info_url, cx);
-                                })),
-                            )
-                        })
-                        .when_some(url_meta, |el, meta| {
+                        let quick_action = |icon, label: &'static str, id| {
+                            let caption = if compact_preview { "" } else { label };
+                            action_button_with_icon(icon, caption, false, palette, id)
+                                .when(compact_preview, |el| el.px_1p5().tooltip(make_tooltip(label)))
+                        };
+                        el.when_some(url_meta, |el, meta| {
                             el.child(
                                 div()
                                     .v_flex()
@@ -5644,10 +5645,12 @@ impl KopipeWindow {
                         .child({
                             div()
                                 .id(preview.scroll_id.clone())
+                                .test_support()
                                 .flex_1()
                                 .min_h_0()
                                 .overflow_y_scroll()
                                 .p_3()
+                                .when(compact_preview, |el| el.p_2())
                                 .rounded_md()
                                 .bg(self.inner_alpha())
                                 .border_1()
@@ -5671,11 +5674,11 @@ impl KopipeWindow {
                                 .child(
                                     div()
                                         .flex_shrink_0()
+                                        .when(compact_preview, |el| el.hidden())
                                         .text_color(rgb(palette.muted))
-                                        .child(if preview.clipped {
-                                            format!("{line_count} lines · {char_count} chars · Ctrl+R")
-                                        } else {
-                                            format!("{line_count} lines · {char_count} chars")
+                                        .child({
+                                            let count = self.l10n().text_size(line_count, char_count);
+                                            if preview.clipped { format!("{count} · Ctrl+R") } else { count }
                                         }),
                                 )
                                 .child(
@@ -5683,15 +5686,21 @@ impl KopipeWindow {
                                         .h_flex()
                                         .flex_wrap()
                                         .gap_1p5()
+                                        .when(is_url && !self.url_meta_cache.contains_key(&info_url), |el| {
+                                            el.child(
+                                                quick_action(
+                                                    icons::LINK,
+                                                    self.l10n().pick("Fetch page info", "ページ情報を取得", "获取网页信息", "페이지 정보 가져오기"),
+                                                    "fetch-url-info",
+                                                )
+                                                .on_click(cx.listener(move |this, _, _, cx| {
+                                                    this.ensure_url_metadata_loaded(&info_url, cx);
+                                                })),
+                                            )
+                                        })
                                         .when(is_url, |el| {
                                             el.child(
-                                                action_button_with_icon(
-                                                    icons::OPEN_EXTERNAL,
-                                                    self.l10n().open_url_btn(),
-                                                    false,
-                                                    palette,
-                                                    "quick-open-url",
-                                                )
+                                                quick_action(icons::OPEN_EXTERNAL, self.l10n().open_url_btn(), "quick-open-url")
                                                 .on_click(cx.listener(move |this, _, _, cx| {
                                                     backend::open_url(&url_to_open);
                                                     this.show_toast("Opened URL in browser", cx);
@@ -5699,38 +5708,20 @@ impl KopipeWindow {
                                             )
                                         })
                                         .child(
-                                            action_button_with_icon(
-                                                icons::READER,
-                                                self.l10n().reader_btn(),
-                                                false,
-                                                palette,
-                                                "quick-reader-view",
-                                            )
+                                            quick_action(icons::READER, self.l10n().reader_btn(), "quick-reader-view")
                                             .on_click(cx.listener(|this, _, window, cx| {
                                                 this.open_reader_view(window, cx);
                                             })),
                                         )
                                         .child(
-                                            action_button_with_icon(
-                                                icons::SAVE,
-                                                self.l10n().save_file(),
-                                                false,
-                                                palette,
-                                                "quick-save-file",
-                                            )
+                                            quick_action(icons::SAVE, self.l10n().save_file(), "quick-save-file")
                                             .on_click(cx.listener(|this, _, _, cx| {
                                                 this.save_current_to_file(cx);
                                             })),
                                         )
                                         .when(line_count > 1, |el| {
                                             el.child(
-                                                action_button_with_icon(
-                                                    icons::SINGLE_LINE,
-                                                    self.l10n().copy_single_line(),
-                                                    false,
-                                                    palette,
-                                                    "quick-single-line",
-                                                )
+                                                quick_action(icons::SINGLE_LINE, self.l10n().copy_single_line(), "quick-single-line")
                                                 .tooltip(make_tooltip(
                                                     self.l10n().tip_join_single_line(),
                                                 ))
@@ -5752,13 +5743,7 @@ impl KopipeWindow {
                                             ),
                                             |el| {
                                                 el.child(
-                                                    action_button_with_icon(
-                                                        icons::SPARKLE,
-                                                        self.l10n().promote_template(),
-                                                        false,
-                                                        palette,
-                                                        "quick-promote-prompt",
-                                                    )
+                                                    quick_action(icons::SPARKLE, self.l10n().promote_template(), "quick-promote-prompt")
                                                     .on_click(cx.listener(
                                                         |this, _, window, cx| {
                                                             this.promote_prompt_action(
@@ -5772,13 +5757,7 @@ impl KopipeWindow {
                                             },
                                         )
                                         .child(
-                                            action_button_with_icon(
-                                                icons::PACKAGE,
-                                                self.l10n().bundle_btn(),
-                                                false,
-                                                palette,
-                                                "quick-bundle-agent",
-                                            )
+                                            quick_action(icons::PACKAGE, self.l10n().bundle_btn(), "quick-bundle-agent")
                                             .on_click(cx.listener(|this, _, window, cx| {
                                                 this.create_bundle_action(
                                                     &CreateBundle,
@@ -5788,13 +5767,7 @@ impl KopipeWindow {
                                             })),
                                         )
                                         .child(
-                                            action_button_with_icon(
-                                                icons::SNIPPET,
-                                                "Snippet",
-                                                false,
-                                                palette,
-                                                "quick-to-snippet",
-                                            )
+                                            quick_action(icons::SNIPPET, self.l10n().pick("Snippet", "スニペット", "片段", "스니펫"), "quick-to-snippet")
                                             .on_click(cx.listener(move |this, _, window, cx| {
                                                 let Some(text) = this.history_action_text(item_id) else { return };
                                                 let snip_body = text.into_owned();
@@ -5812,7 +5785,7 @@ impl KopipeWindow {
                                 ),
                         )
                     })
-                    .child({
+                    .when(!compact_preview, |el| el.child({
                         let app_name = item
                             .source_app
                             .clone()
@@ -5841,15 +5814,10 @@ impl KopipeWindow {
                             .text_xs()
                             .text_color(rgb(palette.muted))
                             .child(format!(
-                                "App: {app_name}{win_title} · {} · #{} · {} uses",
-                                mime_first, short_hash, item.use_count
+                                "{app_name}{win_title} · {mime_first} · #{short_hash}"
                             ))
-                            .child(format!(
-                                "{} · {}",
-                                format_bytes(item.byte_size),
-                                format_relative_time(now, item.created_at_ms)
-                            ))
-                    })
+                            .child(self.l10n().relative_time(now, item.created_at_ms))
+                    }))
                     .into_any_element()
             }
         }
@@ -5903,7 +5871,12 @@ impl Render for KopipeWindow {
         };
 
         let t = self.l10n();
-        let compact_toolbar = self.preview_width < 920.0 || self.preview_font_size >= 19.0;
+        let viewport = window.viewport_size();
+        let width = f32::from(viewport.width);
+        let width_rem = width / self.preview_font_size;
+        let compact_toolbar = width_rem < 58.;
+        let tight_toolbar = width_rem < 50.;
+        let compact_preview = tight_toolbar || f32::from(viewport.height) < self.preview_font_size * 30.;
         let hover_row_bg = hex_alpha(palette.selection_bg, 0.42);
         let hover_btn_bg = hex_alpha(palette.selection_bg, 0.60);
         let target_app = self
@@ -5919,7 +5892,7 @@ impl Render for KopipeWindow {
         } else {
             None
         };
-        let right_pane_content = self.render_right_pane(now, selected_history_item, cx);
+        let right_pane_content = self.render_right_pane(now, selected_history_item, compact_preview, cx);
 
         let is_reversed = self.layout_direction.is_reversed();
         let use_history_list = self.category.is_active_history() && visible_len > history::STATIC_ROWS;
@@ -6049,7 +6022,7 @@ impl Render for KopipeWindow {
                         "{} · {} · {}",
                         file.folder_label,
                         format_bytes(file.byte_size),
-                        format_relative_time(now, file.modified_ms),
+                        self.l10n().relative_time(now, file.modified_ms),
                     );
                     let (f_icon, f_icon_color) = icons::file_icon(&file.file_name, file.is_image);
                     let file_thumb = (file.is_image && file.path.exists()).then(|| file.path.clone());
@@ -6192,7 +6165,7 @@ impl Render for KopipeWindow {
                     let meta = format!(
                         "{} · {}",
                         entry.origin,
-                        format_relative_time(now, entry.timestamp_ms)
+                        self.l10n().relative_time(now, entry.timestamp_ms)
                     );
                     div()
                         .id(("timeline-row", idx))
@@ -6365,7 +6338,7 @@ impl Render for KopipeWindow {
                     }
                     let when = entry
                         .timestamp_ms
-                        .map(|ts| format_relative_time(now, ts))
+                        .map(|ts| self.l10n().relative_time(now, ts))
                         .unwrap_or_else(|| "-".to_string());
                     let meta = match entry.cwd.as_deref() {
                         Some(cwd) => format!(
@@ -6511,7 +6484,7 @@ impl Render for KopipeWindow {
                         )
                     };
                     let item_id = item.id;
-                    let meta = history::row_metadata(item, now);
+                    let meta = history::row_metadata(item, now, t);
                     div()
                         .id(("history-row", idx))
                         .w_full()
@@ -6525,6 +6498,7 @@ impl Render for KopipeWindow {
                         .child(
                             div()
                                 .id(("history-row-body", idx))
+                                .test_support()
                                 .w_full()
                                 .min_w_0()
                                 .v_flex()
@@ -6613,7 +6587,14 @@ impl Render for KopipeWindow {
                                                         )
                                                     },
                                                 )
-                                                .child(div().flex_1().min_w_0().truncate().child(title_el)),
+                                                .child(
+                                                    div()
+                                                        .flex_1()
+                                                        .min_w_0()
+                                                        .truncate()
+                                                        .when(item.kind == ContentKind::Url, |el| el.text_ellipsis_middle())
+                                                        .child(title_el),
+                                                ),
                                         )
                                         .child(
                                             div()
@@ -6637,7 +6618,11 @@ impl Render for KopipeWindow {
                                                             .border_color(rgb(palette.border))
                                                             .text_xs()
                                                             .text_color(rgb(palette.muted))
-                                                            .child(format!("⌥{}", idx + 1)),
+                                                            .child(if cfg!(target_os = "macos") {
+                                                                format!("⌥{}", idx + 1)
+                                                            } else {
+                                                                format!("Alt+{}", idx + 1)
+                                                            }),
                                                     )
                                                 }),
                                         ),
@@ -6794,7 +6779,7 @@ impl Render for KopipeWindow {
                                     rgb(palette.accent)
                                 },
                             ))
-                            .child(effective_scope_label),
+                            .when(!tight_toolbar, |el| el.child(effective_scope_label)),
                     )
                 },
             )
@@ -6848,6 +6833,7 @@ impl Render for KopipeWindow {
                 div()
                     .flex_shrink_0()
                     .h_flex()
+                    .when(tight_toolbar, |el| el.hidden())
                     .items_center()
                     .gap_2()
                     .child(
@@ -6893,6 +6879,7 @@ impl Render for KopipeWindow {
                         rgb(palette.muted)
                     })
                     .text_xs()
+                    .when(tight_toolbar, |el| el.hidden())
                     .cursor_pointer()
                     .tooltip(make_tooltip(t.tip_expand()))
                     .on_click(cx.listener(|this, _, window, cx| {
@@ -6925,6 +6912,7 @@ impl Render for KopipeWindow {
                         rgb(palette.muted)
                     })
                     .text_xs()
+                    .when(tight_toolbar, |el| el.hidden())
                     .cursor_pointer()
                     .tooltip(make_tooltip(t.tip_compact()))
                     .on_click(cx.listener(|this, _, window, cx| {
@@ -6939,6 +6927,7 @@ impl Render for KopipeWindow {
             .child(
                 div()
                     .flex_shrink_0()
+                    .when(tight_toolbar, |el| el.hidden())
                     .w(px(1.0))
                     .h(px(14.0))
                     .bg(rgb(palette.border))
@@ -6976,6 +6965,7 @@ impl Render for KopipeWindow {
                     .hover(move |s| s.bg(hover_btn_bg))
                     .text_color(rgb(palette.muted))
                     .text_xs()
+                    .when(tight_toolbar, |el| el.hidden())
                     .cursor_pointer()
                     .tooltip(make_tooltip(t.tip_ocr()))
                     .on_click(cx.listener(|this, _, window, cx| {
@@ -7050,6 +7040,7 @@ impl Render for KopipeWindow {
                         rgb(palette.muted)
                     })
                     .text_xs()
+                    .when(tight_toolbar, |el| el.hidden())
                     .cursor_pointer()
                     .tooltip(make_tooltip(t.tip_help()))
                     .on_click(cx.listener(|this, _, _, cx| {
@@ -7088,6 +7079,7 @@ impl Render for KopipeWindow {
             .child(
                 div()
                     .id("daemon-status-pill")
+                    .test_support()
                     .flex_shrink_0()
                     .h_flex()
                     .items_center()
@@ -7118,11 +7110,7 @@ impl Render for KopipeWindow {
                             DaemonStatus::Offline => rgb(palette.muted),
                         },
                     ))
-                    .child(if compact_toolbar {
-                        self.daemon_status.label().to_string()
-                    } else {
-                        format!("kopipe · {}", self.daemon_status.label())
-                    }),
+                    .child(t.recording_status(self.daemon_status)),
             )
             .into_any_element();
 
@@ -7510,7 +7498,7 @@ impl Render for KopipeWindow {
                             .v_flex()
                             .when(hide_right, |el| el.flex_1())
                             .when(!hide_right, |el| {
-                                let left_w = (self.preview_width * 0.38).clamp(270.0, 480.0);
+                                let left_w = (width * 0.38).clamp(210.0, 480.0);
                                 el.w(px(left_w))
                             })
                             .h_full()
@@ -7575,6 +7563,7 @@ impl Render for KopipeWindow {
                             .border_1()
                             .border_color(rgb(palette.border))
                             .p_3()
+                            .when(compact_preview, |el| el.p_2())
                             .overflow_hidden()
                             .child(right_pane_content),
                     )
@@ -8325,7 +8314,7 @@ fn action_button_with_icon(
         .text_color(fg)
         .cursor_pointer()
         .child(icons::icon_glyph(icon, fg))
-        .child(label.to_string())
+        .when(!label.is_empty(), |el| el.child(label.to_string()))
 }
 
 fn bind_kopipe_keys(cx: &mut App) {
@@ -8943,24 +8932,9 @@ fn format_bytes(bytes: u64) -> String {
     }
 }
 
-fn format_relative_time(now_ms: i64, then_ms: i64) -> String {
-    let diff_secs = ((now_ms - then_ms) / 1000).max(0);
-    if diff_secs < 10 {
-        "just now".to_string()
-    } else if diff_secs < 60 {
-        format!("{diff_secs}s ago")
-    } else if diff_secs < 3600 {
-        format!("{}m ago", diff_secs / 60)
-    } else if diff_secs < 86_400 {
-        format!("{}h ago", diff_secs / 3600)
-    } else {
-        format!("{}d ago", diff_secs / 86_400)
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{CategoryTab, filter_history_items, format_bytes, format_relative_time};
+    use super::{CategoryTab, filter_history_items, format_bytes};
     use kopipe_core::{ContentKind, HistoryItem};
     use ulid::Ulid;
 
@@ -9022,7 +8996,12 @@ mod tests {
     fn formats_bytes_and_relative_time() {
         assert_eq!(format_bytes(512), "512 B");
         assert_eq!(format_bytes(2048), "2.0 KB");
-        assert_eq!(format_relative_time(100_000, 95_000), "just now");
-        assert_eq!(format_relative_time(100_000, 40_000), "1m ago");
+        let en = super::i18n::L10n(kopipe_core::UiLanguage::En);
+        assert_eq!(en.relative_time(100_000, 95_000), "just now");
+        assert_eq!(en.relative_time(100_000, 40_000), "1m ago");
+        assert_eq!(en.text_size(1, 1), "1 line · 1 char");
+        let ja = super::i18n::L10n(kopipe_core::UiLanguage::Ja);
+        assert_eq!(ja.relative_time(100_000, 40_000), "1分前");
+        assert_eq!(ja.text_size(1, 40), "1 行 · 40 文字");
     }
 }

@@ -14,6 +14,62 @@ impl L10n {
         }
     }
 
+    pub fn recording_status(self, status: super::DaemonStatus) -> &'static str {
+        use super::DaemonStatus::*;
+        match status {
+            Live => self.pick("Recording", "記録中", "记录中", "기록 중"),
+            Paused => self.pick("Paused", "一時停止", "已暂停", "일시 정지"),
+            Offline => self.pick("Offline", "未接続", "未连接", "연결 안 됨"),
+        }
+    }
+
+    pub fn content_kind(self, kind: kopipe_core::ContentKind) -> &'static str {
+        use kopipe_core::ContentKind::*;
+        match kind {
+            Text => self.tab_label("text"),
+            Url => "URL",
+            Code => self.pick("Code", "コード", "代码", "코드"),
+            Image => self.pick("Image", "画像", "图片", "이미지"),
+            File => self.pick("File", "ファイル", "文件", "파일"),
+            Color => self.pick("Color", "カラー", "颜色", "색상"),
+        }
+    }
+
+    pub fn use_count(self, n: u64) -> String {
+        match self.0 {
+            UiLanguage::En if n == 1 => "1 use".into(),
+            UiLanguage::En => format!("{n} uses"),
+            UiLanguage::Ja => format!("使用 {n} 回"),
+            UiLanguage::Zh => format!("使用 {n} 次"),
+            UiLanguage::Ko => format!("{n}회 사용"),
+        }
+    }
+
+    pub fn relative_time(self, now: i64, then: i64) -> String {
+        let secs = now.saturating_sub(then) / 1000;
+        let (n, suffix) = match secs {
+            ..10 => return self.pick("just now", "たった今", "刚刚", "방금").into(),
+            10..60 => (secs, self.pick("s ago", "秒前", "秒前", "초 전")),
+            60..3600 => (secs / 60, self.pick("m ago", "分前", "分钟前", "분 전")),
+            3600..86400 => (secs / 3600, self.pick("h ago", "時間前", "小时前", "시간 전")),
+            _ => (secs / 86400, self.pick("d ago", "日前", "天前", "일 전")),
+        };
+        format!("{n}{suffix}")
+    }
+
+    pub fn text_size(self, lines: usize, chars: usize) -> String {
+        match self.0 {
+            UiLanguage::En => {
+                let line = if lines == 1 { "line" } else { "lines" };
+                let character = if chars == 1 { "char" } else { "chars" };
+                format!("{lines} {line} · {chars} {character}")
+            }
+            UiLanguage::Ja => format!("{lines} 行 · {chars} 文字"),
+            UiLanguage::Zh => format!("{lines} 行 · {chars} 个字符"),
+            UiLanguage::Ko => format!("{lines}줄 · {chars}자"),
+        }
+    }
+
     pub fn search_placeholder(self) -> &'static str {
         self.pick(
             "Search history…",

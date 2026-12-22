@@ -184,6 +184,16 @@ fn open_loading_window(
     initial_tab: CategoryTab,
     layout_direction: PopupLayoutDirection,
 ) -> (WindowHandle<Root>, Entity<KopipeWindow>) {
+    open_window_at_size(cx, initial_tab, layout_direction, 960., 620.)
+}
+
+fn open_window_at_size(
+    cx: &mut TestAppContext,
+    initial_tab: CategoryTab,
+    layout_direction: PopupLayoutDirection,
+    width: f32,
+    height: f32,
+) -> (WindowHandle<Root>, Entity<KopipeWindow>) {
     cx.update(|cx: &mut App| {
         gpui_kit::init(cx);
         configure_system_fonts(cx);
@@ -191,7 +201,7 @@ fn open_loading_window(
     });
 
     let mut content = None;
-    let window = cx.open_window(size(px(960.), px(620.)), |window, cx: &mut Context<Root>| {
+    let window = cx.open_window(size(px(width), px(height)), |window, cx: &mut Context<Root>| {
         let view = cx.new(|cx| {
             KopipeWindow::new(
                 ThemePalette::default_dark(),
@@ -2223,7 +2233,7 @@ fn distinguishes_links_locally_without_fetching_them(cx: &mut TestAppContext) {
             let title = super::compact_preview(&link);
             assert!(title.starts_with("meet.example.org"));
             assert!(title.ends_with("room-42"));
-            assert!(super::history::row_metadata(&link, now_ms()).contains("Weekly meeting"));
+            assert!(super::history::row_metadata(&link, now_ms(), state.l10n()).contains("Weekly meeting"));
             state.items = vec![link];
             cx.notify();
         });
@@ -2952,6 +2962,7 @@ fn bundle_add_more_allows_another_search_then_enter_returns(cx: &mut TestAppCont
 }
 
 mod drafts;
+mod layout;
 
 #[gpui_kit::test]
 fn bundle_immediate_enter_adds_the_new_match_once(cx: &mut TestAppContext) {
