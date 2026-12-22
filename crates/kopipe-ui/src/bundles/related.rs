@@ -270,22 +270,26 @@ pub(super) struct Choice {
 
 pub(super) struct Catalog {
     pub choices: Vec<Choice>,
+    pub has_exclusions: bool,
 }
 
 impl Catalog {
-    pub fn load(shell: Vec<ShellHistoryEntry>, config: &KopipeConfig) -> Result<Vec<Source>> {
+    pub fn load(shell: Vec<ShellHistoryEntry>, config: &KopipeConfig, entries: &[BundleEntry]) -> Result<Self> {
         let history = kopipe_store::search_active_history(
             &kopipe_core::default_data_dir(), "", false, || false,
         )?;
-        Ok(history.into_iter().map(|h| Source::Clip(Arc::new(h)))
+        let total = history.len() + shell.len();
+        let sources: Vec<_> = history.into_iter().map(|h| Source::Clip(Arc::new(h)))
             .chain(shell.into_iter().map(Source::Command))
             .filter(|source| source.allowed(config))
-            .collect())
+            .collect();
+        let has_exclusions = sources.len() < total;
+        Ok(Self { has_exclusions, ..Self::suggest(sources, entries) })
     }
 
     pub fn rerank(&self, entries: &[BundleEntry]) -> Self {
         let sources = self.choices.iter().map(|c| c.source.clone()).collect();
-        Self::suggest(sources, entries)
+        Self { has_exclusions: self.has_exclusions, ..Self::suggest(sources, entries) }
     }
 
     pub fn suggest(sources: Vec<Source>, entries: &[BundleEntry]) -> Self {
@@ -308,7 +312,7 @@ impl Catalog {
             .map(|(source, reason)| Choice { source, reason })
             .collect::<Vec<_>>();
         choices.sort_by_key(|c| (c.reason.map_or(usize::MAX, |r| r as usize), std::cmp::Reverse(c.source.time())));
-        Self { choices }
+        Self { choices, has_exclusions: false }
     }
 
     pub fn filter(&self, query: &str, romaji: bool, cancelled: impl Fn() -> bool) -> Vec<usize> {

@@ -148,7 +148,8 @@ pub(super) struct BundleView {
     images: images::Images,
     search: Entity<InputState>,
     _search_sub: Subscription,
-    library_query: String,
+    library_query: SharedString,
+    results_query: SharedString,
     library: Vec<BundleSummary>,
     catalog: Option<Arc<Catalog>>,
     catalog_failed: bool,
@@ -157,6 +158,7 @@ pub(super) struct BundleView {
     matches_added: bool,
     cursor: Option<usize>,
     results_generation: Arc<()>,
+    pending_choice: Option<[Subscription; 4]>,
     results_scroll: UniformListScrollHandle,
     lookup: Option<Task<()>>,
     collection: Option<Task<()>>,
@@ -172,7 +174,7 @@ impl BundleView {
         let search = cx.new(|cx| InputState::new(window, cx));
         let sub = cx.subscribe(&search, |this, _, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
-                this.search_results(cx);
+                this.sync_query(cx);
             }
         });
         let draft = BundleDraft::new(String::new());
@@ -196,7 +198,8 @@ impl BundleView {
             images: images::Images::default(),
             search,
             _search_sub: sub,
-            library_query: String::new(),
+            library_query: SharedString::default(),
+            results_query: SharedString::default(),
             library: Vec::new(),
             catalog: None,
             catalog_failed: false,
@@ -205,6 +208,7 @@ impl BundleView {
             matches_added: false,
             cursor: None,
             results_generation: Arc::new(()),
+            pending_choice: None,
             results_scroll: UniformListScrollHandle::new(),
             lookup: None,
             collection: None,
@@ -244,6 +248,7 @@ impl BundleView {
     }
 
     pub(super) fn approval_denied(&mut self, cx: &mut Context<Self>) {
+        self.pending_choice = None;
         self.notice = Some(self.t.pick(
             "A vault request was denied while this bundle was open.",
             "バンドルを開いているため、保管庫へのアクセス要求を拒否しました",
@@ -278,6 +283,7 @@ impl BundleView {
     }
 
     pub(super) fn reload_config(&mut self, owner: &KopipeWindow, cx: &mut Context<Self>) {
+        self.pending_choice = None;
         let cfg = &owner.config;
         let privacy_changed = self.config.privacy != cfg.privacy;
         let refresh = privacy_changed
@@ -330,8 +336,8 @@ impl BundleView {
                 if let Some(catalog) = previous {
                     return Ok(Arc::new(catalog.rerank(&entries)));
                 }
-                Catalog::load(shell.unwrap_or_else(|| crate::backend::load_shell_history(&config)), &config)
-                    .map(|sources| Arc::new(Catalog::suggest(sources, &entries)))
+                Catalog::load(shell.unwrap_or_else(|| crate::backend::load_shell_history(&config)), &config, &entries)
+                    .map(Arc::new)
             }).await;
             let _ = this.update(cx, |this, cx| {
                 this.catalog_failed = result.is_err();
@@ -347,7 +353,7 @@ impl BundleView {
     fn open_search(&mut self, screen: Screen, window: &mut Window, cx: &mut Context<Self>) {
         let (placeholder, query) = match screen {
             Screen::Library => (self.t.pick("Search names, notes and contents", "作業名・メモ・資料の内容で検索", "搜索名称、笔记和内容", "이름, 메모, 내용 검색"), self.library_query.clone()),
-            _ => (self.t.pick("Search clipboard history and commands", "履歴とコマンドから検索", "搜索剪贴板历史和命令", "기록과 명령어 검색"), String::new()),
+            _ => (self.t.pick("Search clipboard history and commands", "履歴とコマンドから検索", "搜索剪贴板历史和命令", "기록과 명령어 검색"), SharedString::default()),
         };
         self.search.update(cx, |s, cx| {
             s.set_placeholder(placeholder, window, cx);
@@ -359,19 +365,33 @@ impl BundleView {
         self.search_results(cx);
     }
 
+    // Enter can arrive before the input's queued Change events are delivered.
+    fn sync_query(&mut self, cx: &mut Context<Self>) {
+        if self.search.read(cx).value() != self.results_query {
+            self.search_results(cx);
+        }
+    }
+
     fn search_results(&mut self, cx: &mut Context<Self>) {
+        self.pending_choice = None;
+        self.results_query = self.search.read(cx).value();
+        self.invalidate_result_actions();
         self.cursor = Some(0);
         self.run_search(None, cx);
     }
 
+    fn searching(&self) -> bool {
+        self.lookup.is_some() || matches!(self.screen, Screen::Pick) && self.catalog.is_none() && !self.catalog_failed
+    }
+
+    // Catalog arrival continues the current query, including any queued Enter.
     fn run_search(&mut self, restore: Option<Source>, cx: &mut Context<Self>) {
-        let query = self.search.read(cx).value().to_string();
+        let query = self.results_query.clone();
         let romaji = self.config.features.romaji_search;
         self.lookup = None;
         self.error = None;
         self.notice = None;
         self.matches_added = false;
-        self.invalidate_result_actions();
         self.results_scroll = UniformListScrollHandle::new();
         self.lookup = match self.screen {
             Screen::Library => {
@@ -422,6 +442,7 @@ impl BundleView {
 
 impl BundleView {
     pub(super) fn allow_popup_close(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        self.pending_choice = None;
         if self.busy || self.preparing || matches!(self.screen, Screen::Review(_) | Screen::Confirm { .. }) {
             return false;
         }

@@ -289,7 +289,7 @@ impl BundleView {
         let t = self.t;
         let library = matches!(self.screen, Screen::Library);
         let n = self.result_count();
-        let empty = if self.lookup.is_some() || !library && self.catalog.is_none() && !self.catalog_failed {
+        let empty = if self.searching() {
             t.pick("Searching…", "検索中…", "搜索中…", "검색 중…")
         } else if !library && self.catalog_failed {
             t.pick("Couldn't read history. Go back and try again.", "履歴を読み込めません。戻ってやり直してください。", "无法读取历史，请返回重试。", "기록을 읽지 못했습니다. 뒤로 가서 다시 시도하세요.")
@@ -306,6 +306,13 @@ impl BundleView {
                         range.filter(|i| *i < this.result_count()).map(|i| this.result_row(i, cx)).collect()
                     })).track_scroll(&self.results_scroll).size_full()
                 )))
+            .when(!library && self.catalog.as_ref().is_some_and(|c| c.has_exclusions), |el| el.child(
+                self.label(t.pick(
+                    "Possible secrets, excluded sources and bundle references are hidden.",
+                    "機密情報の疑いがある項目、除外対象、バンドルの参照は表示しません。",
+                    "已隐藏疑似敏感信息、被排除的来源和上下文包引用。",
+                    "민감한 정보로 의심되는 항목, 제외된 출처와 번들 참조는 표시하지 않습니다.",
+                )).id("bundle-hidden").flex_shrink_0().test_support()))
     }
 
     fn reviewed<'a>(

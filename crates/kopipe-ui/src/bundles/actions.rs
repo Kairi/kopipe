@@ -53,10 +53,12 @@ impl BundleView {
             .on_action(cx.listener(|this, _: &MoveDown, w, cx| this.reorder(1, w, cx)))
             .on_action(cx.listener(|this, _: &PreviousRow, _, cx| this.navigate(-1, cx)))
             .on_action(cx.listener(|this, _: &NextRow, _, cx| this.navigate(1, cx)))
-            .on_action(cx.listener(|this, _: &Choose, w, cx| this.choose_current(w, cx)))
+            .on_action(cx.listener(|this, _: &Choose, w, cx| this.submit_result(false, w, cx)))
             .on_action(cx.listener(|this, _: &Revoke, w, cx| this.ask(Confirmation::Revoke, w, cx)))
             .on_action(cx.listener(|this, _: &Delete, w, cx| this.ask(Confirmation::Delete, w, cx)))
             .on_action(cx.listener(|this, _: &ShowShare, w, cx| this.show_share(w, cx)))
+            .capture_any_mouse_down(cx.listener(|this, _, _, _| this.pending_choice = None))
+            .on_scroll(cx.listener(|this, _, _, _| this.pending_choice = None))
             .capture_key_down(cx.listener(|this, event: &KeyDownEvent, w, cx| {
                 let key = &event.keystroke;
                 let mods = key.modifiers;
@@ -64,7 +66,7 @@ impl BundleView {
                     && (mods.shift || event.is_held) && !mods.control && !mods.alt && !mods.platform
                 {
                     cx.stop_propagation();
-                    if !event.is_held { this.add_more(w, cx); }
+                    if !event.is_held { this.submit_result(true, w, cx); }
                 }
             }))
             .on_key_down(cx.listener(Self::list_keys))
@@ -129,6 +131,7 @@ impl BundleView {
     }
 
     fn navigate(&mut self, by: isize, cx: &mut Context<Self>) {
+        self.pending_choice = None;
         if self.busy { return; }
         if matches!(self.screen, Screen::Edit) {
             let index = self.selected.saturating_add_signed(by);
@@ -180,7 +183,7 @@ impl BundleView {
     }
 
     pub(super) fn pick(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.busy || self.preparing || !matches!(self.screen, Screen::Edit) { return; }
+        if self.busy || !matches!(self.screen, Screen::Edit) { return; }
         self.open_search(Screen::Pick, window, cx);
     }
 
@@ -188,8 +191,37 @@ impl BundleView {
         self.library.get(self.cursor?)
     }
 
-    pub(super) fn choose_current(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(index) = self.cursor {
+    fn submit_result(&mut self, keep_filter: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if self.busy || !matches!(self.screen, Screen::Pick | Screen::Library) { return; }
+        self.sync_query(cx);
+        if self.cursor.is_none() || self.pending_choice.is_some() { return; }
+        if self.searching() {
+            // These listeners live only until a result arrives or the user's intent changes.
+            let focus = self.search.focus_handle(cx);
+            let cancel = cx.listener(move |this, event: &KeystrokeEvent, _, _| {
+                let key = &event.keystroke;
+                let mods = key.modifiers;
+                if key.key != "enter" || mods.shift != keep_filter || mods.control || mods.alt || mods.platform {
+                    this.pending_choice = None;
+                }
+            });
+            self.pending_choice = Some([
+                cx.intercept_keystrokes(cancel),
+                cx.on_blur(&focus, window, |this, _, _| this.pending_choice = None),
+                cx.observe_window_activation(window, |this, _, _| this.pending_choice = None),
+                cx.observe_in(&cx.entity(), window, move |this, view, w, cx| {
+                    if this.searching() || this.pending_choice.take().is_none() { return; }
+                    if this.search.read(cx).value() == this.results_query
+                        && w.is_window_active() && focus.is_focused(w)
+                        && this.owner.upgrade().is_some_and(|owner| owner.read(cx).bundle_view.as_ref() == Some(&view))
+                    {
+                        this.submit_result(keep_filter, w, cx);
+                    }
+                }),
+            ]);
+        } else if keep_filter {
+            self.add_more(window, cx);
+        } else if let Some(index) = self.cursor {
             self.choose(index, window, cx);
         }
     }
@@ -548,6 +580,7 @@ impl BundleView {
     fn edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.review_check = None;
         self.screen = Screen::Edit;
+        self.pending_choice = None;
         self.lookup = None;
         self.error = None;
         self.notice = None;
@@ -560,6 +593,7 @@ impl BundleView {
     }
 
     pub(super) fn back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.pending_choice = None;
         if self.busy { return; }
         if self.images.close() {
             cx.notify();

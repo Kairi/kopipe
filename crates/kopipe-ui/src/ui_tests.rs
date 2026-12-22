@@ -2878,3 +2878,170 @@ fn bundle_add_more_allows_another_search_then_enter_returns(cx: &mut TestAppCont
     assert_eq!(store.find_bundles("Windows CI", false).unwrap().len(), 1);
     assert_eq!(store.find_bundles("検索", false).unwrap().len(), 1);
 }
+
+#[gpui_kit::test]
+fn bundle_immediate_enter_adds_the_new_match_once(cx: &mut TestAppContext) {
+    let env = TempKopipeEnv::new("bundle-immediate-picker");
+    env.seed_sample_store();
+    let (window, _) = open_test_kopipe_window(cx, CategoryTab::Links);
+    interact(cx, window, |w, cx| {
+        w.activate_window();
+        w.press("ctrl-b", cx);
+    });
+    interact(cx, window, |w, cx| {
+        w.input("Immediate", cx);
+        w.press("ctrl-k", cx);
+        w.input("kensaku", cx);
+        w.press("shift-enter", cx);
+    });
+    interact(cx, window, |w, cx| {
+        assert!(w.try_find("bundle-matches-added").is_some(), "Shift+Enter lost the match");
+        w.press("ctrl-a", cx);
+        w.input("Windows", cx);
+        w.press("enter", cx);
+    });
+    interact(cx, window, |w, cx| {
+        assert!(w.try_find("bundle-save").is_some(), "Enter did not return to the editor");
+        w.press("ctrl-s", cx);
+    });
+    let store = Store::open_default().unwrap();
+    assert_eq!(store.find_bundles("Immediate", false).unwrap()[0].entry_count, 3);
+    assert_eq!(store.find_bundles("Windows CI", false).unwrap().len(), 1);
+    assert_eq!(store.find_bundles("検索", false).unwrap().len(), 1);
+}
+
+#[gpui_kit::test]
+fn bundle_immediate_enter_opens_the_matching_saved_bundle(cx: &mut TestAppContext) {
+    let _env = TempKopipeEnv::new("bundle-immediate-library");
+    let store = Store::open_default().unwrap();
+    store.save_bundle(&kopipe_core::BundleDraft::new("Target".into())).unwrap();
+    store.save_bundle(&kopipe_core::BundleDraft::new("Another task".into())).unwrap();
+    let (window, _) = open_test_kopipe_window(cx, CategoryTab::All);
+    interact(cx, window, |w, _| w.activate_window());
+    interact(cx, window, |w, cx| {
+        w.press("ctrl-shift-b", cx);
+        w.input("Target", cx);
+        w.press("enter", cx);
+    });
+    interact(cx, window, |w, cx| {
+        assert!(w.try_find("bundle-save").is_some(), "Enter did not open the matching saved bundle");
+        w.press("tab", cx);
+        w.press("tab", cx);
+        w.input("Opened", cx);
+        w.press("ctrl-s", cx);
+    });
+    assert_eq!(store.find_bundles("Target", false).unwrap()[0].tried, "Opened");
+}
+
+#[gpui_kit::test]
+fn bundle_immediate_enter_cancels_on_later_input_or_blur(cx: &mut TestAppContext) {
+    let env = TempKopipeEnv::new("bundle-immediate-cancel");
+    env.seed_sample_store();
+    let (window, _) = open_test_kopipe_window(cx, CategoryTab::Links);
+    interact(cx, window, |w, cx| {
+        w.activate_window();
+        w.press("ctrl-b", cx);
+    });
+    interact(cx, window, |w, cx| {
+        w.input("Cancel", cx);
+        w.press("ctrl-k", cx);
+    });
+    for (query, change) in [
+        ("W", "down"), ("Wi", "tab"), ("Win", "left"),
+        ("Windo", "edit"), ("Wind", "click"), ("Window", "blur"),
+    ] {
+        interact(cx, window, |w, cx| {
+            w.press("ctrl-a", cx);
+            w.input(query, cx);
+            w.press("enter", cx);
+            match change {
+                "edit" => w.input("ws", cx),
+                "blur" => w.blur(cx),
+                "click" => w.click("input-state", cx),
+                key => w.press(key, cx),
+            }
+        });
+        interact(cx, window, |w, cx| {
+            assert!(w.try_find("bundle-choose").is_some(), "stale Enter after {change}");
+            w.click("input-state", cx);
+        });
+    }
+    interact(cx, window, |w, cx| {
+        w.press("ctrl-a", cx);
+        w.input("kensaku", cx);
+        w.press("shift-enter", cx);
+        w.press("escape", cx);
+    });
+    interact(cx, window, |w, cx| w.press("ctrl-s", cx));
+    assert_eq!(Store::open_default().unwrap().find_bundles("Cancel", false).unwrap()[0].entry_count, 1);
+}
+
+#[gpui_kit::test]
+fn bundle_picker_explains_hidden_sources_even_after_search(cx: &mut TestAppContext) {
+    let env = TempKopipeEnv::new("bundle-hidden");
+    env.seed_sample_store();
+    let mut cfg = kopipe_core::KopipeConfig::default();
+    cfg.privacy.secret_patterns.push("検索".into());
+    cfg.save().unwrap();
+    let (window, _) = open_test_kopipe_window(cx, CategoryTab::Links);
+    interact(cx, window, |w, cx| w.press("ctrl-b", cx));
+    interact(cx, window, |w, cx| {
+        w.press("ctrl-k", cx);
+        w.input("kensaku", cx);
+    });
+    interact(cx, window, |w, cx| {
+        assert!(w.try_find("bundle-choose").is_none());
+        assert!(w.try_find("bundle-hidden").is_some(), "missing exclusion hint");
+        w.press("ctrl-a", cx);
+        w.input("Windows", cx);
+    });
+    interact(cx, window, |w, _| {
+        assert!(w.try_find("bundle-choose").is_some());
+        assert!(w.try_find("bundle-hidden").is_some());
+    });
+}
+
+#[gpui_kit::test]
+fn bundle_immediate_enter_waits_for_initial_selection_and_catalog(cx: &mut TestAppContext) {
+    let env = TempKopipeEnv::new("bundle-immediate-catalog");
+    env.seed_sample_store();
+    let (window, _) = open_test_kopipe_window(cx, CategoryTab::Links);
+    interact(cx, window, |w, _| w.activate_window());
+    interact(cx, window, |w, cx| {
+        w.press("ctrl-b", cx);
+        w.press("ctrl-k", cx);
+        w.input("kensaku", cx);
+        w.press("enter", cx);
+    });
+    interact(cx, window, |w, cx| {
+        assert!(w.try_find("bundle-save").is_some());
+        w.press("ctrl-s", cx);
+    });
+    let rows = Store::open_default().unwrap().find_bundles("検索", false).unwrap();
+    assert_eq!(rows.len(), 1, "missing search match after Ctrl+B, Ctrl+K, query, Enter");
+    assert_eq!(rows[0].entry_count, 2);
+}
+
+#[gpui_kit::test]
+fn bundle_immediate_enter_does_not_queue_a_second_add(cx: &mut TestAppContext) {
+    let env = TempKopipeEnv::new("bundle-immediate-repeat");
+    env.seed_sample_store();
+    let (window, _) = open_test_kopipe_window(cx, CategoryTab::Links);
+    interact(cx, window, |w, cx| {
+        w.activate_window();
+        w.press("ctrl-b", cx);
+    });
+    interact(cx, window, |w, cx| w.press("ctrl-k", cx));
+    // Flush input notifications without letting the background search finish.
+    cx.update_window(window.into(), |_, w, cx| w.input("i", cx)).unwrap();
+    interact(cx, window, |w, cx| {
+        w.press("shift-enter", cx);
+        w.press("shift-enter", cx);
+    });
+    interact(cx, window, |w, cx| {
+        assert!(w.try_find("bundle-add-more").is_some());
+        w.press("escape", cx);
+        w.press("ctrl-s", cx);
+    });
+    assert_eq!(Store::open_default().unwrap().find_bundles("", false).unwrap()[0].entry_count, 2);
+}
