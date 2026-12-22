@@ -48,7 +48,7 @@ Item {
                     root.binaryInstalled = true;
                     root.daemonRunning = true;
                     root.paused = true;
-                } else if (data.indexOf("OFFLINE") !== -1) {
+                } else if (data.indexOf("OFFLINE") !== -1 || data.indexOf("RECORDING FAILED") !== -1) {
                     root.binaryInstalled = true;
                     root.daemonRunning = false;
                     root.paused = false;

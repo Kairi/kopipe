@@ -15,6 +15,15 @@ New-Item -ItemType Directory -Force -Path $BinDir | Out-Null
 $TmpDir = Join-Path ([System.IO.Path]::GetTempPath()) ("kopipe-install-" + [System.Guid]::NewGuid().ToString("N"))
 New-Item -ItemType Directory -Force -Path $TmpDir | Out-Null
 
+function Install-Exe($Source) {
+    # Windows cannot overwrite the executable of a running daemon.
+    Get-Process kopipe -ErrorAction SilentlyContinue |
+        Where-Object { $_.Path -eq $DestExe } |
+        Stop-Process -Force -PassThru |
+        Wait-Process -Timeout 10
+    Copy-Item -Path $Source -Destination $DestExe -Force
+}
+
 try {
     $DestExe = Join-Path $BinDir "kopipe.exe"
     Write-Host "==> Installing kopipe (windows/x86_64) to $DestExe"
@@ -41,7 +50,7 @@ try {
             Write-Host "==> Verified SHA-256 checksum"
         }
         Expand-Archive -Path $ZipPath -DestinationPath $TmpDir -Force
-        Copy-Item -Path (Join-Path $TmpDir "kopipe.exe") -Destination $DestExe -Force
+        Install-Exe (Join-Path $TmpDir "kopipe.exe")
         $Downloaded = $true
     } catch {
         if ($_.Exception.Message -like "Checksum verification failed*") {
@@ -59,7 +68,7 @@ try {
             if ($LASTEXITCODE -ne 0) {
                 throw "cargo build failed with exit code $LASTEXITCODE"
             }
-            Copy-Item -Path (Join-Path $ScriptDir "target\release\kopipe.exe") -Destination $DestExe -Force
+            Install-Exe (Join-Path $ScriptDir "target\release\kopipe.exe")
         } else {
             throw "Failed to download $Url and no local Cargo.toml found. Clone https://github.com/$Repo and run .\install.ps1."
         }
