@@ -31,15 +31,17 @@
       <main id="main">
         <div class="page-head">
           <h1>kopipe の使い方</h1>
-          <p>まずは、先にコピーした文を 1 つ貼ってみましょう。AI の設定は必要ありません。</p>
+          <p>ログとコードをまとめて AI の入力欄に貼る方法と、メールに日時を貼る方法を紹介します。どちらも接続の設定は不要です。</p>
         </div>
         <nav class="fn-toc" aria-label="このページの内容">
           <a href="#install">最初の貼り付け</a>
+          <a href="#chat">AI の入力欄に貼る</a>
           <a href="#trouble">困ったとき</a>
           <a href="#shortcuts">よく使うキー</a>
           <a href="#privacy">データの扱い</a>
           <a href="#build-source">開発版を試す</a>
           <a href="#bundles">バンドル</a>
+          <a href="#connect">MCP 連携</a>
         </nav>
 
         <section id="install">
@@ -66,6 +68,15 @@
               alt="mitsumori と入力した kopipe の画面。「見積」を含む文が 2 件と、見積フォルダのリンクが並んでいる。" />
             <figcaption>検索中の画面(開発版、架空のデータ)。<code>mitsumori</code> でも「見積」が見つかります。</figcaption>
           </figure>
+
+          <h3 id="chat">AI の入力欄にログとコードを貼る</h3>
+          <p><a href="ja.html#handoff">送料のデモ</a>と同じように、配布版 v1.1.0 でも二つの文をまとめて貼れます。</p>
+          <ol>
+            <li><code>const total = subtotal;</code>、<code>FAIL  total: expected 1500, got 1200</code> の順にコピーします。</li>
+            <li>AI の入力欄に「合計に送料 300 円が入らないのはなぜ？」と書き、改行して kopipe を開きます。テスト結果を選び、<kbd>Shift</kbd> <kbd>↓</kbd> でその下のコードも選びます。</li>
+            <li>kopipe で <kbd>Enter</kbd> を押し、送信する前に 2 行が貼れたことを確かめます。手動で貼るときは <kbd>Shift</kbd> <kbd>Enter</kbd> でコピーします。</li>
+          </ol>
+          <p>別のエージェントにメモも一緒に渡す方法は、開発版の<a href="#bundles">バンドルの使い方</a>をご覧ください。</p>
 
           <h3 id="hotkey">開くキーを決める</h3>
           <p>macOS、Windows、Hyprland 以外の Linux では、開くキーは自動で設定されません。キー操作でコマンドを実行できるアプリや OS の設定で、次のコマンドにキーを割り当てます。</p>
@@ -270,13 +281,37 @@ kopipe doctor</pre></div>
           <h3>共有を取り消す</h3>
           <p>バンドルの編集画面から <kbd>Ctrl</kbd> <kbd>G</kbd> で共有中の内容を開き、<kbd>Ctrl</kbd> <kbd>R</kbd>、<kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>Enter</kbd> の順に押します。自分用の内容は残ります。ID からは読めなくなりますが、AI がすでに読んだ内容は取り消せません。</p>
 
-          <h3>AI が読める範囲をしぼる</h3>
-          <p>v1.1.0 のセットアップが勧める <code>kopipe mcp install --target all</code> は、対応する AI ツールに履歴の検索も許可します。普段のコピペには不要です。</p>
-          <p>MCP でつなぐなら、共有したバンドルだけを読める設定を勧めます。次は Codex の例です。<code>codex</code> の部分は、<code>claude</code>、<code>cursor</code>、<code>antigravity</code> に変えられます。</p>
-          <div class="code-box"><pre>kopipe mcp --bundle-only install --target codex</pre></div>
-          <p>実行すると、AI ツールの設定ファイルの kopipe の項目が追加または更新されます。その後、AI ツールを再起動します。制限されるのはこの接続だけです。パソコン上でコマンドを実行できる AI は、kopipe のほかのデータも読める場合があります。</p>
-          <p>この設定で使えるツールは <code>clipboard_get_bundle</code> だけです。共有 ID を指定しなければ読み取れません。<code>--read-only</code> は履歴検索やシークレットの要求もできるため、共有範囲を限定したい場合は <code>--bundle-only</code> を使ってください。</p>
-          <p><a href="ja.html#install">トップページに戻ってインストールする</a></p>
+        </section>
+
+        <section id="connect">
+          <h2>MCP でエージェントにつなぐ <span class="tag">開発版</span></h2>
+          <p>チャットに直接貼るだけなら、この設定は不要です。ここでは、共有 ID を指定した資料だけをエージェントが読めるようにします。</p>
+          <p><a href="#build-source">開発版をビルド</a>して、次の <code>kopipe</code> をその実行ファイルのパスに置き換えてください。まず設定内容を確認します。</p>
+          <div class="code-box"><pre>kopipe mcp --bundle-only print-config</pre></div>
+          <h3>使うエージェントを 1 つ選ぶ</h3>
+          <p>該当する 1 行を実行すると、そのエージェントの設定ファイルに kopipe が追加または更新されます。</p>
+          <ul class="client-commands">
+            <li id="mcp-codex">
+              <strong>Codex</strong>
+              <code>kopipe mcp --bundle-only install --target codex</code>
+            </li>
+            <li id="mcp-claude">
+              <strong>Claude Code</strong>
+              <code>kopipe mcp --bundle-only install --target claude</code>
+            </li>
+            <li id="mcp-cursor">
+              <strong>Cursor</strong>
+              <code>kopipe mcp --bundle-only install --target cursor</code>
+            </li>
+            <li id="mcp-antigravity">
+              <strong>Antigravity</strong>
+              <code>kopipe mcp --bundle-only install --target antigravity</code>
+            </li>
+          </ul>
+          <a class="all-clients" href="#connect">ほかのエージェントの設定も見る</a>
+          <p>エージェントを再起動し、kopipe のツールが <code>clipboard_get_bundle</code> だけになったことを確認します。<a href="#bundles">資料を確認して共有</a>したら、<kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>C</kbd> で依頼文をコピーします。チャットに貼り、頼みたいことを書き添えてください。</p>
+          <p>制限はこの接続だけに適用されます。シェルやファイルへのアクセス権は別です。<code>--read-only</code> や v1.1.0 のセットアップが勧める <code>kopipe mcp install --target all</code> は、履歴の検索も許可します。</p>
+          <p><a href="ja.html#agents">トップの引き継ぎ例に戻る</a></p>
         </section>
       </main>
 

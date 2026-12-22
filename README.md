@@ -1,17 +1,21 @@
 # kopipe
 
 [![CI](https://github.com/Kairi/kopipe/actions/workflows/ci.yml/badge.svg)](https://github.com/Kairi/kopipe/actions/workflows/ci.yml)
-[Try the sample](https://kairi.github.io/kopipe/#try) · [日本語で試す](https://kairi.github.io/kopipe/ja.html#try) · [Manual](https://kairi.github.io/kopipe/manual.html) · [日本語ガイド](https://kairi.github.io/kopipe/guide-ja.html)
+[Try the AI chat demo](https://kairi.github.io/kopipe/#handoff) · [日本語で試す](https://kairi.github.io/kopipe/ja.html#handoff) · [Manual](https://kairi.github.io/kopipe/manual.html) · [日本語ガイド](https://kairi.github.io/kopipe/guide-ja.html)
 
-**Copy the meeting time, then the link. Paste either one without going back to the calendar.**
+**Bring your AI agent up to speed with the clips you already copied.**
 
-kopipe keeps a searchable clipboard history on your computer. Open it where you’re writing, type a word you remember and press Enter. No account, network connection or AI setup is needed for clipboard search.
+Copy the code, then the error log. Open kopipe in your chat draft, press `Shift+↓` to include the code just below the log and `Enter` to paste both. Check the draft before you send it. [Try the example](https://kairi.github.io/kopipe/functions.html#chat) without giving your agent access to your clipboard history.
 
 <p align="center">
-  <img src="site/assets/home-history-en.png" width="680" alt="The meeting time selected in kopipe just below the link copied last" />
+  <a href="https://kairi.github.io/kopipe/#handoff"><img src="site/assets/share-en.png" width="940" alt="Pick the failed test and the code from clipboard history to ask why the shipping fee is missing" /></a>
 </p>
 
-The name comes from コピペ, Japanese for copy and paste. It also stands for Knowledge &amp; Output Pipe. The desktop app is built with Rust and GPUI. It supports English, Japanese, Chinese and Korean.
+With the [source preview](#build-the-source-preview), save clips and notes privately and share a reviewed version by ID over MCP or CLI. See how to connect [Codex](https://kairi.github.io/kopipe/manual.html#mcp-codex), [Claude Code](https://kairi.github.io/kopipe/manual.html#mcp-claude), [Cursor](https://kairi.github.io/kopipe/manual.html#mcp-cursor) or [Antigravity](https://kairi.github.io/kopipe/manual.html#mcp-antigravity).
+
+**KOPIPE** is the romanized form of コピペ, Japanese shorthand for copy and paste. Read it as **KO pipe** and it stands for **Knowledge Output PIPE**. The same clips you use throughout the day can give your agent the context to keep working.
+
+The desktop app uses Rust and GPUI and supports English, Japanese, Chinese and Korean. History and search work locally without an account or AI setup. [Try writing a meeting invitation](https://kairi.github.io/kopipe/#try) to see how it works.
 
 ## Install a release
 
@@ -54,6 +58,10 @@ Run `kopipe doctor` and `kopipe status`. If your shell cannot find the command o
 In the source preview, a shortcut bound to `kopipe ui --one-shot` lets you paste a saved clip even when the recorder is offline. The popup closes before sending the paste key to a supported destination. Use `Shift+Enter` to copy only. Start the recorder to capture new clips.
 
 ## Try two copies
+
+<p align="center">
+  <img src="site/assets/home-history-en.png" width="680" alt="The meeting time selected in kopipe just below the link copied last" />
+</p>
 
 1. Copy `Friday 8 January, 2:00 pm` and then `meet.example.com/design-review`.
 2. In an email draft, open kopipe and type `fri`. Check the time and press `Enter`.

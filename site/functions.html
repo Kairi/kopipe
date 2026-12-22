@@ -30,11 +30,12 @@
 
       <main id="main">
         <div class="page-head">
-          <h1>From two copies to one email</h1>
-          <p>Start in the app where you’re writing. You can search, paste and save work on your computer without connecting an AI assistant.</p>
+          <h1>From clipboard to AI chat</h1>
+          <p>Use the same shortcut to put two clips into a chat, an email or a note. Connect an agent when you want to pick up a task in another session.</p>
         </div>
         <nav class="fn-toc" aria-label="On this page">
-          <a href="#meeting">First paste</a>
+          <a href="#chat">AI chat</a>
+          <a href="#meeting">Email</a>
           <a href="#romaji-search">Search</a>
           <a href="#snippets">Snippets</a>
           <a href="#context-bundles">Save a task</a>
@@ -44,6 +45,22 @@
           <a href="#jit-vault">Secrets</a>
           <a href="#trash">Trash</a>
         </nav>
+
+        <section id="chat">
+          <h2>Ask about a failing test</h2>
+          <p>Try the <a href="index.html#handoff">shipping fee demo</a> or use the same example on your computer.
+            Pasting text works on v1.1.0 without MCP or any connection between the two apps.</p>
+          <ol>
+            <li>Copy <code>const total = subtotal;</code> and then <code>FAIL  total: expected 1500, got 1200</code>.</li>
+            <li>In your draft, write “Why is the 300 yen shipping fee missing?” Start a new line and
+              <a href="manual.html#hotkey">open kopipe</a>. With the result on top and the code below it,
+              press <kbd>Shift+↓</kbd> to select both.</li>
+            <li>Press <kbd>Enter</kbd> in kopipe to paste. If you prefer, use <kbd>Shift+Enter</kbd>
+              to copy, then paste manually. Check what your draft contains before sending it.</li>
+          </ol>
+          <p>To hand a task to a <a href="#context-bundles">new session</a>, the source preview lets you
+            include notes and give a connected agent a reviewed copy <a href="manual.html#connect">via MCP</a>.</p>
+        </section>
 
         <section id="meeting">
           <h2>Paste the time before the link</h2>

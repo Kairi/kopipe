@@ -39,6 +39,7 @@
           <a href="#build-source">Source build</a>
           <a href="#shortcuts">Shortcuts</a>
           <a href="#bundles">Bundles</a>
+          <a href="#connect">MCP setup</a>
           <a href="#privacy">Local data</a>
           <a href="#cli">Commands</a>
           <a href="#config">Settings</a>
@@ -312,20 +313,44 @@
               Your private draft remains. Revocation stops future reads through that ID.
               It cannot recall files or messages a recipient already has.</li>
           </ol>
-          <div class="code-box">
-            <div class="code-box-head">Allow one MCP tool for reviewed shares</div>
-            <pre>kopipe mcp --bundle-only install --target codex
-kopipe mcp --bundle-only print-config</pre>
-          </div>
-          <p>Choose <code>claude</code>, <code>antigravity</code>, <code>cursor</code> or
-            <code>codex</code> for your client. Restart the client and check that only
-            <code>clipboard_get_bundle</code> is offered. Give it the exact
-            <code>{"id":"&lt;SHARE_ID&gt;"}</code>. One call returns the task, notes and ordered
-            text and PNGs. A missing, private or revoked ID fails. There is no fallback to the latest copy.</p>
-          <p>This limits that MCP connection. A client with separate shell or filesystem access may
-            still read other local data. <code>--read-only</code> permits history and Vault tools.
-            The unrestricted server can also make changes. Avoid <code>setup --mcp</code> if the
-            client should only read reviewed shares.</p>
+        </section>
+
+        <section id="connect">
+          <h2>Connect your agent via MCP <span class="tag">Source preview</span></h2>
+          <p>Skip setup if you only paste text into chat. For a connection that can read a reviewed bundle by ID,
+            <a href="#build-source">build from source</a> and replace <code>kopipe</code> below with the path to that executable.
+            First preview the configuration.</p>
+          <div class="code-box"><pre>kopipe mcp --bundle-only print-config</pre></div>
+          <h3>Choose one client</h3>
+          <p>Run just the line for your agent. It adds or updates the kopipe entry in that client’s configuration file.</p>
+          <ul class="client-commands">
+            <li id="mcp-codex">
+              <strong>Codex</strong>
+              <code>kopipe mcp --bundle-only install --target codex</code>
+            </li>
+            <li id="mcp-claude">
+              <strong>Claude Code</strong>
+              <code>kopipe mcp --bundle-only install --target claude</code>
+            </li>
+            <li id="mcp-cursor">
+              <strong>Cursor</strong>
+              <code>kopipe mcp --bundle-only install --target cursor</code>
+            </li>
+            <li id="mcp-antigravity">
+              <strong>Antigravity</strong>
+              <code>kopipe mcp --bundle-only install --target antigravity</code>
+            </li>
+          </ul>
+          <a class="all-clients" href="#connect">Show all client commands</a>
+          <p>Restart the client. Check that its only kopipe tool is <code>clipboard_get_bundle</code>.
+            <a href="#bundles">Review and share a bundle</a>, then press <kbd>Ctrl+Shift+C</kbd>.
+            Paste the request into your agent and add what you’d like it to do.</p>
+          <p>The tool takes <code>{"id":"&lt;SHARE_ID&gt;"}</code>. One call returns the task, notes and ordered text and PNGs.
+            A missing, private or revoked ID fails. There is no fallback to the latest copy.</p>
+          <p>This limits that MCP connection. Separate shell or filesystem permissions can allow access to other local data.
+            <code>--read-only</code> permits history and Vault tools. The unrestricted server can also make changes.
+            Avoid <code>setup --mcp</code> if the client should only read reviewed shares.</p>
+          <p><a href="index.html#agents">Back to the shipping fee example</a></p>
         </section>
 
         <section id="privacy">

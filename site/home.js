@@ -58,6 +58,70 @@ function followPlatformLink() {
 followPlatformLink();
 window.addEventListener("hashchange", followPlatformLink);
 
+// Preview the checked samples locally. The request stays outside the output.
+function setupHandoff(root, words) {
+  if (!root || !words) return;
+  const clips = [...root.querySelectorAll('.clips input[type="checkbox"]')];
+  const button = root.querySelector(".insert");
+  const label = button?.querySelector(".insert-label");
+  const output = root.querySelector(".agent-output");
+  const status = root.querySelector(".agent-status");
+  if (!clips.length || !label || !output || !status) return;
+  const keys = ["insert", "insertOne", "reset", "pick", "ready", "done"];
+  if (!keys.every((key) => typeof words[key] === "string")) return;
+
+  function render(pasted = false) {
+    const selected = clips.filter((clip) => clip.checked);
+    const n = selected.length;
+    const action = n === 1 ? words.insertOne : words.insert;
+    const message = n === 0 ? words.pick : pasted ? words.done : words.ready;
+    button.disabled = n === 0;
+    label.textContent = pasted ? words.reset : action.replace("{n}", n);
+    status.textContent = message.replace("{n}", n);
+    output.textContent = pasted ? selected.map((clip) => clip.value).join("\n") : "";
+    output.hidden = !pasted;
+    root.dataset.pasted = String(pasted);
+  }
+
+  button.addEventListener("click", () => {
+    button.classList.remove("hinted");
+    if (!output.hidden) {
+      for (const clip of clips) clip.checked = clip.defaultChecked;
+      render();
+    } else {
+      render(true);
+      const next = root.querySelector(".after-demo");
+      if (next && next.getBoundingClientRect().bottom > innerHeight) {
+        next.scrollIntoView({ block: "nearest" });
+      }
+    }
+  });
+  for (const clip of clips) {
+    clip.disabled = false;
+    clip.addEventListener("change", () => render());
+    clip.addEventListener("keydown", (event) => {
+      if (event.key !== "Enter" || event.isComposing || event.keyCode === 229) return;
+      event.preventDefault();
+      if (!event.repeat) button.click();
+    });
+  }
+  render();
+  button.hidden = false;
+
+  document.querySelector(".try-handoff")?.addEventListener("click", (event) => {
+    if (event.ctrlKey || event.shiftKey || event.metaKey || event.altKey) return;
+    event.preventDefault();
+    const action = button.disabled ? clips[0] : button;
+    button.classList.add("hinted");
+    action.focus({ preventScroll: true });
+    const bounds = root.getBoundingClientRect();
+    if (bounds.top < 0 || bounds.bottom > window.innerHeight) {
+      root.scrollIntoView({ block: "center" });
+    }
+  });
+}
+setupHandoff(document.getElementById("handoff"), text.handoff);
+
 // Demo. Everything is in this page: it never touches the clipboard or the network.
 const demo = document.querySelector(".demo");
 const [copyTime, copyLink] = demo.querySelectorAll(".source .btn");

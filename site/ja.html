@@ -3,15 +3,26 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>kopipe: 前にコピーした文を、探してすぐ貼れるクリップボード履歴</title>
-    <meta
-      name="description"
-      content="コピーした文を履歴に残し、覚えている言葉で探して、使っているアプリに貼り付けます。ローマ字のままでも日本語を探せます。Linux、macOS、Windows で使える無料のオープンソースです。"
-    />
-    <meta property="og:title" content="kopipe: さっきのコピー、まだ貼れます" />
-    <meta property="og:description" content="前にコピーした文を探して、すぐ貼れるクリップボード履歴。無料、登録不要。AI を使わなくても役立ちます。" />
+    <title>Kopipe — いつものコピペを、AI への引き継ぎに。</title>
+    <meta name="description" content="コピーしたログやコードを履歴から選んで、いつもの AI エージェントにまとめて貼り付け。開発版では、資料とメモを確認してから MCP や CLI で渡せます。Linux、macOS、Windows 対応。" />
+    <meta property="og:title" content="Kopipe — いつものコピペを、AI への引き継ぎに。" />
+    <meta property="og:description" content="コピーしたログやコードを履歴から選んで、いつもの AI エージェントにまとめて貼り付け。開発版では、資料とメモを確認してから MCP や CLI で渡せます。Linux、macOS、Windows 対応。" />
+    <meta property="og:url" content="https://kairi.github.io/kopipe/ja.html" />
+    <link rel="canonical" href="https://kairi.github.io/kopipe/ja.html" />
+    <link rel="icon" href="assets/kopipe.svg" type="image/svg+xml" />
     <meta property="og:locale" content="ja_JP" />
     <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Kopipe" />
+    <meta property="og:locale:alternate" content="en_US" />
+    <meta property="og:image" content="https://kairi.github.io/kopipe/assets/share-ja.png" />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="コピペは Knowledge Output PIPE。コピー履歴からテスト結果とコードを選び、AI エージェントへの送料の質問にまとめて貼るデモ。" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:image" content="https://kairi.github.io/kopipe/assets/share-ja.png" />
+    <meta name="twitter:image:alt" content="コピペは Knowledge Output PIPE。コピー履歴からテスト結果とコードを選び、AI エージェントへの送料の質問にまとめて貼るデモ。" />
+    <meta name="theme-color" content="#0b0e14" />
     <link rel="alternate" hreflang="en" href="index.html" />
     <link rel="stylesheet" href="styles.css" />
     <link rel="stylesheet" href="home.css" />
@@ -22,13 +33,13 @@
       <a class="skip" href="#main">本文へ移動</a>
       <header>
         <a class="brand" href="ja.html">
-          <span>kopipe</span>
-          <span class="brand-badge">オープンソース</span>
+          <img src="assets/kopipe.svg" width="34" height="34" alt="" aria-hidden="true" />kopipe
         </a>
         <nav aria-label="メイン">
-          <a href="guide-ja.html">使い方</a>
-          <a href="#questions">よくある質問</a>
-          <a href="https://github.com/Kairi/kopipe" target="_blank" rel="noreferrer">GitHub</a>
+          <a class="to-agents" href="#agents">AI 連携</a>
+          <a href="#try">コピペを試す</a>
+          <a class="to-guide" href="guide-ja.html">使い方</a>
+          <a href="https://github.com/Kairi/kopipe" target="_blank" rel="noreferrer">GitHub <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
           <a class="get" href="#install">インストール</a>
         </nav>
         <a class="lang" href="index.html" hreflang="en" lang="en">English</a>
@@ -36,25 +47,107 @@
 
       <main id="main">
         <section class="hero">
-          <div>
-            <h1>さっきのコピー、<span>まだ貼れます。</span></h1>
-            <p class="sub">
-              コピーした文を、覚えている言葉で検索。<kbd>Enter</kbd> を押すと、入力していた場所にそのまま貼り付けられます。
+          <div class="intro">
+            <p class="wordmark">
+              <span class="identity"><span class="reading" lang="ja">コピペ</span> = <span class="roman">KO<span>PIPE</span></span></span>
+              <span class="expansion" lang="en"><b>K</b>nowledge <b>O</b>utput <strong>PIPE</strong></span>
             </p>
+            <h1>いつものコピペを、<span>AI への引き継ぎに。</span></h1>
+            <p class="sub">履歴からログとコードを選び、<br />AI エージェントへ一度に貼れます。<a href="#agents">メモも渡せる MCP・CLI 連携（開発版）</a></p>
             <div class="actions">
-              <a class="btn primary" href="#install">インストール</a>
-              <a class="btn" href="#try">ここで試す</a>
+              <a class="btn primary desktop-get" href="#install"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg>無料で始める</a>
+              <a class="btn try-handoff" href="#handoff">ここで試す <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></a>
+              <a class="btn mobile-get" href="#install">PC で使う</a>
             </div>
-            <p class="facts">Linux、macOS、Windows 対応。<span>無料で、登録も AI も不要です。</span></p>
+            <p class="facts">Linux・macOS・Windows <span>· オープンソース</span></p>
           </div>
-          <figure class="hero-shot">
-            <img src="assets/home-history-ja.png" width="680" height="420" fetchpriority="high"
-              alt="kopipe の履歴。最後にコピーしたリンクの下で、一つ前のデザイン会議の日時が選択されている。" />
-            <figcaption><kbd>↓</kbd> <kbd>Enter</kbd> リンクの前にコピーした日時を貼り付けます。</figcaption>
-          </figure>
+
+          <div id="handoff" role="group" tabindex="-1" aria-label="貼り付けの操作デモ">
+            <div class="clip-window">
+              <div class="window-title">
+                <img src="assets/kopipe.svg" width="22" height="22" alt="" aria-hidden="true" />
+                <strong>コピー履歴</strong>
+                <span>操作デモ</span>
+              </div>
+              <div class="clips">
+                <label>
+                  <input type="checkbox" value="FAIL  total: expected 1500, got 1200" checked disabled />
+                  <svg class="terminal" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 6 6 6-6 6m8-1h6"/></svg>
+                  <span class="clip-text"><b>FAIL</b>  total: expected 1500, got 1200</span>
+                </label>
+                <label>
+                  <input type="checkbox" value="const total = subtotal;" checked disabled />
+                  <svg class="code" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 7-5 5 5 5m10-10 5 5-5 5M14 4l-4 16"/></svg>
+                  <span class="clip-text"><em>const</em> total = subtotal;</span>
+                </label>
+              </div>
+            </div>
+            <div class="pipe">
+              <button type="button" class="insert" aria-controls="draft" hidden>
+                <svg class="down" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v17m-7-7 7 7 7-7"/></svg>
+                <svg class="reset" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 1 2.64 6.36M3 5v7h7"/></svg>
+                <span class="insert-label"></span>
+                <kbd aria-hidden="true">Enter</kbd>
+              </button>
+              <noscript>↓ 2 件をまとめて貼り付け</noscript>
+            </div>
+            <div class="composer" id="draft">
+              <div class="window-title">
+                <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m10 4 2.4 6.6L19 13l-6.6 2.4L10 22l-2.4-6.6L1 13l6.6-2.4L10 4ZM19 1v6M16 4h6"/></svg>
+                <strong>AI エージェント</strong>
+                <span>下書き</span>
+              </div>
+              <p>合計に送料 300 円が入らないのはなぜ？</p>
+              <pre class="agent-output" aria-live="polite" hidden></pre>
+              <noscript><pre class="agent-output">FAIL  total: expected 1500, got 1200
+const total = subtotal;</pre></noscript>
+            </div>
+            <p class="agent-status" role="status">見本のデータだけを使います。AI には送信しません。</p>
+            <a class="after-demo" href="#install">自分の PC で使う <span aria-hidden="true">→</span></a>
+          </div>
+        </section>
+
+        <section id="agents" aria-labelledby="agent-title">
+          <div class="handover" id="preview">
+            <div class="how">
+              <p class="build"><span>開発版</span> MCP / CLI</p>
+              <h2 id="agent-title">新しいセッションでも、続きから。</h2>
+              <p class="lead">さっきの送料の件を、明日また別のエージェントに頼むなら。資料とメモを一緒に渡せば、試したことを一から説明し直さずに済みます。</p>
+              <ol class="steps">
+                <li><strong>選んだ資料にメモを添える</strong>
+                  ログとコードに「店頭受取では正しい」とメモ。作業名を付けて、自分用に保存できます。</li>
+                <li><strong>中身を確認して共有する</strong>
+                  文や画像、メモを確認して共有すると、その時点の内容に専用の ID が付きます。</li>
+                <li><strong>いつものエージェントに頼む</strong>
+                  同じ PC で連携したエージェントに、ID 入りの依頼文を貼ります。「配送時に 300 円を加えて」と続けましょう。</li>
+              </ol>
+              <a class="text-link" href="guide-ja.html#bundles">保存から共有までの手順 <span aria-hidden="true">→</span></a>
+            </div>
+            <figure>
+              <a href="assets/agent-review-ja.png" aria-label="開発版の共有確認画面を原寸で見る">
+                <img src="assets/agent-review-ja.png" width="720" height="600" loading="lazy"
+                  alt="送料の計算。店頭受取では正しい。次の一手は配送時に 300 円を加える。テスト結果とコードの 2 件を確認してから保存して共有する画面。" />
+              </a>
+              <figcaption>開発版の確認画面。選ぶと拡大できます。</figcaption>
+            </figure>
+          </div>
+          <p class="release-note">確認してから共有できるのは<a href="guide-ja.html#build-source">ソースからビルドする開発版</a>です。配布版 v1.1.0 の <kbd>Ctrl</kbd> <kbd>B</kbd> は、確認なしで資料をコピーし、接続中の AI ツールからも読める状態にします。</p>
+          <nav class="clients" aria-label="エージェント別の接続手順">
+            <strong class="connect">MCP の接続方法</strong>
+            <a href="guide-ja.html#mcp-codex" lang="en">Codex <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
+            <a href="guide-ja.html#mcp-claude" lang="en">Claude Code <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
+            <a href="guide-ja.html#mcp-cursor" lang="en">Cursor <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
+            <a href="guide-ja.html#mcp-antigravity" lang="en">Antigravity <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
+          </nav>
+          <details>
+            <summary>エージェントに履歴全体を見せずに使えますか？</summary>
+            <p>入力欄に貼るだけなら、AI との接続設定は要りません。開発版で資料とメモをまとめた「バンドル」を渡す場合も、<code>kopipe mcp --bundle-only</code> で起動した接続から読めるのは、指定の共有 ID に対応するバンドルだけです。</p>
+            <p>この制限はその接続だけに適用されます。エージェントがコマンドを実行したりファイルを読んだりできる場合は、その権限も確認してください。共有 ID を無効にしても、すでに読み取られた内容は取り消せません。</p>
+          </details>
         </section>
 
         <section id="try">
+          <p class="eyebrow">AI の設定なしで使えるコピペ</p>
           <h2>会議の案内を書いてみる</h2>
           <p class="lead">
             日時とリンクを順番にコピー。カレンダーに戻らずに、日時からメールに貼ってみましょう。
@@ -116,6 +209,7 @@
             <p class="lead">
               文の一部や、コピー元のアプリ名で探せます。日本語入力に切り替え忘れても、打ち直す必要はありません。
             </p>
+            <p class="note">v1.1.0 は最近の 500 件を、<a href="guide-ja.html#build-source">開発版</a>は保存中の履歴全体を検索します。</p>
             <dl class="finds">
               <div><dt><code>mitsumori</code></dt><dd>「見積」を探す</dd></div>
               <div><dt><code>へっぉ</code></dt><dd>日本語入力のまま打った hello を探す</dd></div>
@@ -214,8 +308,17 @@
               </ol>
             </div>
             <p class="note">v1.1.0 の最後に表示される <code>kopipe mcp install --target all</code> は、貼り付けには不要です。実行すると、対応する AI ツールから履歴を検索できるようになります。</p>
+            <div class="example" id="chat-paste">
+              <h3>AI の入力欄に、2 件まとめて貼る</h3>
+              <p>次のコード、テスト結果の順に 1 行ずつコピーします。</p>
+              <p><code>const total = subtotal;</code></p>
+              <p><code>FAIL  total: expected 1500, got 1200</code></p>
+              <p>AI のチャットか空のメモにカーソルを置き、kopipe を開きます。テスト結果を選び、すぐ下にあるコードを <kbd>Shift</kbd> <kbd>↓</kbd> で選び足します。<kbd>Enter</kbd> を押すと、2 行まとめて貼れます。</p>
+              <p>送信前に中身を確認してください。チャットに貼るだけなら MCP の設定は不要です。自動で貼れないときは <kbd>Shift</kbd> <kbd>Enter</kbd> でコピーしてから、元のアプリで貼り付けます。</p>
+            </div>
             <div class="example">
-              <h3>次の 2 行を、1 行ずつコピーしてみましょう</h3>
+              <h3>メールに、先にコピーした日時を貼る</h3>
+              <p>日時とリンクを 1 行ずつコピーします。</p>
               <p><code>デザイン会議: 1月8日(金) 14:00</code></p>
               <p><code>meet.example.com/design-review</code></p>
               <p>メールの本文にカーソルを置いて kopipe を開き、<code>kaigi</code> と入力。
@@ -230,75 +333,6 @@
               Linux と macOS で「kopipe が見つからない」と表示されたら、<code>kopipe</code> の代わりに <code>~/.local/bin/kopipe</code> と入力します。画面が英語で表示されたら、kopipe を開いて <kbd>Ctrl</kbd> <kbd>,</kbd> を押し、設定で日本語を選びます。
             </p>
           </div>
-        </section>
-
-        <section id="preview">
-          <p class="tag">開発中 · v1.1.0 にはありません</p>
-          <h2>今日の続きを、明日すぐ始める</h2>
-          <p class="lead">
-            見積書の修正を中断するとき、資料を次に直す箇所のメモと一緒に残せます。このまとまりを「バンドル」と呼びます。
-          </p>
-          <div class="access">
-            <h3>v1.1.0 では、この手順は使えません</h3>
-            <p>
-              v1.1.0 の <kbd>Ctrl</kbd> <kbd>B</kbd>
-              は古い機能で、確認画面を出さずに、選んだ内容をコピーし、接続中の AI ツールからも読めるようにします。ここで紹介する機能を使うには、<a href="guide-ja.html#build-source">ソースからのビルド</a>が必要です。保存した履歴全体を検索できるのもソース版です。v1.1.0 の検索対象は、新しいものから最大 500 件です。
-            </p>
-          </div>
-          <div class="split">
-            <ul class="steps">
-              <li>
-                <strong>必要なものを選ぶ</strong>
-                開発版で項目を選び、<kbd>Ctrl</kbd> <kbd>B</kbd> を押します。資料の検索欄では <kbd>Ctrl</kbd> <kbd>A</kbd> で検索語を選び直せます。外したり並べ替えたりしても、元の履歴は変わりません。関連しそうなものを理由と一緒に提案しますが、追加されるのは自分で選んだものだけです。
-              </li>
-              <li>
-                <strong>メモを残す</strong>
-                作業名、試したこと、次にすることを書いておけます。
-              </li>
-              <li>
-                <strong>自分用に保存する</strong>
-                <kbd>Ctrl</kbd> <kbd>S</kbd> で保存しても、共有はされません。再起動した後も、<kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>B</kbd> で開けます。
-              </li>
-            </ul>
-            <figure>
-              <img src="assets/home-bundle-ja.webp" width="1085" height="670" loading="lazy"
-                alt="「見積書の修正」というバンドル。試したことに「送料の計算は確認済み。」、次の一手に「合計を直して、鈴木さんに送る。」と書かれている。" />
-            </figure>
-          </div>
-
-          <h3 class="second">AI に渡す内容も、自分で決める</h3>
-          <p class="lead">
-            AI を使う人向けの機能です。バンドルは、内容を確認して共有するまで非公開のままです。
-          </p>
-          <div class="split">
-            <ol class="steps">
-              <li>
-                <strong>内容を確認する</strong>
-                <kbd>Ctrl</kbd> <kbd>Enter</kbd> で、共有される内容をすべて表示します。<kbd>Esc</kbd> で戻れば、共有されません。
-              </li>
-              <li>
-                <strong>共有する</strong>
-                <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>Enter</kbd> で、確認した内容を共有し、専用の ID を発行します。その後の変更は、もう一度確認して共有するまで、相手には見えません。
-              </li>
-              <li>
-                <strong>AI に渡す</strong>
-                AI チャット用の依頼文か、ターミナル用のコマンドをコピーします。どちらにも ID が入っています。見つからない ID や無効な ID にはエラーが返ります。
-              </li>
-            </ol>
-            <figure>
-              <img src="assets/home-review-ja.webp" width="1130" height="1060" loading="lazy"
-                alt="共有する内容を確認する画面。作業名、メモ、3 件の資料がすべて表示されている。" />
-            </figure>
-          </div>
-          <details>
-            <summary>AI の接続を、共有したバンドルだけに制限する</summary>
-            <p>
-              <code>kopipe mcp --bundle-only</code> で起動した接続からは、共有 ID を渡したバンドルだけを読めます。履歴の検索や、機密を保管する Secret Vault の利用はできません。v1.1.0 にこのオプションはありません。付けずに起動すると、履歴、スニペット、Secret Vault 用のツールも使えます。
-            </p>
-            <p>
-              制限されるのは、その MCP 接続だけです。パソコン上でコマンドを実行できる AI は、kopipe のほかのコマンドも実行できます。共有 ID はいつでも無効にできますが、すでに読み取られた内容は取り消せません。
-            </p>
-          </details>
         </section>
 
         <section id="features">
@@ -373,7 +407,7 @@
           </details>
           <details>
             <summary>名前の由来は？</summary>
-            <p>「コピペ」です。Knowledge &amp; Output Pipe(知識と成果をつなぐパイプ)の略でもあります。</p>
+            <p>コピー＆ペーストを略した「コピペ」をローマ字で書くと <strong>KOPIPE</strong>。<strong>KO pipe</strong> と区切れば、もう一つの意味は <strong lang="en">Knowledge Output PIPE</strong>。仕事の途中で集めた知識を、次の作業や AI エージェントへつなぐ、という思いを込めました。</p>
           </details>
           <div class="actions" style="margin-top: 32px">
             <a class="btn primary" href="#install">インストールする</a>
@@ -396,6 +430,14 @@
 
     <script id="home-text" type="application/json">
       {
+        "handoff": {
+          "insert": "{n} 件を貼る",
+          "insertOne": "1 件を貼る",
+          "reset": "もう一度試す",
+          "pick": "貼り付ける資料を選んでください。",
+          "ready": "見本の資料を選べます。AI には送信しません。",
+          "done": "下書きに {n} 件貼りました。AI には送信していません。"
+        },
         "copyTime": "日時をコピー",
         "copyLink": "リンクをコピー",
         "copied": "コピー済み",

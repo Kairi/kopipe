@@ -337,6 +337,23 @@ footer {
 .guide li::marker { color: var(--accent); font-weight: 600; }
 .guide code { overflow-wrap: anywhere; }
 .guide .code-box { margin: 14px 0 18px; }
+.guide .client-commands { padding: 0; list-style: none; }
+.client-commands li {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  padding: 10px 12px;
+  scroll-margin-top: min(70vh, 440px);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.client-commands li:target { background: var(--surface-2); border-color: var(--accent); }
+.client-commands strong { flex: 1 0 110px; }
+.client-commands code { flex: 4 1 450px; user-select: all; text-wrap: balance; }
+.all-clients { display: none; }
+.client-commands:has(:target) li:not(:target) { display: none; }
+.client-commands:has(:target) + .all-clients { display: inline-block; padding-bottom: 8px; text-decoration: underline; }
 .guide .code-box pre { font-size: 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .guide kbd { padding: 2px 7px; border: 1px solid #61759c; border-radius: 6px; background: var(--surface-2); color: var(--fg); font: 500 0.86em var(--mono); white-space: nowrap; }
 .guide th { text-transform: none; }
