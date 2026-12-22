@@ -4,7 +4,7 @@ use kopipe_core::{
 };
 use kopipe_ipc::{
     ClipboardWriteError, IpcRequest, IpcResponse, default_socket_path, send_request,
-    write_clipboard_or_local,
+    send_request_if_running, write_clipboard_or_local,
 };
 use kopipe_platform::{
     PlatformWindowBackend, RecentFile, ShellHistoryEntry,
@@ -148,25 +148,11 @@ pub fn copy_secret(
 }
 
 pub fn toggle_secret_pin(id: Ulid) -> Option<bool> {
-    let sock = default_socket_path();
-    if let Ok(IpcResponse::PinState { pinned }) =
-        send_request(&sock, &IpcRequest::ToggleSecretPin { id })
-    {
-        return Some(pinned);
-    }
-    Store::open_default()
-        .ok()
-        .and_then(|s| s.toggle_secret_pin(id).ok().flatten())
+    change_pin(IpcRequest::ToggleSecretPin { id }, |store| store.toggle_secret_pin(id))
 }
 
-pub fn delete_secret(id: Ulid) {
-    let sock = default_socket_path();
-    if send_request(&sock, &IpcRequest::DeleteSecret { id }).is_ok() {
-        return;
-    }
-    if let Ok(store) = Store::open_default() {
-        let _ = store.delete_secret(id);
-    }
+pub fn delete_secret(id: Ulid) -> bool {
+    change_deletion(IpcRequest::DeleteSecret { id }, |store| store.delete_secret(id))
 }
 
 pub fn submit_secret_approval(request_id: String, decision: &str) {
@@ -360,46 +346,41 @@ pub fn ocr_image_file(path: &std::path::Path) -> anyhow::Result<String> {
 }
 
 pub fn toggle_pin(id: Ulid) -> Option<bool> {
-    let sock = default_socket_path();
-    if let Ok(IpcResponse::PinState { pinned }) =
-        send_request(&sock, &IpcRequest::TogglePin { id })
-    {
-        return Some(pinned);
-    }
-    Store::open_default()
-        .ok()
-        .and_then(|s| s.toggle_pin(id).ok().flatten())
+    change_pin(IpcRequest::TogglePin { id }, |store| store.toggle_pin(id))
 }
 
-fn change_history(
+fn change_pin(
+    request: IpcRequest,
+    local: impl FnOnce(&Store) -> anyhow::Result<Option<bool>>,
+) -> Option<bool> {
+    match send_request_if_running(&default_socket_path(), &request) {
+        Ok(Some(IpcResponse::PinState { pinned })) => Some(pinned),
+        Ok(None) => local(&Store::open_default().ok()?).ok().flatten(),
+        _ => None,
+    }
+}
+
+fn change_deletion(
     request: IpcRequest,
     local: impl FnOnce(&Store) -> anyhow::Result<bool>,
 ) -> bool {
-    let socket = default_socket_path();
-    if !matches!(socket.try_exists(), Ok(false)) {
-        let result = send_request(&socket, &request);
-        if let Ok(IpcResponse::Deleted { deleted }) = result {
-            return deleted;
-        }
-        if !can_run_locally(result) {
-            return false;
-        }
+    match send_request_if_running(&default_socket_path(), &request) {
+        Ok(Some(IpcResponse::Deleted { deleted })) => deleted,
+        Ok(None) => Store::open_default().and_then(|store| local(&store)).unwrap_or(false),
+        _ => false,
     }
-    Store::open_default()
-        .and_then(|store| local(&store))
-        .unwrap_or(false)
 }
 
 pub fn delete_history_item(id: Ulid) -> bool {
-    change_history(IpcRequest::Delete { id }, |store| store.soft_delete(id))
+    change_deletion(IpcRequest::Delete { id }, |store| store.soft_delete(id))
 }
 
 pub fn restore_history_item(id: Ulid) -> bool {
-    change_history(IpcRequest::RestoreHistoryItem { id }, |store| store.restore_history_item(id))
+    change_deletion(IpcRequest::RestoreHistoryItem { id }, |store| store.restore_history_item(id))
 }
 
 pub fn purge_history_item(id: Ulid) -> bool {
-    change_history(IpcRequest::PurgeHistoryItem { id }, |store| store.purge_history_item(id))
+    change_deletion(IpcRequest::PurgeHistoryItem { id }, |store| store.purge_history_item(id))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -436,19 +417,14 @@ pub fn update_history_text(id: Ulid, text: String) -> Result<HistoryItem, Histor
     {
         return Err(HistorySaveError::Excluded);
     }
-    let socket = default_socket_path();
-    if !matches!(socket.try_exists(), Ok(false)) {
-        let response = send_request(&socket, &IpcRequest::UpdateHistoryText { id, text: text.clone() });
-        if let Ok(IpcResponse::HistoryUpdated { item }) = response {
-            return Ok(item);
-        }
-        if !can_run_locally(response) {
-            return Err(HistorySaveError::Unavailable);
-        }
+    let request = IpcRequest::UpdateHistoryText { id, text: text.clone() };
+    match send_request_if_running(&default_socket_path(), &request) {
+        Ok(Some(IpcResponse::HistoryUpdated { item })) => Ok(item),
+        Ok(None) => store.update_history_text(id, text)
+            .map_err(|_| HistorySaveError::Unavailable)?
+            .ok_or(HistorySaveError::Unavailable),
+        _ => Err(HistorySaveError::Unavailable),
     }
-    store.update_history_text(id, text)
-        .map_err(|_| HistorySaveError::Unavailable)?
-        .ok_or(HistorySaveError::Unavailable)
 }
 
 pub fn upsert_snippet(
@@ -464,22 +440,16 @@ pub fn upsert_snippet(
         body: body.clone(),
         shortcut_keyword: None,
     };
-    if let Ok(IpcResponse::SnippetSaved { snippet }) = send_request(&sock, &req) {
-        return Some(snippet);
+    match send_request_if_running(&sock, &req) {
+        Ok(Some(IpcResponse::SnippetSaved { snippet })) => Some(snippet),
+        Ok(None) => Store::open_default().ok()?
+            .upsert_snippet(None, folder_name.as_deref(), title, body, None).ok(),
+        _ => None,
     }
-    Store::open_default()
-        .ok()
-        .and_then(|s| s.upsert_snippet(None, folder_name.as_deref(), title, body, None).ok())
 }
 
-pub fn delete_snippet(id: Ulid) {
-    let sock = default_socket_path();
-    if send_request(&sock, &IpcRequest::DeleteSnippet { id }).is_ok() {
-        return;
-    }
-    if let Ok(store) = Store::open_default() {
-        let _ = store.delete_snippet(id);
-    }
+pub fn delete_snippet(id: Ulid) -> bool {
+    change_deletion(IpcRequest::DeleteSnippet { id }, |store| store.delete_snippet(id))
 }
 
 pub fn reload_snippets() -> SnippetBundle {
@@ -502,21 +472,11 @@ pub fn reload_snippets() -> SnippetBundle {
 
 pub fn mark_snippet_used(id: Ulid) {
     let sock = default_socket_path();
-    if send_request(&sock, &IpcRequest::MarkSnippetUsed { id }).is_ok() {
-        return;
-    }
-    if let Ok(store) = Store::open_default() {
+    if let Ok(None) = send_request_if_running(&sock, &IpcRequest::MarkSnippetUsed { id })
+        && let Ok(store) = Store::open_default()
+    {
         let _ = store.mark_snippet_used(id);
     }
-}
-
-fn can_run_locally(response: anyhow::Result<IpcResponse>) -> bool {
-    use std::io::ErrorKind;
-    response.is_err_and(|err| {
-        err.downcast_ref::<std::io::Error>().is_some_and(|io| {
-            matches!(io.kind(), ErrorKind::NotFound | ErrorKind::ConnectionRefused)
-        })
-    })
 }
 
 fn paste_after_write(
@@ -650,10 +610,9 @@ pub fn save_image_ocr_text(id: Ulid, ocr_text: String) {
         id,
         ocr_text: ocr_text.clone(),
     };
-    if matches!(send_request(&sock, &req), Ok(IpcResponse::Ok)) {
-        return;
-    }
-    if let Ok(store) = Store::open_default() {
+    if let Ok(None) = send_request_if_running(&sock, &req)
+        && let Ok(store) = Store::open_default()
+    {
         let _ = store.set_image_ocr_text(id, &ocr_text);
     }
 }
@@ -688,21 +647,21 @@ pub fn add_history_text(text: String, source_app: &str) -> Result<HistoryItem, H
 
 pub fn add_secret(label: String, value: String) -> Option<SecretSummary> {
     let sock = default_socket_path();
-    if let Ok(IpcResponse::SecretSaved { secret }) = send_request(
-        &sock,
-        &IpcRequest::AddSecret {
-            label: label.clone(),
-            value: value.clone(),
-            source_app: Some("kopipe-ui".to_string()),
-        },
-    ) {
-        return Some(secret);
+    let req = IpcRequest::AddSecret {
+        label: label.clone(),
+        value: value.clone(),
+        source_app: Some("kopipe-ui".to_string()),
+    };
+    match send_request_if_running(&sock, &req) {
+        Ok(Some(IpcResponse::SecretSaved { secret })) => Some(secret),
+        Ok(None) => {
+            let ttl = KopipeConfig::load_or_default().privacy.secret_ttl_hours;
+            Store::open_default().ok()?
+                .record_secret(label, "manual".to_string(), value, Some("kopipe-ui".to_string()), ttl)
+                .ok()
+        }
+        _ => None,
     }
-    let ttl = KopipeConfig::load_or_default().privacy.secret_ttl_hours;
-    Store::open_default()
-        .ok()?
-        .record_secret(label, "manual".to_string(), value, Some("kopipe-ui".to_string()), ttl)
-        .ok()
 }
 
 pub fn paste_image_file(
@@ -730,7 +689,6 @@ pub fn paste_image_file(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::io::{Error, ErrorKind};
 
     #[test]
     fn never_paste_previous_clipboard_content_after_a_failed_write() {
@@ -745,17 +703,7 @@ mod tests {
         paste_after_write(Ok(()), PasteStrategy::Auto, &mut send).unwrap();
         assert_eq!(sent, 1);
     }
-
-    #[test]
-    fn never_repeat_a_rejected_or_possibly_delivered_paste() {
-        assert!(!can_run_locally(Ok(IpcResponse::Ok)));
-        assert!(!can_run_locally(Ok(IpcResponse::Error {
-            message: "deleted".into(),
-        })));
-        let failed = |kind| Err(anyhow::Error::new(Error::from(kind)).context("IPC"));
-        assert!(!can_run_locally(failed(ErrorKind::TimedOut)));
-        assert!(!can_run_locally(failed(ErrorKind::BrokenPipe)));
-        assert!(can_run_locally(failed(ErrorKind::ConnectionRefused)));
-        assert!(can_run_locally(failed(ErrorKind::NotFound)));
-    }
 }
+
+#[cfg(test)]
+mod mutations;

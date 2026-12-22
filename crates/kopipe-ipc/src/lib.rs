@@ -415,19 +415,41 @@ pub fn write_clipboard_or_local(
     req: &IpcRequest,
     local: impl FnOnce() -> Result<()>,
 ) -> Result<(), ClipboardWriteError> {
-    use std::io::ErrorKind;
-    let client = match connect_daemon(socket_path) {
-        Ok(client) => client,
-        Err(err) if err.downcast_ref::<std::io::Error>().is_some_and(|io| {
-            matches!(io.kind(), ErrorKind::NotFound | ErrorKind::ConnectionRefused)
-        }) => return local().map_err(|_| ClipboardWriteError::Failed),
-        Err(_) => return Err(ClipboardWriteError::Failed),
+    let Some(client) = connect_if_running(socket_path).map_err(|_| ClipboardWriteError::Failed)?
+    else {
+        return local().map_err(|_| ClipboardWriteError::Failed);
     };
     match exchange(client, req, REQUEST_TIMEOUT) {
         Ok(IpcResponse::Ok) => Ok(()),
         Ok(IpcResponse::Error { .. }) => Err(ClipboardWriteError::Failed),
         Ok(_) | Err(_) => Err(ClipboardWriteError::Unconfirmed),
     }
+}
+
+fn connect_if_running(socket_path: &Path) -> Result<Option<IpcStream>> {
+    match connect_daemon(socket_path) {
+        Ok(client) => Ok(Some(client)),
+        Err(err) if daemon_absent(&err) => Ok(None),
+        Err(err) => Err(err),
+    }
+}
+
+fn daemon_absent(connect_error: &anyhow::Error) -> bool {
+    use std::io::ErrorKind;
+    connect_error.downcast_ref::<std::io::Error>().is_some_and(|io| {
+        matches!(io.kind(), ErrorKind::NotFound | ErrorKind::ConnectionRefused)
+    })
+}
+
+/// Only `Ok(None)` permits a local retry. Once connected, a lost reply can
+/// mean the daemon committed the change before the connection closed.
+pub fn send_request_if_running(socket_path: &Path, req: &IpcRequest) -> Result<Option<IpcResponse>> {
+    if !socket_path.try_exists()? {
+        return Ok(None);
+    }
+    connect_if_running(socket_path)?
+        .map(|client| exchange(client, req, REQUEST_TIMEOUT))
+        .transpose()
 }
 
 pub fn send_request(socket_path: &Path, req: &IpcRequest) -> Result<IpcResponse> {
@@ -658,6 +680,17 @@ mod tests {
         ] {
             assert!(serde_json::from_str::<IpcRequest>(request).is_err());
         }
+    }
+
+    #[test]
+    fn only_missing_or_refused_connections_allow_local_writes() {
+        use std::io::{Error, ErrorKind};
+        let failed = |kind| anyhow::Error::new(Error::from(kind)).context("connect");
+        assert!(!daemon_absent(&failed(ErrorKind::PermissionDenied)));
+        assert!(!daemon_absent(&failed(ErrorKind::TimedOut)));
+        assert!(!daemon_absent(&failed(ErrorKind::BrokenPipe)));
+        assert!(daemon_absent(&failed(ErrorKind::ConnectionRefused)));
+        assert!(daemon_absent(&failed(ErrorKind::NotFound)));
     }
 
     #[test]

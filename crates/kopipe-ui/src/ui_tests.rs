@@ -26,10 +26,10 @@ pub(crate) struct TempKopipeEnv {
 impl TempKopipeEnv {
     pub(crate) fn new(name: &str) -> Self {
         let guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        let root = std::env::temp_dir().join(format!("kopipe-ui-test-{name}-{}", Ulid::new()));
+        let root = std::env::temp_dir().join(format!("k-{name}-{}", Ulid::new()));
         let data_home = root.join("data");
         let config_home = root.join("config");
-        let runtime_dir = root.join("runtime");
+        let runtime_dir = root.join("r");
         std::fs::create_dir_all(&data_home).expect("create temp data dir");
         std::fs::create_dir_all(&config_home).expect("create temp config dir");
         std::fs::create_dir_all(&runtime_dir).expect("create temp runtime dir");
