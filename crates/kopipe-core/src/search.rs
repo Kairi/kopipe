@@ -1,6 +1,7 @@
 use crate::model::HistoryItem;
 use ib_matcher::matcher::{IbMatcher, PinyinMatchConfig, RomajiMatchConfig};
 use ib_matcher::pinyin::{PinyinData, PinyinNotation};
+use ib_matcher::unicode::case::{CharCaseExt, StrCaseExt};
 use std::sync::LazyLock;
 
 static PINYIN_DATA: LazyLock<PinyinData> = LazyLock::new(|| PinyinData::new(PinyinNotation::Ascii));
@@ -30,7 +31,7 @@ struct TermQuery<'a> {
     raw_lower: String,
     romaji: bool,
     matcher: Option<IbMatcher<'a>>,
-    romaji_alt: Option<String>,
+    romaji_alt: Option<Box<IbMatcher<'a>>>,
     reverse_romaji: Vec<String>,
 }
 
@@ -39,7 +40,7 @@ impl<'a> TermQuery<'a> {
         let (matcher, romaji_alt, reverse_romaji) = if romaji {
             (
                 Some(Self::build_matcher(term)),
-                normalize_japanese_romaji_alt(term),
+                normalize_japanese_romaji_alt(term).map(|alt| Box::new(Self::build_matcher(&alt))),
                 reverse_cjk_to_latin_candidates(term),
             )
         } else {
@@ -54,7 +55,22 @@ impl<'a> TermQuery<'a> {
         }
     }
 
-    fn build_matcher(pattern: &str) -> IbMatcher<'_> {
+    fn build_matcher(pattern: &str) -> IbMatcher<'a> {
+        // ib-matcher 0.4.5 indexes its folded pattern using the original byte
+        // offsets. Pre-fold only if a later character would have a different offset.
+        let folded;
+        let pattern = if !pattern.is_ascii()
+            && pattern
+                .chars()
+                .rev()
+                .skip(1)
+                .any(|ch| ch.to_simple_or_ascii_fold_case().len_utf8() != ch.len_utf8())
+        {
+            folded = pattern.to_simple_or_ascii_fold_case();
+            folded.as_str()
+        } else {
+            pattern
+        };
         IbMatcher::builder(pattern)
             .romaji(ROMAJI_CONFIG.shallow_clone())
             .pinyin(PINYIN_CONFIG.shallow_clone())
@@ -75,36 +91,30 @@ impl<'a> TermQuery<'a> {
             return Some(0..0);
         }
         if !self.romaji {
-            return find_case_insensitive_range(haystack, &self.raw_lower);
+            return find_case_insensitive_range(haystack, std::slice::from_ref(&self.raw_lower));
         }
         if let Some(m) = self.matcher.as_ref().and_then(|m| m.find(haystack)) {
             return Some(m.start()..m.end());
         }
-        if let Some(alt) = self.romaji_alt.as_deref()
-            && haystack.chars().any(|c| !c.is_ascii())
-            && let Some(m) = Self::build_matcher(alt).find(haystack)
-        {
-            return Some(m.start()..m.end());
-        }
-        if contains_kana(haystack)
-            && self.raw_lower.is_ascii()
-            && let Some(range) = find_kana_romaji_match(haystack, &self.raw_lower)
-        {
-            return Some(range);
-        }
-        if contains_hangul(haystack)
-            && let Some(range) = self.matches_korean_romaja_range(haystack)
-        {
-            return Some(range);
-        }
-        if !self.reverse_romaji.is_empty() {
-            for cand in &self.reverse_romaji {
-                if let Some(range) = find_case_insensitive_range(haystack, cand) {
-                    return Some(range);
-                }
+        // IbMatcher already searched ASCII literally. Only reverse IME spellings
+        // can add hits there (e.g. へっぉ -> hello).
+        if !haystack.is_ascii() {
+            if let Some(m) = self.romaji_alt.as_ref().and_then(|alt| alt.find(haystack)) {
+                return Some(m.start()..m.end());
+            }
+            if self.raw_lower.is_ascii()
+                && contains_kana(haystack)
+                && let Some(range) = find_kana_romaji_match(haystack, &self.raw_lower)
+            {
+                return Some(range);
+            }
+            if contains_hangul(haystack)
+                && let Some(range) = self.matches_korean_romaja_range(haystack)
+            {
+                return Some(range);
             }
         }
-        None
+        find_case_insensitive_range(haystack, &self.reverse_romaji)
     }
 
     fn find_all_ranges(&self, haystack: &str) -> Vec<std::ops::Range<usize>> {
@@ -161,35 +171,62 @@ impl<'a> TermQuery<'a> {
     }
 }
 
-fn find_case_insensitive_range(text: &str, needle_lower: &str) -> Option<std::ops::Range<usize>> {
-    if needle_lower.is_empty() || text.is_empty() {
+/// Try spellings in candidate order, sharing the lowercase text across all of them.
+fn find_case_insensitive_range(text: &str, needles: &[String]) -> Option<std::ops::Range<usize>> {
+    if needles.is_empty() || text.is_empty() {
         return None;
     }
-    let mut lower = String::with_capacity(text.len());
-    let mut lower_to_orig: Vec<(usize, usize)> = Vec::new();
-    for (orig_start, ch) in text.char_indices() {
-        for lch in ch.to_lowercase() {
-            lower_to_orig.push((lower.len(), orig_start));
-            lower.push(lch);
+    let mut remap = false;
+    let lower = if text.is_ascii() {
+        // Scan short fields (app, host, kind) without allocating. Bound the
+        // window search so repeated prefixes in long logs still use str::find.
+        if text.len() <= 64 {
+            return needles.iter().find_map(|needle| {
+                let start = text
+                    .as_bytes()
+                    .windows(needle.len())
+                    .position(|part| part.eq_ignore_ascii_case(needle.as_bytes()))?;
+                Some(start..start + needle.len())
+            });
         }
-    }
-    let l_s = lower.find(needle_lower)?;
-    let l_e = l_s + needle_lower.len();
-    let map_offset = |l_idx: usize| -> usize {
-        if l_idx >= lower.len() {
-            return text.len();
+        text.to_ascii_lowercase()
+    } else {
+        // Keep per-character lowercase (unlike str::to_lowercase for final Greek sigma).
+        let mut lower = String::with_capacity(text.len());
+        for (start, ch) in text.char_indices() {
+            if ch.is_ascii() {
+                lower.push(ch.to_ascii_lowercase());
+            } else {
+                lower.extend(ch.to_lowercase());
+                remap |= lower.len() != start + ch.len_utf8();
+            }
         }
-        match lower_to_orig.binary_search_by_key(&l_idx, |&(l, _)| l) {
-            Ok(pos) => lower_to_orig[pos].1,
-            Err(pos) => lower_to_orig
-                .get(pos)
-                .map(|&(_, o)| o)
-                .unwrap_or(text.len()),
-        }
+        lower
     };
-    let o_s = map_offset(l_s);
-    let o_e = map_offset(l_e);
-    (o_s < o_e && text.is_char_boundary(o_s) && text.is_char_boundary(o_e)).then_some(o_s..o_e)
+    needles.iter().find_map(|needle| {
+        let start = lower.find(needle)?;
+        let end = start + needle.len();
+        if !remap {
+            return Some(start..end);
+        }
+
+        // Only replay a successful hit when lowercase changed byte widths.
+        // Both offsets inside an expansion such as İ -> i + ◌̇ map to its start.
+        let mut offset = 0;
+        let mut original_start = 0;
+        for (original, ch) in text.char_indices() {
+            for lc in ch.to_lowercase() {
+                if offset == start {
+                    original_start = original;
+                }
+                if offset == end {
+                    return (original_start < original).then_some(original_start..original);
+                }
+                offset += lc.len_utf8();
+            }
+        }
+        Some(original_start..text.len())
+    })
 }
 
 fn contains_kana(s: &str) -> bool {
@@ -1468,6 +1505,57 @@ impl<'a> KopipeMatcher<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn width_changing_case_folds_before_another_character_keep_searchable_spans() {
+        let matcher = KopipeMatcher::new("KK");
+        assert_eq!(matcher.first_match_range("KK"), Some(0..6));
+        assert_eq!(matcher.first_match_range("abc KK"), Some(4..6));
+        assert_eq!(
+            KopipeMatcher::new("K検索").first_match_range("🔎K検索"),
+            Some(4..13)
+        );
+        assert_eq!(
+            KopipeMatcher::new("ſeoul").first_match_range("Seoul"),
+            Some(0..5)
+        );
+    }
+
+    #[test]
+    fn ascii_matches_keep_literal_and_reverse_ime_priority() {
+        let text = "hexxo HEllo hello";
+        // Reverse spellings use candidate order, even if a lower-priority match is earlier.
+        let reverse = KopipeMatcher::new("へっぉ");
+        assert_eq!(reverse.find_match_ranges(text), vec![6..11, 12..17]);
+        for len in [64, 65] {
+            let padded = format!("{}{text}", ".".repeat(len - text.len()));
+            assert_eq!(reverse.first_match_range(&padded), Some(len - 11..len - 6));
+        }
+        assert_eq!(reverse.first_match_range("hexxo"), Some(0..5));
+        assert_eq!(reverse.first_match_range("hello へっぉ"), Some(6..15));
+        assert_eq!(KopipeMatcher::new("inn").first_match_range("in"), None);
+        assert_eq!(KopipeMatcher::new("si").first_match_range("shi"), None);
+    }
+
+    #[test]
+    fn case_insensitive_ranges_follow_the_original_utf8_boundaries() {
+        // K shrinks and İ expands when lowercased. Together they also move later matches.
+        let text = "Kİ HEllO 𐐀 hello";
+        for matcher in [
+            KopipeMatcher::with_romaji("hello", false),
+            KopipeMatcher::new("へっぉ"),
+        ] {
+            assert_eq!(matcher.find_match_ranges(text), vec![6..11, 17..22]);
+        }
+        let plain = |query: &str, text: &str| {
+            KopipeMatcher::with_romaji(query, false).first_match_range(text)
+        };
+        assert_eq!(plain("i", "İ"), None);
+        assert_eq!(plain("i\u{307}", "İ"), Some(0..2));
+        assert_eq!(plain("σ", "ΟΣ"), Some(2..4));
+        assert_eq!(plain("k", "K"), Some(0..3));
+        assert_eq!(plain("K", "k"), Some(0..1));
+    }
 
     #[test]
     fn first_match_uses_text_order_and_respects_filters_and_romaji() {
