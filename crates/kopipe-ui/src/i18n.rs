@@ -356,6 +356,23 @@ impl L10n {
         self.pick("Cancel", "キャンセル", "取消", "취소")
     }
 
+    pub fn clipboard_error(self, error: kopipe_ipc::ClipboardWriteError) -> &'static str {
+        match error {
+            kopipe_ipc::ClipboardWriteError::Failed => self.pick(
+                "Couldn't copy. Try again.",
+                "コピーできませんでした。もう一度お試しください",
+                "复制失败，请重试。",
+                "복사하지 못했습니다. 다시 시도하세요.",
+            ),
+            kopipe_ipc::ClipboardWriteError::Unconfirmed => self.pick(
+                "Copy unconfirmed. Check before retrying.",
+                "コピーの結果が不明です。再試行の前にご確認ください",
+                "无法确认复制结果，请先检查再重试。",
+                "복사 여부를 알 수 없습니다. 다시 시도하기 전에 확인하세요.",
+            ),
+        }
+    }
+
     pub fn copy_btn(self) -> &'static str {
         self.pick("Copy", "コピー", "复制", "복사")
     }

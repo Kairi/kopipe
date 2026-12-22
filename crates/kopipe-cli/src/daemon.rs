@@ -936,7 +936,7 @@ fn handle_paste_item(
                 message: "store lock poisoned".to_string(),
             };
         };
-        let item = match store.mark_used(id) {
+        let item = match store.get_history_item(id) {
             Ok(Some(it)) => it,
             Ok(None) => {
                 return IpcResponse::Error {
@@ -979,6 +979,11 @@ fn handle_paste_item(
         };
     }
 
+    // A usage update must neither precede the write nor turn a successful write into a retry.
+    if let Ok(store) = state.store.lock() {
+        let _ = store.mark_used(id);
+    }
+
     if strategy != PasteStrategy::CopyOnly {
         let hypr = PlatformWindowBackend::new(state.current_config());
         thread::spawn(move || {
@@ -995,7 +1000,7 @@ fn item_to_clipboard_payload(item: &HistoryItem, blob: Option<Vec<u8>>) -> Optio
     let mut entries = BTreeMap::new();
     match item.kind {
         ContentKind::Image => {
-            let bytes = blob?;
+            let bytes = blob.filter(|bytes| !bytes.is_empty())?;
             let mime = item
                 .mime_types
                 .iter()
@@ -1247,6 +1252,37 @@ fn run_background_tesseract(path: &std::path::Path) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn failed_clipboard_write_does_not_count_as_a_use() {
+        let store = Store::open_in_memory().unwrap();
+        let item = store.record_history(NewHistoryEntry {
+            source: None,
+            kind: ContentKind::Image,
+            mime_types: vec!["image/png".into()],
+            text_content: None,
+            blob_bytes: None,
+            image_width: None,
+            image_height: None,
+            content_hash: "no-image-data".into(),
+            byte_size: 0,
+        }).unwrap();
+        let state = DaemonState {
+            store: Mutex::new(store),
+            config: Default::default(),
+            recording: Default::default(),
+            ignore_hash: Default::default(),
+            pending_approvals: Default::default(),
+            session_secret_grants: Default::default(),
+            timed_secret_grants: Default::default(),
+            command_secret_grants: Default::default(),
+            clipboard: PlatformClipboardBackend,
+        };
+        let result = handle_paste_item(&state, item.id, PasteStrategy::CopyOnly, None);
+        assert!(matches!(result, IpcResponse::Error { .. }));
+        let current = state.store.lock().unwrap().get_history_item(item.id).unwrap().unwrap();
+        assert_eq!(current.use_count, item.use_count);
+    }
 
     #[test]
     fn quarantines_password_manager_mime_hint_under_quarantine_policy() {

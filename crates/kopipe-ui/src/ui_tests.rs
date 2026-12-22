@@ -3131,3 +3131,81 @@ fn bundle_immediate_enter_does_not_queue_a_second_add(cx: &mut TestAppContext) {
     });
     assert_eq!(Store::open_default().unwrap().find_bundles("", false).unwrap()[0].entry_count, 2);
 }
+
+#[gpui_kit::test]
+fn missing_image_keeps_popup_and_selection_for_retry(cx: &mut TestAppContext) {
+    use gpui_kit::Focusable;
+    let _env = TempKopipeEnv::new("missing-image");
+    let (win, view) = open_test_kopipe_window(cx, CategoryTab::All);
+    interact(cx, win, |w, cx| {
+        view.update(cx, |state, _| {
+            state.config.ui.language = "en".into();
+            state.items = vec![
+                sample_history_item("first", ContentKind::Text),
+                sample_history_item("private caption", ContentKind::Image),
+            ];
+            state.selected_idx = 1;
+        });
+        w.press("enter", cx);
+        let state = view.read(cx);
+        assert_eq!(state.toast.as_deref(), Some("Couldn't copy. Try again."));
+        assert_eq!(state.selected_idx, 1);
+        assert!(state.search_input.focus_handle(cx).is_focused(w));
+    });
+}
+
+#[gpui_kit::test]
+fn failed_copy_keeps_batch_and_inline_draft_focused(cx: &mut TestAppContext) {
+    use gpui_kit::Focusable;
+    let _env = TempKopipeEnv::new("copy-failed");
+    let store = Store::open_default().unwrap();
+    record_test_clip(&store, "first");
+    record_test_clip(&store, "second");
+    let (win, view) = open_test_kopipe_window(cx, CategoryTab::All);
+    interact(cx, win, |w, cx| {
+        view.update(cx, |state, _| state.config.ui.language = "ja".into());
+        w.press("shift-down", cx);
+        let selected = view.read(cx).multi_selected.clone();
+        assert_eq!(selected.len(), 2);
+        w.press("shift-enter", cx);
+        assert_eq!(view.read(cx).multi_selected, selected);
+        assert_eq!(view.read(cx).toast.as_deref(), Some("コピーできませんでした。もう一度お試しください"));
+        w.press("up", cx);
+        w.press("ctrl-e", cx);
+        w.render_frame(cx);
+        let RightPaneMode::InlineTextEdit { editor, .. } = &view.read(cx).right_mode else {
+            panic!("missing inline editor")
+        };
+        let editor = editor.clone();
+        editor.update(cx, |state, cx| state.set_value("private draft", w, cx));
+        view.update(cx, |state, _| state.toast = None);
+        w.press("ctrl-enter", cx);
+        assert_eq!(view.read(cx).toast.as_deref(), Some("コピーできませんでした。もう一度お試しください"));
+        assert_eq!(editor.read(cx).value().to_string(), "private draft");
+        assert!(editor.focus_handle(cx).is_focused(w));
+    });
+}
+
+#[gpui_kit::test]
+fn saved_edit_survives_failed_paste_without_a_discard_prompt(cx: &mut TestAppContext) {
+    let _env = TempKopipeEnv::new("saved-edit");
+    let store = Store::open_default().unwrap();
+    let id = record_test_clip(&store, "original").id;
+    let (win, view) = open_test_kopipe_window(cx, CategoryTab::All);
+    interact(cx, win, |w, cx| {
+        view.update(cx, |state, _| state.config.ui.language = "en".into());
+        w.press("ctrl-e", cx);
+        w.render_frame(cx);
+        let RightPaneMode::InlineTextEdit { editor, .. } = &view.read(cx).right_mode else {
+            panic!("missing inline editor")
+        };
+        editor.clone().update(cx, |state, cx| state.set_value("saved edit", w, cx));
+        w.press("ctrl-s", cx);
+        assert_eq!(store.get_history_item(id).unwrap().unwrap().text_content.as_deref(), Some("saved edit"));
+        assert_eq!(view.read(cx).toast.as_deref(), Some("Saved. Couldn't copy. Try again."));
+        w.press("escape", cx);
+        assert!(view.read(cx).pending_discard.is_none());
+        assert!(matches!(view.read(cx).right_mode, RightPaneMode::Preview));
+        assert_eq!(view.read(cx).visible_history()[0].text_content.as_deref(), Some("saved edit"));
+    });
+}

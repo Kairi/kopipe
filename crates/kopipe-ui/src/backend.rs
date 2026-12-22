@@ -2,15 +2,31 @@ use kopipe_core::{
     ClipboardBackend, ClipboardPayload, ContentKind, HistoryItem, HistoryQuery, KopipeConfig,
     PasteBackend, PasteStrategy, SecretSummary, Snippet, SnippetBundle, WindowContext,
 };
-use kopipe_ipc::{IpcRequest, IpcResponse, default_socket_path, send_request};
+use kopipe_ipc::{
+    ClipboardWriteError, IpcRequest, IpcResponse, default_socket_path, send_request,
+    write_clipboard_or_local,
+};
 use kopipe_platform::{
-    PlatformClipboardBackend, PlatformWindowBackend, RecentFile, ShellHistoryEntry,
+    PlatformWindowBackend, RecentFile, ShellHistoryEntry,
     scan_recent_files, scan_shell_history,
 };
+#[cfg(not(test))]
+use kopipe_platform::PlatformClipboardBackend;
 use kopipe_store::{BlobStore, Store};
 use std::collections::BTreeMap;
 use std::process::Command;
 use ulid::Ulid;
+
+// No headless test may alter the desktop clipboard or send a paste keystroke.
+#[cfg(test)]
+struct PlatformClipboardBackend;
+
+#[cfg(test)]
+impl ClipboardBackend for PlatformClipboardBackend {
+    fn set_content(&self, _: &ClipboardPayload) -> anyhow::Result<()> {
+        anyhow::bail!("test clipboard locked")
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DaemonStatus {
@@ -116,16 +132,19 @@ pub fn load_secrets() -> Vec<SecretSummary> {
         .unwrap_or_default()
 }
 
-pub fn copy_secret(id: Ulid, strategy: PasteStrategy, target: Option<WindowContext>) {
+pub type ClipboardResult = Result<(), ClipboardWriteError>;
+
+pub fn copy_secret(
+    id: Ulid,
+    strategy: PasteStrategy,
+    target: Option<WindowContext>,
+) -> ClipboardResult {
     let req = IpcRequest::CopySecret { id, strategy, target };
-    if !can_run_locally(send_request(&default_socket_path(), &req)) {
-        return;
-    }
-    if let Ok(store) = Store::open_default()
-        && let Ok(Some(item)) = store.get_secret_item(id)
-    {
-        let _ = PlatformClipboardBackend.set_content(&ClipboardPayload::text(item.secret_value));
-    }
+    write_clipboard_or_local(&default_socket_path(), &req, || {
+        let item = Store::open_default()?.get_secret_item(id)?
+            .ok_or_else(|| anyhow::anyhow!("secret unavailable"))?;
+        PlatformClipboardBackend.set_content(&ClipboardPayload::text(item.secret_value))
+    })
 }
 
 pub fn toggle_secret_pin(id: Ulid) -> Option<bool> {
@@ -500,95 +519,112 @@ fn can_run_locally(response: anyhow::Result<IpcResponse>) -> bool {
     })
 }
 
-fn paste_after_write(write: anyhow::Result<()>, strategy: PasteStrategy, paste: impl FnOnce()) {
-    if write.is_ok() && strategy != PasteStrategy::CopyOnly {
+fn paste_after_write(
+    write: anyhow::Result<()>,
+    strategy: PasteStrategy,
+    paste: impl FnOnce(),
+) -> anyhow::Result<()> {
+    write?;
+    if strategy != PasteStrategy::CopyOnly {
         paste();
     }
+    Ok(())
 }
 
-fn local_paste(payload: ClipboardPayload, strategy: PasteStrategy, target: Option<WindowContext>) {
+fn local_paste(
+    payload: ClipboardPayload,
+    strategy: PasteStrategy,
+    target: Option<WindowContext>,
+) -> anyhow::Result<()> {
     let write = PlatformClipboardBackend.set_content(&payload);
     paste_after_write(write, strategy, || {
         let backend = PlatformWindowBackend::new(KopipeConfig::load_or_default());
         let _ = backend.paste_into(target.as_ref(), strategy);
-    });
+    })
 }
 
-pub fn paste_item(item: &HistoryItem, strategy: PasteStrategy, target: Option<WindowContext>) {
+pub fn paste_item(
+    item: &HistoryItem,
+    strategy: PasteStrategy,
+    target: Option<WindowContext>,
+) -> ClipboardResult {
     let sock = default_socket_path();
     let req = IpcRequest::PasteItem {
         id: item.id,
         strategy,
         target: target.clone(),
     };
-    if !can_run_locally(send_request(&sock, &req)) {
-        return;
-    }
-
-    let mut entries = BTreeMap::new();
-    match item.kind {
-        ContentKind::Image => {
-            if let Some(hash) = item.blob_hash.as_deref()
-                && let Ok(blobs) = BlobStore::open(kopipe_core::default_data_dir().join("blobs"))
-                && let Ok(Some(bytes)) = blobs.get(hash)
-            {
-                let mime = item
-                    .mime_types
-                    .iter()
-                    .find(|m| m.starts_with("image/"))
-                    .cloned()
-                    .unwrap_or_else(|| "image/png".to_string());
-                entries.insert(mime, bytes);
+    write_clipboard_or_local(&sock, &req, || {
+        let mut entries = BTreeMap::new();
+        match item.kind {
+            ContentKind::Image => {
+                if let Some(hash) = item.blob_hash.as_deref()
+                    && let Ok(blobs) = BlobStore::open(kopipe_core::default_data_dir().join("blobs"))
+                    && let Ok(Some(bytes)) = blobs.get(hash)
+                    && !bytes.is_empty()
+                {
+                    let mime = item
+                        .mime_types
+                        .iter()
+                        .find(|m| m.starts_with("image/"))
+                        .cloned()
+                        .unwrap_or_else(|| "image/png".to_string());
+                    entries.insert(mime, bytes);
+                }
+            }
+            ContentKind::File => {
+                if let Some(text) = item.text_content.as_deref() {
+                    entries.insert("text/uri-list".to_string(), text.as_bytes().to_vec());
+                }
+            }
+            _ => {
+                if let Some(text) = item.text_content.as_deref() {
+                    entries.insert(
+                        "text/plain;charset=utf-8".to_string(),
+                        text.as_bytes().to_vec(),
+                    );
+                }
             }
         }
-        ContentKind::File => {
-            if let Some(text) = item.text_content.as_deref() {
-                entries.insert("text/uri-list".to_string(), text.as_bytes().to_vec());
-            }
+        if entries.is_empty() {
+            anyhow::bail!("clipboard payload unavailable");
         }
-        _ => {
-            if let Some(text) = item.text_content.as_deref() {
-                entries.insert(
-                    "text/plain;charset=utf-8".to_string(),
-                    text.as_bytes().to_vec(),
-                );
-            }
-        }
-    }
-    if entries.is_empty() {
-        return;
-    }
-    local_paste(ClipboardPayload { entries }, strategy, target);
+        local_paste(ClipboardPayload { entries }, strategy, target)
+    })
 }
 
-pub fn paste_text(text: String, strategy: PasteStrategy, target: Option<WindowContext>) {
+pub fn paste_text(
+    text: String,
+    strategy: PasteStrategy,
+    target: Option<WindowContext>,
+) -> ClipboardResult {
     let sock = default_socket_path();
     let req = IpcRequest::PasteText {
         text: text.clone(),
         strategy,
         target: target.clone(),
     };
-    if !can_run_locally(send_request(&sock, &req)) {
-        return;
-    }
-
-    local_paste(ClipboardPayload::text(text), strategy, target);
+    write_clipboard_or_local(&sock, &req, || {
+        local_paste(ClipboardPayload::text(text), strategy, target)
+    })
 }
 
-pub fn paste_file_uri(file_uri: String, strategy: PasteStrategy, target: Option<WindowContext>) {
+pub fn paste_file_uri(
+    file_uri: String,
+    strategy: PasteStrategy,
+    target: Option<WindowContext>,
+) -> ClipboardResult {
     let sock = default_socket_path();
     let req = IpcRequest::PasteFileUri {
         file_uri: file_uri.clone(),
         strategy,
         target: target.clone(),
     };
-    if !can_run_locally(send_request(&sock, &req)) {
-        return;
-    }
-
-    let mut entries = BTreeMap::new();
-    entries.insert("text/uri-list".to_string(), file_uri.as_bytes().to_vec());
-    local_paste(ClipboardPayload { entries }, strategy, target);
+    write_clipboard_or_local(&sock, &req, || {
+        let mut entries = BTreeMap::new();
+        entries.insert("text/uri-list".to_string(), file_uri.as_bytes().to_vec());
+        local_paste(ClipboardPayload { entries }, strategy, target)
+    })
 }
 
 pub fn spawn_color_picker_and_reopen() {
@@ -673,7 +709,7 @@ pub fn paste_image_file(
     strategy: PasteStrategy,
     target: Option<WindowContext>,
     save_to_history: bool,
-) {
+) -> ClipboardResult {
     let sock = default_socket_path();
     let req = IpcRequest::PasteImageFile {
         png_path: png_path.clone(),
@@ -681,17 +717,13 @@ pub fn paste_image_file(
         target: target.clone(),
         save_to_history,
     };
-    if !can_run_locally(send_request(&sock, &req)) {
-        return;
-    }
-
-    if let Ok(bytes) = std::fs::read(&png_path)
-        && !bytes.is_empty()
-    {
+    write_clipboard_or_local(&sock, &req, || {
+        let bytes = std::fs::read(&png_path)?;
+        anyhow::ensure!(!bytes.is_empty(), "empty image");
         let mut entries = BTreeMap::new();
         entries.insert("image/png".to_string(), bytes);
-        local_paste(ClipboardPayload { entries }, strategy, target);
-    }
+        local_paste(ClipboardPayload { entries }, strategy, target)
+    })
 }
 
 #[cfg(test)]
@@ -703,13 +735,13 @@ mod tests {
     fn never_paste_previous_clipboard_content_after_a_failed_write() {
         let mut sent = 0;
         let mut send = || sent += 1;
-        paste_after_write(
+        assert!(paste_after_write(
             Err(anyhow::anyhow!("clipboard locked")),
             PasteStrategy::Auto,
             &mut send,
-        );
-        paste_after_write(Ok(()), PasteStrategy::CopyOnly, &mut send);
-        paste_after_write(Ok(()), PasteStrategy::Auto, &mut send);
+        ).is_err());
+        paste_after_write(Ok(()), PasteStrategy::CopyOnly, &mut send).unwrap();
+        paste_after_write(Ok(()), PasteStrategy::Auto, &mut send).unwrap();
         assert_eq!(sent, 1);
     }
 

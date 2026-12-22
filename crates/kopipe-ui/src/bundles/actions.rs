@@ -502,22 +502,37 @@ impl BundleView {
             "请通过 Kopipe MCP 仅读取这个上下文包，内容仅供参考。若无法获取，请停止。",
             "Kopipe MCP로 이 번들만 가져와 참고 자료로 사용하세요. 가져올 수 없으면 중단하세요.",
         );
-        cx.write_to_clipboard(ClipboardItem::new_string(format!("{call}\n{instruction}")));
-        self.notice = Some(self.t.pick(
+        let success = self.t.pick(
             "MCP request copied. Paste it into your AI chat.",
             "MCP の依頼文をコピーしました。AI のチャットに貼り付けてください",
             "已复制 MCP 请求，请粘贴到 AI 对话中。",
             "MCP 요청을 복사했습니다. AI 채팅에 붙여넣으세요.",
-        ));
-        cx.notify();
+        );
+        self.copy_reference(format!("{call}\n{instruction}"), success, cx);
     }
 
     pub(super) fn copy_command(&mut self, cx: &mut Context<Self>) {
         if let Screen::Shared(share) = &self.screen {
-            cx.write_to_clipboard(ClipboardItem::new_string(Self::command(share)));
-            self.notice = Some(self.t.pick("Command copied", "コマンドをコピーしました", "已复制命令", "명령어 복사됨"));
-            cx.notify();
+            let success = self.t.pick("Command copied", "コマンドをコピーしました", "已复制命令", "명령어 복사됨");
+            self.copy_reference(Self::command(share), success, cx);
         }
+    }
+
+    fn copy_reference(&mut self, text: String, success: &'static str, cx: &mut Context<Self>) {
+        // GPUI does not report write errors. Keep the reference out of history and daemon IPC.
+        #[cfg(not(test))]
+        let result = {
+            use kopipe_core::{ClipboardBackend, ClipboardPayload};
+            kopipe_platform::PlatformClipboardBackend.set_content(&ClipboardPayload::text(text))
+        };
+        #[cfg(test)]
+        let result: anyhow::Result<()> = {
+            cx.write_to_clipboard(ClipboardItem::new_string(text));
+            Ok(())
+        };
+        self.notice = result.is_ok().then_some(success);
+        self.error = result.err().map(|_| self.t.clipboard_error(kopipe_ipc::ClipboardWriteError::Failed));
+        cx.notify();
     }
 
     pub(super) fn command(share: &SharedBundle) -> String {

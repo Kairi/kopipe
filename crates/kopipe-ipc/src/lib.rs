@@ -388,8 +388,48 @@ pub fn bind_listener(socket_path: &Path) -> Result<IpcListener> {
     }
 }
 
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ClipboardWriteError {
+    Failed,
+    Unconfirmed,
+}
+
+impl std::fmt::Display for ClipboardWriteError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Failed => "could not write to the clipboard",
+            Self::Unconfirmed => "clipboard write unconfirmed, check before retrying",
+        })
+    }
+}
+
+impl std::error::Error for ClipboardWriteError {}
+
+/// Only fall back before sending. A lost reply may follow a successful write and auto-paste.
+pub fn write_clipboard_or_local(
+    socket_path: &Path,
+    req: &IpcRequest,
+    local: impl FnOnce() -> Result<()>,
+) -> Result<(), ClipboardWriteError> {
+    use std::io::ErrorKind;
+    let client = match connect_daemon(socket_path) {
+        Ok(client) => client,
+        Err(err) if err.downcast_ref::<std::io::Error>().is_some_and(|io| {
+            matches!(io.kind(), ErrorKind::NotFound | ErrorKind::ConnectionRefused)
+        }) => return local().map_err(|_| ClipboardWriteError::Failed),
+        Err(_) => return Err(ClipboardWriteError::Failed),
+    };
+    match exchange(client, req, REQUEST_TIMEOUT) {
+        Ok(IpcResponse::Ok) => Ok(()),
+        Ok(IpcResponse::Error { .. }) => Err(ClipboardWriteError::Failed),
+        Ok(_) | Err(_) => Err(ClipboardWriteError::Unconfirmed),
+    }
+}
+
 pub fn send_request(socket_path: &Path, req: &IpcRequest) -> Result<IpcResponse> {
-    send_request_with_timeout(socket_path, req, Duration::from_secs(5))
+    send_request_with_timeout(socket_path, req, REQUEST_TIMEOUT)
 }
 
 pub fn send_request_with_timeout(
@@ -397,23 +437,34 @@ pub fn send_request_with_timeout(
     req: &IpcRequest,
     timeout: Duration,
 ) -> Result<IpcResponse> {
+    exchange(connect_daemon(socket_path)?, req, timeout)
+}
+
+fn connect_daemon(socket_path: &Path) -> Result<IpcStream> {
     #[cfg(unix)]
-    let mut stream = UnixStream::connect(socket_path)
-        .with_context(|| format!("connect to kopipe daemon at {}", socket_path.display()))?;
+    {
+        let inner = UnixStream::connect(socket_path)
+            .with_context(|| format!("connect to kopipe daemon at {}", socket_path.display()))?;
+        Ok(IpcStream { inner })
+    }
     #[cfg(windows)]
-    let (mut stream, token) = {
+    {
         let (addr, token) = parse_windows_endpoint(socket_path)?;
-        let stream = TcpStream::connect(&addr)
+        let inner = TcpStream::connect(&addr)
             .with_context(|| format!("connect to kopipe daemon at {addr}"))?;
-        (stream, token)
-    };
+        Ok(IpcStream { inner, expected_token: token })
+    }
+}
+
+fn exchange(client: IpcStream, req: &IpcRequest, timeout: Duration) -> Result<IpcResponse> {
+    let mut stream = client.inner;
     stream.set_read_timeout(Some(timeout))?;
     stream.set_write_timeout(Some(Duration::from_secs(5)))?;
 
     let mut line = String::new();
     #[cfg(windows)]
     {
-        line.push_str(&token);
+        line.push_str(&client.expected_token);
         line.push('\n');
     }
     line.push_str(&serde_json::to_string(req)?);
@@ -591,6 +642,45 @@ mod tests {
         ] {
             assert!(serde_json::from_str::<IpcRequest>(request).is_err());
         }
+    }
+
+    #[test]
+    fn clipboard_writes_only_fall_back_before_sending() {
+        let sock = std::env::temp_dir().join(format!("{}.sock", Ulid::new()));
+        let req = IpcRequest::PasteText {
+            text: "private".into(),
+            strategy: PasteStrategy::Auto,
+            target: None,
+        };
+        let mut local_writes = 0;
+        let mut write = || write_clipboard_or_local(&sock, &req, || {
+            local_writes += 1;
+            Ok(())
+        });
+        assert_eq!(write(), Ok(()));
+        let listener = bind_listener(&sock).unwrap();
+        let server = thread::spawn(move || {
+            for reply in [
+                IpcResponse::Ok,
+                IpcResponse::Error { message: "private".into() },
+                IpcResponse::Pong,
+            ] {
+                handle_connection(listener.accept().unwrap(), |_| reply).unwrap();
+            }
+            let stream = listener.accept().unwrap();
+            let mut reader = BufReader::new(stream.inner);
+            #[cfg(windows)]
+            read_bounded_line(&mut reader).unwrap().unwrap();
+            read_bounded_line(&mut reader).unwrap().unwrap();
+            // Disconnect after consuming the request, without replying.
+        });
+        assert_eq!(write(), Ok(()));
+        assert_eq!(write(), Err(ClipboardWriteError::Failed));
+        assert_eq!(write(), Err(ClipboardWriteError::Unconfirmed));
+        assert_eq!(write(), Err(ClipboardWriteError::Unconfirmed));
+        assert_eq!(local_writes, 1);
+        server.join().unwrap();
+        let _ = fs::remove_file(&sock);
     }
 
     #[test]

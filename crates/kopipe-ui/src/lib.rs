@@ -1019,6 +1019,35 @@ impl KopipeWindow {
         }
     }
 
+    fn finish_paste(
+        &mut self,
+        write: backend::ClipboardResult,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Err(err) = write {
+            self.show_toast(self.l10n().clipboard_error(err), cx);
+            return;
+        }
+        self.multi_selected.clear();
+        if self.reader_view.is_some() {
+            self.close_reader_view(window, cx);
+        }
+        self.close_popup(window, cx);
+    }
+
+    fn show_copy_result(
+        &mut self,
+        write: backend::ClipboardResult,
+        success: impl Into<String>,
+        cx: &mut Context<Self>,
+    ) {
+        match write {
+            Ok(()) => self.show_toast(success, cx),
+            Err(err) => self.show_toast(self.l10n().clipboard_error(err), cx),
+        }
+    }
+
     fn close_popup(&self, window: &mut Window, cx: &mut Context<Self>) {
         if self.resident {
             window.remove_window();
@@ -1295,71 +1324,54 @@ impl KopipeWindow {
         if self.block_list_action(cx) {
             return;
         }
-        if self.category == CategoryTab::Timeline {
-            let Some(entry) = self.visible_timeline().into_iter().nth(index) else {
-                return;
-            };
-            if let Some(hi) = entry.history_idx
-                && let Some(item) = self.items.get(hi).cloned()
-            {
-                backend::paste_item(&item, strategy, self.target_window.clone());
-            } else {
-                backend::paste_text(entry.text, strategy, self.target_window.clone());
+        let target = self.target_window.clone();
+        let write = match self.category {
+            CategoryTab::Timeline => {
+                let Some(entry) = self.visible_timeline().into_iter().nth(index) else { return };
+                if let Some(item) = entry.history_idx.and_then(|hi| self.items.get(hi)) {
+                    backend::paste_item(item, strategy, target)
+                } else {
+                    backend::paste_text(entry.text, strategy, target)
+                }
             }
-            self.close_popup(window, cx);
-            return;
-        }
-        if self.category == CategoryTab::Snippets {
-            let Some(snip) = self.visible_snippets().get(index).copied().cloned() else {
+            CategoryTab::Snippets => {
+                if let Some(snip) = self.visible_snippets().get(index) {
+                    self.activate_snippet((*snip).clone(), strategy, window, cx);
+                }
                 return;
-            };
-            self.activate_snippet(snip, strategy, window, cx);
-            return;
-        }
-        if self.category == CategoryTab::Files {
-            let Some(file) = self.visible_recent_files().get(index).copied().cloned() else {
-                return;
-            };
-            if strategy == PasteStrategy::CopyOnly {
-                backend::paste_text(
-                    file.path.to_string_lossy().to_string(),
-                    PasteStrategy::CopyOnly,
-                    self.target_window.clone(),
-                );
-            } else {
-                backend::paste_file_uri(file.file_uri, strategy, self.target_window.clone());
             }
-            self.close_popup(window, cx);
-            return;
-        }
-        if self.category == CategoryTab::Shell {
-            let Some(entry) = self.visible_shell_history().get(index).copied().cloned() else {
-                return;
-            };
-            backend::paste_text(entry.command, strategy, self.target_window.clone());
-            self.close_popup(window, cx);
-            return;
-        }
-        if self.category == CategoryTab::Secrets {
-            let Some(sec) = self.visible_secrets().get(index).copied().cloned() else {
-                return;
-            };
-            backend::copy_secret(sec.id, strategy, self.target_window.clone());
-            self.close_popup(window, cx);
-            return;
-        }
-        let Some(item) = self.visible_history().get(index).copied().cloned() else {
-            return;
+            CategoryTab::Files => {
+                let files = self.visible_recent_files();
+                let Some(file) = files.get(index) else { return };
+                if strategy == PasteStrategy::CopyOnly {
+                    backend::paste_text(file.path.to_string_lossy().to_string(), strategy, target)
+                } else {
+                    backend::paste_file_uri(file.file_uri.clone(), strategy, target)
+                }
+            }
+            CategoryTab::Shell => {
+                let history = self.visible_shell_history();
+                let Some(entry) = history.get(index) else { return };
+                backend::paste_text(entry.command.clone(), strategy, target)
+            }
+            CategoryTab::Secrets => {
+                let secrets = self.visible_secrets();
+                let Some(secret) = secrets.get(index) else { return };
+                backend::copy_secret(secret.id, strategy, target)
+            }
+            _ => {
+                let history = self.visible_history();
+                let Some(item) = history.get(index) else { return };
+                if kopipe_core::is_agent_prompt_or_response(item.source_app.as_deref())
+                    && let Some(raw) = item.text_content.as_deref()
+                {
+                    backend::paste_text(kopipe_core::clean_agent_prompt_text(raw), strategy, target)
+                } else {
+                    backend::paste_item(item, strategy, target)
+                }
+            }
         };
-        if kopipe_core::is_agent_prompt_or_response(item.source_app.as_deref())
-            && let Some(raw) = item.text_content.as_deref()
-        {
-            let cleaned = kopipe_core::clean_agent_prompt_text(raw);
-            backend::paste_text(cleaned, strategy, self.target_window.clone());
-        } else {
-            backend::paste_item(&item, strategy, self.target_window.clone());
-        }
-        self.close_popup(window, cx);
+        self.finish_paste(write, window, cx);
     }
 
     fn set_search_query_text(
@@ -1475,9 +1487,11 @@ impl KopipeWindow {
         let placeholders = extract_custom_placeholders(&snippet.body);
         if placeholders.is_empty() {
             let expanded = expand_template(&snippet.body, &BTreeMap::new(), &self.builtin_context());
-            backend::mark_snippet_used(snippet.id);
-            backend::paste_text(expanded, strategy, self.target_window.clone());
-            self.close_popup(window, cx);
+            let write = backend::paste_text(expanded, strategy, self.target_window.clone());
+            if write.is_ok() {
+                backend::mark_snippet_used(snippet.id);
+            }
+            self.finish_paste(write, window, cx);
             return;
         }
 
@@ -1565,9 +1579,11 @@ impl KopipeWindow {
         } = &self.right_mode
         {
             let expanded = expand_template(&snippet.body, &values, &self.builtin_context());
-            backend::mark_snippet_used(snippet.id);
-            backend::paste_text(expanded, *strategy, self.target_window.clone());
-            self.close_popup(window, cx);
+            let write = backend::paste_text(expanded, *strategy, self.target_window.clone());
+            if write.is_ok() {
+                backend::mark_snippet_used(snippet.id);
+            }
+            self.finish_paste(write, window, cx);
         }
     }
 
@@ -1866,7 +1882,9 @@ impl KopipeWindow {
                 if let Some(id) = item_id {
                     let _ = backend::update_history_text(id, edited.clone());
                 }
-                backend::paste_text(edited, PasteStrategy::CopyOnly, target_window);
+                if let Err(err) = backend::paste_text(edited, PasteStrategy::CopyOnly, target_window) {
+                    eprintln!("kopipe: {err}");
+                }
             }
             let _ = std::fs::remove_file(&tmp_path);
 
@@ -2025,7 +2043,7 @@ impl KopipeWindow {
     }
 
     fn save_inline_text_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let RightPaneMode::InlineTextEdit { item_id, editor, .. } = &self.right_mode else {
+        let RightPaneMode::InlineTextEdit { item_id, editor, initial } = &mut self.right_mode else {
             return;
         };
         let text = editor.read(cx).value().to_string();
@@ -2033,10 +2051,15 @@ impl KopipeWindow {
             Ok(item) => item,
             Err(err) => return self.history_save_failed(err, cx),
         };
-        if let Some(entry) = self.items.iter_mut().find(|item| item.id == updated.id) {
-            *entry = updated;
+        if let Err(err) = backend::paste_text(text, PasteStrategy::Auto, self.target_window.clone()) {
+            // The save already committed. Esc must not prompt to discard the saved edit.
+            *initial = editor.read(cx).text().clone();
+            self.patch_history_item(updated.id, |item| item.clone_from(&updated), cx);
+            let t = self.l10n();
+            let saved = t.pick("Saved. ", "保存しました。", "已保存。", "저장했습니다. ");
+            self.show_toast(format!("{saved}{}", t.clipboard_error(err)), cx);
+            return;
         }
-        backend::paste_text(text, PasteStrategy::Auto, self.target_window.clone());
         self.close_popup(window, cx);
     }
 
@@ -2148,9 +2171,8 @@ impl KopipeWindow {
         }
         if self.multi_selected.len() > 1 {
             if let Some(text) = self.selected_text() {
-                backend::paste_text(text, strategy, self.target_window.clone());
-                self.multi_selected.clear();
-                self.close_popup(window, cx);
+                let write = backend::paste_text(text, strategy, self.target_window.clone());
+                self.finish_paste(write, window, cx);
             } else if self.category == CategoryTab::Snippets {
                 self.show_toast(self.l10n().pick(
                     "Paste snippets with input fields one at a time.",
@@ -2299,13 +2321,13 @@ impl KopipeWindow {
             }
             RightPaneMode::InlineImageEdit(state) => {
                 let path = state.preview_path.to_string_lossy().to_string();
-                backend::paste_image_file(
+                let write = backend::paste_image_file(
                     path,
                     PasteStrategy::Auto,
                     self.target_window.clone(),
                     true,
                 );
-                self.close_popup(window, cx);
+                self.finish_paste(write, window, cx);
                 return;
             }
             RightPaneMode::NewSnippetForm { .. } => {
@@ -2561,18 +2583,18 @@ impl KopipeWindow {
         match &self.right_mode {
             RightPaneMode::InlineTextEdit { editor, .. } => {
                 let text = editor.read(cx).value().to_string();
-                backend::paste_text(text, PasteStrategy::Auto, self.target_window.clone());
-                self.close_popup(window, cx);
+                let write = backend::paste_text(text, PasteStrategy::Auto, self.target_window.clone());
+                self.finish_paste(write, window, cx);
             }
             RightPaneMode::InlineImageEdit(state) => {
                 let path = state.preview_path.to_string_lossy().to_string();
-                backend::paste_image_file(
+                let write = backend::paste_image_file(
                     path,
                     PasteStrategy::Auto,
                     self.target_window.clone(),
                     false,
                 );
-                self.close_popup(window, cx);
+                self.finish_paste(write, window, cx);
             }
             RightPaneMode::SnippetVariableForm { .. } => {
                 self.submit_snippet_form(window, cx);
@@ -2613,9 +2635,8 @@ impl KopipeWindow {
             }
             let text = reader.text.clone();
             let target = self.target_window.clone();
-            backend::paste_text(text, PasteStrategy::Auto, target);
-            self.close_reader_view(window, cx);
-            self.close_popup(window, cx);
+            let write = backend::paste_text(text, PasteStrategy::Auto, target);
+            self.finish_paste(write, window, cx);
             return;
         }
         if self.settings_open {
@@ -2639,8 +2660,8 @@ impl KopipeWindow {
         if let Some(reader) = &self.reader_view {
             let text = reader.text.clone();
             let target = self.target_window.clone();
-            backend::paste_text(text, PasteStrategy::CopyOnly, target);
-            self.show_toast("Copied full text", cx);
+            let write = backend::paste_text(text, PasteStrategy::CopyOnly, target);
+            self.show_copy_result(write, "Copied full text", cx);
             return;
         }
         if !self.settings_open && matches!(self.right_mode, RightPaneMode::Preview) {
@@ -3481,12 +3502,12 @@ impl KopipeWindow {
                                         )
                                             .on_click(cx.listener(move |this, _, window, cx| {
                                                 let text = editor_for_paste.read(cx).value().to_string();
-                                                backend::paste_text(
+                                                let write = backend::paste_text(
                                                     text,
                                                     PasteStrategy::Auto,
                                                     this.target_window.clone(),
                                                 );
-                                                this.close_popup(window, cx);
+                                                this.finish_paste(write, window, cx);
                                             })),
                                     ),
                             ),
@@ -3914,13 +3935,13 @@ impl KopipeWindow {
                                             "img-save-paste",
                                         )
                                         .on_click(cx.listener(move |this, _, window, cx| {
-                                            backend::paste_image_file(
+                                            let write = backend::paste_image_file(
                                                 preview_path_str_save.clone(),
                                                 PasteStrategy::Auto,
                                                 this.target_window.clone(),
                                                 true,
                                             );
-                                            this.close_popup(window, cx);
+                                            this.finish_paste(write, window, cx);
                                         })),
                                     )
                                     .child(
@@ -3932,13 +3953,13 @@ impl KopipeWindow {
                                             "img-paste",
                                         )
                                             .on_click(cx.listener(move |this, _, window, cx| {
-                                                backend::paste_image_file(
+                                                let write = backend::paste_image_file(
                                                     preview_path_str.clone(),
                                                     PasteStrategy::Auto,
                                                     this.target_window.clone(),
                                                     false,
                                                 );
-                                                this.close_popup(window, cx);
+                                                this.finish_paste(write, window, cx);
                                             })),
                                     ),
                             ),
@@ -4530,12 +4551,12 @@ impl KopipeWindow {
                                         "file-copy-path",
                                     )
                                         .on_click(cx.listener(move |this, _, window, cx| {
-                                            backend::paste_text(
+                                            let write = backend::paste_text(
                                                 path_for_copy.clone(),
                                                 PasteStrategy::CopyOnly,
                                                 this.target_window.clone(),
                                             );
-                                            this.close_popup(window, cx);
+                                            this.finish_paste(write, window, cx);
                                         })),
                                 )
                                 .child(
@@ -4547,12 +4568,12 @@ impl KopipeWindow {
                                         "file-paste-uri",
                                     )
                                         .on_click(cx.listener(move |this, _, window, cx| {
-                                            backend::paste_file_uri(
+                                            let write = backend::paste_file_uri(
                                                 uri_for_paste.clone(),
                                                 PasteStrategy::Auto,
                                                 this.target_window.clone(),
                                             );
-                                            this.close_popup(window, cx);
+                                            this.finish_paste(write, window, cx);
                                         })),
                                 ),
                         )
@@ -4630,12 +4651,12 @@ impl KopipeWindow {
                                         "timeline-copy",
                                     )
                                         .on_click(cx.listener(move |this, _, window, cx| {
-                                            backend::paste_text(
+                                            let write = backend::paste_text(
                                                 copy_text_val.clone(),
                                                 PasteStrategy::CopyOnly,
                                                 this.target_window.clone(),
                                             );
-                                            this.close_popup(window, cx);
+                                            this.finish_paste(write, window, cx);
                                         })),
                                 )
                                 .child(
@@ -4647,12 +4668,12 @@ impl KopipeWindow {
                                         "timeline-paste",
                                     )
                                         .on_click(cx.listener(move |this, _, window, cx| {
-                                            backend::paste_text(
+                                            let write = backend::paste_text(
                                                 paste_text_val.clone(),
                                                 PasteStrategy::Auto,
                                                 this.target_window.clone(),
                                             );
-                                            this.close_popup(window, cx);
+                                            this.finish_paste(write, window, cx);
                                         })),
                                 ),
                         )
@@ -4767,12 +4788,12 @@ impl KopipeWindow {
                                         .text_xs()
                                         .cursor_pointer()
                                         .on_click(cx.listener(move |this, _, window, cx| {
-                                            backend::copy_secret(
+                                            let write = backend::copy_secret(
                                                 sec_id,
                                                 PasteStrategy::Auto,
                                                 this.target_window.clone(),
                                             );
-                                            this.close_popup(window, cx);
+                                            this.finish_paste(write, window, cx);
                                         }))
                                         .child(icons::icon_glyph(
                                             icons::PASTE,
@@ -4796,12 +4817,12 @@ impl KopipeWindow {
                                         .text_xs()
                                         .cursor_pointer()
                                         .on_click(cx.listener(move |this, _, window, cx| {
-                                            backend::copy_secret(
+                                            let write = backend::copy_secret(
                                                 sec_id,
                                                 PasteStrategy::CopyOnly,
                                                 this.target_window.clone(),
                                             );
-                                            this.close_popup(window, cx);
+                                            this.finish_paste(write, window, cx);
                                         }))
                                         .child(icons::icon_glyph(
                                             icons::COPY,
@@ -4885,12 +4906,12 @@ impl KopipeWindow {
                                         .text_xs()
                                         .cursor_pointer()
                                         .on_click(cx.listener(move |this, _, _, cx| {
-                                            backend::paste_text(
+                                            let write = backend::paste_text(
                                                 masked_for_copy.clone(),
                                                 PasteStrategy::CopyOnly,
                                                 this.target_window.clone(),
                                             );
-                                            this.show_toast("Copied masked preview", cx);
+                                            this.show_copy_result(write, "Copied masked preview", cx);
                                         }))
                                         .child(icons::icon_glyph(
                                             icons::SHIELD_OUTLINE,
@@ -5078,12 +5099,12 @@ impl KopipeWindow {
                                         "shell-copy-only",
                                     )
                                     .on_click(cx.listener(move |this, _, window, cx| {
-                                        backend::paste_text(
+                                        let write = backend::paste_text(
                                             cmd_for_copy.clone(),
                                             PasteStrategy::CopyOnly,
                                             this.target_window.clone(),
                                         );
-                                        this.close_popup(window, cx);
+                                        this.finish_paste(write, window, cx);
                                     })),
                                 )
                                 .child(
@@ -5095,12 +5116,12 @@ impl KopipeWindow {
                                         "shell-paste-cmd",
                                     )
                                     .on_click(cx.listener(move |this, _, window, cx| {
-                                        backend::paste_text(
+                                        let write = backend::paste_text(
                                             cmd_for_paste.clone(),
                                             PasteStrategy::Auto,
                                             this.target_window.clone(),
                                         );
-                                        this.close_popup(window, cx);
+                                        this.finish_paste(write, window, cx);
                                     })),
                                 ),
                         )
@@ -5310,12 +5331,12 @@ impl KopipeWindow {
                                     .bg(rgb(palette.surface))
                                     .cursor_pointer()
                                     .on_click(cx.listener(move |this, _, window, cx| {
-                                        backend::paste_text(
+                                        let write = backend::paste_text(
                                             paste_val.clone(),
                                             PasteStrategy::Auto,
                                             this.target_window.clone(),
                                         );
-                                        this.close_popup(window, cx);
+                                        this.finish_paste(write, window, cx);
                                     }))
                                     .child(
                                         div()
@@ -5476,15 +5497,14 @@ impl KopipeWindow {
                                                                 move |this, _, _, cx| {
                                                                     let n =
                                                                         ocr_for_copy.chars().count();
-                                                                    backend::paste_text(
+                                                                    let write = backend::paste_text(
                                                                         ocr_for_copy.clone(),
                                                                         PasteStrategy::CopyOnly,
                                                                         this.target_window.clone(),
                                                                     );
-                                                                    this.show_toast(
-                                                                        format!(
-                                                                            "Copied OCR text ({n} chars)"
-                                                                        ),
+                                                                    this.show_copy_result(
+                                                                        write,
+                                                                        format!("Copied OCR text ({n} chars)"),
                                                                         cx,
                                                                     );
                                                                 },
@@ -5500,12 +5520,12 @@ impl KopipeWindow {
                                                             )
                                                             .on_click(cx.listener(
                                                                 move |this, _, window, cx| {
-                                                                    backend::paste_text(
+                                                                    let write = backend::paste_text(
                                                                         ocr_for_paste.clone(),
                                                                         PasteStrategy::Auto,
                                                                         this.target_window.clone(),
                                                                     );
-                                                                    this.close_popup(window, cx);
+                                                                    this.finish_paste(write, window, cx);
                                                                 },
                                                             )),
                                                         ),
@@ -5557,12 +5577,13 @@ impl KopipeWindow {
                                                             |item| item.text_content = Some(text.clone()),
                                                             cx,
                                                         );
-                                                        backend::paste_text(
+                                                        let write = backend::paste_text(
                                                             text,
                                                             PasteStrategy::CopyOnly,
                                                             target,
                                                         );
-                                                        this.show_toast(
+                                                        this.show_copy_result(
+                                                            write,
                                                             format!("OCR indexed & copied {n} chars"),
                                                             cx,
                                                         );
@@ -5739,12 +5760,12 @@ impl KopipeWindow {
                                                 .on_click(cx.listener(move |this, _, _, cx| {
                                                     let Some(text) = this.history_action_text(item_id) else { return };
                                                     let single_line = text.split_whitespace().collect::<Vec<_>>().join(" ");
-                                                    backend::paste_text(
+                                                    let write = backend::paste_text(
                                                         single_line,
                                                         PasteStrategy::CopyOnly,
                                                         this.target_window.clone(),
                                                     );
-                                                    this.show_toast("Copied as single line", cx);
+                                                    this.show_copy_result(write, "Copied as single line", cx);
                                                 })),
                                             )
                                         })
@@ -8079,6 +8100,9 @@ impl Render for KopipeWindow {
             .p_3()
             .gap_2p5()
             .children(body_sections)
+            .when_some(self.render_reader_overlay(cx), |el, overlay| {
+                el.child(overlay)
+            })
             // Floating toast notification (positioned clear of top/bottom action bars)
             .when_some(self.toast.clone(), |el, msg| {
                 let toast_top = is_reversed && !self.settings_open;
@@ -8178,9 +8202,6 @@ impl Render for KopipeWindow {
                                 ),
                         ),
                 )
-            })
-            .when_some(self.render_reader_overlay(cx), |el, overlay| {
-                el.child(overlay)
             })
             .when_some(self.render_command_palette_overlay(cx), |el, overlay| {
                 el.child(overlay)

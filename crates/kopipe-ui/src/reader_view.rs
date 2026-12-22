@@ -310,24 +310,17 @@ impl KopipeWindow {
             ("-", false, _) => {
                 reader.font_size_px = (reader.font_size_px - 1.0).max(11.0);
             }
-            ("y", false, false) => {
+            ("y", false, false) | ("enter", false, true) => {
                 let text = reader.text.clone();
                 let target = self.target_window.clone();
-                backend::paste_text(text, PasteStrategy::CopyOnly, target);
-                self.show_toast("Copied full text", cx);
-            }
-            ("enter", false, true) => {
-                let text = reader.text.clone();
-                let target = self.target_window.clone();
-                backend::paste_text(text, PasteStrategy::CopyOnly, target);
-                self.show_toast("Copied full text", cx);
+                let write = backend::paste_text(text, PasteStrategy::CopyOnly, target);
+                self.show_copy_result(write, "Copied full text", cx);
             }
             ("enter", false, false) => {
                 let text = reader.text.clone();
                 let target = self.target_window.clone();
-                backend::paste_text(text, PasteStrategy::Auto, target);
-                self.close_reader_view(window, cx);
-                self.close_popup(window, cx);
+                let write = backend::paste_text(text, PasteStrategy::Auto, target);
+                self.finish_paste(write, window, cx);
             }
             ("e", false, false) => {
                 self.close_reader_view(window, cx);

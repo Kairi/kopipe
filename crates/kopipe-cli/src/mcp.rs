@@ -126,29 +126,29 @@ impl McpBackend for LiveMcpBackend {
             record,
             source_app: source_app.clone(),
         };
-        if matches!(send_request(&self.socket_path, &req), Ok(IpcResponse::Ok)) {
-            return Ok(());
-        }
-        if record {
-            let store = Store::open_default()?;
-            let entry = NewHistoryEntry {
-                source: Some(WindowContext {
-                    address: None,
-                    app_class: source_app.unwrap_or_else(|| "mcp-agent".to_string()),
-                    title: "MCP Write".to_string(),
-                }),
-                kind: classify_text(&text),
-                mime_types: vec!["text/plain;charset=utf-8".to_string()],
-                byte_size: text.len() as u64,
-                content_hash: blake3::hash(text.as_bytes()).to_hex().to_string(),
-                text_content: Some(text.clone()),
-                blob_bytes: None,
-                image_width: None,
-                image_height: None,
-            };
-            crate::daemon::record_entry(&store, &KopipeConfig::load()?, entry)?;
-        }
-        PlatformClipboardBackend.set_content(&ClipboardPayload::text(text))
+        kopipe_ipc::write_clipboard_or_local(&self.socket_path, &req, || {
+            if record {
+                let store = Store::open_default()?;
+                let entry = NewHistoryEntry {
+                    source: Some(WindowContext {
+                        address: None,
+                        app_class: source_app.unwrap_or_else(|| "mcp-agent".to_string()),
+                        title: "MCP Write".to_string(),
+                    }),
+                    kind: classify_text(&text),
+                    mime_types: vec!["text/plain;charset=utf-8".to_string()],
+                    byte_size: text.len() as u64,
+                    content_hash: blake3::hash(text.as_bytes()).to_hex().to_string(),
+                    text_content: Some(text.clone()),
+                    blob_bytes: None,
+                    image_width: None,
+                    image_height: None,
+                };
+                crate::daemon::record_entry(&store, &KopipeConfig::load()?, entry)?;
+            }
+            PlatformClipboardBackend.set_content(&ClipboardPayload::text(text))
+        })?;
+        Ok(())
     }
 
     fn list_snippets(&self, query: &str) -> Result<SnippetBundle> {

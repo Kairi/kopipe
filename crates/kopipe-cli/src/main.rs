@@ -733,15 +733,12 @@ fn main() -> Result<()> {
             source_app,
         } => {
             let record = !no_record;
-            let sent = send_request(
-                &sock,
-                &IpcRequest::WriteClipboard {
-                    text: text.clone(),
-                    record,
-                    source_app: Some(source_app.clone()),
-                },
-            );
-            if sent.is_err() {
+            let req = IpcRequest::WriteClipboard {
+                text: text.clone(),
+                record,
+                source_app: Some(source_app.clone()),
+            };
+            kopipe_ipc::write_clipboard_or_local(&sock, &req, || {
                 if record {
                     let store = kopipe_store::Store::open_default()?;
                     let entry = NewHistoryEntry {
@@ -761,8 +758,8 @@ fn main() -> Result<()> {
                     };
                     daemon::record_entry(&store, &KopipeConfig::load()?, entry)?;
                 }
-                PlatformClipboardBackend.set_content(&ClipboardPayload::text(&text))?;
-            }
+                PlatformClipboardBackend.set_content(&ClipboardPayload::text(&text))
+            })?;
             if as_json {
                 println!(
                     "{}",
@@ -1394,7 +1391,7 @@ fn handle_pick_color(sock: &std::path::Path, fmt: ColorFormat, reopen_ui: bool) 
         });
     }
 
-    let _ = PlatformClipboardBackend.set_content(&ClipboardPayload::text(&formatted));
+    let copied = PlatformClipboardBackend.set_content(&ClipboardPayload::text(&formatted));
     println!("{formatted}");
 
     if reopen_ui {
@@ -1412,7 +1409,7 @@ fn handle_pick_color(sock: &std::path::Path, fmt: ColorFormat, reopen_ui: bool) 
             let _ = Command::new(exe).args(["ui", "--tab", "colors"]).spawn();
         }
     }
-    Ok(())
+    copied.map_err(|_| kopipe_ipc::ClipboardWriteError::Failed.into())
 }
 
 fn handle_ocr(
@@ -1503,18 +1500,14 @@ fn handle_ocr(
         return Ok(());
     }
 
-    if send_request(
-        sock,
-        &IpcRequest::WriteClipboard {
-            text: text.clone(),
-            record: true,
-            source_app: Some("kopipe-ocr".to_string()),
-        },
-    )
-    .is_err()
-    {
-        let _ = PlatformClipboardBackend.set_content(&ClipboardPayload::text(&text));
-    }
+    let req = IpcRequest::WriteClipboard {
+        text: text.clone(),
+        record: true,
+        source_app: Some("kopipe-ocr".to_string()),
+    };
+    kopipe_ipc::write_clipboard_or_local(sock, &req, || {
+        PlatformClipboardBackend.set_content(&ClipboardPayload::text(&text))
+    })?;
 
     if as_json {
         println!(

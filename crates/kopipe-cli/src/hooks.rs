@@ -3,7 +3,7 @@ use kopipe_core::{
     ClipboardBackend, ClipboardPayload, KopipeConfig, NewHistoryEntry, WindowContext,
     classify_text, detect_secret,
 };
-use kopipe_ipc::{IpcRequest, send_request};
+use kopipe_ipc::{IpcRequest, write_clipboard_or_local};
 use kopipe_platform::PlatformClipboardBackend;
 use serde_json::{Value, json};
 use std::fs;
@@ -90,19 +90,15 @@ pub fn handle_hook_event(
     }
 
     if copy_to_clipboard {
-        if send_request(
-            sock,
-            &IpcRequest::WriteClipboard {
-                text: text.clone(),
-                record: true,
-                source_app: Some(source_app.clone()),
-            },
-        )
-        .is_err()
-        {
+        let req = IpcRequest::WriteClipboard {
+            text: text.clone(),
+            record: true,
+            source_app: Some(source_app.clone()),
+        };
+        write_clipboard_or_local(sock, &req, || {
             record_history_offline(&text, &source_app)?;
-            let _ = PlatformClipboardBackend.set_content(&ClipboardPayload::text(&text));
-        }
+            PlatformClipboardBackend.set_content(&ClipboardPayload::text(&text))
+        })?;
     } else {
         // Record in kopipe history only, without overwriting the live OS clipboard.
         record_history_offline(&text, &source_app)?;
