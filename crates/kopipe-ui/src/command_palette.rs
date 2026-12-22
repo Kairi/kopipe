@@ -540,14 +540,14 @@ impl KopipeWindow {
                 self.config.ui.font_size = next;
                 self.settings_draft.ui.font_size = next;
                 self.set_preview_font_size(next, window, cx);
-                self.save_config_toast(format!("Font size: {}px", next.round() as u32), cx);
+                self.save_config_toast(format!("{}: {}px", self.l10n().font_size_title(), next.round() as u32), cx);
             }
             PaletteCommandId::ResetFontSize => {
                 let default_sz = kopipe_core::UiConfig::DEFAULT_FONT_SIZE;
                 self.config.ui.font_size = default_sz;
                 self.settings_draft.ui.font_size = default_sz;
                 self.set_preview_font_size(default_sz, window, cx);
-                self.save_config_toast(format!("Font size: {}px", default_sz as u32), cx);
+                self.save_config_toast(format!("{}: {}px", self.l10n().font_size_title(), default_sz as u32), cx);
             }
             PaletteCommandId::SetWindowSize(w, h) => {
                 let wf = w as f32;
@@ -557,7 +557,7 @@ impl KopipeWindow {
                 self.settings_draft.ui.width = wf;
                 self.settings_draft.ui.height = hf;
                 self.set_preview_window_size(wf, hf, window, cx);
-                self.save_config_toast(format!("UI size: {w}×{h}"), cx);
+                self.save_config_toast(format!("{}: {w}×{h}", self.l10n().window_size_title()), cx);
             }
             PaletteCommandId::SwitchTab(tab) => {
                 self.settings_open = false;
@@ -567,7 +567,7 @@ impl KopipeWindow {
             PaletteCommandId::SetLanguage(code) => {
                 self.config.ui.language = code.to_string();
                 self.settings_draft.ui.language = code.to_string();
-                self.save_config_toast(format!("Language: {code}"), cx);
+                self.save_config_toast(format!("{}: {code}", self.l10n().language_title()), cx);
             }
         }
     }

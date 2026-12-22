@@ -179,7 +179,7 @@ impl KopipeWindow {
             self.toast = None;
         }
         let Some((title, subtitle, text, source)) = self.extract_reader_payload() else {
-            self.show_toast("No readable text selected", cx);
+            self.show_toast(self.l10n().pick("No readable text selected", "読めるテキストがありません", "没有可阅读的文本", "읽을 텍스트가 없습니다"), cx);
             return;
         };
 
@@ -335,7 +335,7 @@ impl KopipeWindow {
                 let text = reader.text.clone();
                 let target = self.target_window.clone();
                 let write = backend::paste_text(text, PasteStrategy::CopyOnly, target);
-                self.show_copy_result(write, "Copied full text", cx);
+                self.show_copy_result(write, self.l10n().copied_full_text(), cx);
             }
             ("enter", false, false) => {
                 let text = reader.text.clone();

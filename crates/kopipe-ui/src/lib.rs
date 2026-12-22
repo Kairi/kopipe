@@ -789,9 +789,9 @@ impl KopipeWindow {
             self.expanded_preview = false;
         }
         let label = if self.compact_mode {
-            "Compact mode ON"
+            self.l10n().pick("Compact mode ON", "1ペイン表示にしました", "已切换为单栏", "단일 창으로 바꿨습니다")
         } else {
-            "2-pane mode ON"
+            self.l10n().pick("2-pane mode ON", "2ペイン表示にしました", "已切换为双栏", "2단 보기로 바꿨습니다")
         };
         self.show_toast(label, cx);
     }
@@ -808,9 +808,9 @@ impl KopipeWindow {
         }
         self.show_toast(
             if self.expanded_preview {
-                "Expanded preview ON"
+                self.l10n().pick("Expanded preview ON", "プレビューを広げました", "已展开预览", "미리 보기를 넓혔습니다")
             } else {
-                "2-pane mode ON"
+                self.l10n().pick("2-pane mode ON", "2ペイン表示にしました", "已切换为双栏", "2단 보기로 바꿨습니다")
             },
             cx,
         );
@@ -824,7 +824,7 @@ impl KopipeWindow {
     ) {
         if let Some(url) = self.selected_url() {
             backend::open_url(&url);
-            self.show_toast("Opened URL in browser", cx);
+            self.show_toast(self.l10n().pick("Opened URL in browser", "ブラウザーで開きました", "已在浏览器中打开", "브라우저에서 열었습니다"), cx);
         }
     }
 
@@ -1624,7 +1624,7 @@ impl KopipeWindow {
         }
         if self.category == CategoryTab::Files {
             if !self.config.features.image_editor {
-                self.show_toast("Image editor disabled in settings", cx);
+                self.show_toast(self.l10n().pick("Image editor disabled in settings", "画像エディターは設定でオフになっています", "图片编辑器已在设置中关闭", "설정에서 이미지 편집기가 꺼져 있습니다"), cx);
                 return;
             }
             let visible = self.visible_recent_files();
@@ -1653,7 +1653,7 @@ impl KopipeWindow {
         };
         if item.kind == ContentKind::Image {
             if !self.config.features.image_editor {
-                self.show_toast("Image editor disabled in settings", cx);
+                self.show_toast(self.l10n().pick("Image editor disabled in settings", "画像エディターは設定でオフになっています", "图片编辑器已在设置中关闭", "설정에서 이미지 편집기가 꺼져 있습니다"), cx);
                 return;
             }
             if let Some(hash) = item.blob_hash.as_deref()
@@ -1793,10 +1793,10 @@ impl KopipeWindow {
                 } else {
                     display
                 };
-                self.show_toast(format!("Saved to {short}"), cx);
+                self.show_toast(format!("{} {short}", self.l10n().pick("Saved to", "保存しました:", "已保存到", "저장 위치:")), cx);
             }
             Err(err) => {
-                self.show_toast(format!("Export failed: {err}"), cx);
+                self.show_toast(format!("{}: {err}", self.l10n().pick("Export failed", "保存できませんでした", "导出失败", "내보내지 못했습니다")), cx);
             }
         }
     }
@@ -1826,7 +1826,7 @@ impl KopipeWindow {
         let ext = kopipe_core::infer_text_extension(&text);
         let tmp_path = std::env::temp_dir().join(format!("kopipe-edit-{}.{ext}", Ulid::new()));
         if let Err(err) = std::fs::write(&tmp_path, &text) {
-            self.show_toast(format!("Temp file error: {err}"), cx);
+            self.show_toast(format!("{}: {err}", self.l10n().pick("Temp file error", "一時ファイルを作成できません", "无法创建临时文件", "임시 파일을 만들지 못했습니다")), cx);
             return;
         }
 
@@ -2696,12 +2696,12 @@ impl KopipeWindow {
             return;
         };
         let Some(text) = item.text_content.as_deref().filter(|t| !t.trim().is_empty()) else {
-            self.show_toast("Selected item has no text to promote", cx);
+            self.show_toast(self.l10n().pick("Selected item has no text to promote", "テキストがないためスニペットにできません", "所选项目没有可转换的文本", "스니펫으로 만들 텍스트가 없습니다"), cx);
             return;
         };
         let (title, tpl) = kopipe_core::promote_prompt_to_snippet_template(text);
         self.open_new_snippet_prefilled(self.category, "Prompts", &title, &tpl, window, cx);
-        self.show_toast("Extracted {{placeholders}} — review & save snippet", cx);
+        self.show_toast(self.l10n().pick("Extracted {{placeholders}} — review & save snippet", "{{変数}} を抽出しました。確認して保存してください", "已提取 {{变量}}，请检查后保存", "{{변수}}를 추출했습니다. 확인 후 저장하세요"), cx);
     }
 
     fn confirm_edit_paste(
@@ -2794,7 +2794,7 @@ impl KopipeWindow {
             let text = reader.text.clone();
             let target = self.target_window.clone();
             let write = backend::paste_text(text, PasteStrategy::CopyOnly, target);
-            self.show_copy_result(write, "Copied full text", cx);
+            self.show_copy_result(write, self.l10n().copied_full_text(), cx);
             return;
         }
         if !self.settings_open && matches!(self.right_mode, RightPaneMode::Preview) {
@@ -2952,7 +2952,7 @@ impl KopipeWindow {
                                     .child(
                                         action_button_with_icon(
                                             icons::CUT,
-                                            "Trim",
+                                            t.pick("Trim", "前後の空白を削除", "去除首尾空白", "앞뒤 공백 제거"),
                                             false,
                                             palette,
                                             "edit-tf-trim",
@@ -2984,7 +2984,7 @@ impl KopipeWindow {
                                     .child(
                                         action_button_with_icon(
                                             icons::CODE_JSON,
-                                            "Format JSON",
+                                            t.pick("Format JSON", "JSON を整形", "格式化 JSON", "JSON 정렬"),
                                             false,
                                             palette,
                                             "edit-tf-json",
@@ -2995,14 +2995,14 @@ impl KopipeWindow {
                                                     Ok(pretty) => {
                                                         ed_json.update(cx, |s, cx| s.set_value(pretty, window, cx));
                                                     }
-                                                    Err(_) => this.show_toast("Not valid JSON", cx),
+                                                    Err(_) => this.show_toast(t.pick("Not valid JSON", "JSON として読み取れません", "不是有效的 JSON", "올바른 JSON이 아닙니다"), cx),
                                                 }
                                             })),
                                     )
                                     .child(
                                         action_button_with_icon(
                                             icons::CODE_TAGS,
-                                            "Code Block",
+                                            t.pick("Code Block", "コードブロック", "代码块", "코드 블록"),
                                             false,
                                             palette,
                                             "edit-tf-code",
@@ -3016,7 +3016,7 @@ impl KopipeWindow {
                                     .child(
                                         action_button_with_icon(
                                             icons::QUOTE,
-                                            "Quote",
+                                            t.pick("Quote", "引用", "引用", "인용"),
                                             false,
                                             palette,
                                             "edit-tf-quote",
@@ -3061,7 +3061,7 @@ impl KopipeWindow {
                             .child(
                                 action_button_with_icon(
                                     icons::SAVE,
-                                    "Save to File (Ctrl+Shift+S)",
+                                    &format!("{} (Ctrl+Shift+S)", t.save_file()),
                                     false,
                                     palette,
                                     "edit-save-file",
@@ -3222,7 +3222,7 @@ impl KopipeWindow {
                                             .child(
                                                 action_button_with_icon(
                                                     icons::RESTORE,
-                                                    "Reset",
+                                                    t.pick("Reset", "リセット", "重置", "초기화"),
                                                     false,
                                                     palette,
                                                     "img-reset",
@@ -3354,7 +3354,7 @@ impl KopipeWindow {
                                     .child(
                                         action_button_with_icon(
                                             icons::SAVE,
-                                            &format!("Export {}", active_fmt.label()),
+                                            &format!("{} {}", t.pick("Export", "書き出し", "导出", "내보내기"), active_fmt.label()),
                                             false,
                                             palette,
                                             "img-export-fmt",
@@ -3462,7 +3462,7 @@ impl KopipeWindow {
                                     .child(
                                         action_button_with_icon(
                                             icons::SAVE,
-                                            "Save to File",
+                                            t.save_file(),
                                             false,
                                             palette,
                                             "img-save-file",
@@ -3474,7 +3474,7 @@ impl KopipeWindow {
                                     .child(
                                         action_button_with_icon(
                                             icons::CLOSE,
-                                            "Cancel",
+                                            t.cancel_btn(),
                                             false,
                                             palette,
                                             "img-cancel",
@@ -3486,7 +3486,7 @@ impl KopipeWindow {
                                     .child(
                                         action_button_with_icon(
                                             icons::SAVE,
-                                            "Save & Paste",
+                                            t.save_and_paste_btn(),
                                             false,
                                             palette,
                                             "img-save-paste",
@@ -3504,7 +3504,7 @@ impl KopipeWindow {
                                     .child(
                                         action_button_with_icon(
                                             icons::PASTE,
-                                            "Paste Edited",
+                                            t.paste_edited_btn(),
                                             true,
                                             palette,
                                             "img-paste",
@@ -4151,7 +4151,7 @@ impl KopipeWindow {
                                 .child(
                                     action_button_with_icon(
                                         icons::COPY,
-                                        "Copy Path (Shift+Enter)",
+                                        t.pick("Copy Path (Shift+Enter)", "パスをコピー (Shift+Enter)", "复制路径 (Shift+Enter)", "경로 복사 (Shift+Enter)"),
                                         false,
                                         palette,
                                         "file-copy-path",
@@ -4163,7 +4163,7 @@ impl KopipeWindow {
                                 .child(
                                     action_button_with_icon(
                                         icons::PASTE,
-                                        "Paste File (Enter)",
+                                        t.paste_enter_btn(),
                                         true,
                                         palette,
                                         "file-paste-uri",
@@ -4597,7 +4597,7 @@ impl KopipeWindow {
                                                 icons::FILTER,
                                                 rgb(palette.accent),
                                             ))
-                                            .child("Filter dir"),
+                                            .child(t.pick("Filter dir", "このフォルダで絞り込む", "按此目录筛选", "이 폴더로 필터링")),
                                     ),
                             )
                         })
@@ -4640,7 +4640,7 @@ impl KopipeWindow {
                                 .child(
                                     action_button_with_icon(
                                         icons::SNIPPET,
-                                        "Save as Snippet",
+                                        t.pick("Save as Snippet", "スニペットとして保存", "存为片段", "스니펫으로 저장"),
                                         false,
                                         palette,
                                         "shell-save-snippet",
@@ -4659,7 +4659,7 @@ impl KopipeWindow {
                                 .child(
                                     action_button_with_icon(
                                         icons::COPY,
-                                        "Copy Only (Shift+Enter)",
+                                        t.pick("Copy Only (Shift+Enter)", "コピーのみ (Shift+Enter)", "仅复制 (Shift+Enter)", "복사만 (Shift+Enter)"),
                                         false,
                                         palette,
                                         "shell-copy-only",
@@ -4671,7 +4671,7 @@ impl KopipeWindow {
                                 .child(
                                     action_button_with_icon(
                                         icons::PASTE,
-                                        "Paste Command (Enter)",
+                                        t.paste_enter_btn(),
                                         true,
                                         palette,
                                         "shell-paste-cmd",
@@ -4805,7 +4805,7 @@ impl KopipeWindow {
                                         el.child(
                                             action_button_with_icon(
                                                 icons::RESTORE,
-                                                "Reset",
+                                                t.pick("Reset", "リセット", "重置", "초기화"),
                                                 false,
                                                 palette,
                                                 "color-reset",
@@ -5053,7 +5053,7 @@ impl KopipeWindow {
                                                                     );
                                                                     this.show_copy_result(
                                                                         write,
-                                                                        format!("Copied OCR text ({n} chars)"),
+                                                                        format!("{} ({n})", t.pick("Copied OCR text", "OCR テキストをコピーしました", "已复制 OCR 文字", "OCR 텍스트를 복사했습니다")),
                                                                         cx,
                                                                     );
                                                                 },
@@ -5108,7 +5108,7 @@ impl KopipeWindow {
                                         .on_click(cx.listener(move |this, _, _, cx| {
                                             let p = ocr_path.clone();
                                             let target = this.target_window.clone();
-                                            this.show_toast("Running OCR...", cx);
+                                            this.show_toast(t.pick("Running OCR...", "文字を抽出しています…", "正在识别文字…", "텍스트를 추출하는 중…"), cx);
                                             cx.spawn(async move |this, cx| {
                                                 let res = cx
                                                     .background_executor()
@@ -5133,16 +5133,16 @@ impl KopipeWindow {
                                                         );
                                                         this.show_copy_result(
                                                             write,
-                                                            format!("OCR indexed & copied {n} chars"),
+                                                            format!("{} ({n})", t.pick("OCR text indexed & copied", "抽出した文字をコピーしました", "已复制识别出的文字", "추출한 텍스트를 복사했습니다")),
                                                             cx,
                                                         );
                                                     }
                                                     Ok(_) => this.show_toast(
-                                                        "OCR found no text",
+                                                        t.pick("OCR found no text", "文字が見つかりませんでした", "未识别到文字", "텍스트를 찾지 못했습니다"),
                                                         cx,
                                                     ),
                                                     Err(err) => this.show_toast(
-                                                        format!("OCR error: {err}"),
+                                                        format!("{}: {err}", t.pick("OCR error", "文字を抽出できませんでした", "识别失败", "텍스트를 추출하지 못했습니다")),
                                                         cx,
                                                     ),
                                                 });
@@ -5153,7 +5153,7 @@ impl KopipeWindow {
                                     .child(
                                         action_button_with_icon(
                                             icons::SAVE,
-                                            "Save to File",
+                                            t.save_file(),
                                             false,
                                             palette,
                                             "preview-img-save-file",
@@ -5242,9 +5242,8 @@ impl KopipeWindow {
                                         .when(is_url, |el| {
                                             el.child(
                                                 quick_action(icons::OPEN_EXTERNAL, self.l10n().open_url_btn(), "quick-open-url")
-                                                .on_click(cx.listener(move |this, _, _, cx| {
-                                                    backend::open_url(&url_to_open);
-                                                    this.show_toast("Opened URL in browser", cx);
+                                                .on_click(cx.listener(|this, _, window, cx| {
+                                                    this.open_selected_url(&OpenSelectedUrl, window, cx);
                                                 })),
                                             )
                                         })
@@ -5274,7 +5273,7 @@ impl KopipeWindow {
                                                         PasteStrategy::CopyOnly,
                                                         this.target_window.clone(),
                                                     );
-                                                    this.show_copy_result(write, "Copied as single line", cx);
+                                                    this.show_copy_result(write, t.pick("Copied as single line", "1行にまとめてコピーしました", "已复制为单行", "한 줄로 복사했습니다"), cx);
                                                 })),
                                             )
                                         })
@@ -6245,7 +6244,7 @@ impl Render for KopipeWindow {
                             icons::EYEDROPPER,
                             rgb(palette.background),
                         ))
-                        .child("Pick Color"),
+                        .child(t.pick("Pick Color", "色を取得", "取色", "색상 추출")),
                 )
             })
             .when(self.category == CategoryTab::Snippets, |el| {
@@ -6266,7 +6265,7 @@ impl Render for KopipeWindow {
                             this.open_new_snippet_form(window, cx);
                         }))
                         .child(icons::icon_glyph(icons::PLUS, rgb(palette.background)))
-                        .child("New"),
+                        .child(t.pick("New", "新規", "新建", "새로 만들기")),
                 )
             })
             .child({
@@ -6560,7 +6559,7 @@ impl Render for KopipeWindow {
             let reason_text = req
                 .reason
                 .clone()
-                .unwrap_or_else(|| "No reason provided".to_string());
+                .unwrap_or_else(|| t.pick("No reason provided", "理由の記載なし", "未提供理由", "사유 없음").to_string());
             div()
                 .v_flex()
                 .gap_2()
@@ -6587,7 +6586,8 @@ impl Render for KopipeWindow {
                                     rgb(palette.accent),
                                 ))
                                 .child(format!(
-                                    "MCP Secret Access Request · requester: {}",
+                                    "{} · {}",
+                                    t.pick("MCP secret access request", "MCP からのシークレット使用要求", "MCP 密钥访问请求", "MCP 시크릿 접근 요청"),
                                     req.requester
                                 )),
                         )
@@ -6602,7 +6602,7 @@ impl Render for KopipeWindow {
                     div()
                         .text_xs()
                         .text_color(rgb(palette.foreground))
-                        .child(format!("Secret: {} — {}", req.secret_label, reason_text)),
+                        .child(format!("{} — {}", req.secret_label, reason_text)),
                 )
                 .child(
                     div()

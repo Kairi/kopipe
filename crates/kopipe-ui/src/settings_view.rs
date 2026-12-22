@@ -488,7 +488,7 @@ impl KopipeWindow {
             Ok(()) => {
                 self.apply_config(self.settings_draft.clone(), window, cx);
                 self.settings_status = None;
-                self.show_toast("Settings saved", cx);
+                self.show_toast(self.l10n().pick("Settings saved", "設定を保存しました", "设置已保存", "설정을 저장했습니다"), cx);
             }
             Err(err) => {
                 self.settings_status = Some(self.config_save_failed(&err));
@@ -789,7 +789,7 @@ impl KopipeWindow {
                                         icons::FILE_EDIT,
                                         rgb(palette.foreground),
                                     ))
-                                    .child("Open config.toml"),
+                                    .child(t.pick("Open config.toml", "config.toml を開く", "打开 config.toml", "config.toml 열기")),
                             )
                             .child(
                                 div()
@@ -806,7 +806,7 @@ impl KopipeWindow {
                                     .text_color(rgb(palette.muted))
                                     .text_xs()
                                     .cursor_pointer()
-                                    .on_click(cx.listener(|this, _, window, cx| {
+                                    .on_click(cx.listener(move |this, _, window, cx| {
                                         let defaults = KopipeConfig::default();
                                         this.preview_opacity = defaults.theme.opacity.clamp(0.55, 1.0);
                                         this.palette = crate::popup_palette(
@@ -827,7 +827,7 @@ impl KopipeWindow {
                                         );
                                         this.settings_draft = defaults;
                                         this.settings_status = Some(
-                                            "Defaults loaded — click Save & Apply".to_string(),
+                                            t.pick("Defaults loaded — click Save & Apply", "初期設定を読み込みました。保存して適用してください", "已载入默认设置，请点击保存并应用", "기본값을 불러왔습니다. 저장 및 적용을 누르세요").to_string(),
                                         );
                                         cx.notify();
                                     }))
