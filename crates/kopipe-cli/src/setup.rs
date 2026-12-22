@@ -38,6 +38,25 @@ fn has_cmd(bin: &str) -> bool {
     false
 }
 
+#[cfg(target_os = "linux")]
+fn check_linux_clipboard(show_ready: bool) {
+    if !kopipe_platform::is_gui_session_available() {
+        println!(
+            "[WARN] WAYLAND_DISPLAY is unset. Run Kopipe in a Wayland session with clipboard data control."
+        );
+    } else if show_ready {
+        println!(
+            "[ OK ] Wayland display: {}",
+            std::env::var("WAYLAND_DISPLAY").unwrap_or_default()
+        );
+    }
+    if !has_cmd("wl-copy") {
+        println!("[MISS] wl-copy is missing. Install wl-clipboard to paste from history.");
+    } else if show_ready {
+        println!("[ OK ] wl-copy      (Wayland clipboard write)");
+    }
+}
+
 pub fn run_doctor() -> Result<()> {
     println!("kopipe doctor (v{})", env!("CARGO_PKG_VERSION"));
     println!("----------------------------------------");
@@ -45,22 +64,14 @@ pub fn run_doctor() -> Result<()> {
     // 1. OS & GUI session
     #[cfg(target_os = "linux")]
     {
-        let wayland = std::env::var("WAYLAND_DISPLAY").unwrap_or_default();
-        if wayland.is_empty() {
-            println!("[WARN] Wayland session: WAYLAND_DISPLAY is not set");
-        } else {
-            println!("[ OK ] Wayland session: {wayland}");
-        }
-        for (bin, role, required) in [
-            ("wl-copy", "Wayland clipboard write", true),
-            ("hyprctl", "Hyprland active window & auto-paste", false),
-            ("hyprpicker", "Screen color picker", false),
-            ("wtype", "Fallback Wayland key synthesis", false),
+        check_linux_clipboard(true);
+        for (bin, role) in [
+            ("hyprctl", "Hyprland active window & auto-paste fallback"),
+            ("hyprpicker", "Screen color picker"),
+            ("wtype", "Fallback Wayland key synthesis"),
         ] {
             if has_cmd(bin) {
                 println!("[ OK ] {bin:<12} ({role})");
-            } else if required {
-                println!("[MISS] {bin:<12} ({role}) — install wl-clipboard");
             } else {
                 println!("[WARN] {bin:<12} ({role}) — optional");
             }
@@ -72,8 +83,10 @@ pub fn run_doctor() -> Result<()> {
         println!("[ OK ] Platform: macOS");
         for (bin, role) in [
             ("pbcopy", "macOS clipboard write"),
-            ("pbpaste", "macOS clipboard watch"),
-            ("osascript", "Active window & auto-paste (requires Accessibility permission)"),
+            (
+                "osascript",
+                "Active window & auto-paste (requires Accessibility permission)",
+            ),
         ] {
             if has_cmd(bin) {
                 println!("[ OK ] {bin:<12} ({role})");
@@ -143,6 +156,9 @@ pub fn run_doctor() -> Result<()> {
             println!(
                 "[ OK ] Daemon: running (paused={paused}, items={history_count}, pinned={pinned_count})"
             );
+            if paused {
+                println!("[INFO] Recording paused. Run `kopipe resume` to record new copies.");
+            }
         }
         _ => {
             println!("[WARN] Daemon: not running (run `kopipe setup` or `kopipe daemon`)");
@@ -176,7 +192,7 @@ pub fn run_doctor() -> Result<()> {
         }
     }
     if found_mcp.is_empty() {
-        println!("[WARN] MCP: not registered yet");
+        println!("[INFO] MCP is optional. No registration found.");
     } else {
         println!("[ OK ] MCP registered in: {}", found_mcp.join(", "));
     }
@@ -225,12 +241,18 @@ pub fn run_setup(install_mcp: bool, no_service: bool, no_bindings: bool) -> Resu
     if install_mcp {
         let options = crate::mcp::McpOptions::default().with_defaults()?;
         crate::mcp::install_mcp_config("all", options)?;
-    } else {
-        println!("==> To let agents read only explicitly shared bundles, run");
-        println!("    kopipe mcp --bundle-only install --target all");
     }
 
-    println!("==> Setup complete! Run `kopipe doctor` to verify your environment.");
+    #[cfg(target_os = "linux")]
+    check_linux_clipboard(false);
+    println!("==> Check the daemon with `kopipe doctor`.");
+    println!("    If it isn't running, keep `kopipe daemon` open in another terminal.");
+    println!("==> Try your first paste");
+    println!("    1. Copy two different lines, one at a time.");
+    println!("    2. Focus your editor and use a shortcut bound to `kopipe toggle`.");
+    println!("    3. Type a word from the first line and press Enter to paste it.");
+    println!("    No shortcut? Run `kopipe toggle` in a terminal, search, then press");
+    println!("    Shift+Enter to copy the result and paste it manually in your editor.");
     Ok(())
 }
 
@@ -315,14 +337,17 @@ fn install_windows_autostart(exe: &Path) -> Result<()> {
 
     // Start the background daemon immediately if not already running.
     if send_request(&default_socket_path(), &IpcRequest::Ping).is_err() {
-        let _ = Command::new(exe)
+        let started = Command::new(exe)
             .arg("daemon")
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
             .creation_flags(0x0800_0000)
             .spawn();
-        println!("==> Started kopipe daemon in background");
+        match started {
+            Ok(_) => println!("==> Started kopipe daemon in background"),
+            Err(err) => println!("[WARN] Could not start kopipe daemon: {err}"),
+        }
     }
     Ok(())
 }
@@ -350,19 +375,30 @@ WantedBy=graphical-session.target
         exe.display()
     );
     fs::write(&unit_path, unit)?;
-    println!("==> Installed systemd user service: {}", unit_path.display());
+    println!("==> Wrote systemd service file: {}", unit_path.display());
 
     if has_cmd("systemctl") {
-        let _ = Command::new("systemctl")
+        let reload = Command::new("systemctl")
             .args(["--user", "daemon-reload"])
             .status();
-        let _ = Command::new("systemctl")
+        let enable = Command::new("systemctl")
             .args(["--user", "enable", "kopipe.service"])
             .status();
-        let _ = Command::new("systemctl")
+        let restart = Command::new("systemctl")
             .args(["--user", "restart", "kopipe.service"])
             .status();
-        println!("==> Enabled & started kopipe.service");
+        if [reload, enable, restart]
+            .into_iter()
+            .all(|result| result.is_ok_and(|s| s.success()))
+        {
+            println!("==> Enabled & started kopipe.service");
+        } else {
+            println!(
+                "[WARN] Service setup incomplete. Check `systemctl --user status kopipe.service`."
+            );
+        }
+    } else {
+        println!("[WARN] systemctl is unavailable. Start the daemon manually.");
     }
     Ok(())
 }
@@ -522,6 +558,7 @@ bindd = SUPER ALT, C, Color picker (kopipe), exec, kopipe pick-color --reopen-ui
 
     backup.commit();
     println!("==> Updated {label}: {}", target_path.display());
+    println!("    This file binds Super+Ctrl+V to `kopipe toggle`.");
     Ok(())
 }
 
