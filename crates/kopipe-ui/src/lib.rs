@@ -389,6 +389,7 @@ pub struct KopipeWindow {
     history_search: Option<history::HistorySearch>,
     text_preview: Option<history_preview::TextPreview>,
     history_list: ListState,
+    trash_load: trash::Load,
     trashed_items: Vec<HistoryItem>,
     snippets: SnippetBundle,
     recent_files: Vec<RecentFile>,
@@ -523,7 +524,6 @@ impl KopipeWindow {
                 this.hostname = data.hostname;
                 this.daemon_status = data.status;
                 this.items = data.items;
-                this.trashed_items = data.trashed_items;
                 this.snippets = data.snippets;
                 this.history_loaded = true;
                 this.refresh_history_search(cx);
@@ -619,6 +619,7 @@ impl KopipeWindow {
                 },
                 px(80.),
             ),
+            trash_load: trash::Load::Idle,
             trashed_items: Vec::new(),
             snippets: SnippetBundle {
                 folders: Vec::new(),
@@ -868,7 +869,7 @@ impl KopipeWindow {
             CategoryTab::Files => self.recent_files.len(),
             CategoryTab::Shell => self.shell_history.len(),
             CategoryTab::Secrets => self.secrets.len(),
-            CategoryTab::Trash => self.trashed_items.len(),
+            CategoryTab::Trash => self.trash_rows().len(),
             _ => unreachable!("active history tabs counted above"),
         }
     }
@@ -1042,7 +1043,7 @@ impl KopipeWindow {
 
     fn active_history_slice(&self) -> &[HistoryItem] {
         if self.category == CategoryTab::Trash {
-            &self.trashed_items
+            self.trash_rows()
         } else if let Some(search) = self.current_search() {
             &search.rows
         } else {
@@ -1236,7 +1237,7 @@ impl KopipeWindow {
 
     fn rendered_list_len(&self) -> usize {
         let len = self.visible_len();
-        if self.category.is_active_history() {
+        if self.category.is_history_list() {
             len
         } else {
             len.min(120)
@@ -1259,7 +1260,7 @@ impl KopipeWindow {
 
     pub(crate) fn scroll_list_to_selected(&self) {
         let len = self.rendered_list_len();
-        if self.category.is_active_history() && len > history::STATIC_ROWS {
+        if self.category.is_history_list() && len > history::STATIC_ROWS {
             self.sync_history_list(len);
         } else if let Some(child_idx) = self.list_scroll_child_index(self.selected_idx) {
             self.list_scroll.scroll_to_item(child_idx);
@@ -2423,6 +2424,7 @@ impl KopipeWindow {
             self.multi_selected.clear();
             self.one_hand_paste_armed = false;
             removed.deleted_at_ms = Some(now_ms());
+            self.cancel_trash_load();
             self.trashed_items.insert(0, removed);
             self.history_changed(cx);
             let msg = t.pick("Moved to Trash", "ごみ箱に移動しました", "已移至回收站", "휴지통으로 이동했습니다");
@@ -2447,8 +2449,17 @@ impl KopipeWindow {
             self.show_toast_with_undo(msg.into(), self.last_trashed_id, cx);
             return;
         }
+        self.cancel_trash_load();
+        // Undo can restore a visible row above a different selection.
+        if self.category == CategoryTab::Trash
+            && self.selected_idx > 0
+            && self.visible_history_indices().into_iter().take(self.selected_idx).any(|i| i == pos)
+        {
+            self.selected_idx -= 1;
+        }
         let mut item = self.trashed_items.remove(pos);
         item.deleted_at_ms = None;
+        item.last_used_at_ms = now_ms();
         self.items.insert(0, item);
         self.multi_selected.clear();
         self.history_changed(cx);
@@ -5850,7 +5861,7 @@ impl Render for KopipeWindow {
             cx.defer_in(window, Self::finish_pending_paste);
         }
         self.history_selection_lost = false;
-        let is_history_tab = self.category.is_active_history() || self.category == CategoryTab::Trash;
+        let is_history_tab = self.category.is_history_list();
         let history_indices = if is_history_tab {
             self.visible_history_indices()
         } else {
@@ -5895,7 +5906,7 @@ impl Render for KopipeWindow {
         let right_pane_content = self.render_right_pane(now, selected_history_item, compact_preview, cx);
 
         let is_reversed = self.layout_direction.is_reversed();
-        let use_history_list = self.category.is_active_history() && visible_len > history::STATIC_ROWS;
+        let use_history_list = is_history_tab && visible_len > history::STATIC_ROWS;
         let mut left_rows: Vec<AnyElement> = if self.category == CategoryTab::Snippets {
             self.visible_snippets()
                 .iter()
@@ -6411,7 +6422,7 @@ impl Render for KopipeWindow {
                 .collect()
         } else {
             let source = self.active_history_slice();
-            let shown_len = if use_history_list { visible_len } else { visible_len.min(120) };
+            let shown_len = visible_len;
             let show_dates = shown_len > 1 && {
                 let first = date_bucket(now, source[history_indices[0]].last_used_at_ms);
                 history_indices.iter().take(shown_len).skip(1)
@@ -7511,7 +7522,13 @@ impl Render for KopipeWindow {
                             .when(!use_history_list, |el| el.overflow_y_scroll())
                             .when(visible_len == 0, |el| {
                                 let (icon, msg, loading) = match self.category {
-                                    _ if is_history_tab && (!self.history_loaded || self.current_search().is_some_and(|s| s.pending())) => {
+                                    CategoryTab::Trash if matches!(self.trash_load, trash::Load::Failed) => {
+                                        (icons::TRASH, t.pick("Could not load Trash", "ごみ箱を読み込めませんでした", "无法加载回收站", "휴지통을 불러오지 못했습니다"), false)
+                                    }
+                                    CategoryTab::Trash if !matches!(self.trash_load, trash::Load::Ready) => {
+                                        (icons::SYNC, t.pick("Loading Trash…", "ごみ箱を読み込み中…", "正在加载回收站…", "휴지통을 불러오는 중…"), true)
+                                    }
+                                    _ if self.history_pending() => {
                                         (icons::SYNC, t.pick("Searching…", "検索中…", "搜索中…", "검색 중…"), true)
                                     }
                                     CategoryTab::Files if !self.files_loaded => {
@@ -8747,7 +8764,7 @@ fn filter_history_indices(
     if items.is_empty() {
         return Vec::new();
     }
-    if query.is_empty() && app_filter.is_none() && host_filter.is_none() && category == CategoryTab::All {
+    if query.is_empty() && app_filter.is_none() && host_filter.is_none() && matches!(category, CategoryTab::All | CategoryTab::Trash) {
         return (0..items.len()).collect();
     }
     let matcher = KopipeMatcher::with_romaji(query, romaji_search);

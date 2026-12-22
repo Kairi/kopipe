@@ -203,7 +203,7 @@ enum CommandArg {
     },
     /// Show Atuin-style clipboard statistics
     Stats,
-    /// Clear all unpinned history items
+    /// Move all unpinned history items to Trash
     Clear,
     /// Manage reusable snippets (supports JSON and Clipy XML import)
     Snippet {
@@ -876,13 +876,13 @@ fn main() -> Result<()> {
         }
         CommandArg::Clear => match send_request(&sock, &IpcRequest::ClearUnpinned) {
             Ok(IpcResponse::Cleared { count }) => {
-                println!("kopipe: cleared {count} unpinned items");
+                println!("kopipe: moved {count} unpinned items to Trash");
             }
             Ok(other) => println!("kopipe: unexpected response: {other:?}"),
             Err(_) => {
                 let store = kopipe_store::Store::open_default()?;
                 let count = store.clear_unpinned()?;
-                println!("kopipe: cleared {count} unpinned items (offline store)");
+                println!("kopipe: moved {count} unpinned items to Trash (offline store)");
             }
         },
         CommandArg::Snippet { action } => handle_snippet_cli(&sock, action, as_json)?,

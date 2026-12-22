@@ -1,5 +1,5 @@
 mod history_search;
-pub use history_search::search_active_history;
+pub use history_search::{load_trashed_history, search_active_history};
 pub mod blob;
 mod bundle;
 mod deletion;
@@ -488,24 +488,7 @@ impl Store {
 
     pub fn list_trashed_history(&self, limit: usize) -> Result<Vec<HistoryItem>> {
         let limit = if limit == 0 { 200 } else { limit };
-        let mut stmt = self.conn.prepare(
-            r#"
-            SELECT id, host_id, hostname, source_app, source_title, kind, mime_types,
-                   text_content, blob_hash, byte_size, image_width, image_height,
-                   content_hash, pinned, use_count, created_at_ms, last_used_at_ms,
-                   updated_at_ms, deleted_at_ms
-            FROM history_items
-            WHERE deleted_at_ms IS NOT NULL
-            ORDER BY deleted_at_ms DESC
-            LIMIT ?1
-            "#,
-        )?;
-        let rows = stmt.query_map(params![limit as i64], row_to_history_item)?;
-        let mut items = Vec::new();
-        for row in rows {
-            items.push(row?);
-        }
-        Ok(items)
+        history_search::read_trash(&self.conn, limit as i64, || false)
     }
 
     pub fn restore_history_item(&self, id: Ulid) -> Result<bool> {

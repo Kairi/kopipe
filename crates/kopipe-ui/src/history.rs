@@ -38,6 +38,7 @@ impl KopipeWindow {
     }
 
     pub(super) fn refresh_history_search(&mut self, cx: &mut Context<Self>) {
+        self.refresh_trash(cx);
         if !self.history_loaded || self.query.trim().is_empty() {
             self.history_search = None;
             return;
@@ -263,6 +264,10 @@ impl KopipeWindow {
 }
 
 impl CategoryTab {
+    pub(super) fn is_history_list(self) -> bool {
+        self.is_active_history() || self == Self::Trash
+    }
+
     pub(super) fn is_active_history(self) -> bool {
         matches!(
             self,

@@ -2963,6 +2963,7 @@ fn bundle_add_more_allows_another_search_then_enter_returns(cx: &mut TestAppCont
 
 mod drafts;
 mod layout;
+mod trash;
 
 #[gpui_kit::test]
 fn bundle_immediate_enter_adds_the_new_match_once(cx: &mut TestAppContext) {

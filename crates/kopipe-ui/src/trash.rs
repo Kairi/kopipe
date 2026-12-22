@@ -1,5 +1,13 @@
 use super::*;
 use gpui_kit::base::TestSupportExt as _;
+use std::sync::Arc;
+
+pub(super) enum Load {
+    Idle,
+    Loading(Arc<()>),
+    Ready,
+    Failed,
+}
 
 pub(super) struct PurgePrompt {
     id: Ulid,
@@ -11,6 +19,71 @@ pub(super) struct PurgePrompt {
 }
 
 impl KopipeWindow {
+    // Before the snapshot loads, trashed_items only holds local moves for Undo.
+    // Never expose a partial list whose selection could shift on completion.
+    pub(super) fn trash_rows(&self) -> &[HistoryItem] {
+        match self.trash_load {
+            Load::Ready => &self.trashed_items,
+            _ => &[],
+        }
+    }
+
+    pub(super) fn cancel_trash_load(&mut self) {
+        if !matches!(self.trash_load, Load::Ready) {
+            self.trash_load = Load::Idle;
+        }
+    }
+
+    pub(super) fn refresh_trash(&mut self, cx: &mut Context<Self>) {
+        if self.category != CategoryTab::Trash {
+            self.cancel_trash_load();
+            return;
+        }
+        if !self.history_loaded || !matches!(self.trash_load, Load::Idle) {
+            return;
+        }
+        let token = Arc::new(());
+        let request = Arc::downgrade(&token);
+        self.trash_load = Load::Loading(token);
+        cx.spawn(async move |this, cx| {
+            if request.strong_count() == 0 {
+                return;
+            }
+            let scan = request.clone();
+            let rows = cx
+                .background_executor()
+                .spawn(async move {
+                    kopipe_store::load_trashed_history(&kopipe_core::default_data_dir(), || {
+                        scan.strong_count() == 0
+                    })
+                })
+                .await;
+            let Some(token) = request.upgrade() else {
+                return;
+            };
+            let _ = this.update(cx, |this, cx| {
+                if !matches!(&this.trash_load, Load::Loading(active) if Arc::ptr_eq(&token, active))
+                {
+                    return;
+                }
+                if this.category != CategoryTab::Trash {
+                    this.cancel_trash_load();
+                    return;
+                }
+                match rows {
+                    Ok(rows) => {
+                        this.trashed_items = rows;
+                        this.trash_load = Load::Ready;
+                        this.scroll_list_to_selected();
+                    }
+                    Err(_) => this.trash_load = Load::Failed,
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
     pub(super) fn move_to_trash_button(
         &self,
         id: Ulid,

@@ -248,7 +248,6 @@ fn dispatch_request(state: &DaemonState, req: IpcRequest) -> IpcResponse {
                     };
                 }
             };
-            let trashed_items = store.list_trashed_history(history_limit).unwrap_or_default();
             let snippets = match store.list_snippets("") {
                 Ok(bundle) => bundle,
                 Err(err) => {
@@ -262,7 +261,7 @@ fn dispatch_request(state: &DaemonState, req: IpcRequest) -> IpcResponse {
                 host_id: store.host_id().to_string(),
                 hostname: store.hostname().to_string(),
                 items,
-                trashed_items,
+                trashed_items: Vec::new(),
                 snippets,
             }
         }
