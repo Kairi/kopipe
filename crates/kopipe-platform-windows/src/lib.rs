@@ -48,6 +48,25 @@ pub fn parse_hwnd_address(addr: &str) -> Option<usize> {
     usize::from_str_radix(hex, 16).ok().filter(|&v| v != 0)
 }
 
+#[cfg(any(target_os = "windows", test))]
+fn can_send_input(target: Option<&WindowContext>, foreground: usize) -> bool {
+    target
+        .and_then(|t| t.address.as_deref())
+        .and_then(parse_hwnd_address)
+        == Some(foreground)
+}
+
+#[cfg(any(target_os = "windows", test))]
+fn history_excluded(bytes: Option<&[u8]>) -> Option<bool> {
+    // CanIncludeInClipboardHistory is a DWORD. Never treat an unreadable
+    // or malformed opt-out as permission to record.
+    match u32::from_le_bytes(bytes?.get(..4)?.try_into().ok()?) {
+        0 => Some(true),
+        1 => Some(false),
+        _ => None,
+    }
+}
+
 /// Convert a Win32 `COLORREF` (`0x00BBGGRR`) into `ColorValue`.
 pub fn bgr_colorref_to_color_value(colorref: u32) -> ColorValue {
     ColorValue {
@@ -458,23 +477,14 @@ mod win32 {
         unsafe { RegisterClipboardFormatW(wide.as_ptr()) }
     }
 
-    fn is_windows_sensitive_clipboard(fmt_exclude: u32, fmt_history: u32) -> bool {
-        unsafe {
-            if fmt_exclude != 0 && IsClipboardFormatAvailable(fmt_exclude) != 0 {
-                return true;
-            }
-            if fmt_history != 0 && IsClipboardFormatAvailable(fmt_history) != 0 {
-                if let Some(bytes) = read_clipboard_bytes(fmt_history)
-                    && bytes.len() >= 4
-                {
-                    let flag = u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
-                    if flag == 0 {
-                        return true;
-                    }
-                }
-            }
+    fn is_windows_sensitive_clipboard(fmt_exclude: u32, fmt_history: u32) -> Option<bool> {
+        if unsafe { IsClipboardFormatAvailable(fmt_exclude) } != 0 {
+            return Some(true);
         }
-        false
+        if unsafe { IsClipboardFormatAvailable(fmt_history) } != 0 {
+            return history_excluded(read_clipboard_bytes(fmt_history).as_deref());
+        }
+        Some(false)
     }
 
     pub fn set_content(payload: &ClipboardPayload) -> Result<()> {
@@ -677,6 +687,12 @@ mod win32 {
             ],
         };
 
+        // SetForegroundWindow can be denied, and focus may have moved during
+        // the delay. SendInput would otherwise type into whichever app won.
+        anyhow::ensure!(
+            can_send_input(target, unsafe { GetForegroundWindow() } as usize),
+            "original paste window is not focused"
+        );
         let sent = unsafe {
             SendInput(
                 inputs.len() as u32,
@@ -734,6 +750,10 @@ mod win32 {
         let fmt_png = register_format("PNG");
         let fmt_exclude = register_format("ExcludeClipboardContentFromMonitorProcessing");
         let fmt_history = register_format("CanIncludeInClipboardHistory");
+        anyhow::ensure!(
+            fmt_exclude != 0 && fmt_history != 0,
+            "could not register Windows clipboard privacy formats"
+        );
 
         let mut last_seq = unsafe { GetClipboardSequenceNumber() };
         let mut last_hash: Option<String> = None;
@@ -744,19 +764,28 @@ mod win32 {
                 continue;
             }
             let seq = unsafe { GetClipboardSequenceNumber() };
-            if seq == last_seq {
+            if seq == 0 || seq == last_seq {
                 continue;
             }
             last_seq = seq;
 
-            let current_cfg = config.read().map(|g| g.clone()).unwrap_or_default();
+            let Ok(current_cfg) = config.read().map(|g| g.clone()) else {
+                continue;
+            };
             let source = active_window().ok().flatten();
 
             let Ok(_guard) = ClipboardGuard::open() else {
                 continue;
             };
 
-            let sensitive_hint = is_windows_sensitive_clipboard(fmt_exclude, fmt_history);
+            // The clipboard may have changed while we looked up the source
+            // or waited to acquire it. Poll the new sequence on the next pass.
+            if unsafe { GetClipboardSequenceNumber() } != seq {
+                continue;
+            }
+            let Some(sensitive_hint) = is_windows_sensitive_clipboard(fmt_exclude, fmt_history) else {
+                continue;
+            };
             if sensitive_hint
                 && current_cfg.privacy.password_manager_policy == PasswordManagerPolicy::Skip
             {
@@ -773,6 +802,9 @@ mod win32 {
 
             let max_bytes = current_cfg.history.max_blob_bytes;
             let entry = read_current_entry(fmt_png, sensitive_hint, max_bytes, source);
+            if unsafe { GetClipboardSequenceNumber() } != seq {
+                continue;
+            }
             drop(_guard);
 
             let Some(entry) = entry else {
@@ -1093,6 +1125,30 @@ pub fn resolve_popup_position(mode: &str, win_w: f32, win_h: f32) -> Option<Popu
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn windows_history_hint_must_be_a_readable_boolean() {
+        assert_eq!(history_excluded(Some(&[0, 0, 0, 0])), Some(true));
+        assert_eq!(history_excluded(Some(&[1, 0, 0, 0, 0, 0, 0, 0])), Some(false));
+        assert_eq!(history_excluded(None), None);
+        assert_eq!(history_excluded(Some(&[0])), None);
+        assert_eq!(history_excluded(Some(&[2, 0, 0, 0])), None);
+    }
+
+    #[test]
+    fn global_shortcut_requires_the_original_hwnd() {
+        let mut target = WindowContext {
+            address: Some("0xabcd".into()),
+            app_class: "editor.exe".into(),
+            title: "Untitled".into(),
+        };
+        assert!(can_send_input(Some(&target), 0xabcd));
+        assert!(!can_send_input(Some(&target), 0x1234));
+        assert!(!can_send_input(Some(&target), 0));
+        assert!(!can_send_input(None, 0xabcd));
+        target.address = None;
+        assert!(!can_send_input(Some(&target), 0xabcd));
+    }
 
     #[test]
     fn extracts_exe_name_and_parses_hwnd() {

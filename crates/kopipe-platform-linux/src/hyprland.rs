@@ -99,6 +99,20 @@ impl WindowContextBackend for HyprlandBackend {
     }
 }
 
+fn can_use_wtype(
+    target: Option<&WindowContext>,
+    active: Option<&WindowContext>,
+    hyprland: bool,
+) -> bool {
+    match target {
+        Some(original) => original.address.as_deref().is_some_and(|addr| {
+            !addr.is_empty() && Some(addr) == active.and_then(|win| win.address.as_deref())
+        }),
+        // Other Wayland compositors do not provide Hyprland window addresses.
+        None => !hyprland,
+    }
+}
+
 impl PasteBackend for HyprlandBackend {
     fn paste_into(&self, target: Option<&WindowContext>, strategy: PasteStrategy) -> Result<()> {
         let resolved = match strategy {
@@ -122,27 +136,31 @@ impl PasteBackend for HyprlandBackend {
             PasteStrategy::CopyOnly => return Ok(()),
         };
 
-        let target_arg = target
-            .and_then(|t| t.address.as_deref())
-            .map(|addr| format!("address:{addr}"))
-            .unwrap_or_else(|| "activewindow".to_string());
+        let hyprland = std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE")
+            .is_some_and(|sig| !sig.is_empty());
+        if let Some(address) = target.and_then(|t| t.address.as_deref()).filter(|s| !s.is_empty()) {
+            let dispatch_arg = format!("{shortcut_mods}, V, address:{address}");
+            if let Ok(resp) = hyprland_ipc_request(&format!("dispatch sendshortcut {dispatch_arg}"))
+                && resp.trim() == "ok"
+            {
+                return Ok(());
+            }
 
-        let dispatch_arg = format!("{shortcut_mods}, V, {target_arg}");
-        if let Ok(resp) = hyprland_ipc_request(&format!("dispatch sendshortcut {dispatch_arg}"))
-            && resp.trim() == "ok"
-        {
-            return Ok(());
+            let hypr_res = Command::new("hyprctl")
+                .args(["dispatch", "sendshortcut", &dispatch_arg])
+                .status();
+            if matches!(hypr_res, Ok(status) if status.success()) {
+                return Ok(());
+            }
         }
 
-        let hypr_res = Command::new("hyprctl")
-            .args(["dispatch", "sendshortcut", &dispatch_arg])
-            .status();
-
-        if matches!(hypr_res, Ok(status) if status.success()) {
-            return Ok(());
-        }
-
-        // Fallback to wtype if hyprctl dispatch sendshortcut is unavailable.
+        // wtype sends keys globally. Never redirect a failed targeted paste to
+        // another app, even one with the same class and title.
+        let active = if target.is_some() { self.active_window()? } else { None };
+        anyhow::ensure!(
+            can_use_wtype(target, active.as_ref(), hyprland),
+            "original paste window is not focused"
+        );
         let mut cmd = Command::new("wtype");
         match resolved {
             PasteStrategy::CtrlShiftV => {
@@ -163,6 +181,22 @@ impl PasteBackend for HyprlandBackend {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn global_shortcut_requires_the_original_hyprland_window() {
+        let window = |addr: &str| WindowContext {
+            address: Some(addr.into()),
+            app_class: "editor".into(),
+            title: "Untitled".into(),
+        };
+        let target = window("0x123");
+        let other = window("0x456");
+        assert!(can_use_wtype(Some(&target), Some(&target), true));
+        assert!(!can_use_wtype(Some(&target), Some(&other), true));
+        assert!(!can_use_wtype(Some(&target), None, true));
+        assert!(!can_use_wtype(None, None, true));
+        assert!(can_use_wtype(None, None, false));
+    }
 
     #[test]
     fn parses_hyprctl_activewindow_output() {

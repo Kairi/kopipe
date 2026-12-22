@@ -151,8 +151,10 @@ pub struct ClipboardOffer {
 
 pub fn has_sensitive_mime_hint(mime_types: &[String]) -> bool {
     mime_types.iter().any(|mime| {
-        mime == "x-kde-passwordManagerHint"
+        mime.eq_ignore_ascii_case("x-kde-passwordManagerHint")
             || mime.eq_ignore_ascii_case("application/x-password-manager-hint")
+            || mime.eq_ignore_ascii_case("org.nspasteboard.ConcealedType")
+            || mime.eq_ignore_ascii_case("org.nspasteboard.TransientType")
     })
 }
 
@@ -233,6 +235,24 @@ pub fn classify_text(text: &str) -> ContentKind {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn detects_macos_pasteboard_privacy_types_without_treating_all_text_as_private() {
+        for hint in [
+            "org.nspasteboard.ConcealedType",
+            "org.nspasteboard.TransientType",
+            "ORG.NSPASTEBOARD.CONCEALEDTYPE",
+        ] {
+            assert!(has_sensitive_mime_hint(&[
+                "public.utf8-plain-text".into(),
+                hint.into(),
+            ]));
+        }
+        assert!(!has_sensitive_mime_hint(&[
+            "public.utf8-plain-text".into(),
+            "org.nspasteboard.source".into(),
+        ]));
+    }
 
     #[test]
     fn sensitive_hint_is_detected() {

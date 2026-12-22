@@ -1,12 +1,12 @@
 use anyhow::{Context, Result};
 use kopipe_core::{
     ClipboardBackend, ClipboardPayload, ColorPickerBackend, ColorValue, KopipeConfig,
-    NewHistoryEntry, PasswordManagerPolicy, PasteBackend, PasteStrategy, ThemePalette,
-    WindowContext, WindowContextBackend, classify_text,
+    NewHistoryEntry, PasteBackend, PasteStrategy, ThemePalette,
+    WindowContext, WindowContextBackend,
 };
 use std::io::Write;
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, RwLock};
 use std::thread;
@@ -95,7 +95,8 @@ tell application "System Events"
     try
         set winTitle to name of front window of frontApp
     end try
-    return bundleId & "|||" & appName & "|||" & winTitle
+    set processId to unix id of frontApp
+    return (processId as text) & linefeed & bundleId & "|||" & appName & "|||" & winTitle
 end tell
 "#;
         let output = Command::new("osascript")
@@ -108,6 +109,14 @@ end tell
         let raw = String::from_utf8_lossy(&output.stdout).trim().to_string();
         Ok(parse_macos_window_output(&raw))
     }
+}
+
+fn paste_pid(target: Option<&WindowContext>) -> Result<u32> {
+    target
+        .and_then(|win| win.address.as_deref())
+        .and_then(|pid| pid.parse().ok())
+        .filter(|&pid| pid > 0)
+        .context("original paste process is unknown")
 }
 
 impl PasteBackend for MacosWindowBackend {
@@ -127,33 +136,27 @@ impl PasteBackend for MacosWindowBackend {
             thread::sleep(Duration::from_millis(self.config.paste.auto_paste_delay_ms));
         }
 
-        // On macOS, Cmd+V works universally across both terminals and GUI apps.
-        let mut cmd = Command::new("osascript");
-        if let Some(win) = target
-            && !win.app_class.is_empty()
-        {
-            cmd.args([
-                "-e",
-                "on run argv",
-                "-e",
-                "tell application id (item 1 of argv) to activate",
-                "-e",
-                "delay 0.05",
-                "-e",
-                "tell application \"System Events\" to keystroke \"v\" using command down",
-                "-e",
-                "end run",
-                "--",
-                &win.app_class,
-            ]);
-        } else {
-            cmd.args([
-                "-e",
-                "tell application \"System Events\" to keystroke \"v\" using command down",
-            ]);
-        }
-
-        let status = cmd.status().context("send Cmd+V via osascript")?;
+        // Target the running process, never relaunch an app by bundle ID.
+        // Check focus again immediately before the global keystroke.
+        let pid = paste_pid(target)?;
+        let script = r#"
+on run argv
+    set targetPid to (item 1 of argv) as integer
+    tell application "System Events"
+        set destination to first application process whose unix id is targetPid
+        set frontmost of destination to true
+        delay 0.05
+        set focusedApp to first application process whose frontmost is true
+        if (unix id of focusedApp) is not targetPid then error "Original app is not focused"
+        keystroke "v" using command down
+    end tell
+end run
+"#;
+        let status = Command::new("osascript")
+            .args(["-e", script, "--"])
+            .arg(pid.to_string())
+            .status()
+            .context("send Cmd+V via osascript")?;
         if !status.success() {
             anyhow::bail!("macOS auto-paste failed (grant Accessibility permission to kopipe)");
         }
@@ -178,68 +181,19 @@ impl ColorPickerBackend for MacosColorPickerBackend {
     }
 }
 
-/// Polls the macOS pasteboard every 250ms and emits new clipboard entries.
+#[cfg(any(target_os = "macos", test))]
+mod watcher;
+
+#[cfg(target_os = "macos")]
+pub use watcher::run_macos_clipboard_watcher;
+
+#[cfg(not(target_os = "macos"))]
 pub fn run_macos_clipboard_watcher(
-    config: Arc<RwLock<KopipeConfig>>,
-    paused: Arc<AtomicBool>,
-    tx: Sender<NewHistoryEntry>,
+    _config: Arc<RwLock<KopipeConfig>>,
+    _paused: Arc<AtomicBool>,
+    _tx: Sender<NewHistoryEntry>,
 ) -> Result<()> {
-    let mut last_hash: Option<String> = None;
-
-    loop {
-        thread::sleep(Duration::from_millis(250));
-        if paused.load(Ordering::Relaxed) {
-            continue;
-        }
-
-        let output = match Command::new("pbpaste").output() {
-            Ok(out) if out.status.success() => out.stdout,
-            _ => continue,
-        };
-        if output.is_empty() {
-            continue;
-        }
-
-        let current_cfg = config.read().map(|g| g.clone()).unwrap_or_default();
-        if output.len() > current_cfg.history.max_blob_bytes {
-            continue;
-        }
-
-        let hash = blake3::hash(&output).to_hex().to_string();
-        if last_hash.as_deref() == Some(hash.as_str()) {
-            continue;
-        }
-        last_hash = Some(hash.clone());
-
-        let win_backend = MacosWindowBackend::new(current_cfg.clone());
-        let source = win_backend.active_window().ok().flatten();
-
-        if let Some(src) = &source
-            && current_cfg.is_app_excluded(&src.app_class)
-            && current_cfg.privacy.password_manager_policy == PasswordManagerPolicy::Skip
-        {
-            continue;
-        }
-
-        let text = String::from_utf8_lossy(&output).to_string();
-        if text.trim().is_empty() {
-            continue;
-        }
-
-        let kind = classify_text(&text);
-        let entry = NewHistoryEntry {
-            source,
-            kind,
-            mime_types: vec!["text/plain;charset=utf-8".to_string()],
-            byte_size: output.len() as u64,
-            content_hash: hash,
-            text_content: Some(text),
-            blob_bytes: None,
-            image_width: None,
-            image_height: None,
-        };
-        let _ = tx.send(entry);
-    }
+    anyhow::bail!("The macOS pasteboard is only available on macOS")
 }
 
 pub fn load_macos_theme() -> ThemePalette {
@@ -271,6 +225,10 @@ pub fn load_macos_theme() -> ThemePalette {
 }
 
 pub fn parse_macos_window_output(raw: &str) -> Option<WindowContext> {
+    let (address, raw) = match raw.split_once('\n') {
+        Some((pid, rest)) if pid.parse::<u32>().is_ok() => (Some(pid.to_string()), rest),
+        _ => (None, raw),
+    };
     let mut parts = raw.splitn(3, "|||");
     let bundle_id = parts.next()?.trim();
     let app_name = parts.next().unwrap_or("").trim();
@@ -284,7 +242,7 @@ pub fn parse_macos_window_output(raw: &str) -> Option<WindowContext> {
         return None;
     }
     Some(WindowContext {
-        address: None,
+        address,
         app_class: app_class.to_string(),
         title: title.to_string(),
     })
@@ -310,6 +268,20 @@ pub fn parse_macos_choose_color(raw: &str) -> Option<ColorValue> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn identifies_the_original_macos_process_for_paste() {
+        let target = parse_macos_window_output("4312\ncom.editor|||Editor|||Untitled").unwrap();
+        assert_eq!(target.app_class, "com.editor");
+        assert_eq!(target.address.as_deref(), Some("4312"));
+        assert_eq!(paste_pid(Some(&target)).unwrap(), 4312);
+        assert!(paste_pid(None).is_err());
+        for bad in ["0", "-1", "com.editor", "99999999999999"] {
+            let mut stale = target.clone();
+            stale.address = Some(bad.into());
+            assert!(paste_pid(Some(&stale)).is_err());
+        }
+    }
 
     #[test]
     fn parses_macos_window_output() {
