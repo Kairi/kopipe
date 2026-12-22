@@ -4323,7 +4323,6 @@ dependencies = [
  "blake3",
  "kopipe-core",
  "rusqlite",
- "serde",
  "serde_json",
  "ulid",
 ]

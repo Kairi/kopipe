@@ -6,12 +6,13 @@ fn secret(store: &Store, value: &str) -> Result<Ulid> {
         .id)
 }
 
-fn has_payload(store: &Store, value: &str) -> Result<bool> {
-    Ok(store.conn.query_row(
-        "SELECT EXISTS(SELECT 1 FROM sync_records WHERE instr(payload, CAST(? AS BLOB)) > 0)",
-        [value],
-        |r| r.get(0),
-    )?)
+// Releases up to v1.1.0 append rows like this one.
+fn log_old_copy(store: &Store) -> Result<()> {
+    store.conn.execute(
+        "INSERT INTO sync_records VALUES ('old', 'host', 'history', 0, 'v1', 1, 'old copy', NULL)",
+        [],
+    )?;
+    Ok(())
 }
 
 #[test]
@@ -46,118 +47,63 @@ fn removes_deleted_and_expired_values_preserving_pins_and_audits() -> Result<()>
 }
 
 #[test]
-fn snippet_removal_scrubs_every_revision_atomically() -> Result<()> {
+fn permanent_deletion_clears_the_old_log_or_changes_nothing() -> Result<()> {
     let store = Store::open_in_memory()?;
-    let save = |id, body: &str| {
-        store.upsert_snippet(id, Some("folder"), "title".into(), body.into(), None)
-    };
-    let id = save(None, "old snippet")?.id;
-    save(Some(id), "latest snippet")?;
-    save(None, &format!("mentions {id}"))?;
+    let clip = store.record_history(make_text_entry("clip", "editor"))?.id;
+    store.soft_delete(clip)?;
+    let snippet = store.upsert_snippet(None, None, "title".into(), "body".into(), None)?.id;
+    assert_eq!(store.sync_record_count()?, 0);
+
+    log_old_copy(&store)?;
     store.conn.execute_batch(
-        "CREATE TEMP TRIGGER fail_scrub BEFORE UPDATE OF payload ON sync_records
+        "CREATE TEMP TRIGGER fail_clear BEFORE DELETE ON sync_records
          BEGIN SELECT RAISE(ABORT, 'write failure'); END;",
     )?;
-    assert!(store.delete_snippet(id).is_err());
-    assert_eq!(store.list_snippets("")?.snippets.len(), 2);
-    store.conn.execute_batch("DROP TRIGGER fail_scrub")?;
-    assert!(store.delete_snippet(id)?);
-    assert!(!store.delete_snippet(id)?);
-    let count: i64 = store
-        .conn
-        .query_row("SELECT COUNT(*) FROM snippets", [], |r| r.get(0))?;
-    assert_eq!(count, 1);
-    let mut stmt = store
-        .conn
-        .prepare("SELECT idx, payload FROM sync_records WHERE tag = 'snippet' ORDER BY idx")?;
-    let records = stmt
-        .query_map([], |r| Ok((r.get::<_, usize>(0)?, r.get::<_, Vec<u8>>(1)?)))?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
-    assert_eq!(records.len(), 4);
-    for (expected, (idx, payload)) in records.iter().enumerate() {
-        assert_eq!(*idx, expected);
-        match serde_json::from_slice::<SnippetMutationRecord>(payload)? {
-            SnippetMutationRecord::UpsertSnippet { snippet } => {
-                assert_eq!(*idx, 2);
-                assert_eq!(snippet.body, format!("mentions {id}"));
-            }
-            SnippetMutationRecord::DeleteSnippet { id: removed, .. } => assert_eq!(removed, id),
-            _ => unreachable!(),
-        }
-    }
+    assert!(store.purge_history_item(clip).is_err());
+    assert!(store.delete_snippet(snippet).is_err());
+    assert_eq!(store.list_trashed_history(10)?.len(), 1);
+    assert_eq!(store.list_snippets("")?.snippets.len(), 1);
+    store.conn.execute_batch("DROP TRIGGER fail_clear")?;
+
+    assert!(store.purge_history_item(clip)?);
+    assert!(!store.purge_history_item(clip)?);
+    assert_eq!(store.sync_record_count()?, 0);
+    log_old_copy(&store)?;
+    assert!(store.delete_snippet(snippet)?);
+    assert!(!store.delete_snippet(snippet)?);
+    assert_eq!(store.sync_record_count()?, 0);
+    assert!(store.list_trashed_history(10)?.is_empty());
+    assert!(store.list_snippets("")?.snippets.is_empty());
     Ok(())
 }
 
 #[test]
-fn legacy_cleanup_requires_evidence_of_local_deletion() -> Result<()> {
+fn migration_clears_the_old_log_once_and_keeps_saved_items() -> Result<()> {
     let store = Store::open_in_memory()?;
-    secret(&store, "legacy secret")?;
-    store.upsert_snippet(None, None, "title".into(), "legacy snippet".into(), None)?;
-    let history = |text| store.record_history(make_text_entry(text, "editor"));
-    let removed = history("legacy history")?.id;
-    let orphan = history("missing without delete")?.id;
-    let trashed = history("recoverable history")?.id;
-    let restored = history("restored history")?.id;
-    let remote = history("remote deletion")?.id;
-    for id in [removed, trashed, restored, remote] {
-        store.soft_delete(id)?;
-    }
-    store.restore_history_item(restored)?;
+    let kept = store.record_history(make_text_entry("kept", "editor"))?;
+    let trashed = store.record_history(make_text_entry("trashed", "editor"))?.id;
+    store.soft_delete(trashed)?;
+    store.upsert_snippet(None, None, "kept".into(), "body".into(), None)?;
+    let removed = store.upsert_snippet(None, None, "removed".into(), "body".into(), None)?.id;
     store.conn.execute(
-        "UPDATE sync_records SET host_id = 'remote'
-         WHERE json_extract(CAST(payload AS TEXT), '$.id') = ?",
-        [remote.to_string()],
+        "UPDATE snippets SET deleted_at_ms = 1 WHERE id = ?",
+        [removed.to_string()],
     )?;
-    for id in [removed, orphan, remote] {
-        store
-            .conn
-            .execute("DELETE FROM history_items WHERE id = ?", [id.to_string()])?;
+    for version in 0..=2 {
+        log_old_copy(&store)?;
+        store.conn.pragma_update(None, "user_version", version)?;
+        store.migrate()?;
+        assert_eq!(store.sync_record_count()?, 0, "from version {version}");
     }
-    store.conn.execute_batch(
-        "UPDATE snippets SET deleted_at_ms = 1;
-         UPDATE secrets SET deleted_at_ms = 1;
-         PRAGMA user_version = 0;",
-    )?;
-    // A matching ID alone must never select a future format, corrupt payload,
-    // or a newer upsert that appears after the local Delete.
-    let payload = |value| {
-        format!(r#"{{"op":"upsert","item":{{"id":"{removed}","text_content":"{value}"}}}}"#)
-    };
-    store.conn.execute(
-        "INSERT INTO sync_records VALUES
-            ('new',?1,'history',-1,'v2',1,?2,NULL),
-            ('bad',?1,'history',-2,'v1',1,X'FF',NULL),
-            ('later',?1,'history',100,'v1',1,?3,NULL)",
-        params![
-            store.host_id(),
-            payload("future").as_bytes(),
-            payload("later copy").as_bytes()
-        ],
-    )?;
-    let before = store.sync_record_count()?;
+    assert_eq!(store.get_history_item(kept.id)?, Some(kept));
+    assert_eq!(store.list_trashed_history(10)?[0].id, trashed);
+    let snippets: i64 = store
+        .conn
+        .query_row("SELECT COUNT(*) FROM snippets", [], |r| r.get(0))?;
+    assert_eq!(snippets, 1);
+    log_old_copy(&store)?;
     store.migrate()?;
-    store.migrate()?;
-    assert_eq!(store.sync_record_count()?, before);
-    assert_eq!(
-        store.conn.query_row(
-            "SELECT (SELECT COUNT(*) FROM secrets) + (SELECT COUNT(*) FROM snippets)",
-            [],
-            |r| r.get::<_, i64>(0)
-        )?,
-        0
-    );
-    assert!(!has_payload(&store, "legacy snippet")?);
-    assert!(!has_payload(&store, "legacy history")?);
-    for kept in [
-        "missing without delete",
-        "recoverable history",
-        "restored history",
-        "remote deletion",
-        "future",
-        "later copy",
-    ] {
-        assert!(has_payload(&store, kept)?, "{kept}");
-    }
+    assert_eq!(store.sync_record_count()?, 1);
     Ok(())
 }
 
@@ -313,13 +259,11 @@ fn migration_masks_old_previews_and_only_identifiable_custom_labels() -> Result<
 fn migration_skips_future_schemas_and_retries_failed_cleanup() -> Result<()> {
     let store = Store::open_in_memory()?;
     secret(&store, "legacy secret")?;
-    let id = store.record_history(make_text_entry("original", "app"))?.id;
-    store.soft_delete(id)?;
+    log_old_copy(&store)?;
     store.conn.execute_batch(
-        "DELETE FROM history_items;
-         UPDATE secrets SET expires_at_ms = 1;
-         PRAGMA user_version = 3;
-         CREATE TEMP TRIGGER fail_cleanup BEFORE UPDATE OF payload ON sync_records
+        "UPDATE secrets SET expires_at_ms = 1;
+         PRAGMA user_version = 4;
+         CREATE TEMP TRIGGER fail_cleanup BEFORE DELETE ON sync_records
          BEGIN SELECT RAISE(ABORT, 'write error'); END;",
     )?;
     let count = || {
@@ -334,10 +278,10 @@ fn migration_skips_future_schemas_and_retries_failed_cleanup() -> Result<()> {
         .execute_batch("PRAGMA user_version = 0; UPDATE secrets SET deleted_at_ms = 1")?;
     assert!(store.migrate().is_err());
     assert_eq!(count()?, 1);
-    assert!(has_payload(&store, "original")?);
+    assert_eq!(store.sync_record_count()?, 1);
     store.conn.execute_batch("DROP TRIGGER fail_cleanup")?;
     store.migrate()?;
     assert_eq!(count()?, 0);
-    assert!(!has_payload(&store, "original")?);
+    assert_eq!(store.sync_record_count()?, 0);
     Ok(())
 }

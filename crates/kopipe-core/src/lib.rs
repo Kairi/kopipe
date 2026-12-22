@@ -8,7 +8,6 @@ pub mod platform;
 pub mod search;
 pub mod secret;
 pub mod snippet;
-pub mod sync;
 pub mod theme;
 
 pub use bundle::*;
@@ -21,5 +20,4 @@ pub use platform::*;
 pub use search::*;
 pub use secret::*;
 pub use snippet::*;
-pub use sync::*;
 pub use theme::*;
