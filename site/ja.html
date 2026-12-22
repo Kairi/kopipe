@@ -238,6 +238,7 @@ const total = subtotal;</pre></noscript>
               <h3>Linux</h3>
               <p>Hyprland や Sway など、履歴の記録に必要な data control に対応した Wayland 環境を使います。貼り付け用に <code>wl-clipboard</code> を入れます。Sway で自動的に貼る場合は <code>wtype</code> も必要です。</p>
               <p><strong>Linux x86_64 版</strong>　v1.1.0 には glibc 2.43 以降が必要です。<code>getconf GNU_LIBC_VERSION</code> で確認できます。Ubuntu 24.04 など、古い環境では<a href="guide-ja.html#build-source">ソースからビルド</a>できます。</p>
+              <p>Hyprland では、v1.1.0 が <kbd>Super+Ctrl+V</kbd> の割り当てを変更し、<kbd>Super+Alt+C</kbd> を追加することがあります。<a href="guide-ja.html#keep-keys">今のキー設定を残す方法</a>もあります。</p>
               <ol class="steps">
                 <li>
                   <strong>「ターミナル」を開き、次の 1 行を貼り付けて Enter を押す</strong>
@@ -255,6 +256,7 @@ const total = subtotal;</pre></noscript>
 
             <div class="platform" id="omarchy" data-name="Omarchy">
               <h3>Omarchy</h3>
+              <p>バーからインストールすると <kbd>Super+Ctrl+V</kbd> の割り当てが変わることがあります。今の設定を残す場合は、<a href="guide-ja.html#keep-keys">先に本体をインストール</a>してください。</p>
               <ol class="steps">
                 <li>
                   <strong>プラグインを追加する</strong>
@@ -266,7 +268,7 @@ const total = subtotal;</pre></noscript>
                 </li>
                 <li>
                   <strong>kopipe を開く</strong>
-                  <kbd>Super</kbd> <kbd>Ctrl</kbd> <kbd>V</kbd> を押します。
+                  バーの kopipe を左クリックします。標準のキー設定なら <kbd>Super+Ctrl+V</kbd> でも開けます。
                 </li>
               </ol>
             </div>
@@ -303,18 +305,25 @@ const total = subtotal;</pre></noscript>
                 </li>
                 <li>
                   <strong>開くキーを決める</strong>
-                  <a href="guide-ja.html#hotkey">PowerToys の Keyboard Manager</a> などで、<code>%LOCALAPPDATA%\kopipe\bin\kopipe.exe</code> を起動するキーを設定します。引数に <code>toggle</code> を指定します。
+                  <a href="guide-ja.html#hotkey">PowerToys の Keyboard Manager</a> などで、<code>%LOCALAPPDATA%\kopipe\bin\kopipe.exe</code> を起動するキーを設定します。引数は <code>toggle</code> です。PowerToys では起動済みでも別のプロセスを開始する設定（Start another）を選びます。
                 </li>
               </ol>
             </div>
             <p class="note">v1.1.0 の最後に表示される <code>kopipe mcp install --target all</code> は、貼り付けには不要です。実行すると、対応する AI ツールから履歴を検索できるようになります。</p>
             <div class="example" id="chat-paste">
               <h3>AI の入力欄に、2 件まとめて貼る</h3>
-              <p>次のコード、テスト結果の順に 1 行ずつコピーします。</p>
-              <p><code>const total = subtotal;</code></p>
-              <p><code>FAIL  total: expected 1500, got 1200</code></p>
-              <p>AI のチャットか空のメモにカーソルを置き、kopipe を開きます。テスト結果を選び、すぐ下にあるコードを <kbd>Shift</kbd> <kbd>↓</kbd> で選び足します。<kbd>Enter</kbd> を押すと、2 行まとめて貼れます。</p>
-              <p>送信前に中身を確認してください。チャットに貼るだけなら MCP の設定は不要です。自動で貼れないときは <kbd>Shift</kbd> <kbd>Enter</kbd> でコピーしてから、元のアプリで貼り付けます。</p>
+              <p>チャットかメモに「合計に送料 300 円が入らないのはなぜ？」と下書きし、次の行を空けておきます。</p>
+              <ol class="steps">
+                <li><strong>上から 1 行ずつコピーする</strong>
+                  <p><code>const total = subtotal;</code></p>
+                  <p><code>FAIL  total: expected 1500, got 1200</code></p>
+                </li>
+                <li><strong>下書きの空行に戻り、kopipe を開く</strong>
+                  FAIL の行が選ばれ、すぐ下にコードがある状態で <kbd>Shift+↓</kbd> を 1 回押します。移動には矢印キーを使います。選択中の行をクリックすると、その場で貼り付けられます。</li>
+                <li><strong>2 件を確認し、kopipe で <kbd>Enter</kbd> を押す</strong>
+                  送信前に下書きを確認しましょう。何も入らなければ下書きに戻り、いつもの貼り付けキーを押します。</li>
+              </ol>
+              <p class="note">1 件しか残らなければ、1 秒ほど間を空けてコピーし直してください。コピーだけなら kopipe で <kbd>Shift+Enter</kbd> を使います。</p>
             </div>
             <div class="example">
               <h3>メールに、先にコピーした日時を貼る</h3>

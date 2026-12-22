@@ -72,11 +72,17 @@
           <h3 id="chat">AI の入力欄にログとコードを貼る</h3>
           <p><a href="ja.html#handoff">送料のデモ</a>と同じように、配布版 v1.1.0 でも二つの文をまとめて貼れます。</p>
           <ol>
+            <li>「合計に送料 300 円が入らないのはなぜ？」と下書きし、次の行を空けます。</li>
             <li><code>const total = subtotal;</code>、<code>FAIL  total: expected 1500, got 1200</code> の順にコピーします。</li>
-            <li>AI の入力欄に「合計に送料 300 円が入らないのはなぜ？」と書き、改行して kopipe を開きます。テスト結果を選び、<kbd>Shift</kbd> <kbd>↓</kbd> でその下のコードも選びます。</li>
-            <li>kopipe で <kbd>Enter</kbd> を押し、送信する前に 2 行が貼れたことを確かめます。手動で貼るときは <kbd>Shift</kbd> <kbd>Enter</kbd> でコピーします。</li>
+            <li>下書きの空行で kopipe を開きます。FAIL の行が選ばれ、その下にコードがあれば <kbd>Shift+↓</kbd> を 1 回押します。選択中の行をクリックするとすぐに貼り付けられるので、移動には矢印キーを使います。</li>
+            <li>2 件を確認して kopipe で <kbd>Enter</kbd> を押します。送信前に下書きを確認しましょう。何も入らなければ下書きに戻り、いつもの貼り付けキーを押します。</li>
           </ol>
           <p>別のエージェントにメモも一緒に渡す方法は、開発版の<a href="#bundles">バンドルの使い方</a>をご覧ください。</p>
+
+          <h3 id="keep-keys">Hyprland のキー設定を残す</h3>
+          <p><code>~/.config/hypr</code> があると、v1.1.0 は <kbd>Super+Ctrl+V</kbd> の割り当てを変更し、<kbd>Super+Alt+C</kbd> を追加することがあります。キー設定を変更せずにインストールするには、通常のコマンドの代わりに次の 1 行を実行します。</p>
+          <div class="code-box"><pre>curl -fsSL https://raw.githubusercontent.com/Kairi/kopipe/main/install.sh | bash -s -- --no-bindings</pre></div>
+          <p>次に、下の手順で好きなキーを割り当てます。<a href="ja.html#omarchy">Omarchy のプラグインを追加</a>すれば、バーから左クリックでも開けます。</p>
 
           <h3 id="hotkey">開くキーを決める</h3>
           <p>macOS、Windows、Hyprland 以外の Linux では、開くキーは自動で設定されません。キー操作でコマンドを実行できるアプリや OS の設定で、次のコマンドにキーを割り当てます。</p>
@@ -226,33 +232,41 @@ kopipe doctor</pre></div>
           </table>
           <ol>
             <li>Rust の安定版と、お使いの OS 用のビルドツールを入れます。必要なものは<a href="manual.html#build-source" hreflang="en">マニュアル(英語)</a>にあります。</li>
-            <li>開いている kopipe を終了し、<a href="#privacy">保存場所</a>のフォルダーをコピーして控えを取ります。開発版は、起動時に古いデータの形式を変え、削除済みの記録を片づけます。</li>
+            <li>古い版の記録用と画面表示用のプロセスを両方終了します。ポップアップを閉じても裏で動き続けることがあります。<a href="#privacy">保存場所</a>のフォルダーをコピーして控えを取ります。開発版は、起動時に古いデータの形式を変え、削除済みの記録を片づけます。</li>
             <li>
-              変更を含むソースのフォルダーで、ビルドします。
-              <div class="code-box"><pre>cargo build --release --locked --bin kopipe
+              ターミナルでソースを取得し、ビルドします。
+              <div class="code-box"><pre>git clone https://github.com/Kairi/kopipe.git
+cd kopipe
+cargo build --release --locked --bin kopipe
 ./target/release/kopipe bundle get --help</pre></div>
-              2 行目の結果に <code>SHARE_ID</code> があれば、開発版です。版の番号だけでは見分けられません。
+              最後の行の結果に <code>SHARE_ID</code> があれば、開発版です。版の番号だけでは見分けられません。
             </li>
             <li>
               記録を始めます。このターミナルは開いたままにします。
               <div class="code-box"><pre>./target/release/kopipe daemon</pre></div>
             </li>
             <li>
-              別のターミナルで画面を開きます。
-              <div class="code-box"><pre>./target/release/kopipe toggle</pre></div>
+              別のターミナルで同じ kopipe フォルダーに移動し、記録の状態を確認してから画面を開きます。
+              <div class="code-box"><pre>./target/release/kopipe status
+./target/release/kopipe toggle</pre></div>
             </li>
           </ol>
           <p>Windows では、<code>./target/release/kopipe</code> を <code>.\target\release\kopipe.exe</code> に読み替えます。ふだん開くキーも、このファイルに割り当て直してください。古い版と混ぜて使うと、正しく動かないことがあります。</p>
+          <aside class="notice" id="check-popup">
+            <strong>Ctrl+B を使う前に、開いている画面を確認します。</strong>
+            履歴の一覧で <kbd>Ctrl+Shift+B</kbd> を押し、「保存したバンドル」が開いたら <kbd>Esc</kbd> で戻ります。開かない場合は、起動中の本体とキーの割り当てを確認してください。v1.1.0 で <kbd>Ctrl+B</kbd> を押すと、確認なしで共有されます。
+          </aside>
         </section>
 
         <section id="bundles">
           <h2>バンドルで、続きを残す <span class="tag">開発版</span></h2>
-          <p>バンドルは、文やリンクにメモを添えて、1 つにまとめたものです。保存しただけでは、誰にも共有されません。</p>
+          <p>バンドルは、文やリンクにメモを添えて、1 つにまとめたものです。<a href="#check-popup">開発版であることを確認</a>してから始めましょう。開発版では、保存しただけで共有されることはありません。</p>
 
           <h3>自分用に保存する</h3>
           <ol>
-            <li>一覧で <kbd>Shift</kbd> <kbd>↓</kbd> を使って必要な文を選び、<kbd>Ctrl</kbd> <kbd>B</kbd> を押します。</li>
-            <li>作業名、試したこと、次の一手を書きます。欄は <kbd>Tab</kbd> で移ります。<kbd>Ctrl</kbd> <kbd>K</kbd> で候補とその理由を見て、必要な資料だけを選びます。検索語を替えるには <kbd>Ctrl</kbd> <kbd>A</kbd> で選択し、次の語を入力します。</li>
+            <li><a href="#chat">送料の例</a>なら、テスト結果とコードを <kbd>Shift+↓</kbd> で選び、<kbd>Ctrl+B</kbd> を押します。</li>
+            <li><kbd>Tab</kbd> で欄を移りながら、作業名に「送料の計算」、試したことに「店頭受取では正しい」、次の一手に「配送時に 300 円を加える」と書きます。</li>
+            <li>ほかの資料も必要なら、<kbd>Ctrl+K</kbd> で候補とその理由を確認し、<kbd>Enter</kbd> で追加します。検索語を替えるには <kbd>Ctrl+A</kbd> で選択し、次の語を入力します。</li>
             <li>一覧で <kbd>Alt</kbd> と上下の矢印で並べ替え、<kbd>Delete</kbd> で項目を外します。元の履歴には残ります。</li>
             <li><kbd>Ctrl</kbd> <kbd>S</kbd> で保存します。後で <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>B</kbd> を押すと、続きを開けます。</li>
           </ol>
@@ -270,8 +284,8 @@ kopipe doctor</pre></div>
               <table>
                 <thead><tr><th>キー</th><th>使う場面</th></tr></thead>
                 <tbody>
-                  <tr><td><kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>C</kbd></td><td>kopipe を MCP でつないだ AI への依頼文</td></tr>
-                  <tr><td><kbd>Ctrl</kbd> <kbd>C</kbd></td><td>コマンドを実行できる AI 用のコマンド</td></tr>
+                  <tr><td><kbd>Ctrl+Shift+C</kbd></td><td><a href="#connect">MCP でつないだエージェント</a>への依頼文</td></tr>
+                  <tr><td><kbd>Ctrl+C</kbd></td><td>エージェントが実行できるコマンド。<code>kopipe</code> で開発版が起動しない場合は、その部分を開発版の実行ファイルのフルパスに置き換えます。</td></tr>
                 </tbody>
               </table>
             </li>
@@ -286,26 +300,26 @@ kopipe doctor</pre></div>
         <section id="connect">
           <h2>MCP でエージェントにつなぐ <span class="tag">開発版</span></h2>
           <p>チャットに直接貼るだけなら、この設定は不要です。ここでは、共有 ID を指定した資料だけをエージェントが読めるようにします。</p>
-          <p><a href="#build-source">開発版をビルド</a>して、次の <code>kopipe</code> をその実行ファイルのパスに置き換えてください。まず設定内容を確認します。</p>
-          <div class="code-box"><pre>kopipe mcp --bundle-only print-config</pre></div>
+          <p><a href="#build-source">開発版をビルド</a>したフォルダーで、まず設定内容を確認します。Windows では実行ファイルを <code>.\target\release\kopipe.exe</code> に読み替えます。</p>
+          <div class="code-box"><pre>./target/release/kopipe mcp --bundle-only print-config</pre></div>
           <h3>使うエージェントを 1 つ選ぶ</h3>
           <p>該当する 1 行を実行すると、そのエージェントの設定ファイルに kopipe が追加または更新されます。</p>
           <ul class="client-commands">
             <li id="mcp-codex">
               <strong>Codex</strong>
-              <code>kopipe mcp --bundle-only install --target codex</code>
+              <code>./target/release/kopipe mcp --bundle-only install --target codex</code>
             </li>
             <li id="mcp-claude">
               <strong>Claude Code</strong>
-              <code>kopipe mcp --bundle-only install --target claude</code>
+              <code>./target/release/kopipe mcp --bundle-only install --target claude</code>
             </li>
             <li id="mcp-cursor">
               <strong>Cursor</strong>
-              <code>kopipe mcp --bundle-only install --target cursor</code>
+              <code>./target/release/kopipe mcp --bundle-only install --target cursor</code>
             </li>
             <li id="mcp-antigravity">
               <strong>Antigravity</strong>
-              <code>kopipe mcp --bundle-only install --target antigravity</code>
+              <code>./target/release/kopipe mcp --bundle-only install --target antigravity</code>
             </li>
           </ul>
           <a class="all-clients" href="#connect">ほかのエージェントの設定も見る</a>

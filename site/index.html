@@ -53,7 +53,7 @@
               <span class="expansion" lang="en"><b>K</b>nowledge <b>O</b>utput <strong>PIPE</strong></span>
             </p>
             <h1>Bring your AI agent<span>up to speed.</span></h1>
-            <p class="sub">Copy an error log, then some code. Paste both into your agent’s chat at once. <a href="#agents">Share via MCP or CLI (source preview)</a></p>
+            <p class="sub">Copy the code, then the error log. Paste both into your agent’s chat at once. <a href="#agents">Share via MCP or CLI (source preview)</a></p>
             <div class="actions">
               <a class="btn primary desktop-get" href="#install"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg>Install for free</a>
               <a class="btn try-handoff" href="#handoff">Try it here <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></a>
@@ -247,6 +247,8 @@ const total = subtotal;</pre></noscript>
               <p><strong>Linux x86_64</strong> · v1.1.0 requires glibc 2.43 or later.
                 Check with <code>getconf GNU_LIBC_VERSION</code>. On Ubuntu 24.04 or an older runtime,
                 <a href="manual.html#build-source">build from source</a>.</p>
+              <p>On Hyprland, v1.1.0 can replace <kbd>Super+Ctrl+V</kbd> and add <kbd>Super+Alt+C</kbd>.
+                <a href="manual.html#keep-keys">Keep your own shortcuts</a> if you use those keys.</p>
               <ol class="steps">
                 <li>
                   <strong>Run this in a terminal</strong>
@@ -266,6 +268,8 @@ const total = subtotal;</pre></noscript>
 
             <div class="platform" id="omarchy" data-name="Omarchy">
               <h3>Omarchy</h3>
+              <p>To keep your Hyprland shortcuts, <a href="manual.html#keep-keys">install kopipe first</a>.
+                The bar installer can reassign <kbd>Super+Ctrl+V</kbd>.</p>
               <ol class="steps">
                 <li>
                   <strong>Add the plugin</strong>
@@ -277,7 +281,7 @@ const total = subtotal;</pre></noscript>
                 </li>
                 <li>
                   <strong>Open kopipe</strong>
-                  Press <kbd>Super</kbd> <kbd>Ctrl</kbd> <kbd>V</kbd>.
+                  Left-click the bar widget or press <kbd>Super+Ctrl+V</kbd> if you use the default binding.
                 </li>
               </ol>
             </div>
@@ -318,7 +322,7 @@ const total = subtotal;</pre></noscript>
                   <strong>Choose a shortcut</strong>
                   In <a href="manual.html#hotkey">PowerToys Keyboard Manager</a> or another shortcut tool,
                   set a key to run <code>%LOCALAPPDATA%\kopipe\bin\kopipe.exe</code>
-                  with the argument <code>toggle</code>.
+                  with the argument <code>toggle</code>. In PowerToys choose “Start another” if the app is running.
                 </li>
               </ol>
             </div>
@@ -326,11 +330,19 @@ const total = subtotal;</pre></noscript>
               This gives supported AI tools access to search your history. You can paste without it.</p>
             <div class="example" id="chat-paste">
               <h3>Try the two-clip handoff in your own app</h3>
-              <p>Copy the code first, then the test result, one line at a time.</p>
-              <p><code>const total = subtotal;</code></p>
-              <p><code>FAIL  total: expected 1500, got 1200</code></p>
-              <p>Open kopipe in a chat draft or blank note. Select the test result. Use <kbd>Shift+↓</kbd> to include the code just below it. Press <kbd>Enter</kbd> to paste both lines.</p>
-              <p>Check the draft before sending. Pasting text doesn’t require MCP. If you need to paste manually, <kbd>Shift+Enter</kbd> copies the selection.</p>
+              <p>Start a chat draft or a note with “Why is the 300 yen shipping fee missing?” Leave a blank line below it.</p>
+              <ol class="steps">
+                <li><strong>Copy each line separately, code first</strong>
+                  <p><code>const total = subtotal;</code></p>
+                  <p><code>FAIL  total: expected 1500, got 1200</code></p>
+                </li>
+                <li><strong>Open kopipe from the blank line</strong>
+                  Use the arrow keys if needed. With FAIL highlighted and the code just below, press <kbd>Shift+↓</kbd> once.
+                  Clicking the highlighted row pastes it right away.</li>
+                <li><strong>Check both rows, then press <kbd>Enter</kbd> in kopipe</strong>
+                  Review the draft before sending. If the text didn’t appear, return to your draft and use your usual paste shortcut.</li>
+              </ol>
+              <p class="note">Missing a row? Copy each line again a second apart. To copy both without pasting, use <kbd>Shift+Enter</kbd> in kopipe.</p>
             </div>
             <div class="example">
               <h3>Try it in an email instead</h3>

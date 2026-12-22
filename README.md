@@ -5,7 +5,7 @@
 
 **Bring your AI agent up to speed with the clips you already copied.**
 
-Copy the code, then the error log. Open kopipe in your chat draft, press `Shift+↓` to include the code just below the log and `Enter` to paste both. Check the draft before you send it. [Try the example](https://kairi.github.io/kopipe/functions.html#chat) without giving your agent access to your clipboard history.
+Copy the code, then the error log. Open kopipe in your chat draft. With the log highlighted and the code just below, press `Shift+↓` once. Check both rows, then press `Enter` in kopipe to paste. Review your draft before sending. [Try the example](https://kairi.github.io/kopipe/functions.html#chat) without giving your agent access to your clipboard history.
 
 <p align="center">
   <a href="https://kairi.github.io/kopipe/#handoff"><img src="site/assets/share-en.png" width="940" alt="Pick the failed test and the code from clipboard history to ask why the shipping fee is missing" /></a>
@@ -27,6 +27,8 @@ You can skip the suggestion to run `kopipe mcp install --target all` on v1.1.0. 
 
 On Linux x86_64, v1.1.0 needs glibc 2.43 or later. Check `getconf GNU_LIBC_VERSION` first. On Ubuntu 24.04 or an older runtime, [build from source](#build-the-source-preview). The shell installer checks that a new binary can start before replacing an existing installation.
 
+On Hyprland, v1.1.0 can reassign `Super+Ctrl+V` and add `Super+Alt+C`. To [keep your own bindings](https://kairi.github.io/kopipe/manual.html#keep-keys), replace the final `bash` below with `bash -s -- --no-bindings` before running the installer or adding the Omarchy plugin.
+
 ```sh
 curl -fsSL https://raw.githubusercontent.com/Kairi/kopipe/main/install.sh | bash
 ```
@@ -43,7 +45,7 @@ irm https://raw.githubusercontent.com/Kairi/kopipe/main/install.ps1 | iex
 omarchy plugin add https://github.com/Kairi/kopipe.git --enable
 ```
 
-If the binary is missing, click the bar widget to install it.
+If the binary is missing, click the bar widget to install it. Once installed, left-click the widget to open kopipe.
 
 | Desktop | Before your first paste |
 | --- | --- |
@@ -90,6 +92,8 @@ Before switching builds, quit the old daemon and popup and make a private backup
 
 Run `./target/release/kopipe daemon` in one terminal, then `./target/release/kopipe status` and `./target/release/kopipe toggle` in another. On Windows use `.\target\release\kopipe.exe`. Bind the absolute path followed by `toggle` to open it while typing in another app.
 
+Closing the popup can leave the old UI running. Before using `Ctrl+B`, press `Ctrl+Shift+B` in history. Check that **Saved bundles** opens and press `Esc` to return. If it doesn't open, check your running processes and shortcut path.
+
 On Hyprland, `kopipe setup` checks for conflicting shortcuts, uses the executable path and verifies registration in an active session. Use `--no-bindings` to manage your own shortcuts. If a watcher stops, `kopipe status` reports `RECORDING FAILED` and `kopipe doctor` explains the next step. The popup also indicates the problem. In `status --json`, `running` describes the daemon and `recorder_error` appears only on failure.
 
 ### Keyboard shortcuts in the source preview
@@ -126,11 +130,11 @@ Press `Ctrl+Enter` in the draft. Check the notes and ordered items, use `I` to i
 - `kopipe bundle get <SHARE_ID> --json` or `clipboard_get_bundle` with `{"id":"<SHARE_ID>"}` reads that version in one call. Missing or revoked IDs fail.
 - Private edits leave the shared version unchanged. Sharing again replaces the ID. Open the shared version with `Ctrl+G`, press `Ctrl+R` and confirm with `Ctrl+Shift+Enter` to revoke. Recipients keep anything they already read or exported.
 
-For an assistant that needs only reviewed shares, preview the configuration and register just the client you use.
+For an assistant that needs only reviewed shares, preview the configuration from the repository root and register just the client you use.
 
 ```sh
-kopipe mcp --bundle-only print-config
-kopipe mcp --bundle-only install --target codex
+./target/release/kopipe mcp --bundle-only print-config
+./target/release/kopipe mcp --bundle-only install --target codex
 ```
 
 This connection offers one tool. `--read-only` also exposes history and secret requests. A shell, file access or another MCP connection can give the assistant broader access. See the [MCP guide](docs/mcp.md) and [CLI skill](skills/kopipe/SKILL.md).

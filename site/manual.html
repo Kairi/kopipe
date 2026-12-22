@@ -77,6 +77,12 @@
             The source preview uses the focused window for app filters, exclusions and terminal shortcuts.
             It checks the original window again before sending keys. Start the daemon inside the Sway session
             so it can use <code>SWAYSOCK</code>. Without app identification, pause before sensitive copies.</p>
+          <h3 id="keep-keys">Keep your Hyprland shortcuts</h3>
+          <p>Use this installer command in place of the default one if you have your own bindings.
+            With <code>~/.config/hypr</code> present, v1.1.0 can rebind <kbd>Super+Ctrl+V</kbd>
+            and add <kbd>Super+Alt+C</kbd>. This option skips editing the bindings file.</p>
+          <div class="code-box"><pre>curl -fsSL https://raw.githubusercontent.com/Kairi/kopipe/main/install.sh | bash -s -- --no-bindings</pre></div>
+          <p>Then choose a shortcut below or <a href="index.html#omarchy">add the Omarchy plugin</a> and left-click the widget.</p>
           <h3 id="hotkey">Choose how to open kopipe</h3>
           <p>On Hyprland, setup can bind <kbd>Super+Ctrl+V</kbd>. Other desktops need a shortcut
             for <code>kopipe toggle</code>. Use the full executable path if your shortcut launcher
@@ -127,12 +133,15 @@
             <a href="https://github.com/Kairi/kopipe/blob/main/.github/workflows/ci.yml">CI workflow</a>
             lists the build steps for each platform.</p>
           <div class="code-box">
-            <div class="code-box-head">From the repository root</div>
-            <pre>cargo build --release --locked --bin kopipe
+            <div class="code-box-head">In a terminal, start with a fresh checkout</div>
+            <pre>git clone https://github.com/Kairi/kopipe.git
+cd kopipe
+cargo build --release --locked --bin kopipe
 ./target/release/kopipe bundle get --help</pre>
           </div>
           <p>On Windows, use <code>.\target\release\kopipe.exe</code> for the executable.
-            Before switching versions, save open work and quit the old daemon and resident UI.
+            Before switching versions, save open work and stop the old daemon and resident UI.
+            Closing the popup can leave kopipe running in the background.
             Keep a private backup of the <a href="#privacy">data directory</a> with those processes
             stopped. The preview migrates older bundles to private drafts and cleans up previously
             deleted records when it opens the local store.</p>
@@ -141,13 +150,17 @@
             <pre>./target/release/kopipe daemon</pre>
           </div>
           <div class="code-box">
-            <div class="code-box-head">Check the new daemon from a second terminal</div>
+            <div class="code-box-head">In another terminal, open the same kopipe folder and check the daemon</div>
             <pre>./target/release/kopipe status
 ./target/release/kopipe toggle</pre>
           </div>
           <p>Bind the full path to that build followed by <code>toggle</code> to open it
-            while writing in another app. The rest of the examples use <code>kopipe</code>
-            as shorthand for that same executable.</p>
+            while writing in another app. Run the <a href="#connect">MCP setup commands</a> from the same folder.</p>
+          <aside class="notice" id="check-popup">
+            <strong>Check the popup before using Ctrl+B.</strong>
+            Press <kbd>Ctrl+Shift+B</kbd> in the history list. If “Saved bundles” opens, press <kbd>Esc</kbd> to return.
+            If it doesn’t, check the running app and shortcut path. On v1.1.0, <kbd>Ctrl+B</kbd> shares without review.
+          </aside>
         </section>
 
         <section id="shortcuts">
@@ -280,7 +293,8 @@
 
         <section id="bundles">
           <h2>Save a task and choose what to share</h2>
-          <p class="section-sub">Source preview. A bundle holds its own copies. Removing a line from
+          <p class="section-sub"><a href="#check-popup">Check that the source preview is running</a> before starting.
+            A bundle holds its own copies. Removing a line from
             the bundle leaves the original in history. Sharing never selects extra material for you.</p>
           <ol>
             <li><strong>Collect.</strong> In history, Timeline or Shell, select a row or a range
@@ -306,6 +320,8 @@
               Detection cannot tell you that everything is safe to share.</li>
             <li><strong>Hand off.</strong> On the shared copy, <kbd>Ctrl+C</kbd> copies a CLI command
               and <kbd>Ctrl+Shift+C</kbd> copies an MCP request. Paste one into the assistant you trust.
+              If the assistant’s <code>kopipe</code> command doesn’t point to this build, replace it
+              in the CLI command with the full path to the preview executable.
               Editing your private copy leaves the reviewed version unchanged.
               Sharing again replaces the old ID.</li>
             <li><strong>End access.</strong> Open the shared version with <kbd>Ctrl+G</kbd>.
@@ -317,28 +333,28 @@
 
         <section id="connect">
           <h2>Connect your agent via MCP <span class="tag">Source preview</span></h2>
-          <p>Skip setup if you only paste text into chat. For a connection that can read a reviewed bundle by ID,
-            <a href="#build-source">build from source</a> and replace <code>kopipe</code> below with the path to that executable.
-            First preview the configuration.</p>
-          <div class="code-box"><pre>kopipe mcp --bundle-only print-config</pre></div>
+          <p>Pasting into chat works without setup. To share a reviewed bundle by ID,
+            <a href="#build-source">build the preview</a> and run these commands from the repository folder.
+            On Windows use <code>.\target\release\kopipe.exe</code>. First inspect the configuration.</p>
+          <div class="code-box"><pre>./target/release/kopipe mcp --bundle-only print-config</pre></div>
           <h3>Choose one client</h3>
           <p>Run just the line for your agent. It adds or updates the kopipe entry in that client’s configuration file.</p>
           <ul class="client-commands">
             <li id="mcp-codex">
               <strong>Codex</strong>
-              <code>kopipe mcp --bundle-only install --target codex</code>
+              <code>./target/release/kopipe mcp --bundle-only install --target codex</code>
             </li>
             <li id="mcp-claude">
               <strong>Claude Code</strong>
-              <code>kopipe mcp --bundle-only install --target claude</code>
+              <code>./target/release/kopipe mcp --bundle-only install --target claude</code>
             </li>
             <li id="mcp-cursor">
               <strong>Cursor</strong>
-              <code>kopipe mcp --bundle-only install --target cursor</code>
+              <code>./target/release/kopipe mcp --bundle-only install --target cursor</code>
             </li>
             <li id="mcp-antigravity">
               <strong>Antigravity</strong>
-              <code>kopipe mcp --bundle-only install --target antigravity</code>
+              <code>./target/release/kopipe mcp --bundle-only install --target antigravity</code>
             </li>
           </ul>
           <a class="all-clients" href="#connect">Show all client commands</a>

@@ -51,12 +51,14 @@
           <p>Try the <a href="index.html#handoff">shipping fee demo</a> or use the same example on your computer.
             Pasting text works on v1.1.0 without MCP or any connection between the two apps.</p>
           <ol>
+            <li>Write “Why is the 300 yen shipping fee missing?” in your draft and leave a blank line below it.</li>
             <li>Copy <code>const total = subtotal;</code> and then <code>FAIL  total: expected 1500, got 1200</code>.</li>
-            <li>In your draft, write “Why is the 300 yen shipping fee missing?” Start a new line and
-              <a href="manual.html#hotkey">open kopipe</a>. With the result on top and the code below it,
-              press <kbd>Shift+↓</kbd> to select both.</li>
-            <li>Press <kbd>Enter</kbd> in kopipe to paste. If you prefer, use <kbd>Shift+Enter</kbd>
-              to copy, then paste manually. Check what your draft contains before sending it.</li>
+            <li>Return to the blank line and <a href="manual.html#hotkey">open kopipe</a>.
+              With FAIL highlighted and the code directly below it, press <kbd>Shift+↓</kbd> once.
+              Navigate with the arrow keys. Clicking the highlighted row pastes immediately.</li>
+            <li>Check both rows and press <kbd>Enter</kbd> in kopipe to paste.
+              If nothing appears, return to the draft and use your usual paste shortcut.
+              Review the draft before sending.</li>
           </ol>
           <p>To hand a task to a <a href="#context-bundles">new session</a>, the source preview lets you
             include notes and give a connected agent a reviewed copy <a href="manual.html#connect">via MCP</a>.</p>
@@ -132,21 +134,19 @@
             You can find it again after closing the app.</p>
           <aside class="notice">
             <strong>Check your build before using Ctrl+B.</strong>
-            The private workflow below requires the <a href="manual.html#build-source">source preview</a>.
+            <a href="manual.html#check-popup">Verify that the popup is running the source preview</a>.
             On v1.1.0, Ctrl+B immediately copies a combined bundle and makes it available to connected
             AI tools without a review.
           </aside>
           <ol>
-            <li>Find the failing log with <code>kensaku</code>. Press <kbd>Ctrl+B</kbd> to start
-              a draft. Give it a name such as “Japanese search test”.</li>
-            <li>Press <kbd>Ctrl+K</kbd> to look for the command that reproduces it. Check why
-              kopipe suggests it. A matching file path can help. A link copied at the same time
-              might be unrelated. Use <kbd>Ctrl+A</kbd> to replace the search text. Press <kbd>Enter</kbd> to add just the selected item.</li>
-            <li>Use <kbd>Tab</kbd> to reach the item list. Use <kbd>Delete</kbd> to remove the
-              unrelated link from the draft and <kbd>Alt+↑</kbd> or <kbd>Alt+↓</kbd> to reorder it.
-              Your original clips stay in history.</li>
-            <li>Write “English passes” and “Reproduce in Japanese” in the notes.
-              Save privately with <kbd>Ctrl+S</kbd>.</li>
+            <li>Select the two clips from the <a href="#chat">shipping example</a> with <kbd>Shift+↓</kbd>.
+              Press <kbd>Ctrl+B</kbd> to start a draft named “Shipping fee”.</li>
+            <li>Move between fields with <kbd>Tab</kbd>. Write “Pickup totals are correct”
+              and “Add 300 yen for delivery” in the notes.</li>
+            <li>Need another clip? <kbd>Ctrl+K</kbd> shows suggestions and why they match.
+              Use <kbd>Ctrl+A</kbd> to replace the search text. Press <kbd>Enter</kbd> to add the selected item.</li>
+            <li>In the item list, use <kbd>Alt+↑</kbd> or <kbd>Alt+↓</kbd> to reorder clips.
+              <kbd>Delete</kbd> removes a clip from the draft only. Save privately with <kbd>Ctrl+S</kbd>.</li>
             <li>After switching tasks or restarting kopipe, press <kbd>Ctrl+Shift+B</kbd>.
               Search for the name or a note and press <kbd>Enter</kbd> to continue.</li>
           </ol>
@@ -156,7 +156,7 @@
               <source src="assets/fn-context-bundles.mp4" type="video/mp4" />
               <a href="assets/fn-context-bundles.mp4">Download the walkthrough</a>
             </video>
-            <figcaption>51 seconds, silent. The steps here and below follow the app using sample data.</figcaption>
+            <figcaption>Another example, using a search test. Reopen the draft, share it and revoke access in 51 seconds. No audio.</figcaption>
           </figure>
         </section>
 
@@ -174,9 +174,10 @@
           </ol>
           <div class="code-box">
             <div class="code-box-head">Preview an MCP configuration that offers only clipboard_get_bundle</div>
-            <pre>kopipe mcp --bundle-only print-config</pre>
+            <pre>./target/release/kopipe mcp --bundle-only print-config</pre>
           </div>
-          <p>The <a href="manual.html#bundles">bundle-only connection</a> can retrieve a reviewed
+          <p>To enable the <a href="manual.html#connect">bundle-only connection</a>, run the install command for your agent.
+            This connection can retrieve a reviewed
             version by ID. It cannot list history or request a secret. A separate terminal or other
             MCP connections may give the same assistant more access. An assistant may send the content
             it receives to its provider.</p>

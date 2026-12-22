@@ -424,6 +424,8 @@ body { overflow-x: clip; font-size: 17px; }
 .home .setup .example { padding-top: 20px; margin-top: 24px; border-top: 1px solid var(--border-hi); }
 .home .example p { margin: 8px 0; }
 .home .example code { user-select: all; white-space: pre-wrap; }
+.home .example .steps { margin: 20px 0; }
+.home .example .steps code { display: block; width: fit-content; color: var(--fg); }
 .home .phone-hint { display: none; }
 @media (max-width: 680px), (pointer: coarse) {
   .home .phone-hint { display: block; margin-top: 10px; }
