@@ -1105,6 +1105,26 @@ impl KopipeWindow {
         }
     }
 
+    fn decide_approval(&mut self, decision: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(prompt) = &self.pending_approval else { return };
+        if backend::submit_secret_approval(prompt.request_id.clone(), decision).is_err() {
+            let message = self.l10n().pick(
+                "Could not send your decision. Please try again.",
+                "回答を送信できませんでした。もう一度お試しください",
+                "无法发送你的决定，请重试",
+                "응답을 보내지 못했습니다. 다시 시도하세요",
+            );
+            return self.show_toast(message, cx);
+        }
+        let close = prompt.close_after && matches!(self.right_mode, RightPaneMode::Preview);
+        self.pending_approval = None;
+        if close {
+            self.close_popup(window, cx);
+        } else {
+            cx.notify();
+        }
+    }
+
     fn builtin_context(&self) -> BuiltinContext {
         let latest_clip = self
             .items
@@ -1352,6 +1372,17 @@ impl KopipeWindow {
     fn quick_paste(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         if matches!(self.right_mode, RightPaneMode::Preview) && !self.history_pending() {
             self.activate_index(index, PasteStrategy::Auto, window, cx);
+        }
+    }
+
+    fn click_row(&mut self, idx: usize, activate: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.multi_selected.clear();
+        self.one_hand_paste_armed = false;
+        self.color_adjust = (0.0, 0.0, 0.0);
+        self.selected_idx = idx;
+        cx.notify();
+        if activate {
+            self.activate_index(idx, PasteStrategy::Auto, window, cx);
         }
     }
 
@@ -2701,6 +2732,7 @@ impl KopipeWindow {
             self.selected_idx = (self.selected_idx + 1) % len;
         }
         self.multi_selected.clear();
+        self.color_adjust = (0.0, 0.0, 0.0);
         self.scroll_selection(len);
         cx.notify();
     }
@@ -4097,9 +4129,7 @@ impl KopipeWindow {
                         };
                         return render_empty_state(icon, msg, loading, palette);
                     };
-                    let uri_for_paste = file.file_uri.clone();
-                    let path_for_copy = file.path.to_string_lossy().to_string();
-                    let path_display = path_for_copy.clone();
+                    let path_display = file.path.to_string_lossy().to_string();
                     let (f_icon, f_icon_color) = icons::file_icon(&file.file_name, file.is_image);
                     return div()
                         .v_flex()
@@ -4194,12 +4224,7 @@ impl KopipeWindow {
                                         "file-copy-path",
                                     )
                                         .on_click(cx.listener(move |this, _, window, cx| {
-                                            let write = backend::paste_text(
-                                                path_for_copy.clone(),
-                                                PasteStrategy::CopyOnly,
-                                                this.target_window.clone(),
-                                            );
-                                            this.finish_paste(write, window, cx);
+                                            this.activate_index(idx, PasteStrategy::CopyOnly, window, cx);
                                         })),
                                 )
                                 .child(
@@ -4211,12 +4236,7 @@ impl KopipeWindow {
                                         "file-paste-uri",
                                     )
                                         .on_click(cx.listener(move |this, _, window, cx| {
-                                            let write = backend::paste_file_uri(
-                                                uri_for_paste.clone(),
-                                                PasteStrategy::Auto,
-                                                this.target_window.clone(),
-                                            );
-                                            this.finish_paste(write, window, cx);
+                                            this.activate_index(idx, PasteStrategy::Auto, window, cx);
                                         })),
                                 ),
                         )
@@ -4238,8 +4258,6 @@ impl KopipeWindow {
                         TimelineSource::Clipboard => (icons::CLIPBOARD, "CLIPBOARD", rgb(palette.accent)),
                         TimelineSource::Shell => (icons::TERMINAL, "SHELL", rgb(0x34D399)),
                     };
-                    let paste_text_val = entry.text.clone();
-                    let copy_text_val = entry.text.clone();
                     return div()
                         .v_flex()
                         .flex_1()
@@ -4294,12 +4312,7 @@ impl KopipeWindow {
                                         "timeline-copy",
                                     )
                                         .on_click(cx.listener(move |this, _, window, cx| {
-                                            let write = backend::paste_text(
-                                                copy_text_val.clone(),
-                                                PasteStrategy::CopyOnly,
-                                                this.target_window.clone(),
-                                            );
-                                            this.finish_paste(write, window, cx);
+                                            this.activate_index(idx, PasteStrategy::CopyOnly, window, cx);
                                         })).test_support(),
                                 )
                                 .child(
@@ -4311,12 +4324,7 @@ impl KopipeWindow {
                                         "timeline-paste",
                                     )
                                         .on_click(cx.listener(move |this, _, window, cx| {
-                                            let write = backend::paste_text(
-                                                paste_text_val.clone(),
-                                                PasteStrategy::Auto,
-                                                this.target_window.clone(),
-                                            );
-                                            this.finish_paste(write, window, cx);
+                                            this.activate_index(idx, PasteStrategy::Auto, window, cx);
                                         })).test_support(),
                                 ),
                         )
@@ -4425,12 +4433,7 @@ impl KopipeWindow {
                                         .text_xs()
                                         .cursor_pointer()
                                         .on_click(cx.listener(move |this, _, window, cx| {
-                                            let write = backend::copy_secret(
-                                                sec_id,
-                                                PasteStrategy::Auto,
-                                                this.target_window.clone(),
-                                            );
-                                            this.finish_paste(write, window, cx);
+                                            this.activate_index(idx, PasteStrategy::Auto, window, cx);
                                         }))
                                         .child(icons::icon_glyph(
                                             icons::PASTE,
@@ -4454,12 +4457,7 @@ impl KopipeWindow {
                                         .text_xs()
                                         .cursor_pointer()
                                         .on_click(cx.listener(move |this, _, window, cx| {
-                                            let write = backend::copy_secret(
-                                                sec_id,
-                                                PasteStrategy::CopyOnly,
-                                                this.target_window.clone(),
-                                            );
-                                            this.finish_paste(write, window, cx);
+                                            this.activate_index(idx, PasteStrategy::CopyOnly, window, cx);
                                         }))
                                         .child(icons::icon_glyph(
                                             icons::COPY,
@@ -4572,8 +4570,6 @@ impl KopipeWindow {
                         };
                         return render_empty_state(icon, msg, loading, palette);
                     };
-                    let cmd_for_copy = entry.command.clone();
-                    let cmd_for_paste = entry.command.clone();
                     let cmd_for_snip = entry.command.clone();
                     let title_for_snip: String = entry.command.chars().take(36).collect();
                     let when_label = entry
@@ -4737,12 +4733,7 @@ impl KopipeWindow {
                                         "shell-copy-only",
                                     )
                                     .on_click(cx.listener(move |this, _, window, cx| {
-                                        let write = backend::paste_text(
-                                            cmd_for_copy.clone(),
-                                            PasteStrategy::CopyOnly,
-                                            this.target_window.clone(),
-                                        );
-                                        this.finish_paste(write, window, cx);
+                                        this.activate_index(idx, PasteStrategy::CopyOnly, window, cx);
                                     })),
                                 )
                                 .child(
@@ -4754,12 +4745,7 @@ impl KopipeWindow {
                                         "shell-paste-cmd",
                                     )
                                     .on_click(cx.listener(move |this, _, window, cx| {
-                                        let write = backend::paste_text(
-                                            cmd_for_paste.clone(),
-                                            PasteStrategy::Auto,
-                                            this.target_window.clone(),
-                                        );
-                                        this.finish_paste(write, window, cx);
+                                        this.activate_index(idx, PasteStrategy::Auto, window, cx);
                                     })),
                                 ),
                         )
@@ -5577,12 +5563,7 @@ impl Render for KopipeWindow {
                         .text_color(row_fg)
                         .cursor_pointer()
                         .on_click(cx.listener(move |this, _, window, cx| {
-                            if this.selected_idx == idx {
-                                this.activate_index(idx, PasteStrategy::Auto, window, cx);
-                            } else {
-                                this.selected_idx = idx;
-                                cx.notify();
-                            }
+                            this.click_row(idx, this.selected_idx == idx, window, cx);
                         }))
                         .child(
                             div()
@@ -5672,12 +5653,7 @@ impl Render for KopipeWindow {
                         .text_color(row_fg)
                         .cursor_pointer()
                         .on_click(cx.listener(move |this, _, window, cx| {
-                            if this.selected_idx == idx {
-                                this.activate_index(idx, PasteStrategy::Auto, window, cx);
-                            } else {
-                                this.selected_idx = idx;
-                                cx.notify();
-                            }
+                            this.click_row(idx, this.selected_idx == idx, window, cx);
                         }))
                         .child(
                             div()
@@ -5790,12 +5766,7 @@ impl Render for KopipeWindow {
                                 .text_color(row_fg)
                                 .cursor_pointer()
                                 .on_click(cx.listener(move |this, ev: &ClickEvent, window, cx| {
-                                    if ev.click_count() >= 2 {
-                                        this.activate_index(idx, PasteStrategy::Auto, window, cx);
-                                    } else {
-                                        this.selected_idx = idx;
-                                        cx.notify();
-                                    }
+                                    this.click_row(idx, ev.click_count() >= 2, window, cx);
                                 }))
                                 .child(
                                     div()
@@ -5860,12 +5831,7 @@ impl Render for KopipeWindow {
                         .text_color(row_fg)
                         .cursor_pointer()
                         .on_click(cx.listener(move |this, _, window, cx| {
-                            if this.selected_idx == idx {
-                                this.activate_index(idx, PasteStrategy::Auto, window, cx);
-                            } else {
-                                this.selected_idx = idx;
-                                cx.notify();
-                            }
+                            this.click_row(idx, this.selected_idx == idx, window, cx);
                         }))
                         .child(
                             div()
@@ -5946,12 +5912,7 @@ impl Render for KopipeWindow {
                         .text_color(row_fg)
                         .cursor_pointer()
                         .on_click(cx.listener(move |this, _, window, cx| {
-                            if this.selected_idx == idx {
-                                this.activate_index(idx, PasteStrategy::Auto, window, cx);
-                            } else {
-                                this.selected_idx = idx;
-                                cx.notify();
-                            }
+                            this.click_row(idx, this.selected_idx == idx, window, cx);
                         }))
                         .child(
                             div()
@@ -6074,13 +6035,7 @@ impl Render for KopipeWindow {
                                         return;
                                     };
                                     this.anchor_history_cursor();
-                                    this.multi_selected.clear();
-                                    if this.selected_idx == idx {
-                                        this.activate_index(idx, PasteStrategy::Auto, window, cx);
-                                    } else {
-                                        this.selected_idx = idx;
-                                        cx.notify();
-                                    }
+                                    this.click_row(idx, this.selected_idx == idx, window, cx);
                                 }))
                                 .child(
                                     div()
@@ -6665,13 +6620,7 @@ impl Render for KopipeWindow {
             .into_any_element();
 
         let approval_banner: Option<AnyElement> = self.pending_approval.clone().map(|req| {
-            let req_once = req.request_id.clone();
-            let req_15m = req.request_id.clone();
-            let req_cmd = req.request_id.clone();
-            let req_sess = req.request_id.clone();
-            let req_deny = req.request_id.clone();
             let has_reason = req.reason.as_deref().is_some_and(|r| !r.trim().is_empty());
-            let close_after = req.close_after && matches!(self.right_mode, RightPaneMode::Preview);
             let reason_text = req
                 .reason
                 .clone()
@@ -6738,14 +6687,8 @@ impl Render for KopipeWindow {
                                 .text_xs()
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .cursor_pointer()
-                                .on_click(cx.listener(move |this, _, window, cx| {
-                                    backend::submit_secret_approval(req_once.clone(), "once");
-                                    this.pending_approval = None;
-                                    if close_after {
-                                        this.close_popup(window, cx);
-                                    } else {
-                                        cx.notify();
-                                    }
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.decide_approval("once", window, cx);
                                 }))
                                 .child(icons::icon_glyph(
                                     icons::CHECK,
@@ -6766,14 +6709,8 @@ impl Render for KopipeWindow {
                                 .text_color(rgb(palette.accent))
                                 .text_xs()
                                 .cursor_pointer()
-                                .on_click(cx.listener(move |this, _, window, cx| {
-                                    backend::submit_secret_approval(req_15m.clone(), "15m");
-                                    this.pending_approval = None;
-                                    if close_after {
-                                        this.close_popup(window, cx);
-                                    } else {
-                                        cx.notify();
-                                    }
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.decide_approval("15m", window, cx);
                                 }))
                                 .child(t.allow_15m()),
                         )
@@ -6791,14 +6728,8 @@ impl Render for KopipeWindow {
                                     .text_color(rgb(palette.accent))
                                     .text_xs()
                                     .cursor_pointer()
-                                    .on_click(cx.listener(move |this, _, window, cx| {
-                                        backend::submit_secret_approval(req_cmd.clone(), "command");
-                                        this.pending_approval = None;
-                                        if close_after {
-                                            this.close_popup(window, cx);
-                                        } else {
-                                            cx.notify();
-                                        }
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.decide_approval("command", window, cx);
                                     }))
                                     .child(t.allow_command()),
                             )
@@ -6816,14 +6747,8 @@ impl Render for KopipeWindow {
                                 .text_color(rgb(palette.accent))
                                 .text_xs()
                                 .cursor_pointer()
-                                .on_click(cx.listener(move |this, _, window, cx| {
-                                    backend::submit_secret_approval(req_sess.clone(), "session");
-                                    this.pending_approval = None;
-                                    if close_after {
-                                        this.close_popup(window, cx);
-                                    } else {
-                                        cx.notify();
-                                    }
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.decide_approval("session", window, cx);
                                 }))
                                 .child(t.allow_session()),
                         )
@@ -6843,14 +6768,8 @@ impl Render for KopipeWindow {
                                 .text_color(rgb(palette.muted))
                                 .text_xs()
                                 .cursor_pointer()
-                                .on_click(cx.listener(move |this, _, window, cx| {
-                                    backend::submit_secret_approval(req_deny.clone(), "deny");
-                                    this.pending_approval = None;
-                                    if close_after {
-                                        this.close_popup(window, cx);
-                                    } else {
-                                        cx.notify();
-                                    }
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.decide_approval("deny", window, cx);
                                 }))
                                 .child(icons::icon_glyph(icons::CLOSE, rgb(palette.muted)))
                                 .child(t.deny()),

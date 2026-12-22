@@ -189,15 +189,9 @@ pub fn delete_secret(id: Ulid) -> bool {
     change_deletion(IpcRequest::DeleteSecret { id }, |store| store.delete_secret(id))
 }
 
-pub fn submit_secret_approval(request_id: String, decision: &str) {
-    let sock = default_socket_path();
-    let _ = send_request(
-        &sock,
-        &IpcRequest::SubmitSecretApproval {
-            request_id,
-            decision: decision.to_string(),
-        },
-    );
+pub fn submit_secret_approval(request_id: String, decision: &str) -> anyhow::Result<()> {
+    let decision = decision.to_string();
+    send_request(&default_socket_path(), &IpcRequest::SubmitSecretApproval { request_id, decision }).map(drop)
 }
 
 pub fn save_and_reload_config(config: &KopipeConfig) -> anyhow::Result<()> {

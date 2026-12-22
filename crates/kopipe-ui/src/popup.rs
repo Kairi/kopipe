@@ -67,7 +67,7 @@ impl KopipeWindow {
             }
             cx.background_executor()
                 .spawn(async move {
-                    backend::submit_secret_approval(request_id, "deny");
+                    let _ = backend::submit_secret_approval(request_id, "deny");
                 })
                 .detach();
             return;

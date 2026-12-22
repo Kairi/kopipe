@@ -3244,6 +3244,7 @@ fn bundle_add_more_allows_another_search_then_enter_returns(cx: &mut TestAppCont
 }
 
 mod saving;
+mod clicks;
 mod drafts;
 mod forms;
 mod layout;
