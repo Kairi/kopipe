@@ -1339,6 +1339,16 @@ impl<'a> KopipeMatcher<'a> {
         self.terms.iter().all(|m| m.is_match(haystack))
     }
 
+    /// Locate the earliest text hit without collecting every occurrence in a log.
+    /// Structured filters select entries and have no text span.
+    pub fn first_match_range(&self, haystack: &str) -> Option<std::ops::Range<usize>> {
+        self.terms
+            .iter()
+            .filter_map(|term| term.find_range(haystack))
+            .filter(|range| !range.is_empty() && haystack.get(range.clone()).is_some())
+            .min_by_key(|range| (range.start, range.end))
+    }
+
     /// Return sorted, non-overlapping UTF-8 byte ranges in `haystack` matched by any query term
     /// (supports direct text, Japanese Romaji -> Hiragana/Katakana/Kanji, Chinese Pinyin, Korean Romaja,
     /// and reverse IME-on matching).
@@ -1458,6 +1468,19 @@ impl<'a> KopipeMatcher<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn first_match_uses_text_order_and_respects_filters_and_romaji() {
+        let text = "🗒 検索 error error";
+        let matched = KopipeMatcher::new("app:zed error kensaku")
+            .first_match_range(text)
+            .unwrap();
+        assert_eq!(&text[matched], "検索");
+        assert!(KopipeMatcher::new("app:zed").first_match_range(text).is_none());
+        assert!(KopipeMatcher::with_romaji("kensaku", false).first_match_range(text).is_none());
+        let reverse = KopipeMatcher::new("へっぉ").first_match_range("🗒 hello").unwrap();
+        assert_eq!(&"🗒 hello"[reverse], "hello");
+    }
 
     #[test]
     fn romaji_matches_japanese_kanji_and_kana() {

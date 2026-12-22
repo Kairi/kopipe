@@ -211,6 +211,18 @@ pub fn detect_secret(text: &str, custom_patterns: &[String]) -> Option<SecretMat
     None
 }
 
+/// Check free-form input such as a terminal transcript before saving or sharing.
+/// User patterns are substring checks, so only the whole text needs them.
+pub fn contains_secret(text: &str, privacy: &crate::PrivacyConfig) -> bool {
+    privacy.secret_detection
+        && (detect_secret(text, &privacy.secret_patterns).is_some()
+            || text.lines().any(|line| detect_secret(line, &[]).is_some())
+            || text.split_whitespace().any(|word| {
+                word.len() >= 16
+                    && detect_secret(word.trim_matches(['\'', '"', ',', ';']), &[]).is_some()
+            }))
+}
+
 /// Inspect OCR text extracted from a screenshot for secrets (API keys, tokens)
 /// or PII (email addresses). Returns human-readable warning labels.
 pub fn detect_sensitive_in_ocr(text: &str) -> Vec<String> {
@@ -265,6 +277,23 @@ mod tests {
         assert_eq!(detect_secret(env, &[]).unwrap().detector, "env_secret");
 
         assert!(detect_secret("hello world normal text", &[]).is_none());
+    }
+
+    #[test]
+    fn checks_embedded_secrets_under_the_active_policy() {
+        let mut privacy = crate::PrivacyConfig::default();
+        privacy.secret_patterns.push("internal-only".into());
+        for text in [
+            "go internal-only build",
+            "cargo test\nexport BUILD_TOKEN=abcdef123456789",
+            "deploy --key 'sk-demo-1234567890abcdef1234567890'",
+        ] {
+            privacy.secret_detection = true;
+            assert!(contains_secret(text, &privacy));
+            privacy.secret_detection = false;
+            assert!(!contains_secret(text, &privacy));
+        }
+        assert!(!contains_secret("cargo test", &crate::PrivacyConfig::default()));
     }
 
     #[test]

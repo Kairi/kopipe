@@ -40,7 +40,7 @@ pub fn kopipe_shell_history_log_path() -> PathBuf {
 /// Append a single shell command with its working directory to kopipe's local shell log.
 pub fn record_shell_command(command: &str, shell: &str, cwd: Option<&str>) -> anyhow::Result<()> {
     let trimmed = command.trim();
-    if trimmed.is_empty() {
+    if trimmed.is_empty() || kopipe_core::contains_bundle_reference(trimmed) {
         return Ok(());
     }
     let path = kopipe_shell_history_log_path();
@@ -547,7 +547,7 @@ fn push_entry_with_cwd(
     command: String,
 ) {
     let trimmed = command.trim();
-    if trimmed.is_empty() {
+    if trimmed.is_empty() || kopipe_core::contains_bundle_reference(trimmed) {
         return;
     }
     *seq += 1;
@@ -654,6 +654,16 @@ mod tests {
         assert_eq!(entries[0].timestamp_ms, Some(1_700_000_004_000));
         assert_eq!(entries[1].command, "echo 日");
         assert_eq!(entries[2].command, "echo \nhello world");
+    }
+
+    #[test]
+    fn share_ids_stay_out_of_command_search() {
+        let input = b"cargo test\nkopipe bundle get 01ARZ3NDEKTSV4RRFFQ69G5FAV --json\nkopipe bundle get --help\n";
+        let mut raw = Vec::new();
+        parse_bash_history(input, &mut raw, &mut 0);
+        assert_eq!(raw.len(), 2);
+        assert_eq!(raw[0].command, "cargo test");
+        assert_eq!(raw[1].command, "kopipe bundle get --help");
     }
 
     #[test]

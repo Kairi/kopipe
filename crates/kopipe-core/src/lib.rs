@@ -1,3 +1,4 @@
+pub mod bundle;
 pub mod color;
 pub mod config;
 pub mod image_edit;
@@ -9,6 +10,7 @@ pub mod snippet;
 pub mod sync;
 pub mod theme;
 
+pub use bundle::*;
 pub use color::*;
 pub use config::*;
 pub use image_edit::*;
