@@ -17,14 +17,14 @@ use ulid::Ulid;
 
 static ENV_LOCK: Mutex<()> = Mutex::new(());
 
-struct TempKopipeEnv {
+pub(crate) struct TempKopipeEnv {
     _guard: MutexGuard<'static, ()>,
     root: PathBuf,
     previous: Vec<(&'static str, Option<std::ffi::OsString>)>,
 }
 
 impl TempKopipeEnv {
-    fn new(name: &str) -> Self {
+    pub(crate) fn new(name: &str) -> Self {
         let guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let root = std::env::temp_dir().join(format!("kopipe-ui-test-{name}-{}", Ulid::new()));
         let data_home = root.join("data");
@@ -681,7 +681,7 @@ fn failed_trash_operations_leave_rows_in_place(cx: &mut TestAppContext) {
         window.press("ctrl-d", cx);
         assert_eq!(view.read(cx).visible_history()[0].id, active);
         assert!(view.read(cx).last_trashed_id.is_none());
-        assert_eq!(view.read(cx).toast.as_deref(), Some("ごみ箱に移動できませんでした"));
+        assert_eq!(view.read(cx).toast.as_deref(), Some("ゴミ箱に移動できませんでした"));
     })
     .unwrap();
 }

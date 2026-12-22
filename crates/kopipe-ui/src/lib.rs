@@ -527,6 +527,7 @@ impl KopipeWindow {
                 this.items = data.items;
                 this.snippets = data.snippets;
                 this.history_loaded = true;
+                this.show_current_tab();
                 this.refresh_history_search(cx);
                 this.scroll_list_to_selected();
                 cx.notify();
@@ -546,6 +547,7 @@ impl KopipeWindow {
             let _ = this.update(cx, |this, cx| {
                 this.recent_files = files;
                 this.files_loaded = true;
+                this.show_current_tab();
                 if this.category == CategoryTab::Files {
                     this.scroll_list_to_selected();
                 }
@@ -564,6 +566,7 @@ impl KopipeWindow {
             let _ = this.update(cx, |this, cx| {
                 this.secrets = secrets;
                 this.secrets_loaded = true;
+                this.show_current_tab();
                 if this.category == CategoryTab::Secrets {
                     this.scroll_list_to_selected();
                 }
@@ -579,11 +582,10 @@ impl KopipeWindow {
         let preview_height = config.ui.clamped_height();
         apply_font_size_to_window(preview_font_size, window, cx);
         let visible_tabs = CategoryTab::visible_tabs_from_config(&config);
-        let effective_tab = if visible_tabs.contains(&initial_tab) {
-            initial_tab
-        } else {
-            visible_tabs[0]
-        };
+        let initial_index = visible_tabs.iter().position(|&t| t == initial_tab).unwrap_or_default();
+        let effective_tab = visible_tabs[initial_index];
+        let tabs_scroll = ScrollHandle::new();
+        tabs_scroll.scroll_to_item(initial_index);
         let initial_scope = match config.ui.default_scope.to_ascii_lowercase().as_str() {
             "app" | "current_app" => SearchScope::CurrentApp,
             _ => SearchScope::Global,
@@ -663,7 +665,7 @@ impl KopipeWindow {
             image_lightbox: None,
             active_shell_cwd,
             list_scroll: ScrollHandle::new(),
-            tabs_scroll: ScrollHandle::new(),
+            tabs_scroll,
             help_scroll: ScrollHandle::new(),
             ctrl_pressed: false,
             ctrl_used_combo: false,
@@ -919,6 +921,7 @@ impl KopipeWindow {
                 let _ = this.update(cx, |this, cx| {
                     this.shell_history = commands;
                     this.shell_loaded = true;
+                    this.show_current_tab();
                     if matches!(this.category, CategoryTab::Shell | CategoryTab::Timeline) {
                         this.scroll_list_to_selected();
                     }
@@ -1659,6 +1662,13 @@ impl KopipeWindow {
         cx.notify();
     }
 
+    // Counts arrive independently and can push the selected tab out of view.
+    fn show_current_tab(&self) {
+        if let Some(idx) = self.visible_tabs().iter().position(|&tab| tab == self.category) {
+            self.tabs_scroll.scroll_to_item(idx);
+        }
+    }
+
     fn switch_to_tab_index(&mut self, idx: usize, window: &mut Window, cx: &mut Context<Self>) {
         if self.settings_open {
             self.settings_select_section(idx, cx);
@@ -1959,6 +1969,7 @@ impl KopipeWindow {
         window.focus(&title_input.focus_handle(cx), cx);
         self.compact_mode = false;
         self.category = CategoryTab::Snippets;
+        self.show_current_tab();
         self.right_mode = RightPaneMode::NewSnippetForm {
             initial: [
                 folder_input.read(cx).text().clone(),
@@ -2137,6 +2148,7 @@ impl KopipeWindow {
         window.focus(&label_input.focus_handle(cx), cx);
         self.compact_mode = false;
         self.category = CategoryTab::Secrets;
+        self.show_current_tab();
         self.right_mode = RightPaneMode::NewSecretForm {
             label_input,
             value_input,
@@ -2185,6 +2197,7 @@ impl KopipeWindow {
 
     fn exit_right_mode(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.right_mode = RightPaneMode::Preview;
+        self.show_current_tab();
         window.focus(&self.search_input.focus_handle(cx), cx);
         cx.notify();
     }
@@ -2476,7 +2489,7 @@ impl KopipeWindow {
             let t = self.l10n();
             if !backend::delete_history_item(id) {
                 self.show_toast(t.pick(
-                    "Could not move to Trash", "ごみ箱に移動できませんでした",
+                    "Could not move to Trash", "ゴミ箱に移動できませんでした",
                     "无法移至回收站", "휴지통으로 이동하지 못했습니다",
                 ), cx);
                 return;
@@ -2492,7 +2505,7 @@ impl KopipeWindow {
             self.cancel_trash_load();
             self.trashed_items.insert(0, removed);
             self.history_changed(cx);
-            let msg = t.pick("Moved to Trash", "ごみ箱に移動しました", "已移至回收站", "휴지통으로 이동했습니다");
+            let msg = t.pick("Moved to Trash", "ゴミ箱に移動しました", "已移至回收站", "휴지통으로 이동했습니다");
             self.show_toast_with_undo(msg.into(), Some(id), cx);
         }
         self.clamp_after_removal(cx);
@@ -7614,10 +7627,10 @@ impl Render for KopipeWindow {
                             .when(visible_len == 0, |el| {
                                 let (icon, msg, loading) = match self.category {
                                     CategoryTab::Trash if matches!(self.trash_load, trash::Load::Failed) => {
-                                        (icons::TRASH, t.pick("Could not load Trash", "ごみ箱を読み込めませんでした", "无法加载回收站", "휴지통을 불러오지 못했습니다"), false)
+                                        (icons::TRASH, t.pick("Could not load Trash", "ゴミ箱を読み込めませんでした", "无法加载回收站", "휴지통을 불러오지 못했습니다"), false)
                                     }
                                     CategoryTab::Trash if !matches!(self.trash_load, trash::Load::Ready) => {
-                                        (icons::SYNC, t.pick("Loading Trash…", "ごみ箱を読み込み中…", "正在加载回收站…", "휴지통을 불러오는 중…"), true)
+                                        (icons::SYNC, t.pick("Loading Trash…", "ゴミ箱を読み込み中…", "正在加载回收站…", "휴지통을 불러오는 중…"), true)
                                     }
                                     _ if self.history_pending() => {
                                         (icons::SYNC, t.pick("Searching…", "検索中…", "搜索中…", "검색 중…"), true)
@@ -7646,7 +7659,7 @@ impl Render for KopipeWindow {
                                         (icons::HISTORY, t.empty_timeline(), false)
                                     }
                                     CategoryTab::Trash if self.query.trim().is_empty() =>
-                                        (icons::TRASH, t.pick("Trash is empty", "ごみ箱は空です", "回收站为空", "휴지통이 비어 있습니다"), false),
+                                        (icons::TRASH, t.pick("Trash is empty", "ゴミ箱は空です", "回收站为空", "휴지통이 비어 있습니다"), false),
                                     _ => (icons::SEARCH, t.empty_no_match(), false),
                                 };
                                 el.items_center().justify_center().child(

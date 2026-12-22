@@ -1,6 +1,37 @@
 use super::*;
 
 #[gpui_kit::test]
+fn opening_a_late_tab_keeps_the_current_category_visible(cx: &mut TestAppContext) {
+    let env = TempKopipeEnv::new("selected-tab");
+    env.seed_sample_store();
+    let (window, view) = open_window_at_size(
+        cx,
+        CategoryTab::Secrets,
+        PopupLayoutDirection::TopToBottom,
+        640.,
+        420.,
+    );
+    cx.run_until_parked();
+    interact(cx, window, |w, cx| {
+        w.render_frame(cx);
+        let state = view.read(cx);
+        let tabs = &state.tabs_scroll;
+        let index = state
+            .visible_tabs()
+            .iter()
+            .position(|t| *t == state.category)
+            .unwrap();
+        let selected = tabs.bounds_for_item(index).unwrap();
+        let center = selected.center() + tabs.offset();
+        assert!(
+            tabs.bounds().contains(&center),
+            "tab at {center:?}, bar {:?}",
+            tabs.bounds()
+        );
+    });
+}
+
+#[gpui_kit::test]
 fn narrow_popup_keeps_the_query_selection_and_preview_readable(cx: &mut TestAppContext) {
     let _env = TempKopipeEnv::new("narrow-display");
     let (window, view) = open_window_at_size(

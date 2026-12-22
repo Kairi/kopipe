@@ -58,7 +58,10 @@ fn reader_never_keeps_a_temporary_reveal(cx: &mut TestAppContext) {
         });
         window.press("ctrl-r", cx);
         let state = view.read(cx);
-        assert_eq!(state.reader_view.as_ref().unwrap().text, secret.masked_preview);
+        assert_eq!(
+            state.reader_view.as_ref().unwrap().text,
+            secret.masked_preview
+        );
         assert!(state.revealed_secret.is_none());
     });
 }

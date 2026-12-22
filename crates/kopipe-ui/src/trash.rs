@@ -91,7 +91,7 @@ impl KopipeWindow {
     ) -> impl IntoElement {
         let hint = self.l10n().pick(
             "Move to Trash (Ctrl+D)",
-            "ごみ箱に移動 (Ctrl+D)",
+            "ゴミ箱に移動 (Ctrl+D)",
             "移至回收站 (Ctrl+D)",
             "휴지통으로 이동 (Ctrl+D)",
         );
