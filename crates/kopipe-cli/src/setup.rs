@@ -232,7 +232,7 @@ pub fn run_setup(install_mcp: bool, no_service: bool, no_bindings: bool) -> Resu
     // 4. Hyprland keybindings (Linux)
     #[cfg(target_os = "linux")]
     if !no_bindings {
-        install_hyprland_bindings(&home)?;
+        hyprland::install_hyprland_bindings(&home, &exe)?;
     }
     #[cfg(not(target_os = "linux"))]
     let _ = no_bindings;
@@ -290,7 +290,10 @@ fn install_completions(exe: &Path, home: &Path) {
         let targets = [
             ("bash", data_dir.join("bash-completion/completions/kopipe")),
             ("zsh", data_dir.join("zsh/site-functions/_kopipe")),
-            ("fish", data_dir.join("fish/vendor_completions.d/kopipe.fish")),
+            (
+                "fish",
+                data_dir.join("fish/vendor_completions.d/kopipe.fish"),
+            ),
         ];
 
         for (shell, dest) in targets {
@@ -445,27 +448,21 @@ fn install_macos_launch_agent(exe: &Path, home: &Path) -> Result<()> {
 struct FileBackup {
     target: std::path::PathBuf,
     backup_path: Option<std::path::PathBuf>,
-    existed: bool,
 }
 
 #[cfg(target_os = "linux")]
 impl FileBackup {
     fn restore(&self) -> Result<()> {
-        if self.existed {
-            if let Some(ref bak) = self.backup_path
-                && bak.exists()
-            {
-                fs::copy(bak, &self.target).with_context(|| {
-                    format!(
-                        "restore {} from backup {}",
-                        self.target.display(),
-                        bak.display()
-                    )
-                })?;
-                let _ = fs::remove_file(bak);
-            }
+        if let Some(bak) = &self.backup_path {
+            fs::rename(bak, &self.target).with_context(|| {
+                format!(
+                    "restore {} from backup {}",
+                    self.target.display(),
+                    bak.display()
+                )
+            })?;
         } else {
-            let _ = fs::remove_file(&self.target);
+            fs::remove_file(&self.target)?;
         }
         Ok(())
     }
@@ -478,89 +475,7 @@ impl FileBackup {
 }
 
 #[cfg(target_os = "linux")]
-fn install_hyprland_bindings(home: &Path) -> Result<()> {
-    let hypr_dir = home.join(".config/hypr");
-    if !hypr_dir.exists() {
-        return Ok(());
-    }
-    let lua_bindings = hypr_dir.join("bindings.lua");
-    let conf_bindings = hypr_dir.join("bindings.conf");
-
-    let (target_path, backup, label) = if lua_bindings.exists() {
-        let block = r#"o.rebind("SUPER + CTRL + V", "Clipboard manager (kopipe)", "kopipe toggle")
-o.bind("SUPER + ALT + C", "Color picker (kopipe)", "kopipe pick-color --reopen-ui")
-hl.layer_rule({ match = { namespace = "^kopipe$" }, blur = true, ignore_alpha = 0.3, no_anim = true, animation = "none" })"#;
-        let backup = upsert_marked_block_with_backup(
-            &lua_bindings,
-            "-- >>> kopipe >>>",
-            "-- <<< kopipe <<<",
-            block,
-        )?;
-        (lua_bindings, backup, "Hyprland Lua bindings")
-    } else {
-        let block = r#"layerrule = blur on, match:namespace ^kopipe$
-layerrule = ignore_alpha 0.3, match:namespace ^kopipe$
-layerrule = no_anim on, match:namespace ^kopipe$
-layerrule = animation none, match:namespace ^kopipe$
-unbind = SUPER CTRL, V
-bindd = SUPER CTRL, V, Clipboard manager (kopipe), exec, kopipe toggle
-bindd = SUPER ALT, C, Color picker (kopipe), exec, kopipe pick-color --reopen-ui"#;
-        let backup = upsert_marked_block_with_backup(
-            &conf_bindings,
-            "# >>> kopipe >>>",
-            "# <<< kopipe <<<",
-            block,
-        )?;
-        (conf_bindings, backup, "Hyprland bindings")
-    };
-
-    let hyprland_active = has_cmd("hyprctl")
-        && std::env::var("HYPRLAND_INSTANCE_SIGNATURE").is_ok_and(|s| !s.trim().is_empty());
-
-    if hyprland_active {
-        let reload_out = Command::new("hyprctl")
-            .arg("reload")
-            .output()
-            .context("run hyprctl reload")?;
-        let reload_stderr = String::from_utf8_lossy(&reload_out.stderr);
-        let reload_stdout = String::from_utf8_lossy(&reload_out.stdout);
-        let reload_msg = if !reload_stderr.trim().is_empty() {
-            reload_stderr.trim()
-        } else {
-            reload_stdout.trim()
-        };
-
-        let errors_out = Command::new("hyprctl")
-            .arg("configerrors")
-            .output()
-            .context("run hyprctl configerrors")?;
-        let errors_stdout = String::from_utf8_lossy(&errors_out.stdout);
-
-        if let Err(validation_err) = validate_hyprland_reload(
-            reload_out.status.success(),
-            reload_msg,
-            errors_out.status.success(),
-            &errors_stdout,
-        ) {
-            if let Err(restore_err) = backup.restore() {
-                anyhow::bail!(
-                    "{validation_err}; additionally failed to restore {}: {restore_err:#}",
-                    target_path.display()
-                );
-            }
-            let _ = Command::new("hyprctl").arg("reload").output();
-            anyhow::bail!(
-                "{validation_err}; restored {} to previous state",
-                target_path.display()
-            );
-        }
-    }
-
-    backup.commit();
-    println!("==> Updated {label}: {}", target_path.display());
-    println!("    This file binds Super+Ctrl+V to `kopipe toggle`.");
-    Ok(())
-}
+mod hyprland;
 
 #[cfg(target_os = "linux")]
 fn validate_hyprland_reload(
@@ -653,41 +568,39 @@ fn upsert_marked_block_with_backup(
         fs::create_dir_all(parent)?;
     }
 
-    let backup_path = if existed {
-        let bak_name = format!(
-            "{}.kopipe.bak",
-            path.file_name()
-                .and_then(|n| n.to_str())
-                .unwrap_or("bindings")
-        );
-        let bak = path.with_file_name(bak_name);
-        fs::copy(path, &bak)
-            .with_context(|| format!("create backup {} before editing", bak.display()))?;
-        Some(bak)
-    } else {
-        None
-    };
+    use std::io::Write;
+    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 
-    let tmp_name = format!(
-        ".{}.tmp.{}",
-        path.file_name()
-            .and_then(|n| n.to_str())
-            .unwrap_or("bindings"),
-        ulid::Ulid::new()
-    );
-    let tmp_path = path.with_file_name(tmp_name);
-    fs::write(&tmp_path, result)
-        .with_context(|| format!("write temporary config {}", tmp_path.display()))?;
-    if let Err(err) = fs::rename(&tmp_path, path) {
-        let _ = fs::remove_file(&tmp_path);
+    let id = ulid::Ulid::new();
+    let tmp = path.with_extension(format!("kopipe.{id}.tmp"));
+    let backup_path = existed.then(|| path.with_extension(format!("kopipe.{id}.bak")));
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&tmp)
+        .with_context(|| format!("create temporary config {}", tmp.display()))?;
+    let replace = (|| -> Result<()> {
+        file.write_all(result.as_bytes())?;
+        if let Some(bak) = &backup_path {
+            let mode = fs::metadata(path)?.permissions().mode() & 0o777;
+            file.set_permissions(fs::Permissions::from_mode(mode))?;
+            fs::copy(path, bak)
+                .with_context(|| format!("create backup {} before editing", bak.display()))?;
+        }
+        fs::rename(&tmp, path)?;
+        Ok(())
+    })();
+    let backup = FileBackup {
+        target: path.to_owned(),
+        backup_path,
+    };
+    if let Err(err) = replace {
+        let _ = fs::remove_file(&tmp);
+        backup.commit();
         return Err(err).with_context(|| format!("replace {}", path.display()));
     }
-
-    Ok(FileBackup {
-        target: path.to_path_buf(),
-        backup_path,
-        existed,
-    })
+    Ok(backup)
 }
 
 #[cfg(all(test, target_os = "linux"))]
@@ -752,8 +665,13 @@ mod tests {
 
         // Stray end marker must also fail.
         assert!(
-            render_marked_block("# <<< kopipe <<<\n", "# >>> kopipe >>>", "# <<< kopipe <<<", "x")
-                .is_err()
+            render_marked_block(
+                "# <<< kopipe <<<\n",
+                "# >>> kopipe >>>",
+                "# <<< kopipe <<<",
+                "x"
+            )
+            .is_err()
         );
         // Nested start marker must also fail.
         assert!(
@@ -786,7 +704,11 @@ mod tests {
             "bad lua syntax(((",
         )
         .unwrap();
-        assert!(fs::read_to_string(&existing).unwrap().contains("bad lua syntax"));
+        assert!(
+            fs::read_to_string(&existing)
+                .unwrap()
+                .contains("bad lua syntax")
+        );
         bak.restore().unwrap();
         assert_eq!(fs::read_to_string(&existing).unwrap(), original);
 
