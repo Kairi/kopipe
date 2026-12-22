@@ -58,7 +58,6 @@ impl DaemonStatus {
 
 pub struct InitialData {
     pub status: DaemonStatus,
-    pub host_id: String,
     pub hostname: String,
     pub items: Vec<HistoryItem>,
     pub snippets: SnippetBundle,
@@ -69,7 +68,7 @@ pub fn load_initial_data() -> InitialData {
     if let Ok(IpcResponse::Bootstrap {
         paused,
         recorder_error,
-        host_id,
+        host_id: _,
         hostname,
         items,
         trashed_items: _, // Older daemons include only the newest deletions.
@@ -78,7 +77,6 @@ pub fn load_initial_data() -> InitialData {
     {
         return InitialData {
             status: DaemonStatus::from_daemon(paused, recorder_error),
-            host_id,
             hostname,
             items,
             snippets,
@@ -91,7 +89,6 @@ pub fn load_initial_data() -> InitialData {
         ..Default::default()
     };
     if let Ok(store) = Store::open_default() {
-        let host_id = store.host_id().to_string();
         let hostname = store.hostname().to_string();
         let items = store.search_history(&query).unwrap_or_default();
         let snippets = store.list_snippets("").unwrap_or(SnippetBundle {
@@ -100,7 +97,6 @@ pub fn load_initial_data() -> InitialData {
         });
         return InitialData {
             status: DaemonStatus::Offline,
-            host_id,
             hostname,
             items,
             snippets,
@@ -109,7 +105,6 @@ pub fn load_initial_data() -> InitialData {
 
     InitialData {
         status: DaemonStatus::Offline,
-        host_id: String::new(),
         hostname: "local".to_string(),
         items: Vec::new(),
         snippets: SnippetBundle {

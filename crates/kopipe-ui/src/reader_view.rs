@@ -34,14 +34,14 @@ pub(crate) struct ReaderState {
 }
 
 impl ReaderState {
-    pub(crate) fn recompute_matches(&mut self) {
+    pub(crate) fn recompute_matches(&mut self, romaji: bool) {
         self.match_lines.clear();
         self.active_match = 0;
         let q = self.search_query.trim();
         if q.is_empty() {
             return;
         }
-        let matcher = kopipe_core::KopipeMatcher::new(q);
+        let matcher = kopipe_core::KopipeMatcher::with_romaji(q, romaji);
         for (idx, line) in self.lines.iter().enumerate() {
             if matcher.matches_text(line) {
                 self.match_lines.push(idx);
@@ -204,7 +204,7 @@ impl KopipeWindow {
                     let q = state.read(cx).value().to_string();
                     if let Some(reader) = &mut this.reader_view {
                         reader.search_query = q;
-                        reader.recompute_matches();
+                        reader.recompute_matches(this.config.features.romaji_search);
                         cx.notify();
                     }
                 }
@@ -453,11 +453,13 @@ impl KopipeWindow {
                             .child(if line.is_empty() {
                                 " ".into_any_element()
                             } else {
-                                highlight::styled_code_or_search_element(
+                                highlight::styled_text_with_romaji(
                                     line.clone(),
                                     is_code,
-                                    &search_query,
+                                    // Building a matcher for every line makes long logs lag.
+                                    if is_match { &search_query } else { "" },
                                     palette,
+                                    self.config.features.romaji_search,
                                 )
                             }),
                     )

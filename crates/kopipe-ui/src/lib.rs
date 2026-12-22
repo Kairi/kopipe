@@ -89,7 +89,6 @@ gpui_kit::actions!(
         PasteSelected,
         CopyOnlySelected,
         ConfirmEditPaste,
-        SaveEditAndPaste,
         QuickPaste1,
         QuickPaste2,
         QuickPaste3,
@@ -165,24 +164,6 @@ impl CategoryTab {
         Self::Trash,
     ];
 
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::All => "All",
-            Self::Pinned => "Pinned",
-            Self::Snippets => "Snippets",
-            Self::Prompts => "Prompts",
-            Self::Timeline => "Timeline",
-            Self::Text => "Text",
-            Self::Images => "Images",
-            Self::Links => "Links",
-            Self::Files => "Files",
-            Self::Shell => "Shell",
-            Self::Colors => "Colors",
-            Self::Secrets => "Secrets",
-            Self::Trash => "Trash",
-        }
-    }
-
     pub fn as_str(self) -> &'static str {
         match self {
             Self::All => "all",
@@ -220,30 +201,7 @@ impl CategoryTab {
     }
 
     pub fn visible_tabs_from_config(config: &KopipeConfig) -> Vec<Self> {
-        let mut tabs: Vec<Self> = config
-            .normalized_tabs()
-            .into_iter()
-            .filter_map(|id| match id.as_str() {
-                "all" => Some(Self::All),
-                "pinned" => Some(Self::Pinned),
-                "snippets" => Some(Self::Snippets),
-                "prompts" => Some(Self::Prompts),
-                "timeline" => Some(Self::Timeline),
-                "text" => Some(Self::Text),
-                "images" => Some(Self::Images),
-                "links" => Some(Self::Links),
-                "files" => Some(Self::Files),
-                "shell" => Some(Self::Shell),
-                "colors" => Some(Self::Colors),
-                "secrets" => Some(Self::Secrets),
-                "trash" => Some(Self::Trash),
-                _ => None,
-            })
-            .collect();
-        if tabs.is_empty() {
-            tabs.push(Self::All);
-        }
-        tabs
+        config.normalized_tabs().iter().map(|id| Self::from_str_name(id)).collect()
     }
 
     pub fn next_in(self, tabs: &[Self]) -> Self {
@@ -428,7 +386,6 @@ pub struct KopipeWindow {
     query: String,
     category: CategoryTab,
     scope: SearchScope,
-    _host_id: String,
     hostname: String,
     items: Vec<HistoryItem>,
     history_loaded: bool,
@@ -573,7 +530,6 @@ impl KopipeWindow {
                 .spawn(async { load_initial_data() })
                 .await;
             let _ = this.update_in(cx, |this, window, cx| {
-                this._host_id = data.host_id;
                 this.hostname = data.hostname;
                 this.daemon_status = data.status;
                 merge_initial_rows(&mut this.items, data.items, |item| item.id);
@@ -664,7 +620,6 @@ impl KopipeWindow {
             query: String::new(),
             category: effective_tab,
             scope: initial_scope,
-            _host_id: String::new(),
             hostname: String::new(),
             items: Vec::new(),
             history_loaded: false,
@@ -1181,7 +1136,6 @@ impl KopipeWindow {
             self.category,
             query,
             app_filter,
-            None,
             self.config.features.romaji_search,
         );
         if self.category == CategoryTab::Prompts && self.prompt_role_filter != PromptRoleFilter::All {
@@ -1200,7 +1154,7 @@ impl KopipeWindow {
     }
 
     fn visible_snippets(&self) -> Vec<&Snippet> {
-        filter_snippets_with_romaji(
+        filter_snippets(
             &self.snippets,
             &self.query,
             self.config.features.romaji_search,
@@ -1208,7 +1162,7 @@ impl KopipeWindow {
     }
 
     fn visible_recent_files(&self) -> Vec<&RecentFile> {
-        filter_recent_files_with_romaji(
+        filter_recent_files(
             &self.recent_files,
             &self.query,
             self.config.features.romaji_search,
@@ -1216,7 +1170,7 @@ impl KopipeWindow {
     }
 
     fn visible_shell_history(&self) -> Vec<&ShellHistoryEntry> {
-        let entries = filter_shell_history_with_romaji(
+        let entries = filter_shell_history(
             &self.shell_history,
             &self.query,
             self.config.features.romaji_search,
@@ -1246,67 +1200,54 @@ impl KopipeWindow {
             return Vec::new();
         }
         let matcher = KopipeMatcher::with_romaji(&self.query, self.config.features.romaji_search);
-        let mut entries = Vec::with_capacity(self.items.len() + self.shell_history.len());
+        // Sort light keys first, so only the rows shown clone their text.
+        let mut keys = Vec::with_capacity(self.items.len() + self.shell_history.len());
         for (idx, item) in self.items.iter().enumerate() {
-            if kopipe_core::is_agent_prompt_or_response(item.source_app.as_deref()) {
-                continue;
+            if !kopipe_core::is_agent_prompt_or_response(item.source_app.as_deref())
+                && (matcher.is_empty() || matcher.matches_item(item))
+            {
+                keys.push((item.last_used_at_ms, TimelineSource::Clipboard, idx));
             }
-            let text = item.text_content.clone().unwrap_or_else(|| {
-                if item.kind == ContentKind::Image {
-                    format!(
-                        "[Image {}x{}]",
-                        item.image_width.unwrap_or(0),
-                        item.image_height.unwrap_or(0)
-                    )
-                } else {
-                    format!("[{}]", item.kind.label())
-                }
-            });
-            let origin = item
-                .source_app
-                .clone()
-                .unwrap_or_else(|| "clipboard".to_string());
-            if !matcher.is_empty() && !matcher.matches_item(item) {
-                continue;
-            }
-            entries.push(TimelineEntry {
-                source: TimelineSource::Clipboard,
-                timestamp_ms: item.last_used_at_ms,
-                origin,
-                text,
-                history_idx: Some(idx),
-            });
         }
         let fallback_now = now_ms();
-        for (si, sh) in self.shell_history.iter().enumerate() {
-            if !matcher.is_empty()
-                && !matcher.matches_shell_entry(
-                    &sh.command,
-                    &sh.shell,
-                    sh.cwd.as_deref(),
-                    sh.timestamp_ms,
-                )
+        for (idx, sh) in self.shell_history.iter().enumerate() {
+            if matcher.is_empty()
+                || matcher.matches_shell_entry(&sh.command, &sh.shell, sh.cwd.as_deref(), sh.timestamp_ms)
             {
-                continue;
+                let ts = sh.timestamp_ms.unwrap_or_else(|| fallback_now - (idx as i64) * 60_000);
+                keys.push((ts, TimelineSource::Shell, idx));
             }
-            let ts = sh
-                .timestamp_ms
-                .unwrap_or_else(|| fallback_now - (si as i64) * 60_000);
-            let origin = match sh.cwd.as_deref() {
-                Some(dir) => format!("{} · {}", sh.shell, shorten_display_dir(dir)),
-                None => sh.shell.clone(),
-            };
-            entries.push(TimelineEntry {
-                source: TimelineSource::Shell,
-                timestamp_ms: ts,
-                origin,
-                text: sh.command.clone(),
-                history_idx: None,
-            });
         }
-        entries.sort_by(|a, b| b.timestamp_ms.cmp(&a.timestamp_ms));
-        entries.truncate(150);
-        entries
+        keys.sort_by_key(|&(ts, ..)| std::cmp::Reverse(ts));
+        keys.truncate(150);
+        keys.into_iter()
+            .map(|(timestamp_ms, source, idx)| match source {
+                TimelineSource::Clipboard => {
+                    let item = &self.items[idx];
+                    let text = item.text_content.clone().unwrap_or_else(|| {
+                        if item.kind == ContentKind::Image {
+                            format!(
+                                "[Image {}x{}]",
+                                item.image_width.unwrap_or(0),
+                                item.image_height.unwrap_or(0)
+                            )
+                        } else {
+                            format!("[{}]", item.kind.label())
+                        }
+                    });
+                    let origin = item.source_app.clone().unwrap_or_else(|| "clipboard".to_string());
+                    TimelineEntry { source, timestamp_ms, origin, text, history_idx: Some(idx) }
+                }
+                TimelineSource::Shell => {
+                    let sh = &self.shell_history[idx];
+                    let origin = match sh.cwd.as_deref() {
+                        Some(dir) => format!("{} · {}", sh.shell, shorten_display_dir(dir)),
+                        None => sh.shell.clone(),
+                    };
+                    TimelineEntry { source, timestamp_ms, origin, text: sh.command.clone(), history_idx: None }
+                }
+            })
+            .collect()
     }
 
     fn visible_rows(&self) -> ListRows {
@@ -2812,15 +2753,6 @@ impl KopipeWindow {
         }
     }
 
-    fn save_edit_and_paste(
-        &mut self,
-        _: &SaveEditAndPaste,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.toggle_pin(&TogglePin, window, cx);
-    }
-
     fn paste_selected(&mut self, _: &PasteSelected, window: &mut Window, cx: &mut Context<Self>) {
         if self.command_palette.is_some() {
             self.execute_selected_palette_command(window, cx);
@@ -2943,6 +2875,7 @@ impl KopipeWindow {
         &self,
         now: i64,
         selected_history_item: Option<&HistoryItem>,
+        timeline_entry: Option<(usize, &TimelineEntry)>,
         compact_preview: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -4244,9 +4177,7 @@ impl KopipeWindow {
                 }
 
                 if self.category == CategoryTab::Timeline {
-                    let visible = self.visible_timeline();
-                    let idx = self.selected_idx.min(visible.len().saturating_sub(1));
-                    let Some(entry) = visible.get(idx).cloned() else {
+                    let Some((idx, entry)) = timeline_entry else {
                         return render_empty_state(
                             icons::HISTORY,
                             self.l10n().empty_timeline(),
@@ -4295,7 +4226,7 @@ impl KopipeWindow {
                                 .bg(rgb(palette.background))
                                 .text_sm()
                                 .overflow_hidden()
-                                .child(entry.text),
+                                .child(entry.text.clone()),
                         )
                         .child(
                             div()
@@ -4692,11 +4623,12 @@ impl KopipeWindow {
                                 .overflow_hidden()
                                 .text_sm()
                                 .text_color(rgb(palette.foreground))
-                                .child(highlight::styled_code_or_search_element(
+                                .child(highlight::styled_text_with_romaji(
                                     entry.command,
                                     true,
                                     &self.query,
                                     palette,
+                                    self.config.features.romaji_search,
                                 )),
                         )
                         .child(
@@ -5503,7 +5435,11 @@ impl Render for KopipeWindow {
         } else {
             self.prepare_text_preview(history_idx);
             let selected = history_idx.map(|i| &self.active_history_slice()[i]);
-            self.render_right_pane(now, selected, compact_preview, cx)
+            let entry = match &rows {
+                ListRows::Timeline(entries) => entries.get(selected_idx).map(|entry| (selected_idx, entry)),
+                _ => None,
+            };
+            self.render_right_pane(now, selected, entry, compact_preview, cx)
         };
 
         let is_reversed = self.layout_direction.is_reversed();
@@ -7422,7 +7358,6 @@ impl Render for KopipeWindow {
             .on_action(cx.listener(Self::paste_selected))
             .on_action(cx.listener(Self::copy_only_selected))
             .on_action(cx.listener(Self::confirm_edit_paste))
-            .on_action(cx.listener(Self::save_edit_and_paste))
             .on_action(cx.listener(|this, _: &QuickPaste1, window, cx| {
                 this.quick_paste(0, window, cx);
             }))
@@ -8207,31 +8142,17 @@ pub(crate) fn configure_system_fonts(cx: &mut App) {
     theme.mono_font_family = EMBEDDED_FONT_FAMILY.into();
 }
 
-pub fn filter_history_items<'a>(
-    items: &'a [HistoryItem],
-    category: CategoryTab,
-    query: &str,
-    app_filter: Option<&str>,
-    host_filter: Option<&str>,
-) -> Vec<&'a HistoryItem> {
-    filter_history_indices(items, category, query, app_filter, host_filter, true)
-        .into_iter()
-        .map(|i| &items[i])
-        .collect()
-}
-
 fn filter_history_indices(
     items: &[HistoryItem],
     category: CategoryTab,
     query: &str,
     app_filter: Option<&str>,
-    host_filter: Option<&str>,
     romaji_search: bool,
 ) -> Vec<usize> {
     if items.is_empty() {
         return Vec::new();
     }
-    if query.is_empty() && app_filter.is_none() && host_filter.is_none() && matches!(category, CategoryTab::All | CategoryTab::Trash) {
+    if query.is_empty() && app_filter.is_none() && matches!(category, CategoryTab::All | CategoryTab::Trash) {
         return (0..items.len()).collect();
     }
     let matcher = KopipeMatcher::with_romaji(query, romaji_search);
@@ -8250,11 +8171,6 @@ fn filter_history_indices(
             {
                 return false;
             }
-            if let Some(host) = host_filter
-                && item.host_id != host
-            {
-                return false;
-            }
             matcher.matches_item(item)
         })
         .map(|(i, _)| i)
@@ -8265,11 +8181,7 @@ fn filter_history_indices(
     filtered
 }
 
-pub fn filter_snippets<'a>(bundle: &'a SnippetBundle, query: &str) -> Vec<&'a Snippet> {
-    filter_snippets_with_romaji(bundle, query, true)
-}
-
-fn filter_snippets_with_romaji<'a>(
+fn filter_snippets<'a>(
     bundle: &'a SnippetBundle,
     query: &str,
     romaji_search: bool,
@@ -8293,11 +8205,7 @@ fn filter_snippets_with_romaji<'a>(
         .collect()
 }
 
-pub fn filter_recent_files<'a>(files: &'a [RecentFile], query: &str) -> Vec<&'a RecentFile> {
-    filter_recent_files_with_romaji(files, query, true)
-}
-
-fn filter_recent_files_with_romaji<'a>(
+fn filter_recent_files<'a>(
     files: &'a [RecentFile],
     query: &str,
     romaji_search: bool,
@@ -8314,14 +8222,7 @@ fn filter_recent_files_with_romaji<'a>(
         .collect()
 }
 
-pub fn filter_shell_history<'a>(
-    entries: &'a [ShellHistoryEntry],
-    query: &str,
-) -> Vec<&'a ShellHistoryEntry> {
-    filter_shell_history_with_romaji(entries, query, true)
-}
-
-fn filter_shell_history_with_romaji<'a>(
+fn filter_shell_history<'a>(
     entries: &'a [ShellHistoryEntry],
     query: &str,
     romaji_search: bool,
@@ -8418,7 +8319,7 @@ fn format_bytes(bytes: u64) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{CategoryTab, filter_history_items, format_bytes};
+    use super::{CategoryTab, filter_history_indices, format_bytes};
     use kopipe_core::{ContentKind, HistoryItem};
     use ulid::Ulid;
 
@@ -8455,23 +8356,15 @@ mod tests {
         ];
 
         assert_eq!(
-            filter_history_items(&items, CategoryTab::All, "kennsaku", None, None).len(),
+            filter_history_indices(&items, CategoryTab::All, "kennsaku", None, true).len(),
             1
         );
         assert_eq!(
-            filter_history_items(&items, CategoryTab::All, "", Some("firefox"), None).len(),
+            filter_history_indices(&items, CategoryTab::All, "", Some("firefox"), true).len(),
             1
         );
         assert_eq!(
-            filter_history_items(&items, CategoryTab::All, "", None, Some("host-1")).len(),
-            3
-        );
-        assert_eq!(
-            filter_history_items(&items, CategoryTab::All, "", None, Some("host-2")).len(),
-            0
-        );
-        assert_eq!(
-            filter_history_items(&items, CategoryTab::Pinned, "", None, None).len(),
+            filter_history_indices(&items, CategoryTab::Pinned, "", None, true).len(),
             1
         );
     }

@@ -889,6 +889,7 @@ impl KopipeWindow {
     }
 
     fn render_settings_appearance_section(&self, cx: &mut Context<Self>) -> AnyElement {
+        let os_theme = kopipe_platform::load_platform_theme();
         let palette = &self.palette;
         let t = self.l10n();
         let draft = &self.settings_draft;
@@ -1470,10 +1471,7 @@ impl KopipeWindow {
                         |(ti, (id, label))| {
                             let active = current_preset == id
                                 || (id == "auto" && current_preset == "omarchy");
-                            let sample = ThemePalette::resolve_with_preset(
-                                id,
-                                kopipe_platform::load_platform_theme(),
-                            );
+                            let sample = ThemePalette::resolve_with_preset(id, os_theme.clone());
                             let id_owned = id.to_string();
                             let hover_bg = crate::hex_alpha(palette.selection_bg, 0.45);
                             div()
