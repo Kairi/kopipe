@@ -239,8 +239,8 @@ pub fn run_daemon() -> Result<()> {
     });
 
     tracing::info!("kopipe daemon listening on {}", socket_path.display());
-    for incoming in listener.incoming() {
-        match incoming {
+    loop {
+        match listener.accept() {
             Ok(stream) => {
                 let st = state.clone();
                 thread::spawn(move || {
@@ -254,8 +254,6 @@ pub fn run_daemon() -> Result<()> {
             }
         }
     }
-
-    Ok(())
 }
 
 fn watcher_exit_reason(result: thread::Result<Result<()>>) -> RecorderError {

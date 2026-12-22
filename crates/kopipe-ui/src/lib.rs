@@ -8214,8 +8214,8 @@ pub fn run_ui_server(
 
     let (tx, rx) = mpsc::channel();
     thread::spawn(move || {
-        for incoming in listener.incoming() {
-            let Ok(stream) = incoming else {
+        loop {
+            let Ok(stream) = listener.accept() else {
                 continue;
             };
             let tx = tx.clone();
