@@ -4,10 +4,15 @@
 
 - Show links as a card with the site and a readable address. `Ctrl+I` fetches the page title, description and image. Nothing is requested until you ask.
 - Find katakana by typing hiragana and the other way round, so `すまほ` finds `スマホ`. This also works in Vault search and with romaji search off.
-- On Windows, open a copied URL without `cmd`, which ran any text after an `&`.
+- On Windows, open a copied URL or `config.toml` without `cmd`, which ran any text after an `&`.
 - Stop keeping an extra copy of every copied or edited text in the database. Existing copies are cleared on upgrade. History, snippets and the Vault stay.
 - Read `after:YYYY-MM-DD` and `before:YYYY-MM-DD` as local dates instead of UTC. Search all Vault entries, not only the newest 200.
 - Keep a clip that is pinned while history is being cleared.
+- Keep `config.toml` unchanged when it has a syntax error, and show the error instead of saving defaults over it.
+- Keep unsaved inline edits when the external editor closes without changes. If an edit cannot be saved, keep its file and show the path.
+- Give every image export its own file name, save in the selected format and ask before `Esc` discards image edits.
+- Paste the image, not its label, from the timeline buttons. Clicking a row clears the previous multi-selection.
+- Keep a secret request on screen when the decision could not be sent.
 - Keep recording off when kopipe starts with an invalid `config.toml`, and skip agent capture until it is fixed.
 - `kopipe hook install` leaves agent settings it cannot read unchanged and no longer adds duplicate hooks.
 - **Compatibility change:** `kopipe` commands that delete an unknown secret or snippet now fail. An unconfirmed pin, clear or snippet change is reported instead of being applied twice.

@@ -156,7 +156,7 @@ This connection offers one tool. `--read-only` also exposes history and secret r
 
 Run `cargo test --workspace --locked`, including [headless GPUI tests](crates/kopipe-ui/src/ui_tests.rs). The [CI workflow](.github/workflows/ci.yml) also builds the release binary and opens the popup on Linux, macOS and Windows.
 
-At `ef5c284`, all 321 Linux workspace tests passed locally, including 114 headless UI tests. The [keyboard guide tests](crates/kopipe-ui/src/ui_tests/keybind_help.rs) cover all 13 tabs, the 500 ms hold, custom tab order, empty results, selections, editors and confirmation screens. Isolated Wayland checks exercised the guide in all four UI languages. A Windows MSVC cross-check compiled the application and test targets. Native desktop behavior still needs a check on each platform.
+At `f146763`, all 344 Linux workspace tests passed locally, including 148 headless UI tests. The [keyboard guide tests](crates/kopipe-ui/src/ui_tests/keybind_help.rs) cover all 13 tabs, the 500 ms hold, custom tab order, empty results, selections, editors and confirmation screens. Isolated Wayland checks exercised the guide in all four UI languages. A Windows MSVC cross-check compiled the application and test targets. Native desktop behavior still needs a check on each platform.
 
 - [Design and crate responsibilities](docs/design.md)
 - [Configuration](docs/configuration.md)
