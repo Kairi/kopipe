@@ -232,6 +232,67 @@ fn deletion_does_not_wait_for_wal_readers_and_expired_values_go_on_reopen() -> R
 }
 
 #[test]
+fn migration_masks_old_previews_and_only_identifiable_custom_labels() -> Result<()> {
+    let store = Store::open_in_memory()?;
+    let custom = "Custom Secret (example)";
+    let value = "example\n-----BEGIN PRIVATE KEY-----\nmaterial";
+    let auto = store.record_secret(
+        custom.into(),
+        "custom_pattern".into(),
+        value.into(),
+        None,
+        0,
+    )?;
+    let manual = store.record_secret(
+        custom.into(),
+        "manual".into(),
+        "password:abcd".into(),
+        None,
+        0,
+    )?;
+    let provider = store.record_secret(
+        "Project".into(),
+        "openai_key".into(),
+        "sk-proj-1234567890abcdefghijklmnopqrstuvwxyz".into(),
+        None,
+        0,
+    )?;
+    for id in [auto.id, manual.id] {
+        store.record_secret_audit(id, custom.into(), "test".into(), "denied".into())?;
+    }
+    store.conn.execute_batch(
+        "PRAGMA user_version = 1;
+         UPDATE secrets SET masked_preview = 'example ••••••' WHERE detector = 'custom_pattern';
+         UPDATE secrets SET masked_preview = 'pas••••••abcd' WHERE detector = 'manual';",
+    )?;
+    store.migrate()?;
+    let item = store.get_secret_item(auto.id)?.unwrap();
+    assert_eq!(item.masked_preview, "••••••••");
+    assert_eq!(item.label, "Custom Secret");
+    assert_eq!(item.secret_value, value);
+    assert_eq!(
+        store.get_secret_item(provider.id)?.unwrap().masked_preview,
+        "sk-proj-••••••wxyz"
+    );
+    let list = store.list_secrets("example")?;
+    assert_eq!(list.len(), 1);
+    assert_eq!(list[0].id, manual.id);
+    assert_eq!(list[0].label, custom);
+    assert_eq!(list[0].masked_preview, "••••••••");
+    let audits = store.list_secret_audits(10)?;
+    assert_eq!(audits.len(), 2);
+    for audit in audits {
+        let expected = if audit.secret_id == auto.id {
+            "Custom Secret"
+        } else {
+            custom
+        };
+        assert_eq!(audit.secret_label, expected);
+    }
+    Ok(())
+}
+
+#[test]
 fn migration_skips_future_schemas_and_retries_failed_cleanup() -> Result<()> {
     let store = Store::open_in_memory()?;
     secret(&store, "legacy secret")?;
@@ -240,7 +301,7 @@ fn migration_skips_future_schemas_and_retries_failed_cleanup() -> Result<()> {
     store.conn.execute_batch(
         "DELETE FROM history_items;
          UPDATE secrets SET expires_at_ms = 1;
-         PRAGMA user_version = 2;
+         PRAGMA user_version = 3;
          CREATE TEMP TRIGGER fail_cleanup BEFORE UPDATE OF payload ON sync_records
          BEGIN SELECT RAISE(ABORT, 'write error'); END;",
     )?;

@@ -1,5 +1,6 @@
 use crate::{BUSY_TIMEOUT, HistoryMutationRecord, Store, now_ms};
 use anyhow::Result;
+use kopipe_core::mask_secret;
 use rusqlite::params;
 use std::time::Duration;
 use ulid::Ulid;
@@ -44,28 +45,73 @@ impl Store {
                 .pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))
         };
         match version()? {
-            0 => {} // Older releases left user_version unset.
-            1 => return self.purge_expired_secrets().map(|_| ()),
+            0 | 1 => {}
+            2 => return self.purge_expired_secrets().map(|_| ()),
             _ => return Ok(()),
         }
         let changed = self.with_immediate_tx(|| {
-            if version()? != 0 {
+            let from = version()?;
+            if !matches!(from, 0 | 1) {
                 return Ok(false);
             }
-            let secrets = self.conn.execute(
+            // Repair linked audit labels before expiring their Vault entries.
+            let now = now_ms();
+            let mut changes = self.remask_legacy_secrets(now)?;
+            changes += self.conn.execute(
                 "DELETE FROM secrets WHERE deleted_at_ms IS NOT NULL
                      OR (pinned = 0 AND expires_at_ms <= ?)",
-                [now_ms()],
+                [now],
             )?;
-            let snippets = self.remove_deleted_snippets(None)?;
-            let history = self.clean_legacy_history()?;
-            self.conn.pragma_update(None, "user_version", 1)?;
-            Ok(secrets + snippets + history > 0)
+            if from == 0 {
+                changes += self.remove_deleted_snippets(None)?;
+                changes += self.clean_legacy_history()?;
+            }
+            self.conn.pragma_update(None, "user_version", 2)?;
+            Ok(changes > 0)
         })?;
         if changed {
             self.checkpoint_deletion();
         }
         Ok(())
+    }
+
+    fn remask_legacy_secrets(&self, now: i64) -> Result<usize> {
+        // Borrow one value at a time from SQLite. Keep only IDs and safe
+        // previews until the read cursor closes, then update the changed rows.
+        let mut read = self.conn.prepare(
+            "SELECT rowid, secret_value FROM secrets
+             WHERE deleted_at_ms IS NULL AND masked_preview <> '••••••••'
+               AND (pinned = 1 OR expires_at_ms IS NULL OR expires_at_ms > ?)",
+        )?;
+        let previews = read
+            .query_map([now], |row| {
+                let value = row.get_ref(1)?.as_str().unwrap_or_default();
+                Ok((row.get::<_, i64>(0)?, mask_secret(value)))
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        let mut write = self.conn.prepare(
+            "UPDATE secrets SET masked_preview = ?1 WHERE rowid = ?2 AND masked_preview <> ?1",
+        )?;
+        let mut changes = 0;
+        for (id, preview) in previews {
+            changes += write.execute(params![preview, id])?;
+        }
+
+        // A manual label can have exactly the same spelling. Require both
+        // the original detector and the matching secret ID for audit records.
+        changes += self.conn.execute(
+            "UPDATE secret_audit_logs AS a SET secret_label = 'Custom Secret'
+             FROM secrets AS s
+             WHERE a.secret_id = s.id AND a.secret_label = s.label
+               AND s.detector = 'custom_pattern' AND s.label GLOB 'Custom Secret (*)'",
+            [],
+        )?;
+        changes += self.conn.execute(
+            "UPDATE secrets SET label = 'Custom Secret'
+             WHERE detector = 'custom_pattern' AND label GLOB 'Custom Secret (*)'",
+            [],
+        )?;
+        Ok(changes)
     }
 
     fn clean_legacy_history(&self) -> Result<usize> {

@@ -60,13 +60,17 @@ pub struct SecretMatch {
 /// Mask a secret value for safe display in UI and MCP list responses.
 pub fn mask_secret(value: &str) -> String {
     let trimmed = value.trim();
-    if trimmed.contains("PRIVATE KEY-----") {
-        let first_line = trimmed.lines().next().unwrap_or("-----BEGIN PRIVATE KEY-----");
-        return format!("{first_line} ••••••");
-    }
-    let chars: Vec<char> = trimmed.chars().collect();
-    if chars.len() <= 8 {
-        return "••••••••".to_string();
+    // A detected secret can be embedded in arbitrary text. Only a standalone
+    // provider token is safe to identify by its prefix and last four bytes.
+    let standalone = token(trimmed).is_some_and(|found| match found.detector.as_str() {
+        "aws_access_key" => trimmed.len() == 20,
+        "jwt" => {
+            trimmed.split('.').count() == 3 && trimmed.bytes().all(|b| b == b'.' || token_byte(b))
+        }
+        _ => trimmed.bytes().all(token_byte),
+    });
+    if !standalone {
+        return "••••••••".into();
     }
     let prefix_len = if trimmed.starts_with("sk-proj-") {
         8
@@ -83,8 +87,8 @@ pub fn mask_secret(value: &str) -> String {
     } else {
         3
     };
-    let prefix: String = chars.iter().take(prefix_len.min(chars.len() - 4)).collect();
-    let suffix: String = chars.iter().rev().take(4).collect::<Vec<_>>().into_iter().rev().collect();
+    let prefix = &trimmed[..prefix_len];
+    let suffix = &trimmed[trimmed.len() - 4..];
     format!("{prefix}••••••{suffix}")
 }
 
@@ -99,10 +103,7 @@ pub fn detect_secret(text: &str, custom_patterns: &[String]) -> Option<SecretMat
     for pat in custom_patterns {
         let p = pat.trim();
         if !p.is_empty() && trimmed.contains(p) {
-            return Some(SecretMatch {
-                detector: "custom_pattern".to_string(),
-                label: format!("Custom Secret ({p})"),
-            });
+            return Some(secret("custom_pattern", "Custom Secret"));
         }
     }
 
@@ -413,6 +414,36 @@ mod tests {
     }
 
     #[test]
+    fn partial_previews_require_a_single_complete_token() {
+        let jwt = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjMifQ.abcd1234567890";
+        assert_eq!(mask_secret(jwt), "eyJ••••••7890");
+        assert_eq!(mask_secret(&format!("{jwt}.abcd")), "••••••••");
+        assert_eq!(mask_secret("AKIAIOSFODNN7EXAMPLE-abcd"), "••••••••");
+    }
+
+    #[test]
+    fn masks_embedded_and_inline_private_keys_without_echoing_the_first_line() {
+        for value in [
+            "password:abcd\n-----BEGIN RSA PRIVATE KEY-----\nmaterial",
+            "-----BEGIN PRIVATE KEY-----material-----END PRIVATE KEY-----",
+        ] {
+            assert_eq!(mask_secret(value), "••••••••");
+        }
+    }
+
+    #[test]
+    fn masks_short_values_and_embedded_credentials_in_full() {
+        for value in [
+            "sk-proj-abcd",
+            "password:abcd",
+            "password=秘密です",
+            "sk-proj-1234567890abcdefghijklmnopqrstuvwxyz token=abcd",
+        ] {
+            assert_eq!(mask_secret(value), "••••••••");
+        }
+    }
+
+    #[test]
     fn checks_embedded_secrets_under_the_active_policy() {
         let mut privacy = crate::PrivacyConfig::default();
         privacy.secret_patterns.push("internal-only".into());
@@ -499,5 +530,6 @@ mod tests {
         let m = detect_secret("corp_tok_abcdef123456", &["corp_tok_".to_string()])
             .expect("should match custom pattern");
         assert_eq!(m.detector, "custom_pattern");
+        assert_eq!(m.label, "Custom Secret");
     }
 }
