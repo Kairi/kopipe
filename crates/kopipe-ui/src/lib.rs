@@ -323,7 +323,20 @@ struct TimelineEntry {
 
 enum PlaceholderField {
     Text(Entity<InputState>),
-    Choice { options: Vec<String>, selected: usize },
+    Choice {
+        options: Vec<String>,
+        selected: usize,
+        focus: FocusHandle,
+    },
+}
+
+impl Focusable for PlaceholderField {
+    fn focus_handle(&self, cx: &App) -> FocusHandle {
+        match self {
+            Self::Text(input) => input.focus_handle(cx),
+            Self::Choice { focus, .. } => focus.clone(),
+        }
+    }
 }
 
 enum RightPaneMode {
@@ -338,6 +351,7 @@ enum RightPaneMode {
         snippet: Snippet,
         placeholders: Vec<CustomPlaceholder>,
         fields: Vec<PlaceholderField>,
+        fields_scroll: ScrollHandle,
         strategy: PasteStrategy,
         _subs: Vec<Subscription>,
     },
@@ -525,7 +539,10 @@ impl KopipeWindow {
                 this.hostname = data.hostname;
                 this.daemon_status = data.status;
                 this.items = data.items;
-                this.snippets = data.snippets;
+                // A save during startup has already loaded a newer list.
+                if this.snippets.snippets.is_empty() {
+                    this.snippets = data.snippets;
+                }
                 this.history_loaded = true;
                 this.show_current_tab();
                 this.refresh_history_search(cx);
@@ -1501,7 +1518,6 @@ impl KopipeWindow {
 
         let mut fields = Vec::with_capacity(placeholders.len());
         let mut subs = Vec::new();
-        let mut first_input: Option<Entity<InputState>> = None;
 
         for ph in &placeholders {
             match &ph.kind {
@@ -1509,15 +1525,12 @@ impl KopipeWindow {
                     let name = ph.name.clone();
                     let default_val = default_value.clone();
                     let entity = cx.new(|cx| {
-                        let mut st = InputState::new(window, cx).placeholder(format!("Enter {name}..."));
+                        let mut st = InputState::new(window, cx).placeholder(name);
                         if !default_val.is_empty() {
                             st = st.default_value(default_val);
                         }
                         st
                     });
-                    if first_input.is_none() {
-                        first_input = Some(entity.clone());
-                    }
                     let sub = cx.subscribe_in(
                         &entity,
                         window,
@@ -1536,23 +1549,32 @@ impl KopipeWindow {
                     fields.push(PlaceholderField::Choice {
                         options: options.clone(),
                         selected: 0,
+                        focus: cx.focus_handle(),
                     });
                 }
             }
         }
 
-        if let Some(first) = first_input {
-            window.focus(&first.focus_handle(cx), cx);
-        }
+        window.focus(&fields[0].focus_handle(cx), cx);
 
         self.right_mode = RightPaneMode::SnippetVariableForm {
             snippet,
             placeholders,
             fields,
+            fields_scroll: ScrollHandle::new(),
             strategy,
             _subs: subs,
         };
         cx.notify();
+    }
+
+    fn step_snippet_choice(&mut self, idx: usize, delta: isize, cx: &mut Context<Self>) {
+        if let RightPaneMode::SnippetVariableForm { fields, .. } = &mut self.right_mode
+            && let Some(PlaceholderField::Choice { options, selected, .. }) = fields.get_mut(idx)
+        {
+            *selected = (*selected as isize + delta).rem_euclid(options.len() as isize) as usize;
+            cx.notify();
+        }
     }
 
     fn collect_snippet_form_values(&self, cx: &App) -> BTreeMap<String, String> {
@@ -1566,7 +1588,7 @@ impl KopipeWindow {
             for (ph, field) in placeholders.iter().zip(fields.iter()) {
                 let val = match field {
                     PlaceholderField::Text(ent) => ent.read(cx).value().to_string(),
-                    PlaceholderField::Choice { options, selected } => {
+                    PlaceholderField::Choice { options, selected, .. } => {
                         options.get(*selected).cloned().unwrap_or_default()
                     }
                 };
@@ -2005,9 +2027,20 @@ impl KopipeWindow {
         }
         let folder = folder_input.read(cx).value();
         let folder = (!folder.trim().is_empty()).then(|| folder.trim().to_string());
-        if backend::upsert_snippet(folder, title.trim().to_string(), body.to_string()).is_some() {
+        if let Some(saved) =
+            backend::upsert_snippet(folder, title.trim().to_string(), body.to_string())
+        {
             self.snippets = backend::reload_snippets();
+            // A new snippet can rank below the popup's visible rows by use count.
+            let id = saved.id;
+            self.snippets.snippets.retain(|snippet| snippet.id != id);
+            self.snippets.snippets.insert(0, saved);
+            if !self.query.is_empty() && self.visible_snippets().first().is_none_or(|s| s.id != id) {
+                self.set_search_query_text(String::new(), window, cx);
+            }
+            self.multi_selected.clear();
             self.selected_idx = 0;
+            self.scroll_list_to_selected();
             self.exit_right_mode(window, cx);
             self.show_toast(t.pick(
                 "Snippet saved", "スニペットを保存しました", "已保存片段", "스니펫을 저장했습니다",
@@ -2889,12 +2922,21 @@ impl KopipeWindow {
                         ("Esc", t.cancel_btn()),
                     ],
                 ),
-                RightPaneMode::SnippetVariableForm { .. } => (
+                RightPaneMode::SnippetVariableForm { strategy, .. } => (
                     t.help_ctx_title("snip_var"),
                     vec![
-                        ("Tab / Shift+Tab", "Move between template placeholders"),
-                        ("Enter / Ctrl+Enter", "Expand template & paste"),
-                        ("Esc", "Cancel and return"),
+                        ("Tab / Shift+Tab", t.pick(
+                            "Move between fields", "入力欄を移動", "切换字段", "입력란 이동",
+                        )),
+                        ("← → / ↑ ↓", t.pick(
+                            "Change the selected option", "選択肢を切り替え", "切换选项", "선택 항목 변경",
+                        )),
+                        ("Enter / Ctrl+Enter", if *strategy == PasteStrategy::CopyOnly {
+                            t.copy_btn()
+                        } else {
+                            t.pick("Paste", "貼り付け", "粘贴", "붙여넣기")
+                        }),
+                        ("Esc", t.cancel_btn()),
                     ],
                 ),
                 RightPaneMode::Preview => match self.category {
@@ -4040,8 +4082,29 @@ impl KopipeWindow {
                 snippet,
                 placeholders,
                 fields,
+                fields_scroll,
+                strategy,
                 ..
             } => {
+                let (icon, submit) = if *strategy == PasteStrategy::CopyOnly {
+                    (icons::COPY, format!("{} (Enter)", t.copy_btn()))
+                } else {
+                    (icons::PASTE, t.paste_enter_btn().to_string())
+                };
+                let has_choices = fields.iter().any(|field| matches!(field, PlaceholderField::Choice { .. }));
+                let hint = if has_choices {
+                    t.pick(
+                        "Tab / Shift+Tab to move · Arrows to choose",
+                        "Tab / Shift+Tab で移動 · 矢印キーで選択",
+                        "Tab / Shift+Tab 切换字段 · 方向键选择选项",
+                        "Tab / Shift+Tab 입력란 이동 · 방향키로 선택",
+                    )
+                } else {
+                    t.pick(
+                        "Tab / Shift+Tab to move", "Tab / Shift+Tab で移動",
+                        "Tab / Shift+Tab 切换字段", "Tab / Shift+Tab 입력란 이동",
+                    )
+                };
                 let values = self.collect_snippet_form_values(cx);
                 let live_preview =
                     expand_template(&snippet.body, &values, &self.builtin_context());
@@ -4052,9 +4115,8 @@ impl KopipeWindow {
                     .gap_2p5()
                     .child(
                         div()
-                            .h_flex()
-                            .justify_between()
-                            .items_center()
+                            .v_flex()
+                            .gap_1()
                             .child(
                                 div()
                                     .h_flex()
@@ -4063,22 +4125,28 @@ impl KopipeWindow {
                                     .text_sm()
                                     .text_color(rgb(palette.accent))
                                     .child(icons::icon_glyph(icons::SNIPPET, rgb(palette.accent)))
-                                    .child(format!("Fill Variables · {}", snippet.title)),
+                                    .child(div().truncate().child(snippet.title.clone())),
                             )
                             .child(
                                 div()
                                     .text_xs()
                                     .text_color(rgb(palette.muted))
-                                    .child("Enter Paste · Esc Back"),
+                                    .child(hint),
                             ),
                     )
                     .child(
                         div()
+                            .id("snippet-fields")
                             .v_flex()
                             .gap_2()
+                            .max_h(relative(0.6))
+                            .overflow_y_scroll()
+                            .track_scroll(fields_scroll)
+                            .test_support()
                             .children(placeholders.iter().zip(fields.iter()).enumerate().map(
                                 |(idx, (ph, field))| match field {
                                     PlaceholderField::Text(ent) => div()
+                                        .flex_shrink_0()
                                         .v_flex()
                                         .gap_1()
                                         .child(
@@ -4089,7 +4157,23 @@ impl KopipeWindow {
                                         )
                                         .child(Input::new(ent))
                                         .into_any_element(),
-                                    PlaceholderField::Choice { options, selected } => div()
+                                    PlaceholderField::Choice { options, selected, focus } => div()
+                                        .id(("snippet-choice", idx))
+                                        .flex_shrink_0()
+                                        .test_support()
+                                        .track_focus(focus)
+                                        .key_context("KopipeChoice")
+                                        .on_action(cx.listener(move |this, _: &SelectPrev, _, cx| {
+                                            this.step_snippet_choice(idx, -1, cx);
+                                        }))
+                                        .on_action(cx.listener(move |this, _: &SelectNext, _, cx| {
+                                            this.step_snippet_choice(idx, 1, cx);
+                                        }))
+                                        .rounded_md()
+                                        .border_1()
+                                        .border_color(rgba(0))
+                                        .focus(|style| style.border_color(rgb(palette.accent)))
+                                        .p_1()
                                         .v_flex()
                                         .gap_1()
                                         .child(
@@ -4099,7 +4183,7 @@ impl KopipeWindow {
                                                 .child(ph.name.clone()),
                                         )
                                         .child(
-                                            div().h_flex().gap_1p5().children(
+                                            div().h_flex().flex_wrap().gap_1p5().children(
                                                 options.iter().enumerate().map(|(opt_i, opt)| {
                                                     let is_sel = opt_i == *selected;
                                                     let (bg, fg) = if is_sel {
@@ -4117,7 +4201,7 @@ impl KopipeWindow {
                                                         .text_color(fg)
                                                         .cursor_pointer()
                                                         .on_click(cx.listener(
-                                                            move |this, _, _, cx| {
+                                                            move |this, _, window, cx| {
                                                                 if let RightPaneMode::SnippetVariableForm {
                                                                     fields,
                                                                     ..
@@ -4125,11 +4209,13 @@ impl KopipeWindow {
                                                                     && let Some(
                                                                         PlaceholderField::Choice {
                                                                             selected,
+                                                                            focus,
                                                                             ..
                                                                         },
                                                                     ) = fields.get_mut(idx)
                                                                 {
                                                                     *selected = opt_i;
+                                                                    window.focus(focus, cx);
                                                                     cx.notify();
                                                                 }
                                                             },
@@ -4152,7 +4238,7 @@ impl KopipeWindow {
                                 div()
                                     .text_xs()
                                     .text_color(rgb(palette.muted))
-                                    .child("Preview"),
+                                    .child(t.pick("Preview", "プレビュー", "预览", "미리보기")),
                             )
                             .child(
                                 div()
@@ -4171,19 +4257,16 @@ impl KopipeWindow {
                             .justify_end()
                             .gap_2()
                             .text_xs()
-                            .child(action_button("Back", false, palette, "var-back").on_click(
-                                cx.listener(|this, _, window, cx| {
-                                    this.cancel_form(window, cx);
-                                }),
-                            ))
                             .child(
-                                action_button_with_icon(
-                                    icons::PASTE,
-                                    "Expand & Paste",
-                                    true,
-                                    palette,
-                                    "var-submit",
+                                action_button(
+                                    &format!("{} (Esc)", t.cancel_btn()), false, palette, "var-back",
                                 )
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.cancel_form(window, cx);
+                                    })),
+                            )
+                            .child(
+                                action_button_with_icon(icon, &submit, true, palette, "var-submit")
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         this.submit_snippet_form(window, cx);
                                     })),
@@ -8496,6 +8579,9 @@ fn bind_kopipe_keys(cx: &mut App) {
         KeyBinding::new("ctrl-p", SelectPrev, Some("KopipePaletteInput > Input")),
         KeyBinding::new("ctrl-o", OpenSelectedUrl, Some("KopipePopup")),
         KeyBinding::new("ctrl-enter", ConfirmEditPaste, Some("KopipePopup")),
+        KeyBinding::new("enter", ConfirmEditPaste, Some("KopipeChoice")),
+        KeyBinding::new("left", SelectPrev, Some("KopipeChoice")),
+        KeyBinding::new("right", SelectNext, Some("KopipeChoice")),
         KeyBinding::new("enter", PasteSelected, Some("KopipePopup")),
         KeyBinding::new("shift-enter", CopyOnlySelected, Some("KopipePopup")),
         KeyBinding::new("alt-1", QuickPaste1, Some("KopipePopup")),

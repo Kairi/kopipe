@@ -36,10 +36,7 @@ impl RightPaneMode {
             ],
             Self::SnippetVariableForm { fields, .. } => fields
                 .iter()
-                .filter_map(|field| match field {
-                    PlaceholderField::Text(input) => Some(input.focus_handle(cx)),
-                    PlaceholderField::Choice { .. } => None,
-                })
+                .map(|field| field.focus_handle(cx))
                 .collect(),
             _ => return,
         };
@@ -47,7 +44,11 @@ impl RightPaneMode {
             return;
         };
         let step = if reverse { fields.len() - 1 } else { 1 };
-        window.focus(&fields[(index + step) % fields.len()], cx);
+        let next = (index + step) % fields.len();
+        if let Self::SnippetVariableForm { fields_scroll, .. } = self {
+            fields_scroll.scroll_to_item(next);
+        }
+        window.focus(&fields[next], cx);
     }
 
     // Compare with the normalized input as opened. Rope snapshots share unchanged

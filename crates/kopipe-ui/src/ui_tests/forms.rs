@@ -103,3 +103,163 @@ fn snippets_can_be_composed_with_tab_and_saved_from_the_body(cx: &mut TestAppCon
         assert_eq!(saved[0].body, "Hello {{name}}");
     });
 }
+
+#[gpui_kit::test]
+fn enter_after_saving_opens_the_new_snippet_even_under_a_filter(cx: &mut TestAppContext) {
+    let _env = TempKopipeEnv::new("snip-save");
+    let store = Store::open_default().unwrap();
+    let popular = store
+        .upsert_snippet(None, None, "Greeting".into(), "Legacy {{old}}".into(), None)
+        .unwrap();
+    store.mark_snippet_used(popular.id).unwrap();
+
+    let (handle, view) = open_test_kopipe_window(cx, CategoryTab::Snippets);
+    for (query, body, remaining) in [
+        ("Greeting", "Hello {{name}}", "Greeting"),
+        ("Legacy", "Hi {{person}}", ""),
+    ] {
+        interact(cx, handle, |window, cx| window.input(query, cx));
+        interact(cx, handle, |window, cx| {
+            assert_eq!(view.read(cx).query, query);
+            window.press("ctrl-shift-a", cx);
+            window.render_frame(cx);
+            window.input("Greeting", cx);
+            window.press("tab", cx);
+            window.input(body, cx);
+            window.press("ctrl-s", cx);
+        });
+        interact(cx, handle, |window, cx| {
+            window.press("enter", cx);
+            let RightPaneMode::SnippetVariableForm { snippet, .. } = &view.read(cx).right_mode
+            else {
+                panic!("Enter did not open the saved snippet");
+            };
+            assert_eq!(snippet.body, body);
+            assert_eq!(view.read(cx).query, remaining);
+        });
+        interact(cx, handle, |window, cx| {
+            window.press("escape", cx);
+            assert!(matches!(view.read(cx).right_mode, RightPaneMode::Preview));
+            if !remaining.is_empty() {
+                window.press("escape", cx);
+            }
+        });
+    }
+}
+
+#[gpui_kit::test]
+fn snippet_choices_follow_tab_order_and_keep_text_cursor_keys(cx: &mut TestAppContext) {
+    let _env = TempKopipeEnv::new("snip-keys");
+    Store::open_default()
+        .unwrap()
+        .upsert_snippet(
+            None,
+            None,
+            "Deploy".into(),
+            "{{env|dev|staging|prod}} {{name}} {{region|east|west}}".into(),
+            None,
+        )
+        .unwrap();
+    let (handle, view) = open_test_kopipe_window(cx, CategoryTab::Snippets);
+    interact(cx, handle, |window, cx| {
+        window.press("enter", cx);
+        window.render_frame(cx);
+        window.press("right", cx);
+        assert_eq!(
+            view.read(cx).collect_snippet_form_values(cx)["env"],
+            "staging"
+        );
+        window.press("tab", cx);
+        window.input("Aa", cx);
+        window.press("left", cx);
+        window.input("d", cx);
+        window.press("tab", cx);
+        window.press("down", cx);
+        window.press("tab", cx);
+        window.press("left", cx);
+        window.press("shift-tab", cx);
+        window.press("up", cx);
+        window.press("left", cx);
+        let values = view.read(cx).collect_snippet_form_values(cx);
+        assert_eq!(values["env"], "dev");
+        assert_eq!(values["name"], "Ada");
+        assert_eq!(values["region"], "west");
+    });
+}
+
+#[gpui_kit::test]
+fn choice_only_snippet_can_resume_submit_and_discard_by_keyboard(cx: &mut TestAppContext) {
+    let _env = TempKopipeEnv::new("snip-esc");
+    Store::open_default()
+        .unwrap()
+        .upsert_snippet(None, None, "Size".into(), "{{size|S|M|L}}".into(), None)
+        .unwrap();
+    let (handle, view) = open_test_kopipe_window(cx, CategoryTab::Snippets);
+    interact(cx, handle, |window, cx| {
+        view.update(cx, |state, _| state.config.ui.language = "en".into());
+        window.press("enter", cx);
+        window.render_frame(cx);
+        window.press("left", cx);
+        assert_eq!(view.read(cx).collect_snippet_form_values(cx)["size"], "L");
+        window.press("escape", cx);
+        window.render_frame(cx);
+        assert!(view.read(cx).pending_discard.is_some());
+        window.press("escape", cx);
+        window.render_frame(cx);
+        window.press("up", cx);
+        assert_eq!(view.read(cx).collect_snippet_form_values(cx)["size"], "M");
+        window.press("enter", cx);
+        // Headless tests lock the clipboard. Enter should attempt the paste and allow retry.
+        assert_eq!(
+            view.read(cx).toast.as_deref(),
+            Some("Couldn't copy. Try again.")
+        );
+        window.press("escape", cx);
+        window.render_frame(cx);
+        window.press("ctrl-shift-d", cx);
+        assert!(matches!(view.read(cx).right_mode, RightPaneMode::Preview));
+        assert!(
+            view.read(cx)
+                .search_input
+                .focus_handle(cx)
+                .is_focused(window)
+        );
+    });
+}
+
+#[gpui_kit::test]
+fn tab_keeps_the_active_snippet_field_visible(cx: &mut TestAppContext) {
+    let _env = TempKopipeEnv::new("snip-scroll");
+    Store::open_default()
+        .unwrap()
+        .upsert_snippet(
+            None,
+            None,
+            "Travel".into(),
+            "{{day|Mon|Tue}} {{a}} {{b}} {{c}} {{d}} {{e}} {{f}} {{g}} {{h}} {{trip|air|rail}}"
+                .into(),
+            None,
+        )
+        .unwrap();
+    let (handle, _) = open_window_at_size(
+        cx,
+        CategoryTab::Snippets,
+        PopupLayoutDirection::TopToBottom,
+        640.,
+        420.,
+    );
+    cx.run_until_parked();
+    interact(cx, handle, |window, cx| {
+        window.press("enter", cx);
+        for (key, field) in [("shift-tab", 9usize), ("tab", 0)] {
+            window.press(key, cx);
+            let bounds = window.find(("snippet-choice", field)).bounds();
+            let pane = window.find("snippet-fields").bounds();
+            assert!(
+                bounds.top() >= pane.top() && bounds.bottom() <= pane.bottom(),
+                "{bounds:?} outside {pane:?}"
+            );
+            assert!(pane.bottom() < window.viewport_size().height);
+        }
+    });
+}
