@@ -150,7 +150,22 @@ pub fn load_secrets() -> Vec<SecretSummary> {
         .unwrap_or_default()
 }
 
-pub type ClipboardResult = Result<(), ClipboardWriteError>;
+pub type ClipboardResult = Result<Option<LocalPaste>, ClipboardWriteError>;
+
+/// A one-shot shortcut to send after the popup has released focus.
+pub(super) struct LocalPaste {
+    target: Option<WindowContext>,
+    strategy: PasteStrategy,
+}
+
+impl LocalPaste {
+    pub(super) fn send(self) {
+        let backend = PlatformWindowBackend::new(KopipeConfig::load_or_default());
+        if backend.paste_into(self.target.as_ref(), self.strategy).is_err() {
+            eprintln!("kopipe: copied to the clipboard, but auto-paste failed");
+        }
+    }
+}
 
 pub fn copy_secret(
     id: Ulid,
@@ -163,6 +178,7 @@ pub fn copy_secret(
             .ok_or_else(|| anyhow::anyhow!("secret unavailable"))?;
         PlatformClipboardBackend.set_content(&ClipboardPayload::text(item.secret_value))
     })
+    .map(|()| None)
 }
 
 pub fn toggle_secret_pin(id: Ulid) -> Option<bool> {
@@ -504,28 +520,22 @@ pub fn mark_snippet_used(id: Ulid) {
     }
 }
 
-fn paste_after_write(
-    write: anyhow::Result<()>,
-    strategy: PasteStrategy,
-    paste: impl FnOnce(),
-) -> anyhow::Result<()> {
-    write?;
-    if strategy != PasteStrategy::CopyOnly {
-        paste();
-    }
-    Ok(())
-}
-
-fn local_paste(
-    payload: ClipboardPayload,
+fn write_for_paste(
+    request: &IpcRequest,
     strategy: PasteStrategy,
     target: Option<WindowContext>,
-) -> anyhow::Result<()> {
-    let write = PlatformClipboardBackend.set_content(&payload);
-    paste_after_write(write, strategy, || {
-        let backend = PlatformWindowBackend::new(KopipeConfig::load_or_default());
-        let _ = backend.paste_into(target.as_ref(), strategy);
-    })
+    write_local: impl FnOnce() -> anyhow::Result<()>,
+) -> ClipboardResult {
+    // The daemon sends its own shortcut. Only its pre-send fallback can schedule one here.
+    let mut paste = None;
+    write_clipboard_or_local(&default_socket_path(), request, || {
+        write_local()?;
+        if strategy != PasteStrategy::CopyOnly {
+            paste = Some(LocalPaste { target, strategy });
+        }
+        Ok(())
+    })?;
+    Ok(paste)
 }
 
 pub fn paste_item(
@@ -533,14 +543,13 @@ pub fn paste_item(
     strategy: PasteStrategy,
     target: Option<WindowContext>,
 ) -> ClipboardResult {
-    let sock = default_socket_path();
     let req = IpcRequest::PasteItem {
         id: item.id,
         from_trash: item.deleted_at_ms.is_some(),
         strategy,
         target: target.clone(),
     };
-    write_clipboard_or_local(&sock, &req, || {
+    write_for_paste(&req, strategy, target, || {
         let mut entries = BTreeMap::new();
         match item.kind {
             ContentKind::Image => {
@@ -575,7 +584,7 @@ pub fn paste_item(
         if entries.is_empty() {
             anyhow::bail!("clipboard payload unavailable");
         }
-        local_paste(ClipboardPayload { entries }, strategy, target)
+        PlatformClipboardBackend.set_content(&ClipboardPayload { entries })
     })
 }
 
@@ -584,14 +593,13 @@ pub fn paste_text(
     strategy: PasteStrategy,
     target: Option<WindowContext>,
 ) -> ClipboardResult {
-    let sock = default_socket_path();
     let req = IpcRequest::PasteText {
         text: text.clone(),
         strategy,
         target: target.clone(),
     };
-    write_clipboard_or_local(&sock, &req, || {
-        local_paste(ClipboardPayload::text(text), strategy, target)
+    write_for_paste(&req, strategy, target, || {
+        PlatformClipboardBackend.set_content(&ClipboardPayload::text(text))
     })
 }
 
@@ -600,16 +608,15 @@ pub fn paste_file_uri(
     strategy: PasteStrategy,
     target: Option<WindowContext>,
 ) -> ClipboardResult {
-    let sock = default_socket_path();
     let req = IpcRequest::PasteFileUri {
         file_uri: file_uri.clone(),
         strategy,
         target: target.clone(),
     };
-    write_clipboard_or_local(&sock, &req, || {
+    write_for_paste(&req, strategy, target, || {
         let mut entries = BTreeMap::new();
         entries.insert("text/uri-list".to_string(), file_uri.as_bytes().to_vec());
-        local_paste(ClipboardPayload { entries }, strategy, target)
+        PlatformClipboardBackend.set_content(&ClipboardPayload { entries })
     })
 }
 
@@ -693,38 +700,71 @@ pub fn paste_image_file(
     target: Option<WindowContext>,
     save_to_history: bool,
 ) -> ClipboardResult {
-    let sock = default_socket_path();
     let req = IpcRequest::PasteImageFile {
         png_path: png_path.clone(),
         strategy,
         target: target.clone(),
         save_to_history,
     };
-    write_clipboard_or_local(&sock, &req, || {
+    write_for_paste(&req, strategy, target, || {
         let bytes = std::fs::read(&png_path)?;
         anyhow::ensure!(!bytes.is_empty(), "empty image");
         let mut entries = BTreeMap::new();
         entries.insert("image/png".to_string(), bytes);
-        local_paste(ClipboardPayload { entries }, strategy, target)
+        PlatformClipboardBackend.set_content(&ClipboardPayload { entries })
     })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ui_tests::TempKopipeEnv;
 
     #[test]
-    fn never_paste_previous_clipboard_content_after_a_failed_write() {
-        let mut sent = 0;
-        let mut send = || sent += 1;
-        assert!(paste_after_write(
-            Err(anyhow::anyhow!("clipboard locked")),
-            PasteStrategy::Auto,
-            &mut send,
-        ).is_err());
-        paste_after_write(Ok(()), PasteStrategy::CopyOnly, &mut send).unwrap();
-        paste_after_write(Ok(()), PasteStrategy::Auto, &mut send).unwrap();
-        assert_eq!(sent, 1);
+    fn only_a_successful_local_paste_returns_a_deferred_shortcut() {
+        let _env = TempKopipeEnv::new("paste");
+        let target = Some(WindowContext {
+            address: Some("42".into()),
+            app_class: "editor".into(),
+            title: "sample".into(),
+        });
+        let mut writes = 0;
+        let mut write = |strategy| {
+            let request = IpcRequest::PasteText {
+                text: "sample".into(),
+                strategy,
+                target: target.clone(),
+            };
+            write_for_paste(&request, strategy, target.clone(), || {
+                writes += 1;
+                Ok(())
+            })
+        };
+        let paste = write(PasteStrategy::CtrlShiftV).unwrap().unwrap();
+        assert_eq!(paste.target, target);
+        assert_eq!(paste.strategy, PasteStrategy::CtrlShiftV);
+        assert!(write(PasteStrategy::CopyOnly).unwrap().is_none());
+        assert_eq!(writes, 2);
+        // The headless clipboard rejects writes. Never paste previous content.
+        assert!(matches!(
+            paste_text("sample".into(), PasteStrategy::Auto, target),
+            Err(ClipboardWriteError::Failed)
+        ));
+    }
+
+    #[test]
+    fn daemon_writes_never_return_a_local_shortcut() {
+        let _env = TempKopipeEnv::new("ipc");
+        let listener = kopipe_ipc::bind_listener(&default_socket_path()).unwrap();
+        let daemon = std::thread::spawn(move || {
+            for reply in [IpcResponse::Ok, IpcResponse::Pong] {
+                kopipe_ipc::handle_connection(listener.accept().unwrap(), |_| reply).unwrap();
+            }
+        });
+        let write = || paste_text("sample".into(), PasteStrategy::Auto, None);
+        assert!(write().unwrap().is_none());
+        assert!(matches!(write(), Err(ClipboardWriteError::Unconfirmed)));
+        daemon.join().unwrap();
     }
 }
 

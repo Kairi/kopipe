@@ -1073,15 +1073,33 @@ impl KopipeWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let Err(err) = write {
-            self.show_toast(self.l10n().clipboard_error(err), cx);
-            return;
-        }
+        let local = match write {
+            Ok(local) => local,
+            Err(err) => return self.show_toast(self.l10n().clipboard_error(err), cx),
+        };
         self.multi_selected.clear();
         if self.reader_view.is_some() {
             self.close_reader_view(window, cx);
         }
-        self.close_popup(window, cx);
+        let Some(shortcut) = local else {
+            return self.close_popup(window, cx);
+        };
+
+        // A standalone UI sends its own paste key. Remove the popup first so
+        // the target can regain focus and keep a one-shot process alive until
+        // the platform has checked that target and sent the key.
+        let quit_after_paste = !self.resident;
+        if quit_after_paste {
+            cx.set_quit_mode(QuitMode::Explicit);
+        }
+        window.remove_window();
+        cx.spawn(async move |_, cx| {
+            cx.background_executor().spawn(async move { shortcut.send() }).await;
+            if quit_after_paste {
+                cx.update(|cx| cx.quit());
+            }
+        })
+        .detach();
     }
 
     fn show_copy_result(
@@ -1091,7 +1109,7 @@ impl KopipeWindow {
         cx: &mut Context<Self>,
     ) {
         match write {
-            Ok(()) => self.show_toast(success, cx),
+            Ok(_) => self.show_toast(success, cx),
             Err(err) => self.show_toast(self.l10n().clipboard_error(err), cx),
         }
     }
@@ -2198,7 +2216,8 @@ impl KopipeWindow {
             Ok(item) => item,
             Err(err) => return self.history_save_failed(err, cx),
         };
-        if let Err(err) = backend::paste_text(text, PasteStrategy::Auto, self.target_window.clone()) {
+        let write = backend::paste_text(text, PasteStrategy::Auto, self.target_window.clone());
+        if let Err(err) = write {
             // The save already committed. Esc must not prompt to discard the saved edit.
             *initial = editor.read(cx).text().clone();
             self.patch_history_item(updated.id, |item| item.clone_from(&updated), cx);
@@ -2207,7 +2226,7 @@ impl KopipeWindow {
             self.show_toast(format!("{saved}{}", t.clipboard_error(err)), cx);
             return;
         }
-        self.close_popup(window, cx);
+        self.finish_paste(write, window, cx);
     }
 
     fn history_save_failed(&mut self, err: backend::HistorySaveError, cx: &mut Context<Self>) {
