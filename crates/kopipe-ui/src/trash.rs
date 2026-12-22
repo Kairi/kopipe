@@ -9,12 +9,26 @@ pub(super) enum Load {
     Failed,
 }
 
+pub(super) enum PurgeTarget {
+    Clip {
+        id: Ulid,
+        preview: String,
+        source: String,
+        image: Option<PathBuf>,
+    },
+    Secret {
+        id: Ulid,
+        label: String,
+    },
+    Snippet {
+        id: Ulid,
+        title: String,
+    },
+}
+
 pub(super) struct PurgePrompt {
-    id: Ulid,
+    target: PurgeTarget,
     focus: FocusHandle,
-    preview: String,
-    source: String,
-    image: Option<PathBuf>,
     pub(super) approval_denied: bool,
 }
 
@@ -144,27 +158,22 @@ impl KopipeWindow {
                     &self.palette,
                     "trash-purge-btn",
                 )
-                .on_click(cx.listener(move |this, _, window, cx| this.ask_purge(id, window, cx)))
+                .on_click(
+                    cx.listener(move |this, _, window, cx| this.ask_clip_purge(id, window, cx)),
+                )
                 .test_support(),
             )
     }
 
-    pub(super) fn ask_purge(&mut self, id: Ulid, window: &mut Window, cx: &mut Context<Self>) {
-        if self.pending_purge.is_some()
-            || self.pending_approval.is_some()
-            || self.category != CategoryTab::Trash
-        {
+    pub(super) fn ask_clip_purge(&mut self, id: Ulid, window: &mut Window, cx: &mut Context<Self>) {
+        if self.category != CategoryTab::Trash {
             return;
         }
         let Some(item) = self.trashed_items.iter().find(|row| row.id == id) else {
             return;
         };
-        let focus = cx.focus_handle();
-        self.pending_paste = None;
-        self.pending_purge = Some(PurgePrompt {
+        let target = PurgeTarget::Clip {
             id,
-            focus: focus.clone(),
-            approval_denied: false,
             preview: match (item.kind, item.image_width, item.image_height) {
                 (ContentKind::Image, Some(w), Some(h)) => format!("{w} × {h} px"),
                 (ContentKind::Image, _, _) => item.kind.label().into(),
@@ -185,53 +194,147 @@ impl KopipeWindow {
                 .filter(|_| item.kind == ContentKind::Image)
                 .map(|hash| self.blob_path_for(hash))
                 .filter(|path| path.exists()),
+        };
+        self.ask_purge(target, window, cx);
+    }
+
+    pub(super) fn ask_purge(
+        &mut self,
+        target: PurgeTarget,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.pending_purge.is_some() || self.pending_approval.is_some() {
+            return;
+        }
+        let focus = cx.focus_handle();
+        self.pending_paste = None;
+        self.pending_purge = Some(PurgePrompt {
+            target,
+            focus: focus.clone(),
+            approval_denied: false,
         });
         window.focus(&focus, cx);
         cx.notify();
     }
 
-    fn close_purge(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<Ulid> {
+    fn close_purge(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<PurgeTarget> {
         let prompt = self.pending_purge.take()?;
         window.focus(&self.search_input.focus_handle(cx), cx);
         cx.notify();
-        Some(prompt.id)
+        Some(prompt.target)
     }
 
     fn confirm_purge(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(id) = self.close_purge(window, cx) else {
+        let Some(target) = self.close_purge(window, cx) else {
             return;
         };
         let t = self.l10n();
-        if !backend::purge_history_item(id) {
-            self.show_toast(
+        let message = match target {
+            PurgeTarget::Clip { id, .. } if backend::purge_history_item(id) => {
+                self.trashed_items.retain(|item| item.id != id);
                 t.pick(
-                    "Could not delete permanently",
-                    "完全削除できませんでした",
-                    "无法永久删除",
-                    "영구 삭제하지 못했습니다",
-                ),
-                cx,
-            );
-            return;
-        }
-        self.trashed_items.retain(|item| item.id != id);
+                    "Permanently deleted from Trash",
+                    "完全削除しました",
+                    "已永久删除",
+                    "영구 삭제했습니다",
+                )
+            }
+            PurgeTarget::Secret { id, .. } if backend::delete_secret(id) => {
+                self.secrets.retain(|item| item.id != id);
+                t.pick(
+                    "Secret deleted",
+                    "シークレットを削除しました",
+                    "已删除密钥",
+                    "시크릿을 삭제했습니다",
+                )
+            }
+            PurgeTarget::Snippet { id, .. } if backend::delete_snippet(id) => {
+                self.snippets.snippets.retain(|item| item.id != id);
+                t.pick(
+                    "Snippet deleted",
+                    "スニペットを削除しました",
+                    "已删除片段",
+                    "스니펫을 삭제했습니다",
+                )
+            }
+            _ => {
+                self.show_toast(
+                    t.pick(
+                        "Could not delete permanently",
+                        "完全削除できませんでした",
+                        "无法永久删除",
+                        "영구 삭제하지 못했습니다",
+                    ),
+                    cx,
+                );
+                return;
+            }
+        };
         self.multi_selected.clear();
         self.one_hand_paste_armed = false;
         self.clamp_after_removal(cx);
-        self.show_toast(
-            t.pick(
-                "Permanently deleted from Trash",
-                "完全削除しました",
-                "已永久删除",
-                "영구 삭제했습니다",
-            ),
-            cx,
-        );
+        self.show_toast(message, cx);
     }
 
     pub(super) fn render_purge(&self, prompt: &PurgePrompt, cx: &mut Context<Self>) -> Div {
         let t = self.l10n();
         let p = &self.palette;
+        let (question, preview, source, image) = match &prompt.target {
+            PurgeTarget::Clip {
+                preview,
+                source,
+                image,
+                ..
+            } => (
+                t.pick(
+                    "Delete this clip forever?",
+                    "この履歴を完全に削除しますか？",
+                    "永久删除此条记录？",
+                    "이 기록을 영구 삭제할까요?",
+                ),
+                preview,
+                Some(source),
+                image.clone(),
+            ),
+            PurgeTarget::Secret { label, .. } => (
+                t.pick(
+                    "Delete this secret forever?",
+                    "このシークレットを完全に削除しますか？",
+                    "永久删除此密钥？",
+                    "이 시크릿을 영구 삭제할까요?",
+                ),
+                label,
+                None,
+                None,
+            ),
+            PurgeTarget::Snippet { title, .. } => (
+                t.pick(
+                    "Delete this snippet forever?",
+                    "このスニペットを完全に削除しますか？",
+                    "永久删除此片段？",
+                    "이 스니펫을 영구 삭제할까요?",
+                ),
+                title,
+                None,
+                None,
+            ),
+        };
+        let warning = if matches!(prompt.target, PurgeTarget::Clip { .. }) {
+            t.pick(
+                "This cannot be undone. Saved bundles keep their copies.",
+                "取り消せません。保存済みのバンドルにはコピーが残ります。",
+                "此操作无法撤销。已保存的上下文包会保留副本。",
+                "실행 취소할 수 없습니다. 저장된 번들에는 사본이 남습니다.",
+            )
+        } else {
+            t.pick(
+                "This skips Trash and cannot be undone.",
+                "ゴミ箱には移動しません。削除は取り消せません。",
+                "不会移至回收站，删除后无法撤销。",
+                "휴지통으로 이동하지 않으며 삭제를 취소할 수 없습니다.",
+            )
+        };
         let confirm = format!("{} (Ctrl+Shift+D)", t.delete_forever_btn());
         div()
             .size_full()
@@ -268,12 +371,7 @@ impl KopipeWindow {
                         div()
                             .text_sm()
                             .font_weight(FontWeight::SEMIBOLD)
-                            .child(t.pick(
-                                "Delete this clip forever?",
-                                "この履歴を完全に削除しますか？",
-                                "永久删除此条记录？",
-                                "이 기록을 영구 삭제할까요?",
-                            )),
+                            .child(question),
                     )
                     .when(prompt.approval_denied, |el| {
                         el.child(div().text_xs().text_color(rgb(p.accent)).child(t.pick(
@@ -283,23 +381,20 @@ impl KopipeWindow {
                             "확인하는 동안 보안 저장소 요청을 거부했습니다.",
                         )))
                     })
-                    .when_some(prompt.image.clone(), |el, path| {
+                    .when_some(image, |el, path| {
                         el.child(img(path).h(px(84.)).object_fit(ObjectFit::Contain))
                     })
-                    .child(div().text_sm().truncate().child(prompt.preview.clone()))
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(rgb(p.muted))
-                            .truncate()
-                            .child(prompt.source.clone()),
-                    )
-                    .child(div().text_xs().child(t.pick(
-                        "This cannot be undone. Saved bundles keep their copies.",
-                        "取り消せません。保存済みのバンドルにはコピーが残ります。",
-                        "此操作无法撤销。已保存的上下文包会保留副本。",
-                        "실행 취소할 수 없습니다. 저장된 번들에는 사본이 남습니다.",
-                    )))
+                    .child(div().text_sm().truncate().child(preview.clone()))
+                    .when_some(source, |el, source| {
+                        el.child(
+                            div()
+                                .text_xs()
+                                .text_color(rgb(p.muted))
+                                .truncate()
+                                .child(source.clone()),
+                        )
+                    })
+                    .child(div().text_xs().child(warning))
                     .child(
                         div()
                             .h_flex()

@@ -889,6 +889,14 @@ impl L10n {
         self.pick("Move Selected to Trash", "選択アイテムをゴミ箱へ", "移至回收站", "선택 항목 휴지통으로 이동")
     }
 
+    pub fn review_deletion(self) -> &'static str {
+        self.pick("Review permanent deletion", "完全削除の確認画面を開く", "确认永久删除", "영구 삭제 확인 창 열기")
+    }
+
+    pub fn confirm_cancel_deletion(self) -> &'static str {
+        self.pick("Confirm / cancel deletion", "削除を確定 / キャンセル", "确认 / 取消删除", "삭제 확인 / 취소")
+    }
+
     pub fn cmd_open_url(self) -> &'static str {
         self.pick("Open Selected URL in Browser", "選択 URL をブラウザで開く", "在浏览器中打开链接", "선택 URL 브라우저로 열기")
     }

@@ -2456,34 +2456,28 @@ impl KopipeWindow {
             return;
         }
         if self.category == CategoryTab::Secrets {
-            let visible = self.visible_secrets();
-            let Some(sec) = visible
-                .get(self.selected_idx.min(visible.len().saturating_sub(1)))
-                .copied()
-            else {
-                return;
-            };
-            let id = sec.id;
-            backend::delete_secret(id);
-            self.secrets.retain(|s| s.id != id);
+            if let Some(secret) = self.visible_secrets().get(self.selected_idx) {
+                let target = trash::PurgeTarget::Secret {
+                    id: secret.id,
+                    label: secret.label.clone(),
+                };
+                self.ask_purge(target, window, cx);
+            }
         } else if self.category == CategoryTab::Snippets {
-            let visible = self.visible_snippets();
-            let Some(snip) = visible
-                .get(self.selected_idx.min(visible.len().saturating_sub(1)))
-                .copied()
-            else {
-                return;
-            };
-            let id = snip.id;
-            backend::delete_snippet(id);
-            self.snippets.snippets.retain(|s| s.id != id);
+            if let Some(snippet) = self.visible_snippets().get(self.selected_idx) {
+                let target = trash::PurgeTarget::Snippet {
+                    id: snippet.id,
+                    title: snippet.title.clone(),
+                };
+                self.ask_purge(target, window, cx);
+            }
         } else {
             let Some(&item) = self.visible_history().get(self.selected_idx) else {
                 return;
             };
             let id = item.id;
             if self.category == CategoryTab::Trash {
-                self.ask_purge(id, window, cx);
+                self.ask_clip_purge(id, window, cx);
                 return;
             }
             let t = self.l10n();
@@ -2507,8 +2501,8 @@ impl KopipeWindow {
             self.history_changed(cx);
             let msg = t.pick("Moved to Trash", "ゴミ箱に移動しました", "已移至回收站", "휴지통으로 이동했습니다");
             self.show_toast_with_undo(msg.into(), Some(id), cx);
+            self.clamp_after_removal(cx);
         }
-        self.clamp_after_removal(cx);
     }
 
     fn clamp_after_removal(&mut self, cx: &mut Context<Self>) {
@@ -2908,8 +2902,8 @@ impl KopipeWindow {
                         t.help_ctx_title("trash"),
                         vec![
                             ("Ctrl+Enter", "Move item back to active history"),
-                            ("Ctrl+D", "Review permanent deletion"),
-                            ("Ctrl+Shift+D / Esc", "Confirm / cancel deletion"),
+                            ("Ctrl+D", t.review_deletion()),
+                            ("Ctrl+Shift+D / Esc", t.confirm_cancel_deletion()),
                             ("Enter / ⇧Enter", "Paste / Copy without restoring"),
                         ],
                     ),
@@ -2918,7 +2912,8 @@ impl KopipeWindow {
                         vec![
                             ("Ctrl+Shift+A", t.cmd_new_secret()),
                             ("Ctrl+S", t.cmd_toggle_pin()),
-                            ("Ctrl+D", t.pick("Delete secret", "シークレットを削除", "删除密钥", "시크릿 삭제")),
+                            ("Ctrl+D", t.review_deletion()),
+                            ("Ctrl+Shift+D / Esc", t.confirm_cancel_deletion()),
                             ("Enter / ⇧Enter", t.pick(
                                 "Paste / copy the full value", "値を貼り付け / コピー", "粘贴 / 复制完整密钥值", "전체 값 붙여넣기 / 복사",
                             )),
@@ -2945,7 +2940,8 @@ impl KopipeWindow {
                         vec![
                             ("Ctrl+A", "Create new Snippet template"),
                             ("Enter", "Fill {{placeholders}} & paste"),
-                            ("Ctrl+D", "Delete selected snippet"),
+                            ("Ctrl+D", t.review_deletion()),
+                            ("Ctrl+Shift+D / Esc", t.confirm_cancel_deletion()),
                         ],
                     ),
                     CategoryTab::Images => (

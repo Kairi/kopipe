@@ -111,7 +111,13 @@ impl KopipeWindow {
             PaletteCommand {
                 id: PaletteCommandId::DeleteSelected,
                 category: "Action",
-                title: t.cmd_delete_item().to_string(),
+                title: match self.category {
+                    CategoryTab::Secrets | CategoryTab::Snippets | CategoryTab::Trash => {
+                        t.review_deletion()
+                    }
+                    _ => t.cmd_delete_item(),
+                }
+                .to_string(),
                 keywords: "delete trash remove 削除 ゴミ箱",
                 shortcut: "Ctrl+D",
             },

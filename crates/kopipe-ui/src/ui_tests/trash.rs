@@ -103,3 +103,166 @@ fn trash_undo_keeps_cursor_on_a_different_selected_clip(cx: &mut TestAppContext)
         assert_eq!(state.visible_history()[state.selected_idx].id, selected);
     });
 }
+
+#[gpui_kit::test]
+fn vault_and_snippet_deletion_requires_confirmation_for_the_original_row(cx: &mut TestAppContext) {
+    let env = TempKopipeEnv::new("confirm");
+    env.seed_sample_store();
+    let store = Store::open_default().unwrap();
+    store
+        .record_secret(
+            "Second".into(),
+            "manual".into(),
+            "test-value".into(),
+            None,
+            24,
+        )
+        .unwrap();
+    store
+        .upsert_snippet(None, None, "Second".into(), "test-body".into(), None)
+        .unwrap();
+    let (handle, view) = open_test_kopipe_window(cx, CategoryTab::Secrets);
+    interact(cx, handle, |window, cx| {
+        for (tab, key) in [
+            (CategoryTab::Secrets, "ctrl-="),
+            (CategoryTab::Snippets, "ctrl-3"),
+        ] {
+            window.press(key, cx);
+            window.render_frame(cx);
+            assert_eq!(view.read(cx).category, tab);
+            let stored_ids = || -> Vec<Ulid> {
+                if tab == CategoryTab::Secrets {
+                    store
+                        .list_secrets("")
+                        .unwrap()
+                        .iter()
+                        .map(|row| row.id)
+                        .collect()
+                } else {
+                    store
+                        .list_snippets("")
+                        .unwrap()
+                        .snippets
+                        .iter()
+                        .map(|row| row.id)
+                        .collect()
+                }
+            };
+            let before = stored_ids();
+            assert_eq!(before.len(), 2);
+            let survivor = if tab == CategoryTab::Secrets {
+                view.read(cx).visible_secrets()[0].id
+            } else {
+                view.read(cx).visible_snippets()[0].id
+            };
+            window.press("down", cx);
+            assert_eq!(view.read(cx).selected_idx, 1);
+            for key in ["ctrl-d", "ctrl-d", "enter"] {
+                window.press(key, cx);
+                window.render_frame(cx);
+                assert_eq!(stored_ids(), before, "{tab:?} deleted on {key}");
+                assert!(window.try_find("trash-confirm-btn").is_some());
+            }
+            window.press("escape", cx);
+            window.render_frame(cx);
+            assert!(window.try_find("trash-confirm-btn").is_none());
+            assert_eq!(stored_ids(), before);
+            window.press("ctrl-d", cx);
+            window.render_frame(cx);
+            view.update(cx, |state, _| state.selected_idx = 0);
+            window.press("ctrl-shift-d", cx);
+            window.render_frame(cx);
+            assert_eq!(stored_ids(), vec![survivor]);
+            assert_eq!(view.read(cx).visible_len(), 1);
+        }
+    });
+}
+
+#[gpui_kit::test]
+fn vault_and_snippet_deletion_handles_stale_selection_and_failed_delete(cx: &mut TestAppContext) {
+    let env = TempKopipeEnv::new("conflict");
+    env.seed_sample_store();
+    let store = Store::open_default().unwrap();
+    let (handle, view) = open_test_kopipe_window(cx, CategoryTab::Snippets);
+    interact(cx, handle, |window, cx| {
+        for key in ["ctrl-3", "ctrl-="] {
+            window.press(key, cx);
+            window.render_frame(cx);
+            view.update(cx, |state, _| {
+                state.config.ui.language = "ja".into();
+                state.selected_idx = 1;
+            });
+            window.press("ctrl-d", cx);
+            assert_eq!(view.read(cx).visible_len(), 1);
+            assert!(view.read(cx).pending_purge.is_none());
+            view.update(cx, |state, _| state.selected_idx = 0);
+            window.press("ctrl-d", cx);
+            window.render_frame(cx);
+            if view.read(cx).category == CategoryTab::Secrets {
+                assert!(
+                    store
+                        .delete_secret(view.read(cx).visible_secrets()[0].id)
+                        .unwrap()
+                );
+            } else {
+                assert!(
+                    store
+                        .delete_snippet(view.read(cx).visible_snippets()[0].id)
+                        .unwrap()
+                );
+            }
+            window.click("trash-confirm-btn", cx);
+            assert_eq!(view.read(cx).visible_len(), 1);
+            assert_eq!(
+                view.read(cx).toast.as_deref(),
+                Some("完全削除できませんでした")
+            );
+        }
+    });
+}
+
+#[gpui_kit::test]
+fn palette_reviews_permanent_deletion_and_respects_vault_approval(cx: &mut TestAppContext) {
+    let env = TempKopipeEnv::new("palette-del");
+    env.seed_sample_store();
+    let (handle, view) = open_test_kopipe_window(cx, CategoryTab::Secrets);
+    interact(cx, handle, |window, cx| {
+        view.update(cx, |state, _| state.config.ui.language = "en".into());
+        window.press("ctrl-shift-p", cx);
+        window.render_frame(cx);
+        window.input("delete", cx);
+    });
+    interact(cx, handle, |window, cx| {
+        let commands = view.read(cx).filtered_palette_commands();
+        assert_eq!(commands[0].title, "Review permanent deletion");
+        window.press("enter", cx);
+        window.render_frame(cx);
+        assert!(window.try_find("trash-confirm-btn").is_some());
+        window.click("trash-cancel-btn", cx);
+        view.update(cx, |state, cx| {
+            let prompt = SecretApprovalPrompt {
+                request_id: "req-del".into(),
+                secret_id: state.visible_secrets()[0].id,
+                secret_label: "Test key".into(),
+                masked_preview: "masked".into(),
+                requester: "test".into(),
+                reason: None,
+                close_after: false,
+            };
+            state.request_secret_approval(prompt, std::time::Instant::now(), window, cx);
+        });
+        window.render_frame(cx);
+        window.press("ctrl-d", cx);
+        window.render_frame(cx);
+        assert!(window.try_find("trash-confirm-btn").is_none());
+        assert!(view.read(cx).pending_approval.is_some());
+        assert_eq!(
+            Store::open_default()
+                .unwrap()
+                .list_secrets("")
+                .unwrap()
+                .len(),
+            1
+        );
+    });
+}
