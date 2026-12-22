@@ -25,6 +25,12 @@ use std::os::unix::fs::PermissionsExt;
 
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 
+/// The columns `row_to_history_item` reads by position.
+const HISTORY_COLUMNS: &str = "id, host_id, hostname, source_app, source_title, kind, mime_types,
+    text_content, blob_hash, byte_size, image_width, image_height,
+    content_hash, pinned, use_count, created_at_ms, last_used_at_ms,
+    updated_at_ms, deleted_at_ms";
+
 pub struct Store {
     conn: Connection,
     blobs: BlobStore,
@@ -338,14 +344,11 @@ impl Store {
     pub fn get_item_for_paste(&self, id: Ulid, from_trash: bool) -> Result<Option<HistoryItem>> {
         self.conn
             .query_row(
-                r#"
-                SELECT id, host_id, hostname, source_app, source_title, kind, mime_types,
-                       text_content, blob_hash, byte_size, image_width, image_height,
-                       content_hash, pinned, use_count, created_at_ms, last_used_at_ms,
-                       updated_at_ms, deleted_at_ms
+                &format!(r#"
+                SELECT {HISTORY_COLUMNS}
                 FROM history_items
                 WHERE id = ?1 AND (deleted_at_ms IS NOT NULL) = ?2
-                "#,
+                "#),
                 params![id.to_string(), from_trash],
                 row_to_history_item,
             )
@@ -365,12 +368,9 @@ impl Store {
         let matcher = KopipeMatcher::with_romaji(&query.query, romaji_search);
         let limit = if query.limit == 0 { 200 } else { query.limit };
 
-        let mut sql = String::from(
+        let mut sql = format!(
             r#"
-            SELECT id, host_id, hostname, source_app, source_title, kind, mime_types,
-                   text_content, blob_hash, byte_size, image_width, image_height,
-                   content_hash, pinned, use_count, created_at_ms, last_used_at_ms,
-                   updated_at_ms, deleted_at_ms
+            SELECT {HISTORY_COLUMNS}
             FROM history_items
             WHERE deleted_at_ms IS NULL
             "#,
@@ -755,68 +755,29 @@ impl Store {
     }
 
     pub fn clear_unpinned(&self) -> Result<usize> {
-        let mut stmt = self.conn.prepare(
-            "SELECT id FROM history_items WHERE deleted_at_ms IS NULL AND pinned = 0",
-        )?;
-        let ids: Vec<String> = stmt
-            .query_map([], |row| row.get(0))?
-            .collect::<std::result::Result<_, _>>()?;
-        let mut count = 0usize;
-        for id_str in ids {
-            if let Ok(id) = Ulid::from_string(&id_str)
-                && self.soft_delete(id)?
-            {
-                count += 1;
-            }
-        }
-        Ok(count)
+        Ok(self.conn.execute(
+            "UPDATE history_items SET deleted_at_ms = ?1, updated_at_ms = ?1
+             WHERE deleted_at_ms IS NULL AND pinned = 0",
+            [now_ms()],
+        )?)
     }
 
     pub fn enforce_retention(&self, max_items: usize, retention_days: u64) -> Result<usize> {
         let now = now_ms();
         let cutoff = now - (retention_days as i64) * 24 * 60 * 60 * 1000;
-        let mut removed = 0usize;
-
-        // 1) Delete unpinned items older than retention cutoff.
-        {
-            let mut stmt = self.conn.prepare(
-                "SELECT id FROM history_items WHERE deleted_at_ms IS NULL AND pinned = 0 AND last_used_at_ms < ?1",
-            )?;
-            let old_ids: Vec<String> = stmt
-                .query_map(params![cutoff], |row| row.get(0))?
-                .collect::<std::result::Result<_, _>>()?;
-            for id_str in old_ids {
-                if let Ok(id) = Ulid::from_string(&id_str)
-                    && self.soft_delete(id)?
-                {
-                    removed += 1;
-                }
-            }
-        }
-
-        // 2) Delete oldest unpinned items beyond max_items.
-        {
-            let mut stmt = self.conn.prepare(
-                r#"
-                SELECT id FROM history_items
-                WHERE deleted_at_ms IS NULL AND pinned = 0
-                ORDER BY last_used_at_ms DESC
-                LIMIT -1 OFFSET ?1
-                "#,
-            )?;
-            let overflow_ids: Vec<String> = stmt
-                .query_map(params![max_items as i64], |row| row.get(0))?
-                .collect::<std::result::Result<_, _>>()?;
-            for id_str in overflow_ids {
-                if let Ok(id) = Ulid::from_string(&id_str)
-                    && self.soft_delete(id)?
-                {
-                    removed += 1;
-                }
-            }
-        }
-
-        Ok(removed)
+        let expired = self.conn.execute(
+            "UPDATE history_items SET deleted_at_ms = ?1, updated_at_ms = ?1
+             WHERE deleted_at_ms IS NULL AND pinned = 0 AND last_used_at_ms < ?2",
+            [now, cutoff],
+        )?;
+        let overflow = self.conn.execute(
+            "UPDATE history_items SET deleted_at_ms = ?1, updated_at_ms = ?1
+             WHERE id IN (SELECT id FROM history_items
+                          WHERE deleted_at_ms IS NULL AND pinned = 0
+                          ORDER BY last_used_at_ms DESC LIMIT -1 OFFSET ?2)",
+            [now, max_items as i64],
+        )?;
+        Ok(expired + overflow)
     }
 
     pub fn gc_blobs(&self) -> Result<usize> {
@@ -1151,15 +1112,12 @@ impl Store {
     fn find_active_by_content_hash(&self, hash: &str) -> Result<Option<HistoryItem>> {
         self.conn
             .query_row(
-                r#"
-                SELECT id, host_id, hostname, source_app, source_title, kind, mime_types,
-                       text_content, blob_hash, byte_size, image_width, image_height,
-                       content_hash, pinned, use_count, created_at_ms, last_used_at_ms,
-                       updated_at_ms, deleted_at_ms
+                &format!(r#"
+                SELECT {HISTORY_COLUMNS}
                 FROM history_items
                 WHERE content_hash = ?1 AND deleted_at_ms IS NULL
                 LIMIT 1
-                "#,
+                "#),
                 params![hash],
                 row_to_history_item,
             )
@@ -1168,11 +1126,18 @@ impl Store {
     }
 }
 
+fn ulid_at(row: &rusqlite::Row<'_>, idx: usize) -> rusqlite::Result<Ulid> {
+    row.get::<_, String>(idx)?.parse().map_err(|err| {
+        rusqlite::Error::FromSqlConversionFailure(
+            idx,
+            rusqlite::types::Type::Text,
+            Box::new(err),
+        )
+    })
+}
+
 fn row_to_history_item(row: &rusqlite::Row<'_>) -> rusqlite::Result<HistoryItem> {
-    let id_str: String = row.get(0)?;
-    let id = Ulid::from_string(&id_str).map_err(|err| {
-        rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, Box::new(err))
-    })?;
+    let id = ulid_at(row, 0)?;
     let kind_str: String = row.get(5)?;
     let mime_json: String = row.get(6)?;
     let mime_types: Vec<String> = serde_json::from_str(&mime_json).unwrap_or_default();
@@ -1201,10 +1166,7 @@ fn row_to_history_item(row: &rusqlite::Row<'_>) -> rusqlite::Result<HistoryItem>
 }
 
 fn row_to_snippet_folder(row: &rusqlite::Row<'_>) -> rusqlite::Result<SnippetFolder> {
-    let id_str: String = row.get(0)?;
-    let id = Ulid::from_string(&id_str).map_err(|err| {
-        rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, Box::new(err))
-    })?;
+    let id = ulid_at(row, 0)?;
     Ok(SnippetFolder {
         id,
         name: row.get(1)?,
@@ -1215,21 +1177,11 @@ fn row_to_snippet_folder(row: &rusqlite::Row<'_>) -> rusqlite::Result<SnippetFol
 }
 
 fn row_to_snippet(row: &rusqlite::Row<'_>) -> rusqlite::Result<Snippet> {
-    let id_str: String = row.get(0)?;
-    let id = Ulid::from_string(&id_str).map_err(|err| {
-        rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, Box::new(err))
-    })?;
-    let folder_id_str: Option<String> = row.get(1)?;
-    let folder_id = match folder_id_str {
-        Some(raw) => Some(Ulid::from_string(&raw).map_err(|err| {
-            rusqlite::Error::FromSqlConversionFailure(
-                1,
-                rusqlite::types::Type::Text,
-                Box::new(err),
-            )
-        })?),
-        None => None,
-    };
+    let id = ulid_at(row, 0)?;
+    let folder_id = row
+        .get::<_, Option<String>>(1)?
+        .map(|_| ulid_at(row, 1))
+        .transpose()?;
     Ok(Snippet {
         id,
         folder_id,
@@ -1243,10 +1195,7 @@ fn row_to_snippet(row: &rusqlite::Row<'_>) -> rusqlite::Result<Snippet> {
 }
 
 fn row_to_secret_summary(row: &rusqlite::Row<'_>) -> rusqlite::Result<SecretSummary> {
-    let id_str: String = row.get(0)?;
-    let id = Ulid::from_string(&id_str).map_err(|err| {
-        rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, Box::new(err))
-    })?;
+    let id = ulid_at(row, 0)?;
     Ok(SecretSummary {
         id,
         label: row.get(1)?,
@@ -1260,10 +1209,7 @@ fn row_to_secret_summary(row: &rusqlite::Row<'_>) -> rusqlite::Result<SecretSumm
 }
 
 fn row_to_secret_item(row: &rusqlite::Row<'_>) -> rusqlite::Result<SecretItem> {
-    let id_str: String = row.get(0)?;
-    let id = Ulid::from_string(&id_str).map_err(|err| {
-        rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, Box::new(err))
-    })?;
+    let id = ulid_at(row, 0)?;
     Ok(SecretItem {
         id,
         label: row.get(1)?,
@@ -1389,6 +1335,36 @@ mod tests {
         assert_eq!(store.history_count().unwrap(), 1);
         assert!(store.get_history_item(item2.id).unwrap().is_some());
         assert!(store.get_history_item(item1.id).unwrap().is_none());
+    }
+
+    #[test]
+    fn retention_and_clear_trash_the_oldest_clips_but_never_pins() -> Result<()> {
+        let store = Store::open_in_memory()?;
+        let mut ids = Vec::new();
+        for i in 1..=6 {
+            let id = store.record_history(make_text_entry(&format!("clip {i}"), "app"))?.id;
+            // Clips 1 and 2 are past the age limit, the rest differ by a few ms.
+            let used = if i <= 2 { i } else { now_ms() + i };
+            store.conn.execute(
+                "UPDATE history_items SET last_used_at_ms = ?1 WHERE id = ?2",
+                params![used, id.to_string()],
+            )?;
+            ids.push(id);
+        }
+        store.toggle_pin(ids[0])?;
+        store.toggle_pin(ids[2])?;
+        let active = || -> Result<Vec<Ulid>> {
+            let items = store.search_history(&HistoryQuery::default())?;
+            Ok(items.into_iter().map(|item| item.id).collect())
+        };
+        // Clip 2 is too old and clip 4 exceeds the count.
+        assert_eq!(store.enforce_retention(2, 30)?, 2);
+        assert_eq!(active()?, [ids[2], ids[0], ids[5], ids[4]]);
+        assert_eq!(store.enforce_retention(2, 30)?, 0);
+        assert_eq!(store.clear_unpinned()?, 2);
+        assert_eq!(active()?, [ids[2], ids[0]]);
+        assert_eq!(store.list_trashed_history(10)?.len(), 4);
+        Ok(())
     }
 
     #[test]

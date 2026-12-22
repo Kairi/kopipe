@@ -1,4 +1,4 @@
-use super::row_to_history_item;
+use super::{HISTORY_COLUMNS, row_to_history_item};
 use anyhow::Result;
 use kopipe_core::{HistoryItem, KopipeMatcher};
 use rusqlite::{Connection, OpenFlags};
@@ -15,14 +15,11 @@ pub fn search_active_history(
     let conn =
         Connection::open_with_flags(dir.join("kopipe.db"), OpenFlags::SQLITE_OPEN_READ_ONLY)?;
     let matcher = KopipeMatcher::with_romaji(query, romaji);
-    let mut stmt = conn.prepare(
-        "SELECT id, host_id, hostname, source_app, source_title, kind, mime_types,
-                text_content, blob_hash, byte_size, image_width, image_height,
-                content_hash, pinned, use_count, created_at_ms, last_used_at_ms,
-                updated_at_ms, deleted_at_ms
+    let mut stmt = conn.prepare(&format!(
+        "SELECT {HISTORY_COLUMNS}
          FROM history_items WHERE deleted_at_ms IS NULL
          ORDER BY pinned DESC, last_used_at_ms DESC",
-    )?;
+    ))?;
     let mut matches = Vec::new();
     for row in stmt.query_map([], row_to_history_item)? {
         if cancelled() {
@@ -50,18 +47,15 @@ pub(super) fn read_trash(
     limit: i64,
     cancelled: impl Fn() -> bool,
 ) -> Result<Vec<HistoryItem>> {
-    let mut stmt = conn.prepare(
+    let mut stmt = conn.prepare(&format!(
         r#"
-            SELECT id, host_id, hostname, source_app, source_title, kind, mime_types,
-                   text_content, blob_hash, byte_size, image_width, image_height,
-                   content_hash, pinned, use_count, created_at_ms, last_used_at_ms,
-                   updated_at_ms, deleted_at_ms
+            SELECT {HISTORY_COLUMNS}
             FROM history_items
             WHERE deleted_at_ms IS NOT NULL
             ORDER BY deleted_at_ms DESC
             LIMIT ?1
             "#,
-    )?;
+    ))?;
     let rows = stmt.query_map([limit], row_to_history_item)?;
     let mut items = Vec::new();
     for row in rows {
