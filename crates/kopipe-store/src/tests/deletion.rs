@@ -162,6 +162,23 @@ fn legacy_cleanup_requires_evidence_of_local_deletion() -> Result<()> {
 }
 
 #[test]
+fn paste_only_reads_the_requested_history_state() -> Result<()> {
+    let store = Store::open_in_memory()?;
+    let id = store.record_history(make_text_entry("original", "app"))?.id;
+    assert!(store.get_item_for_paste(id, true)?.is_none());
+    assert!(store.soft_delete(id)?);
+    assert!(store.get_history_item(id)?.is_none());
+    assert!(store.get_item_for_paste(id, false)?.is_none());
+    let item = store.get_item_for_paste(id, true)?.unwrap();
+    assert_eq!(item.text_content.as_deref(), Some("original"));
+    assert!(item.deleted_at_ms.is_some());
+    assert!(store.restore_history_item(id)?);
+    assert!(store.get_item_for_paste(id, true)?.is_none());
+    assert_eq!(store.get_item_for_paste(id, false)?.unwrap().id, id);
+    Ok(())
+}
+
+#[test]
 fn restore_refreshes_retention_without_incrementing_usage() -> Result<()> {
     let store = Store::open_in_memory()?;
     let item = store.record_history(make_text_entry("once expired", "app"))?;

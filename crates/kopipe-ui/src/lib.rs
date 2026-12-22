@@ -2608,7 +2608,18 @@ impl KopipeWindow {
             RightPaneMode::NewSecretForm { .. } => {
                 self.save_new_secret_form(window, cx);
             }
-            RightPaneMode::Preview => {}
+            RightPaneMode::Preview => {
+                if self.category == CategoryTab::Trash
+                    && self.pending_approval.is_none()
+                    && !self.settings_open
+                    && self.command_palette.is_none()
+                    && self.reader_view.is_none()
+                    && self.image_lightbox.is_none()
+                    && let Some(&item) = self.visible_history().get(self.selected_idx)
+                {
+                    self.restore_trashed_item(item.id, cx);
+                }
+            }
         }
     }
 
@@ -2836,7 +2847,7 @@ impl KopipeWindow {
                     CategoryTab::Trash => (
                         t.help_ctx_title("trash"),
                         vec![
-                            ("Restore button", "Move item back to active history"),
+                            ("Ctrl+Enter", "Move item back to active history"),
                             ("Ctrl+D", "Review permanent deletion"),
                             ("Ctrl+Shift+D / Esc", "Confirm / cancel deletion"),
                             ("Enter / ⇧Enter", "Paste / Copy without restoring"),

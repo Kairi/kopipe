@@ -563,9 +563,10 @@ fn dispatch_request(state: &DaemonState, req: IpcRequest) -> IpcResponse {
         }
         IpcRequest::PasteItem {
             id,
+            from_trash,
             strategy,
             target,
-        } => handle_paste_item(state, id, strategy, target),
+        } => handle_paste_item(state, id, from_trash, strategy, target),
         IpcRequest::PasteText {
             text,
             strategy,
@@ -927,6 +928,7 @@ fn handle_record_color(state: &DaemonState, hex: String) -> IpcResponse {
 fn handle_paste_item(
     state: &DaemonState,
     id: ulid::Ulid,
+    from_trash: bool,
     strategy: PasteStrategy,
     target: Option<WindowContext>,
 ) -> IpcResponse {
@@ -936,7 +938,7 @@ fn handle_paste_item(
                 message: "store lock poisoned".to_string(),
             };
         };
-        let item = match store.get_history_item(id) {
+        let item = match store.get_item_for_paste(id, from_trash) {
             Ok(Some(it)) => it,
             Ok(None) => {
                 return IpcResponse::Error {
@@ -980,7 +982,7 @@ fn handle_paste_item(
     }
 
     // A usage update must neither precede the write nor turn a successful write into a retry.
-    if let Ok(store) = state.store.lock() {
+    if !from_trash && let Ok(store) = state.store.lock() {
         let _ = store.mark_used(id);
     }
 
@@ -1278,7 +1280,7 @@ mod tests {
             command_secret_grants: Default::default(),
             clipboard: PlatformClipboardBackend,
         };
-        let result = handle_paste_item(&state, item.id, PasteStrategy::CopyOnly, None);
+        let result = handle_paste_item(&state, item.id, false, PasteStrategy::CopyOnly, None);
         assert!(matches!(result, IpcResponse::Error { .. }));
         let current = state.store.lock().unwrap().get_history_item(item.id).unwrap().unwrap();
         assert_eq!(current.use_count, item.use_count);

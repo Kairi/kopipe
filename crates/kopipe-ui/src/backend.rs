@@ -551,6 +551,7 @@ pub fn paste_item(
     let sock = default_socket_path();
     let req = IpcRequest::PasteItem {
         id: item.id,
+        from_trash: item.deleted_at_ms.is_some(),
         strategy,
         target: target.clone(),
     };

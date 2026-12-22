@@ -25,7 +25,7 @@ fn trash_reaches_old_clips_by_keyboard_and_search(cx: &mut TestAppContext) {
     interact(cx, handle, |window, cx| {
         assert_eq!(view.read(cx).visible_len(), 1);
         assert_eq!(view.read(cx).visible_history()[0].id, old.id);
-        window.click("trash-restore-btn", cx);
+        window.press("ctrl-enter", cx);
         assert!(store.get_history_item(old.id).unwrap().is_some());
         assert_eq!(view.read(cx).visible_len(), 0);
     });

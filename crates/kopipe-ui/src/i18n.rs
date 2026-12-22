@@ -317,7 +317,12 @@ impl L10n {
     }
 
     pub fn restore_btn(self) -> &'static str {
-        self.pick("Restore", "復元", "恢复", "복원")
+        self.pick(
+            "Restore (Ctrl+Enter)",
+            "復元 (Ctrl+Enter)",
+            "恢复 (Ctrl+Enter)",
+            "복원 (Ctrl+Enter)",
+        )
     }
 
     pub fn delete_forever_btn(self) -> &'static str {

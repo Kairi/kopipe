@@ -56,6 +56,8 @@ pub enum IpcRequest {
     ClearUnpinned,
     PasteItem {
         id: Ulid,
+        #[serde(default)]
+        from_trash: bool,
         strategy: PasteStrategy,
         target: Option<WindowContext>,
     },
@@ -633,6 +635,20 @@ where
 mod tests {
     use super::*;
     use std::thread;
+
+    #[test]
+    fn older_paste_requests_only_access_active_history() {
+        let req = serde_json::json!({
+            "type": "paste_item",
+            "id": Ulid::new(),
+            "strategy": "copy_only",
+            "target": null
+        });
+        assert!(matches!(
+            serde_json::from_value::<IpcRequest>(req).unwrap(),
+            IpcRequest::PasteItem { from_trash: false, .. }
+        ));
+    }
 
     #[test]
     fn daemon_rejects_legacy_bundle_access() {

@@ -359,6 +359,10 @@ impl Store {
     }
 
     pub fn get_history_item(&self, id: Ulid) -> Result<Option<HistoryItem>> {
+        self.get_item_for_paste(id, false)
+    }
+
+    pub fn get_item_for_paste(&self, id: Ulid, from_trash: bool) -> Result<Option<HistoryItem>> {
         self.conn
             .query_row(
                 r#"
@@ -367,9 +371,9 @@ impl Store {
                        content_hash, pinned, use_count, created_at_ms, last_used_at_ms,
                        updated_at_ms, deleted_at_ms
                 FROM history_items
-                WHERE id = ?1 AND deleted_at_ms IS NULL
+                WHERE id = ?1 AND (deleted_at_ms IS NOT NULL) = ?2
                 "#,
-                params![id.to_string()],
+                params![id.to_string(), from_trash],
                 row_to_history_item,
             )
             .optional()
