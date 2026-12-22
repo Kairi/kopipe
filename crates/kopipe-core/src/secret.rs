@@ -95,7 +95,7 @@ pub fn detect_secret(text: &str, custom_patterns: &[String]) -> Option<SecretMat
         return None;
     }
 
-    // 1. Custom user-configured patterns (prefix or substring match)
+    // Check custom patterns against the entire text once.
     for pat in custom_patterns {
         let p = pat.trim();
         if !p.is_empty() && trimmed.contains(p) {
@@ -106,122 +106,255 @@ pub fn detect_secret(text: &str, custom_patterns: &[String]) -> Option<SecretMat
         }
     }
 
-    // 2. PEM private keys
     if trimmed.contains("-----BEGIN ") && trimmed.contains("PRIVATE KEY-----") {
-        return Some(SecretMatch {
-            detector: "private_key".to_string(),
-            label: "Private Key (PEM)".to_string(),
-        });
+        return Some(secret("private_key", "Private Key (PEM)"));
     }
 
-    // 3. Authorization Bearer header
-    if let Some(rest) = trimmed.strip_prefix("Bearer ").or_else(|| trimmed.strip_prefix("Authorization: Bearer "))
-        && rest.trim().len() >= 16
-        && !rest.trim().contains(char::is_whitespace)
-    {
-        return Some(SecretMatch {
-            detector: "bearer_token".to_string(),
-            label: "Bearer Token".to_string(),
-        });
-    }
-
-    // Single-token checks (no whitespace inside)
-    if !trimmed.contains(char::is_whitespace) {
-        let known_prefixes: &[(&str, usize, &str, &str)] = &[
-            ("sk-ant-", 24, "anthropic_key", "Anthropic API Key"),
-            ("sk-proj-", 24, "openai_key", "OpenAI Project Key"),
-            ("sk_live_", 20, "stripe_key", "Stripe Live Key"),
-            ("rk_live_", 20, "stripe_key", "Stripe Restricted Key"),
-            ("sk-", 24, "openai_key", "API Secret Key (sk-)"),
-            ("xai-", 24, "xai_key", "xAI API Key"),
-            ("github_pat_", 30, "github_token", "GitHub Fine-Grained PAT"),
-            ("ghp_", 30, "github_token", "GitHub Personal Token"),
-            ("gho_", 30, "github_token", "GitHub OAuth Token"),
-            ("ghs_", 30, "github_token", "GitHub Server Token"),
-            ("ghu_", 30, "github_token", "GitHub User Token"),
-            ("AIza", 35, "google_api_key", "Google API Key"),
-            ("xoxb-", 24, "slack_token", "Slack Bot Token"),
-            ("xoxp-", 24, "slack_token", "Slack User Token"),
-            ("npm_", 24, "npm_token", "npm Access Token"),
-            ("hf_", 24, "huggingface_token", "HuggingFace Token"),
-            ("gsk_", 24, "groq_key", "Groq API Key"),
-        ];
-        for &(prefix, min_len, detector, label) in known_prefixes {
-            if trimmed.starts_with(prefix) && trimmed.len() >= min_len {
-                return Some(SecretMatch {
-                    detector: detector.to_string(),
-                    label: label.to_string(),
-                });
-            }
-        }
-
-        // AWS Access Key ID: AKIA / ASIA + 16 uppercase alphanumeric chars
-        if (trimmed.starts_with("AKIA") || trimmed.starts_with("ASIA"))
-            && trimmed.len() == 20
-            && trimmed.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit())
-        {
-            return Some(SecretMatch {
-                detector: "aws_access_key".to_string(),
-                label: "AWS Access Key ID".to_string(),
-            });
-        }
-
-        // JWT: 3 dot-separated base64url segments starting with eyJ
-        if trimmed.starts_with("eyJ") && trimmed.len() >= 40 {
-            let parts: Vec<&str> = trimmed.split('.').collect();
-            if parts.len() == 3
-                && parts[0].len() >= 10
-                && parts[1].len() >= 10
-                && parts[2].len() >= 10
-                && parts.iter().all(|p| {
-                    p.chars()
-                        .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
-                })
+    // Only ASCII punctuation and token starts can introduce a built-in match.
+    // These offsets are UTF-8 boundaries, even next to non-ASCII text.
+    let bytes = trimmed.as_bytes();
+    for (i, byte) in trimmed.bytes().enumerate() {
+        if matches!(byte, b'=' | b':') {
+            let rest = &trimmed[i + 1..];
+            if byte == b':'
+                && let Some(url) = rest.strip_prefix("//")
             {
-                return Some(SecretMatch {
-                    detector: "jwt".to_string(),
-                    label: "JWT Token".to_string(),
-                });
+                if has_url_password(url) {
+                    return Some(secret("url_password", "URL Password"));
+                }
+            } else if let Some(found) = assignment(&trimmed[..i], byte, rest) {
+                return Some(found);
             }
-        }
-    }
-
-    // 4. Env var assignments like `export OPENAI_API_KEY=...` or `DATABASE_PASSWORD=...`
-    if trimmed.lines().count() == 1
-        && let Some((lhs, rhs)) = trimmed.split_once('=')
-    {
-        let key = lhs.trim().strip_prefix("export ").unwrap_or(lhs.trim()).trim();
-        let val = rhs.trim().trim_matches('"').trim_matches('\'');
-        let upper = key.to_ascii_uppercase();
-        if val.len() >= 12
-            && !val.contains(char::is_whitespace)
-            && (upper.ends_with("_API_KEY")
-                || upper.ends_with("_SECRET")
-                || upper.ends_with("_SECRET_KEY")
-                || upper.ends_with("_TOKEN")
-                || upper.ends_with("_PASSWORD"))
+        } else if TOKEN_START[byte as usize]
+            && (i == 0 || !token_byte(bytes[i - 1]))
+            && !bytes[..i].ends_with(b"$")
+            && !bytes[..i].ends_with(b"${")
+            && let Some(found) = token(&trimmed[i..])
         {
-            return Some(SecretMatch {
-                detector: "env_secret".to_string(),
-                label: format!("Env Secret ({key})"),
-            });
+            return Some(found);
         }
     }
-
     None
 }
 
-/// Check free-form input such as a terminal transcript before saving or sharing.
-/// User patterns are substring checks, so only the whole text needs them.
-pub fn contains_secret(text: &str, privacy: &crate::PrivacyConfig) -> bool {
-    privacy.secret_detection
-        && (detect_secret(text, &privacy.secret_patterns).is_some()
-            || text.lines().any(|line| detect_secret(line, &[]).is_some())
-            || text.split_whitespace().any(|word| {
-                word.len() >= 16
-                    && detect_secret(word.trim_matches(['\'', '"', ',', ';']), &[]).is_some()
-            }))
+fn secret(detector: &str, label: &str) -> SecretMatch {
+    SecretMatch {
+        detector: detector.into(),
+        label: label.into(),
+    }
 }
+
+fn token_byte(c: u8) -> bool {
+    c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_')
+}
+
+fn is_reference(value: &str) -> bool {
+    value.starts_with(['$', '<', '{']) || (value.starts_with('%') && value.ends_with('%'))
+}
+
+fn has_url_password(url: &str) -> bool {
+    let authority = url
+        .split(|c: char| c.is_whitespace() || matches!(c, '/' | '?' | '#' | '"' | '\''))
+        .next()
+        .unwrap_or_default();
+    let Some((credentials, host)) = authority.rsplit_once('@') else {
+        return false;
+    };
+    !host.is_empty()
+        && credentials
+            .split_once(':')
+            .is_some_and(|(_, password)| !password.is_empty() && !is_reference(password))
+}
+
+fn assignment(lhs: &str, separator: u8, rhs: &str) -> Option<SecretMatch> {
+    // Accept shell/.env names and quoted JSON or YAML fields, never a whole log line.
+    let key = lhs
+        .trim_end_matches([' ', '\t'])
+        .trim_end_matches(['"', '\''])
+        .rsplit(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+        .next()?;
+    let (prefix, last) = key.rsplit_once('_').unwrap_or(("", key));
+    let password = last.eq_ignore_ascii_case("password")
+        || (!prefix.is_empty() && last.eq_ignore_ascii_case("pass"));
+    let matches = password
+        || last.eq_ignore_ascii_case("token")
+        || last.eq_ignore_ascii_case("secret")
+        || key.eq_ignore_ascii_case("AWS_SECRET_ACCESS_KEY")
+        || (last.eq_ignore_ascii_case("key")
+            && prefix.rsplit('_').next().is_some_and(|p| {
+                p.eq_ignore_ascii_case("api") || p.eq_ignore_ascii_case("secret")
+            }));
+    let rhs = rhs.trim_start_matches([' ', '\t']);
+    if key.eq_ignore_ascii_case("authorization") {
+        // An explicit header gives us stronger evidence than "Bearer" in prose.
+        let end = rhs
+            .bytes()
+            .take(7)
+            .position(|b| matches!(b, b' ' | b'\t'))?;
+        let scheme = &rhs[..end];
+        let value = &rhs[end + 1..];
+        if scheme.eq_ignore_ascii_case("basic") && has_auth_value(value, 8) {
+            return Some(secret("basic_auth", "Basic Authorization"));
+        }
+        if scheme.eq_ignore_ascii_case("bearer") && has_auth_value(value, 12) {
+            return Some(secret("bearer_token", "Bearer Token"));
+        }
+    }
+    if !matches {
+        return None;
+    }
+
+    let value = match rhs.chars().next()? {
+        quote @ ('"' | '\'') => rhs[1..].split(quote).next()?,
+        _ => rhs
+            .split(|c: char| {
+                c.is_whitespace() || matches!(c, ';' | ',' | '&' | '"' | '\'' | ')' | '}' | ']')
+            })
+            .next()?,
+    };
+    if is_reference(value) || value.len() < (if password { 8 } else { 12 }) {
+        return None;
+    }
+    // Avoid prose such as "password: instructions for ..." while accepting
+    // a standalone long ASCII password or an explicitly quoted passphrase.
+    if separator == b':'
+        && prefix.is_empty()
+        && !rhs.starts_with(['"', '\''])
+        && value.chars().all(char::is_alphabetic)
+    {
+        let rest = rhs[value.len()..].trim_start_matches([' ', '\t']);
+        if !password
+            || !value.is_ascii()
+            || value.len() < 12
+            || !(rest.is_empty() || rest.starts_with(['\r', '\n']))
+        {
+            return None;
+        }
+    }
+    Some(SecretMatch {
+        detector: "env_secret".into(),
+        label: format!("Env Secret ({key})"),
+    })
+}
+
+fn has_auth_value(value: &str, min_len: usize) -> bool {
+    value
+        .trim_start_matches([' ', '\t'])
+        .bytes()
+        .take_while(|&b| token_byte(b) || matches!(b, b'.' | b'~' | b'+' | b'/' | b'='))
+        .take(min_len)
+        .count()
+        == min_len
+}
+
+// Skip ordinary words without iterating the provider list at each word boundary.
+const TOKEN_START: [bool; 256] = {
+    let mut starts = [false; 256];
+    starts[b'A' as usize] = true; // AWS
+    starts[b'e' as usize] = true; // JWT
+    starts[b'b' as usize] = true; // Bearer
+    starts[b'B' as usize] = true;
+    let mut i = 0;
+    while i < KNOWN_PREFIXES.len() {
+        starts[KNOWN_PREFIXES[i].0.as_bytes()[0] as usize] = true;
+        i += 1;
+    }
+    starts
+};
+
+fn token(text: &str) -> Option<SecretMatch> {
+    if text.len() < 20 {
+        return None;
+    }
+    if text.as_bytes()[..6].eq_ignore_ascii_case(b"bearer")
+        && matches!(text.as_bytes()[6], b' ' | b'\t')
+        && has_auth_value(&text[7..], 16)
+    {
+        return Some(secret("bearer_token", "Bearer Token"));
+    }
+
+    // Every remaining built-in token begins with at least ten token characters.
+    if !text.as_bytes()[..10].iter().all(|&b| token_byte(b)) {
+        return None;
+    }
+
+    if (text.starts_with("AKIA") || text.starts_with("ASIA"))
+        && text.as_bytes()[4..20]
+            .iter()
+            .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit())
+        && !text
+            .as_bytes()
+            .get(20)
+            .is_some_and(|c| c.is_ascii_alphanumeric())
+    {
+        return Some(secret("aws_access_key", "AWS Access Key ID"));
+    }
+
+    if text.starts_with("eyJ") {
+        let mut rest = text;
+        for i in 0..3 {
+            let n = rest.bytes().take_while(|&b| token_byte(b)).count();
+            if n < 10 {
+                return None;
+            }
+            rest = &rest[n..];
+            if i < 2 {
+                rest = rest.strip_prefix('.')?;
+            }
+        }
+        if text.len() - rest.len() >= 40 {
+            return Some(secret("jwt", "JWT Token"));
+        }
+    }
+
+    for &(prefix, min_len, detector, label) in KNOWN_PREFIXES {
+        if text.starts_with(prefix)
+            && text.len() >= min_len
+            && text.as_bytes()[prefix.len()..min_len]
+                .iter()
+                .all(|&b| token_byte(b))
+        {
+            return Some(secret(detector, label));
+        }
+    }
+    None
+}
+
+pub fn detect_secret_with_policy(
+    text: &str,
+    privacy: &crate::PrivacyConfig,
+) -> Option<SecretMatch> {
+    if !privacy.secret_detection {
+        return None;
+    }
+    detect_secret(text, &privacy.secret_patterns)
+}
+
+/// Inspect the same free-form input at capture, sharing and history read time.
+pub fn contains_secret(text: &str, privacy: &crate::PrivacyConfig) -> bool {
+    detect_secret_with_policy(text, privacy).is_some()
+}
+
+const KNOWN_PREFIXES: &[(&str, usize, &str, &str)] = &[
+    ("sk-ant-", 24, "anthropic_key", "Anthropic API Key"),
+    ("sk-proj-", 24, "openai_key", "OpenAI Project Key"),
+    ("sk_live_", 20, "stripe_key", "Stripe Live Key"),
+    ("rk_live_", 20, "stripe_key", "Stripe Restricted Key"),
+    ("sk-", 24, "openai_key", "API Secret Key (sk-)"),
+    ("xai-", 24, "xai_key", "xAI API Key"),
+    ("github_pat_", 30, "github_token", "GitHub Fine-Grained PAT"),
+    ("glpat-", 24, "gitlab_token", "GitLab Personal Token"),
+    ("ghp_", 30, "github_token", "GitHub Personal Token"),
+    ("gho_", 30, "github_token", "GitHub OAuth Token"),
+    ("ghs_", 30, "github_token", "GitHub Server Token"),
+    ("ghu_", 30, "github_token", "GitHub User Token"),
+    ("AIza", 35, "google_api_key", "Google API Key"),
+    ("xoxb-", 24, "slack_token", "Slack Bot Token"),
+    ("xoxp-", 24, "slack_token", "Slack User Token"),
+    ("npm_", 24, "npm_token", "npm Access Token"),
+    ("hf_", 24, "huggingface_token", "HuggingFace Token"),
+    ("gsk_", 24, "groq_key", "Groq API Key"),
+];
 
 /// Inspect OCR text extracted from a screenshot for secrets (API keys, tokens)
 /// or PII (email addresses). Returns human-readable warning labels.
@@ -294,6 +427,71 @@ mod tests {
             assert!(!contains_secret(text, &privacy));
         }
         assert!(!contains_secret("cargo test", &crate::PrivacyConfig::default()));
+    }
+
+    #[test]
+    fn finds_literal_credentials_inside_configuration_commands_and_logs() {
+        for text in [
+            "AWS_SECRET_ACCESS_KEY=abcdEFGH0123456789+/abcdEFGH0123456789ab",
+            "note token=ghp_0123456789abcdefghijklmnopqrstuv",
+            "deploy log\nexport BUILD_TOKEN=abcdef123456789\nsuccess",
+            "DB_PASS='password123' run",
+            "BUILD_TOKEN=abcdefghijklmn run",
+            "password: 'abc def ghi'",
+            "curl -H 'Authorization: Bearer abc123XYZ-789' -I https://example.invalid",
+            "password: s3cret-123",
+            "password: longexamplepassword",
+            r#"{"password": "a test passphrase"}"#,
+            "curl -H 'aUtHoRiZaTiOn: bEARer abcdef0123456789' https://example.invalid",
+            "Authorization:\tBasic YWJjZGVmZ2g6aWpr",
+            "postgres://user:pass@localhost/db",
+            "接続先は https://user:pa%24%24@host.invalid:8080/path です",
+            "git clone https://oauth2:glpat-1234567890abcdefghij@git.invalid/repo",
+            "note (glpat-1234567890abcdefghij)",
+            "任意の値は「sk-proj-1234567890123456789012」です",
+            "copy id=AKIAIOSFODNN7EXAMPLE;",
+            "JWT: eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjMifQ.abcd1234567890.",
+        ] {
+            assert!(detect_secret(text, &[]).is_some(), "{text}");
+            assert!(
+                contains_secret(text, &crate::PrivacyConfig::default()),
+                "{text}"
+            );
+        }
+    }
+
+    #[test]
+    fn leaves_references_normal_urls_and_prose_in_history() {
+        for text in [
+            "export GH_TOKEN=${GITHUB_TOKEN}",
+            "export GH_TOKEN=\"$GITHUB_TOKEN\"",
+            "AWS_SECRET_ACCESS_KEY=$(get_password)",
+            "DB_PASS=%DATABASE_PASSWORD%",
+            "password: {{DATABASE_PASSWORD}}",
+            "Authorization: Bearer ${MY_LONG_API_TOKEN}",
+            "postgres://user:${DB_PASSWORD}@host.invalid/db",
+            "https://name@example.invalid/path",
+            "https://example.invalid:8080/u/me@example.invalid",
+            "https://example.invalid?q=mailto:user@example.invalid",
+            "git@host.invalid:example/repo.git",
+            "Change your password: follow these instructions",
+            "My password: instructions for changing it",
+            "password: 設定してください",
+            "token: authentication",
+            "export APP_TOKEN=$npm_config_extra_long_variable",
+            "API token: authentication is optional.",
+            "説明文の中で password や token を使います。",
+            "cargo test --workspace\nBUILD_TOKEN=abc\nrun again",
+            "a-task-with-a-lot-of-hyphenated-words",
+            "note: thisisnotghp_1234567890abcdef1234567890abcdef",
+            "sk-short, then a long string of unrelated words",
+        ] {
+            assert!(detect_secret(text, &[]).is_none(), "{text}");
+            assert!(
+                !contains_secret(text, &crate::PrivacyConfig::default()),
+                "{text}"
+            );
+        }
     }
 
     #[test]
