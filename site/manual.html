@@ -165,8 +165,11 @@ cargo build --release --locked --bin kopipe
 
         <section id="shortcuts">
           <h2>Popup shortcuts</h2>
-          <p class="section-sub">These shortcuts describe the source preview. Commands change with the
-            active pane. On a narrow display the command palette also contains actions hidden from the toolbar.</p>
+          <p class="section-sub">These shortcuts describe the source preview. Hold <kbd>Ctrl</kbd> for half a second
+            to see what you can do with the selected item. The guide follows all 13 tabs, selections,
+            form fields, settings and confirmation screens. Release <kbd>Ctrl</kbd> to close it.</p>
+          <p>To keep the guide open, click the keyboard icon. Press <kbd>Esc</kbd> to return to your work.
+            On a narrow display, the command palette also contains actions hidden from the toolbar.</p>
           <table>
             <thead>
               <tr>
@@ -197,7 +200,7 @@ cargo build --release --locked --bin kopipe
               </tr>
               <tr>
                 <td><code>Hold Ctrl</code> (500ms)</td>
-                <td>Show live keyboard shortcuts cheat sheet (cancelled automatically if any shortcut key is pressed)</td>
+                <td>Show shortcuts for the active view. For example, in Files, <code>Enter</code> pastes the file URI and <code>Shift+Enter</code> copies its path. Pressing another key cancels the hold.</td>
               </tr>
               <tr>
                 <td><code>↓</code> / <code>↑</code> or <code>Ctrl+N</code> / <code>Ctrl+P</code></td>
@@ -213,11 +216,11 @@ cargo build --release --locked --bin kopipe
               </tr>
               <tr>
                 <td><code>Ctrl+1</code> .. <code>Ctrl+9</code>, <code>0</code>, <code>-</code>, <code>=</code></td>
-                <td>Jump to the first 12 visible tabs. <code>Ctrl+5</code> opens Timeline in the default order.</td>
+                <td>Jump to one of the first 12 visible tabs. The guide shows your current tab order. Use <code>Tab</code> to reach any remaining tab.</td>
               </tr>
               <tr>
                 <td><code>Ctrl+F</code></td>
-                <td>Cycle scope (<code>Global</code> → <code>App</code>)</td>
+                <td>Toggle the current app filter in history when the app is known. In Shell, toggle the current directory filter when available.</td>
               </tr>
               <tr>
                 <td><code>Ctrl+B</code></td>
@@ -237,7 +240,7 @@ cargo build --release --locked --bin kopipe
               </tr>
               <tr>
                 <td><code>Ctrl+E</code></td>
-                <td>Inline edit (Text editor or Image editor: Crop, Arrow, Highlight, Mosaic, Resize, JPG/WebP)</td>
+                <td>Edit selected text or an available image. In the image editor, press <code>1</code> to crop, <code>2</code> to highlight, <code>3</code> for mosaic or <code>4</code> for an arrow. Drag on the image to apply the tool. <code>Ctrl+Z</code> undoes an edit.</td>
               </tr>
               <tr>
                 <td><code>Ctrl+A</code></td>
@@ -245,7 +248,7 @@ cargo build --release --locked --bin kopipe
               </tr>
               <tr>
                 <td><code>Ctrl+K</code></td>
-                <td>Launch screen color picker</td>
+                <td>Pick a screen color. In a bundle draft, search for more material.</td>
               </tr>
               <tr>
                 <td><code>Ctrl+O</code></td>
@@ -261,7 +264,7 @@ cargo build --release --locked --bin kopipe
               </tr>
               <tr>
                 <td><code>Ctrl+R</code></td>
-                <td>Open keyboard-only <strong>Reader View</strong> for long text (<code>j</code>/<code>k</code>, <code>Space</code>/<code>b</code>, <code>g</code>/<code>G</code>, <code>/</code> find, <code>n</code>/<code>N</code> match, <code>w</code> wrap, <code>l</code> line#, <code>+/-</code> size, <code>y</code> copy, <code>Enter</code> paste, <code>e</code> edit, <code>q</code>/<code>Esc</code> close), or zoom Image Lightbox</td>
+                <td>Open keyboard-only <strong>Reader View</strong> for long text (<code>j</code>/<code>k</code>, <code>Space</code>/<code>b</code>, <code>g</code>/<code>G</code>, <code>/</code> find, <code>n</code>/<code>N</code> match, <code>w</code> wrap, <code>l</code> line#, <code>+/-</code> size, <code>y</code> copy, <code>Enter</code> paste, <code>e</code> edit a text clip, <code>q</code>/<code>Esc</code> close), or enlarge an image. In Secrets the reader shows and copies only the masked preview.</td>
               </tr>
               <tr>
                 <td><code>Ctrl+Shift+P</code> / <code>Ctrl+Space</code></td>
@@ -269,7 +272,7 @@ cargo build --release --locked --bin kopipe
               </tr>
               <tr>
                 <td><code>Ctrl+,</code></td>
-                <td>Open built-in Settings screen (Language EN/JA/ZH/KO, Appearance, Tabs, Features, Privacy, Agent, History)</td>
+                <td>Open Settings. Use <code>Tab</code> or <code>Ctrl+1</code> through <code>Ctrl+6</code> to change sections. Select an item with the arrows, press <code>Enter</code> to change it, then <code>Ctrl+S</code> to save.</td>
               </tr>
               <tr>
                 <td><code>Ctrl+D</code></td>

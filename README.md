@@ -98,6 +98,8 @@ On Hyprland, `kopipe setup` checks for conflicting shortcuts, uses the executabl
 
 ### Keyboard shortcuts in the source preview
 
+Hold `Ctrl` for half a second to see shortcuts for the current tab and selection. Try it on a URL in Links, then on a file in Files. The guide also follows the focused field, editor, reader, settings and bundle review. Release `Ctrl` to close it. To keep the guide open, click the keyboard icon and press `Esc` when done.
+
 | Action | Keys |
 | --- | --- |
 | Replace a history or bundle search | `Ctrl+A` selects the current query. Type the new one. |
@@ -105,7 +107,9 @@ On Hyprland, `kopipe setup` checks for conflicting shortcuts, uses the executabl
 | Paste several text clips in numbered order | With the link on top, press `↓` then `Shift+↑`. [Check the preview](https://kairi.github.io/kopipe/functions.html#paste-in-order) for the time followed by the link. `Enter` pastes both. `Esc` clears the selection. |
 | Switch tabs or fields | `Tab` or `Shift+Tab`. Use arrows for a snippet choice. |
 | Paste a numbered row directly | `Alt+1` through `Alt+9` |
-| See available actions | Hold `Ctrl` or open the command palette with `Ctrl+Shift+P` |
+| Open a selected URL in the browser | `Ctrl+O` |
+| Paste a file URI or copy its path in Files | `Enter` or `Shift+Enter` |
+| Find a command or tab by name | `Ctrl+Shift+P` or `Ctrl+Space` |
 | Pin a clip, move it to Trash, undo | `Ctrl+S`, `Ctrl+D`, `Ctrl+Z` |
 | Paste from Trash or restore without pasting | `Enter` or `Ctrl+Enter` |
 | Delete permanently in Trash, Snippets or Secrets | `Ctrl+D` to review, `Ctrl+Shift+D` to confirm, `Esc` to cancel |
@@ -151,7 +155,7 @@ This connection offers one tool. `--read-only` also exposes history and secret r
 
 Run `cargo test --workspace --locked`, including [headless GPUI tests](crates/kopipe-ui/src/ui_tests.rs). The [CI workflow](.github/workflows/ci.yml) also builds the release binary and opens the popup on Linux, macOS and Windows.
 
-At `72bb5e2`, all 310 Linux workspace tests passed locally, including 103 tests in the headless UI suite. Isolated Wayland checks covered the first paste, text order, focus, saving while filtered, snippet choices, restoring one of two clips from Trash, pasting with the recorder offline and a reviewed image handoff. A Windows MSVC cross-check compiled the application and test targets. Native desktop behavior still needs a check on each platform.
+At `ef5c284`, all 321 Linux workspace tests passed locally, including 114 headless UI tests. The [keyboard guide tests](crates/kopipe-ui/src/ui_tests/keybind_help.rs) cover all 13 tabs, the 500 ms hold, custom tab order, empty results, selections, editors and confirmation screens. Isolated Wayland checks exercised the guide in all four UI languages. A Windows MSVC cross-check compiled the application and test targets. Native desktop behavior still needs a check on each platform.
 
 - [Design and crate responsibilities](docs/design.md)
 - [Configuration](docs/configuration.md)
