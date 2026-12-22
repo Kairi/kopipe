@@ -4,6 +4,8 @@ Run `kopipe config path` to locate the active file and `kopipe config show` to s
 
 Use `Ctrl+,` in the popup, `kopipe config set` or a text editor. The daemon watches the configuration file. Changes to installed shortcuts, services and agent connections require separate setup.
 
+If the file is invalid when the daemon starts, recording stays paused, because the defaults would ignore your exclusions. `kopipe doctor` shows the error. Recording resumes once the file is fixed. This applies to the source preview.
+
 For reviewed shares use `kopipe mcp --bundle-only` with the source preview. This is a server option. Setting `mcp.default_read_only` alone still allows history searches and secret requests. See the [access guide](mcp.md).
 
 ## CLI Examples

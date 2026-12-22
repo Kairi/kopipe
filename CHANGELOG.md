@@ -5,6 +5,17 @@
 - Show links as a card with the site and a readable address. `Ctrl+I` fetches the page title, description and image. Nothing is requested until you ask.
 - Find katakana by typing hiragana and the other way round, so `すまほ` finds `スマホ`. This also works in Vault search and with romaji search off.
 - On Windows, open a copied URL without `cmd`, which ran any text after an `&`.
+- Stop keeping an extra copy of every copied or edited text in the database. Existing copies are cleared on upgrade. History, snippets and the Vault stay.
+- Read `after:YYYY-MM-DD` and `before:YYYY-MM-DD` as local dates instead of UTC. Search all Vault entries, not only the newest 200.
+- Keep a clip that is pinned while history is being cleared.
+- Keep recording off when kopipe starts with an invalid `config.toml`, and skip agent capture until it is fixed.
+- `kopipe hook install` leaves agent settings it cannot read unchanged and no longer adds duplicate hooks.
+- **Compatibility change:** `kopipe` commands that delete an unknown secret or snippet now fail. An unconfirmed pin, clear or snippet change is reported instead of being applied twice.
+- `kopipe secret exec` always shows the command in the approval prompt, also with `--reason`.
+- `kopipe pick-color` adds one history entry, and `kopipe ocr` removes its screenshot when OCR fails.
+- Record multi-word commands from the PowerShell hook. Leave out fish commands typed after a space, and stop the bash hook from logging the previous session's last command in a new terminal. Run `kopipe shell-init` again if you pasted its output into a profile.
+- On Windows, upgrade while kopipe is running and paste files copied from network shares.
+- Dim the Omarchy bar icon when recording has failed.
 - Keep the existing Unix executable if a replacement cannot start. Build both Linux release archives on Ubuntu 24.04.
 - Recognize Sway windows for app exclusions, source search and terminal paste when the session socket is available.
 - Reach all loaded rows of long snippet, command, file, timeline and Vault lists by keyboard.

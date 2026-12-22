@@ -448,7 +448,7 @@ cargo build --release --locked --bin kopipe
               </tr>
               <tr>
                 <td><code>kopipe search &lt;query&gt; [--pinned] [-n N] [--json]</code></td>
-                <td>Bidirectional CJK ↔ EN search (Romaji/Pinyin/Romaja + reverse JA Kana, KO 2-Beolsik, ZH Pinyin/Zhuyin) &amp; filters (<code>after:24h|YYYY-MM-DD</code>, <code>before:</code>, <code>app:</code>, <code>kind:</code>, <code>dir:</code>, <code>uses:&gt;N</code>, <code>len:&gt;N</code>)</td>
+                <td>Bidirectional CJK ↔ EN search (Romaji/Pinyin/Romaja + reverse JA Kana, KO 2-Beolsik, ZH Pinyin/Zhuyin) &amp; filters (<code>after:24h|YYYY-MM-DD</code>, <code>before:</code>, <code>app:</code>, <code>kind:</code>, <code>dir:</code>, <code>uses:&gt;N</code>, <code>len:&gt;N</code>). Dates are local in the source preview and UTC in v1.1.0.</td>
               </tr>
               <tr>
                 <td><code>kopipe get [ULID] [--json]</code></td>
@@ -490,7 +490,7 @@ cargo build --release --locked --bin kopipe
               </tr>
               <tr>
                 <td><code>kopipe secret exec --env KEY=&lt;ULID&gt; -- &lt;cmd&gt;</code></td>
-                <td>Give the approved value to a child process as an environment variable. The child can read or print it.</td>
+                <td>Give the approved value to a child process as an environment variable. The child can read or print it. The approval prompt shows the command, so keep secrets out of its arguments.</td>
               </tr>
               <tr>
                 <td><code>kopipe hook prompt|response|install</code></td>
