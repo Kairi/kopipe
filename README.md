@@ -17,7 +17,11 @@ The name comes from コピペ, Japanese for copy and paste. It also stands for K
 
 Choose [your desktop](https://kairi.github.io/kopipe/#install). The [shell installer](install.sh) and [PowerShell installer](install.ps1) fetch the latest release and run `kopipe setup`. Review the installer before running it.
 
+You can skip the suggestion to run `kopipe mcp install --target all` on v1.1.0. It lets supported AI tools search your history. No AI setup is needed to paste.
+
 **Linux and macOS**
+
+On Linux x86_64, v1.1.0 needs glibc 2.43 or later. Check `getconf GNU_LIBC_VERSION` first. On Ubuntu 24.04 or an older runtime, [build from source](#build-the-source-preview). The shell installer checks that a new binary can start before replacing an existing installation.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/Kairi/kopipe/main/install.sh | bash
@@ -40,6 +44,7 @@ If the binary is missing, click the bar widget to install it.
 | Desktop | Before your first paste |
 | --- | --- |
 | Linux | Use a Wayland compositor with clipboard data control, such as Hyprland or Sway. Install `wl-clipboard`. Automatic paste depends on the compositor and available input tools. |
+| Sway | Install `wtype`. In v1.1.0 use Shift+Enter to copy and Ctrl+Shift+V to paste in terminals such as foot. The preview uses `SWAYSOCK` for app filters, exclusions and automatic terminal paste. Run the daemon in your Sway session. |
 | Hyprland | Try `Super+Ctrl+V`. If the popup doesn’t open, follow the [binding instructions](https://kairi.github.io/kopipe/manual.html#hotkey). |
 | macOS | Assign a shortcut to `~/.local/bin/kopipe toggle` and grant Accessibility access for automatic paste. Clipboard capture currently covers text only. |
 | Windows | Assign a shortcut to `%LOCALAPPDATA%\kopipe\bin\kopipe.exe` with the argument `toggle`. |
@@ -58,7 +63,7 @@ Search with `kensaku` for 検索, `zhongwen` for 中文 or `annyeong` for 안녕
 
 **On v1.1.0, Ctrl+B immediately copies a combined bundle and makes the latest bundle available to connected AI tools without review.** Skip this shortcut on that release. Its popup searches up to 500 recent clips.
 
-The source preview below adds search across saved history, numbered paste order, private work bundles and reviewed sharing by ID. Check that `kopipe bundle get --help` requires `<SHARE_ID>`. A version string alone may not distinguish the builds.
+The source preview below adds search across saved history, numbered paste order, private work bundles and reviewed sharing by ID. Arrow keys reach all loaded rows of long lists, including snippets, commands and Vault entries. Check that `kopipe bundle get --help` requires `<SHARE_ID>`. A version string alone may not distinguish the builds.
 
 ### Build the source preview
 
@@ -124,6 +129,7 @@ This connection offers one tool. `--read-only` also exposes history and secret r
 
 - The local data folder holds `kopipe.db` and image blobs. By default unpinned history beyond 1,000 items or 30 days since last use moves to Trash. Empty it item by item. Saved bundles keep independent copies.
 - Recognized secrets can go into a separate Vault table. Values are **plain text on disk**. Labels are visible, values are masked in the list and unpinned entries expire after 24 hours by default. Detection can miss secrets.
+- In the source preview an exact copy of an active manual Vault value stays out of ordinary clipboard history. Longer messages containing the value and existing clips are separate. Use the masked form or pipe UTF-8 into `kopipe secret add --label work --stdin`. A literal on a command line can appear in shell history or process listings. Kopipe skips recognized Vault input commands and leaves your shell’s own history untouched.
 - Use `kopipe pause` before copying sensitive information. Replace the clipboard with harmless text before `kopipe resume`, especially on v1.1.0 for macOS and Windows. Shell history and agent hooks are separate sources.
 - Fetching page details contacts the website. An assistant may send the contents it reads to its provider.
 
@@ -131,7 +137,7 @@ This connection offers one tool. `--read-only` also exposes history and secret r
 
 Run `cargo test --workspace --locked`, including [headless GPUI tests](crates/kopipe-ui/src/ui_tests.rs). The [CI workflow](.github/workflows/ci.yml) also builds the release binary and opens the popup on Linux, macOS and Windows.
 
-At `75e6bd0`, all 272 Linux workspace tests passed locally, including the 108 tests in `kopipe-ui`. Isolated Wayland checks covered the first paste, text order, focus, snippet choices, Trash and a reviewed image handoff. A Windows MSVC cross-check compiled the application and test targets. Native desktop behavior still needs a check on each platform.
+At `43eb5c2`, all 290 Linux workspace tests passed locally, including 109 tests in `kopipe-ui`. Isolated Wayland checks covered the first paste, text order, focus, snippet choices, Trash and a reviewed image handoff. A Windows MSVC cross-check compiled the application and test targets. Native desktop behavior still needs a check on each platform.
 
 - [Design and crate responsibilities](docs/design.md)
 - [Configuration](docs/configuration.md)

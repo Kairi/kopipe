@@ -142,7 +142,8 @@
 
             <div class="platform" id="linux" data-name="Linux">
               <h3>Linux</h3>
-              <p>Hyprland や Sway など、履歴の記録に必要な data control に対応した Wayland 環境を使います。貼り付け用の <code>wl-clipboard</code> も入れてください。</p>
+              <p>Hyprland や Sway など、履歴の記録に必要な data control に対応した Wayland 環境を使います。貼り付け用に <code>wl-clipboard</code> を入れます。Sway で自動的に貼る場合は <code>wtype</code> も必要です。</p>
+              <p><strong>Linux x86_64 版</strong>　v1.1.0 には glibc 2.43 以降が必要です。<code>getconf GNU_LIBC_VERSION</code> で確認できます。Ubuntu 24.04 など、古い環境では<a href="guide-ja.html#build-source">ソースからビルド</a>できます。</p>
               <ol class="steps">
                 <li>
                   <strong>「ターミナル」を開き、次の 1 行を貼り付けて Enter を押す</strong>
@@ -212,6 +213,7 @@
                 </li>
               </ol>
             </div>
+            <p class="note">v1.1.0 の最後に表示される <code>kopipe mcp install --target all</code> は、貼り付けには不要です。実行すると、対応する AI ツールから履歴を検索できるようになります。</p>
             <div class="example">
               <h3>次の 2 行を、1 行ずつコピーしてみましょう</h3>
               <p><code>デザイン会議: 1月8日(金) 14:00</code></p>
@@ -350,7 +352,8 @@
           <details>
             <summary>パスワードをコピーしたら、どうなりますか？</summary>
             <p>
-              除外リストにあるパスワード管理アプリからのコピーは記録しません。リストは自分で編集できます。検出したトークンは通常の履歴から分けて Secret Vault に保存します。値は端末内のデータベースに平文で残り、ラベルは一覧に表示されます。ピン留めしていない項目は初期設定で 24 時間後に期限切れになります。</p>
+              コピー元を判別できる場合は、除外リストにあるアプリからのコピーを記録しません。リストは自分で編集できます。検出したトークンは通常の履歴から分けて Secret Vault に保存します。値は端末内のデータベースに平文で残り、ラベルは一覧に表示されます。ピン留めしていない項目は初期設定で 24 時間後に期限切れになります。</p>
+            <p>Linux でアプリ名を判別できるのは、v1.1.0 では Hyprland です。開発版は Sway にも対応し、常駐プロセスから Sway のソケットを使える場合に判別します。開発版でシークレットに手入力した値と完全に同じ文は、保管中に再コピーしても通常の履歴に入りません。以前の履歴は残ります。</p>
             <p>Linux と Windows では、パスワード管理アプリが付ける「記録しない」という印も確認します。macOS の v1.1.0 はこの印を確認しませんが、現在のソース版は確認します。
             </p>
             <p>

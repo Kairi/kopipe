@@ -96,6 +96,8 @@
 kopipe doctor</pre></div>
           <p>Linux と macOS で「kopipe が見つからない」と表示されたら、<code>kopipe</code> の代わりに <code>~/.local/bin/kopipe</code> と入力します。Windows では、PowerShell を開き直してください。</p>
 
+          <h3>Linux でインストール時に GLIBC のエラーが出る</h3>
+          <p>x86_64 向けの v1.1.0 を使うには glibc 2.43 以降が必要です。<code>getconf GNU_LIBC_VERSION</code> で確認し、Ubuntu 24.04 などで古い場合は<a href="#build-source">ソースからビルド</a>してください。現在のインストーラーは、取得したファイルが起動できなければ以前の版を残します。</p>
           <h3>コピーした文が一覧に出ない</h3>
           <table>
             <thead><tr><th>status の表示</th><th>直し方</th></tr></thead>
@@ -110,13 +112,14 @@ kopipe doctor</pre></div>
           <ul>
             <li><strong>Linux</strong>　<code>doctor</code> で <code>wl-copy</code> が <code>MISS</code> なら、<code>wl-clipboard</code> を入れます。記録には、data control に対応した Wayland 環境が必要です。</li>
             <li><strong>macOS</strong>　記録できるのは文字だけです。画像は一覧に出ません。</li>
-            <li><strong>キーやトークンのような文</strong>　「シークレット」タブに移ることがあります。1Password や Bitwarden などからのコピーは、初期設定では記録しません。</li>
+            <li><strong>キーやトークンのような文</strong>　「シークレット」タブに移ることがあります。コピー元を識別できれば、1Password や Bitwarden などのアプリは初期設定で除外されます。</li>
           </ul>
 
           <h3>Enter を押しても貼り付けられない</h3>
           <p>選んだ文は、多くの場合クリップボードに入っています。貼りたい場所をクリックして、<kbd>Ctrl</kbd> <kbd>V</kbd>(macOS では <kbd>⌘</kbd> <kbd>V</kbd>)を押してください。先に貼り付け先を見て、二重に貼らないようにします。</p>
           <ul>
             <li><strong>macOS</strong>　自動で貼るには許可が必要です。「システム設定」→「プライバシーとセキュリティ」→「アクセシビリティ」を確認します。</li>
+            <li><strong>Sway</strong>　v1.1.0 ではアプリ名を判別できません。端末では <kbd>Shift</kbd> <kbd>Enter</kbd> でコピーし、foot などで <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>V</kbd> で貼ります。開発版は Sway の画面内から <code>kopipe daemon</code> を起動し、<code>SWAYSOCK</code> を使えると、アプリの除外や端末への自動貼り付けが働きます。アプリ名が分からない場合は機密をコピーする前に記録を一時停止してください。</li>
             <li><strong>Hyprland 以外の Linux</strong>　自動で貼るには <code>wtype</code> も必要です。環境によっては使えないため、そのときは上の手動の貼り付けを使います。</li>
           </ul>
 
@@ -147,6 +150,8 @@ kopipe doctor</pre></div>
 
           <h3>定型文とシークレットを登録する <span class="tag">開発版</span></h3>
           <p>「スニペット」または「シークレット」で <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>A</kbd> を押し、<kbd>Tab</kbd> で欄を移り、<kbd>Ctrl</kbd> <kbd>Enter</kbd> で保存します。シークレットの値は入力中も隠れますが、ラベルは一覧に表示されます。</p>
+          <p>登録した値と完全に同じ文を保管中にもう一度コピーしても、通常の履歴には入りません。その値を含む長い文は記録されることがあります。登録前の履歴も残ります。</p>
+          <p>端末から登録する場合、値を直接書くとシェルの履歴やプロセス一覧に残ることがあります。開発版ではファイルや別のプログラムから UTF-8 の値を渡せます。たとえば bash では <code>kopipe secret add --label work --stdin &lt; private.txt</code> と実行します。末尾の改行を 1 つだけ除き、途中の改行と空白を保ちます。</p>
           <p>定型文の本文に <code>{{曜日|火曜|金曜}}</code> と書くと、使うたびに矢印キーで曜日を選べます。保存直後はその定型文が選ばれます。</p>
           <p>どちらも <kbd>Ctrl</kbd> <kbd>D</kbd> で確認が開きます。<kbd>Esc</kbd> で戻れます。<kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>D</kbd> で確定するとゴミ箱を経由せずに削除されます。</p>
 
@@ -253,6 +258,7 @@ kopipe doctor</pre></div>
           <p>バンドルの編集画面から <kbd>Ctrl</kbd> <kbd>G</kbd> で共有中の内容を開き、<kbd>Ctrl</kbd> <kbd>R</kbd>、<kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>Enter</kbd> の順に押します。自分用の内容は残ります。ID からは読めなくなりますが、AI がすでに読んだ内容は取り消せません。</p>
 
           <h3>AI が読める範囲をしぼる</h3>
+          <p>v1.1.0 のセットアップが勧める <code>kopipe mcp install --target all</code> は、対応する AI ツールに履歴の検索も許可します。普段のコピペには不要です。</p>
           <p>MCP でつなぐなら、共有したバンドルだけを読める設定を勧めます。次は Codex の例です。<code>codex</code> の部分は、<code>claude</code>、<code>cursor</code>、<code>antigravity</code> に変えられます。</p>
           <div class="code-box"><pre>kopipe mcp --bundle-only install --target codex</pre></div>
           <p>実行すると、AI ツールの設定ファイルの kopipe の項目が追加または更新されます。その後、AI ツールを再起動します。制限されるのはこの接続だけです。パソコン上でコマンドを実行できる AI は、kopipe のほかのデータも読める場合があります。</p>

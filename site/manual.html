@@ -49,6 +49,11 @@
           <p>Start with the <a href="index.html#install">installer for your desktop</a> or the
             <a href="ja.html#install" lang="ja">日本語の導入手順</a>. You can use history and search
             without an AI account, an agent hook or an MCP server.</p>
+          <p>Skip the optional <code>kopipe mcp install --target all</code> prompt in v1.1.0.
+            It gives connected AI tools permission to search history. The installer can finish without it.</p>
+          <p>On Linux x86_64, check <code>getconf GNU_LIBC_VERSION</code> first. The v1.1.0 binary needs
+            glibc 2.43 or newer. With an older version, <a href="#build-source">build from source</a>.
+            If the downloaded program cannot start, the current shell installer keeps the existing program.</p>
           <p>If the terminal can’t find <code>kopipe</code> on Linux or macOS, use
             <code>~/.local/bin/kopipe</code> for the commands below. On Windows, reopen PowerShell after setup.</p>
           <ol>
@@ -66,6 +71,11 @@
             the watcher stopped. Check <code>kopipe doctor</code> and restart the daemon in a supported session.
             If <code>kopipe status --json</code> reports <code>missing_data_control</code>, use a Wayland
             compositor with <code>ext-data-control-v1</code> or <code>zwlr-data-control-v1</code>.</p>
+          <p><strong>Sway.</strong> Install <code>wl-clipboard</code> and <code>wtype</code>. On v1.1.0 use
+            <kbd>Shift+Enter</kbd> to copy, then <kbd>Ctrl+Shift+V</kbd> in terminals such as foot.
+            The source preview uses the focused window for app filters, exclusions and terminal shortcuts.
+            It checks the original window again before sending keys. Start the daemon inside the Sway session
+            so it can use <code>SWAYSOCK</code>. Without app identification, pause before sensitive copies.</p>
           <h3 id="hotkey">Choose how to open kopipe</h3>
           <p>On Hyprland, setup can bind <kbd>Super+Ctrl+V</kbd>. Other desktops need a shortcut
             for <code>kopipe toggle</code>. Use the full executable path if your shortcut launcher
@@ -177,7 +187,7 @@
               </tr>
               <tr>
                 <td><code>↓</code> / <code>↑</code> or <code>Ctrl+N</code> / <code>Ctrl+P</code></td>
-                <td>Move the selection in the direction shown on screen</td>
+                <td>Move the selection in the direction shown on screen. The source preview reaches every loaded row, including those past row 120 in Snippets, Shell, Files, Timeline and Secrets.</td>
               </tr>
               <tr>
                 <td><code>Shift+↓</code> / <code>Shift+↑</code></td>
@@ -341,6 +351,11 @@ kopipe mcp --bundle-only print-config</pre>
           <p>Use a descriptive label in the Secrets tab. Anyone who can see your list can read that label.
             The value is hidden as you type. Use the eye button to check it before saving.
             <kbd>Enter</kbd> on a saved entry pastes the full value. <kbd>Shift+Enter</kbd> puts it on the system clipboard.</p>
+          <p>In the source preview, copying the exact text of an active manual Vault entry again
+            keeps it out of clipboard history. A longer message containing that value can still be recorded.
+            Existing clips and shell history stay on disk. Use the masked form or pass the value from a file
+            or another program with <code>--stdin</code>. A literal in the command line can appear in shell
+            history and process listings.</p>
           <p>The Vault is a separate table in the local database. Its values are stored in plain text.
             Automatic detection can miss secrets. Unpinned entries expire after 24 hours by default
             and are cleaned up when the store or Vault is accessed. Full and read-only MCP
@@ -396,6 +411,12 @@ kopipe mcp --bundle-only print-config</pre>
               <tr>
                 <td><code>kopipe pin &lt;ULID&gt; [--json]</code></td>
                 <td>Toggle pinned state of a history item</td>
+              </tr>
+              <tr>
+                <td><code>kopipe secret add --label NAME --stdin</code></td>
+                <td>Source preview. Read UTF-8 from a file or pipe. Drops one final LF or CRLF, keeping
+                  embedded newlines and spaces. In a Unix shell, use <code>kopipe secret add --label work --stdin &lt; private.txt</code>.
+                  The label is visible.</td>
               </tr>
               <tr>
                 <td><code>kopipe shell-history [query] [--dir PATH] [-n N] [--json]</code></td>

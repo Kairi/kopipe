@@ -153,7 +153,10 @@
             <div class="platform" id="linux" data-name="Linux">
               <h3>Linux</h3>
               <p>Use a Wayland desktop that supports clipboard data control, such as Hyprland or Sway.
-                Install <code>wl-clipboard</code> for copying and pasting.</p>
+                Install <code>wl-clipboard</code>. On Sway, add <code>wtype</code> for automatic paste.</p>
+              <p><strong>Linux x86_64</strong> · v1.1.0 requires glibc 2.43 or later.
+                Check with <code>getconf GNU_LIBC_VERSION</code>. On Ubuntu 24.04 or an older runtime,
+                <a href="manual.html#build-source">build from source</a>.</p>
               <ol class="steps">
                 <li>
                   <strong>Run this in a terminal</strong>
@@ -229,6 +232,8 @@
                 </li>
               </ol>
             </div>
+            <p class="note">You can skip the v1.1.0 suggestion to run <code>kopipe mcp install --target all</code>.
+              This gives supported AI tools access to search your history. You can paste without it.</p>
             <div class="example">
               <h3>Copy these two lines, one at a time</h3>
               <p><code>Friday 8 January, 2:00 pm</code></p>
@@ -391,9 +396,14 @@ Bring the log, the command that failed and the link to your fix together.
           <details>
             <summary>What if I copy a password?</summary>
             <p>
-              kopipe skips copies from a list of password apps, which you can edit, and moves text
+              When kopipe can identify the source, it skips apps on your exclusion list. It moves text
               that looks like a common key or token to the Secret Vault. The local database stores these
               values in plain text. Labels are visible in the list. Unpinned entries expire after 24 hours by default.
+            </p>
+            <p>
+              On Linux, v1.1.0 can identify apps on Hyprland. The source preview also recognizes Sway
+              windows when the daemon can reach the Sway socket. A fresh copy matching an active manual Vault
+              entry exactly stays out of clipboard history in the preview. Earlier copies remain.
             </p>
             <p>
               On Linux and Windows, kopipe also

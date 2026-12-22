@@ -81,7 +81,10 @@
             is available. Compare the path and the end of each URL. Use <kbd>Ctrl+R</kbd> for a
             larger view of long text. Press <kbd>Esc</kbd> to go back.</p>
           <p>In the <a href="manual.html#build-source">source preview</a>, search includes saved history
-            beyond the first page. On v1.1.0 the popup searches up to 500 recent clips.</p>
+            beyond the first page. Even in a long list of snippets or commands, use the arrow keys
+            to reach the last loaded row. On v1.1.0 the popup searches up to 500 recent clips.</p>
+          <p>On Sway, the source preview can recognize a focused Firefox window and paste into a terminal
+            such as foot. If you use v1.1.0, <a href="manual.html#install">copy the result and paste it manually</a>.</p>
         </section>
 
         <section id="snippets">
@@ -181,6 +184,9 @@
           <p>Recognized keys and tokens can go to the Secret Vault. It stores values in plain text
             in a separate table in the local database. The list shows labels, so keep private values out of them.
             The default expiry for an unpinned entry is 24 hours.</p>
+          <p>In the source preview, a new copy of the exact value you saved manually stays out of history
+            while the Vault entry is active. Older copies remain. For command-line input, use
+            <a href="manual.html#cli"><code>kopipe secret add --stdin</code></a> with a label and a file or pipe.</p>
           <p>Detection can miss a password. Pause recording before a sensitive copy and replace it
             with harmless text before resuming. See the <a href="manual.html#privacy">storage and access guide</a>
             for the effects of hooks, backups and agent access.</p>

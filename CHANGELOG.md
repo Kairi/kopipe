@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Keep the existing Unix executable if a replacement cannot start. Build both Linux release archives on Ubuntu 24.04.
+- Recognize Sway windows for app exclusions, source search and terminal paste when the session socket is available.
+- Reach all loaded rows of long snippet, command, file, timeline and Vault lists by keyboard.
+- Accept Vault values through `kopipe secret add --stdin`. Skip recognized Vault input commands in shell history and keep exact copies of active manual entries out of ordinary clipboard history.
 - Configure opening shortcuts on standard Hyprland Lua setups, distinguish a stopped recorder from a running daemon and show how to recover.
 - Use Ctrl+A to replace a bundle search on macOS as well as Linux and Windows.
 - Search the full saved clipboard history, keep the selected result stable and paste multiple text clips in numbered order.
