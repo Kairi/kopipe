@@ -1,4 +1,7 @@
+mod history_search;
+pub use history_search::search_active_history;
 pub mod blob;
+mod deletion;
 
 pub use blob::BlobStore;
 
@@ -19,6 +22,7 @@ use ulid::Ulid;
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 
+const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 const SYNC_SCHEMA_VERSION: &str = "v1";
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -72,7 +76,7 @@ impl Store {
         if db_path.exists() {
             fs::set_permissions(&db_path, fs::Permissions::from_mode(0o600))?;
         }
-        conn.busy_timeout(Duration::from_secs(5))?;
+        conn.busy_timeout(BUSY_TIMEOUT)?;
         conn.pragma_update(None, "journal_mode", "WAL")?;
         conn.pragma_update(None, "synchronous", "NORMAL")?;
 
@@ -135,6 +139,7 @@ impl Store {
     fn migrate(&self) -> Result<()> {
         self.conn.execute_batch(
             r#"
+            PRAGMA secure_delete = ON;
             CREATE TABLE IF NOT EXISTS history_items (
                 id TEXT PRIMARY KEY,
                 host_id TEXT NOT NULL,
@@ -210,6 +215,9 @@ impl Store {
             CREATE INDEX IF NOT EXISTS idx_secrets_active
                 ON secrets(deleted_at_ms, pinned DESC, created_at_ms DESC);
 
+            CREATE INDEX IF NOT EXISTS idx_secrets_expiry ON secrets(expires_at_ms)
+                WHERE deleted_at_ms IS NULL AND pinned = 0;
+
             CREATE TABLE IF NOT EXISTS secret_audit_logs (
                 id TEXT PRIMARY KEY,
                 secret_id TEXT NOT NULL,
@@ -235,7 +243,7 @@ impl Store {
                 ON context_bundles(updated_at_ms DESC);
             "#,
         )?;
-        Ok(())
+        self.clean_on_open()
     }
 
     pub fn record_history(&self, entry: NewHistoryEntry) -> Result<HistoryItem> {
@@ -502,7 +510,8 @@ impl Store {
         self.with_immediate_tx(|| {
             let now = now_ms();
             let affected = self.conn.execute(
-                "UPDATE history_items SET deleted_at_ms = NULL, updated_at_ms = ?1 WHERE id = ?2 AND deleted_at_ms IS NOT NULL",
+                "UPDATE history_items SET deleted_at_ms = NULL, updated_at_ms = ?1, last_used_at_ms = ?1
+                 WHERE id = ?2 AND deleted_at_ms IS NOT NULL",
                 params![now, id.to_string()],
             )?;
             Ok(affected > 0)
@@ -515,9 +524,30 @@ impl Store {
                 "DELETE FROM history_items WHERE id = ?1 AND deleted_at_ms IS NOT NULL",
                 params![id.to_string()],
             )?;
-            Ok(affected > 0)
+            if affected == 0 {
+                return Ok(false);
+            }
+
+            // V1 stores each revision as a JSON BLOB. Replace upserts in place
+            // so old readers can replay the same contiguous per-host indices.
+            let tombstone = serde_json::to_vec(&HistoryMutationRecord::Delete {
+                id,
+                deleted_at_ms: now_ms(),
+            })?;
+            self.conn.execute(
+                "UPDATE sync_records SET payload = ?2
+                 WHERE tag = 'history' AND version = 'v1'
+                   AND instr(payload, CAST(?1 AS BLOB)) > 0
+                   AND CASE WHEN json_valid(CAST(payload AS TEXT))
+                       THEN json_extract(CAST(payload AS TEXT), '$.op') = 'upsert'
+                        AND json_extract(CAST(payload AS TEXT), '$.item.id') = ?1
+                   END",
+                params![id.to_string(), tombstone],
+            )?;
+            Ok(true)
         })?;
         if removed {
+            self.checkpoint_deletion();
             let _ = self.gc_blobs();
         }
         Ok(removed)
@@ -773,26 +803,30 @@ impl Store {
     }
 
     pub fn delete_snippet(&self, id: Ulid) -> Result<bool> {
-        self.with_immediate_tx(|| {
+        let removed = self.with_immediate_tx(|| {
             let now = now_ms();
             let affected = self.conn.execute(
-                "UPDATE snippets SET deleted_at_ms = ?1, updated_at_ms = ?1 WHERE id = ?2 AND deleted_at_ms IS NULL",
+                "UPDATE snippets SET deleted_at_ms = ?1 WHERE id = ?2 AND deleted_at_ms IS NULL",
                 params![now, id.to_string()],
             )?;
-            if affected > 0 {
-                self.append_sync_record(
-                    SyncTag::Snippet,
-                    now,
-                    &SnippetMutationRecord::DeleteSnippet {
-                        id,
-                        deleted_at_ms: now,
-                    },
-                )?;
-                Ok(true)
-            } else {
-                Ok(false)
+            if affected == 0 {
+                return Ok(false);
             }
-        })
+            self.remove_deleted_snippets(Some(id))?;
+            self.append_sync_record(
+                SyncTag::Snippet,
+                now,
+                &SnippetMutationRecord::DeleteSnippet {
+                    id,
+                    deleted_at_ms: now,
+                },
+            )?;
+            Ok(true)
+        })?;
+        if removed {
+            self.checkpoint_deletion();
+        }
+        Ok(removed)
     }
 
     pub fn mark_snippet_used(&self, id: Ulid) -> Result<bool> {
@@ -955,17 +989,23 @@ impl Store {
 
     pub fn purge_expired_secrets(&self) -> Result<usize> {
         let now = now_ms();
-        let changed = self.conn.execute(
-            r#"
-            UPDATE secrets
-            SET deleted_at_ms = ?1
-            WHERE deleted_at_ms IS NULL
-              AND pinned = 0
-              AND expires_at_ms IS NOT NULL
-              AND expires_at_ms <= ?1
-            "#,
-            params![now],
+        // Opening a store for search must not take a write lock just to check TTLs.
+        let expired: bool = self.conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM secrets
+             WHERE deleted_at_ms IS NULL AND pinned = 0 AND expires_at_ms <= ?)",
+            [now],
+            |row| row.get(0),
         )?;
+        if !expired {
+            return Ok(0);
+        }
+        let changed = self.conn.execute(
+            "DELETE FROM secrets WHERE deleted_at_ms IS NULL AND pinned = 0 AND expires_at_ms <= ?",
+            [now],
+        )?;
+        if changed > 0 {
+            self.checkpoint_deletion();
+        }
         Ok(changed)
     }
 
@@ -977,7 +1017,7 @@ impl Store {
         source_app: Option<String>,
         ttl_hours: u64,
     ) -> Result<SecretSummary> {
-        let _ = self.purge_expired_secrets();
+        self.purge_expired_secrets()?;
         let now = now_ms();
         let content_hash = blake3::hash(value.as_bytes()).to_hex().to_string();
         let masked_preview = mask_secret(&value);
@@ -1052,7 +1092,7 @@ impl Store {
     }
 
     pub fn list_secrets(&self, query: &str) -> Result<Vec<SecretSummary>> {
-        let _ = self.purge_expired_secrets();
+        self.purge_expired_secrets()?;
         let mut stmt = self.conn.prepare(
             r#"
             SELECT id, label, detector, masked_preview, source_app, pinned, created_at_ms, expires_at_ms
@@ -1084,7 +1124,7 @@ impl Store {
     }
 
     pub fn get_secret_item(&self, id: Ulid) -> Result<Option<SecretItem>> {
-        let _ = self.purge_expired_secrets();
+        self.purge_expired_secrets()?;
         self.conn
             .query_row(
                 r#"
@@ -1102,31 +1142,45 @@ impl Store {
     }
 
     pub fn toggle_secret_pin(&self, id: Ulid) -> Result<Option<bool>> {
-        let current: Option<i64> = self
-            .conn
-            .query_row(
-                "SELECT pinned FROM secrets WHERE id = ?1 AND deleted_at_ms IS NULL",
-                params![id.to_string()],
-                |r| r.get(0),
-            )
-            .optional()?;
-        let Some(curr) = current else {
-            return Ok(None);
-        };
-        let next = if curr == 0 { 1i64 } else { 0i64 };
-        self.conn.execute(
-            "UPDATE secrets SET pinned = ?1 WHERE id = ?2",
-            params![next, id.to_string()],
-        )?;
-        Ok(Some(next != 0))
+        // An expired value cannot be pinned again. Unpinning it completes expiry.
+        let (pinned, removed) = self.with_immediate_tx(|| {
+            let expired = self
+                .conn
+                .query_row(
+                    "DELETE FROM secrets WHERE id = ? AND deleted_at_ms IS NULL
+                     AND expires_at_ms <= ? RETURNING pinned",
+                    params![id.to_string(), now_ms()],
+                    |r| r.get::<_, bool>(0),
+                )
+                .optional()?;
+            if let Some(was_pinned) = expired {
+                return Ok((was_pinned.then_some(false), true));
+            }
+            let pinned = self
+                .conn
+                .query_row(
+                    "UPDATE secrets SET pinned = NOT pinned
+                     WHERE id = ? AND deleted_at_ms IS NULL RETURNING pinned",
+                    [id.to_string()],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            Ok((pinned, false))
+        })?;
+        if removed {
+            self.checkpoint_deletion();
+        }
+        Ok(pinned)
     }
 
     pub fn delete_secret(&self, id: Ulid) -> Result<bool> {
-        let now = now_ms();
         let changed = self.conn.execute(
-            "UPDATE secrets SET deleted_at_ms = ?1 WHERE id = ?2 AND deleted_at_ms IS NULL",
-            params![now, id.to_string()],
+            "DELETE FROM secrets WHERE id = ?1 AND deleted_at_ms IS NULL",
+            [id.to_string()],
         )?;
+        if changed > 0 {
+            self.checkpoint_deletion();
+        }
         Ok(changed > 0)
     }
 
@@ -1482,6 +1536,7 @@ pub fn now_ms() -> i64 {
 
 #[cfg(test)]
 mod tests {
+    mod deletion;
     use super::*;
     use kopipe_core::{ClipboardPayload, WindowContext, classify_text};
 
@@ -1502,6 +1557,55 @@ mod tests {
             content_hash: payload.content_hash(),
             byte_size: text.len() as u64,
         }
+    }
+
+    #[test]
+    fn purge_accepts_old_v1_payloads_and_leaves_unrelated_invalid_records_alone() -> Result<()> {
+        let store = Store::open_in_memory()?;
+        let id = store
+            .record_history(make_text_entry("old copy", "editor"))?
+            .id;
+        let old = format!(r#"{{"item":{{"text_content":"old body","id":"{id}"}},"op":"upsert"}}"#);
+        let invalid = format!("damaged entry referencing {id}");
+        for (idx, body) in [old, invalid.clone()].iter().enumerate() {
+            store.conn.execute(
+                "INSERT INTO sync_records(id, host_id, tag, idx, version, timestamp_ms, payload)
+                 VALUES (?, 'legacy', 'history', ?, 'v1', 1000, ?)",
+                params![Ulid::new().to_string(), idx, body.as_bytes()],
+            )?;
+        }
+        store.soft_delete(id)?;
+        assert!(store.purge_history_item(id)?);
+        let mut stmt = store
+            .conn
+            .prepare("SELECT payload FROM sync_records WHERE host_id = 'legacy' ORDER BY idx")?;
+        let rows: Vec<Vec<u8>> = stmt
+            .query_map([], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        assert!(matches!(
+            serde_json::from_slice::<HistoryMutationRecord>(&rows[0])?,
+            HistoryMutationRecord::Delete { id: deleted, .. } if deleted == id
+        ));
+        assert_eq!(rows[1], invalid.as_bytes());
+        Ok(())
+    }
+
+    #[test]
+    fn purge_rolls_back_when_a_sync_record_cannot_be_scrubbed() -> Result<()> {
+        let store = Store::open_in_memory()?;
+        let item = store.record_history(make_text_entry("restorable", "editor"))?;
+        store.soft_delete(item.id)?;
+        store.conn.execute_batch(
+            "CREATE TEMP TRIGGER fail_scrub BEFORE UPDATE OF payload ON sync_records
+             BEGIN SELECT RAISE(ABORT, 'simulated write failure'); END;",
+        )?;
+        assert!(store.purge_history_item(item.id).is_err());
+        assert!(store.restore_history_item(item.id)?);
+        assert_eq!(
+            store.get_history_item(item.id)?.unwrap().text_content,
+            item.text_content
+        );
+        Ok(())
     }
 
     #[test]

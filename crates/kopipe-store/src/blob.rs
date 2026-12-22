@@ -80,15 +80,15 @@ impl BlobStore {
     }
 }
 
-fn set_file_permissions_0600(path: &Path) -> Result<()> {
+fn set_file_permissions_0600(_path: &Path) -> Result<()> {
     #[cfg(unix)]
-    fs::set_permissions(path, fs::Permissions::from_mode(0o600))?;
+    fs::set_permissions(_path, fs::Permissions::from_mode(0o600))?;
     Ok(())
 }
 
-fn set_dir_permissions_0700(path: &Path) -> Result<()> {
+fn set_dir_permissions_0700(_path: &Path) -> Result<()> {
     #[cfg(unix)]
-    fs::set_permissions(path, fs::Permissions::from_mode(0o700))?;
+    fs::set_permissions(_path, fs::Permissions::from_mode(0o700))?;
     Ok(())
 }
 
