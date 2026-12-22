@@ -331,9 +331,34 @@ pub fn detect_secret_with_policy(
     detect_secret(text, &privacy.secret_patterns)
 }
 
+/// Keep Vault inputs out of history even when automatic token detection is off.
+/// A pipeline can include a literal on the left of `--stdin`.
+fn contains_vault_input(text: &str) -> bool {
+    if !text.contains("secret") || !(text.contains("--value") || text.contains("--stdin")) {
+        return false;
+    }
+    let mut words = text
+        .split_ascii_whitespace()
+        .map(|word| word.trim_matches(['"', '\'', '`']))
+        .filter(|word| !matches!(*word, "" | "--json" | "--" | "\\"));
+    while let Some(word) = words.next() {
+        let file = word.rsplit(['/', '\\']).next().unwrap_or_default();
+        if (file.eq_ignore_ascii_case("kopipe") || file.eq_ignore_ascii_case("kopipe.exe"))
+            && words.clone().take(2).eq(["secret", "add"])
+        {
+            return words.any(|w| matches!(w, "--stdin" | "--value") || w.starts_with("--value="));
+        }
+    }
+    false
+}
+
+pub fn contains_private_command(text: &str) -> bool {
+    crate::contains_bundle_reference(text) || contains_vault_input(text)
+}
+
 /// Inspect the same free-form input at capture, sharing and history read time.
 pub fn contains_secret(text: &str, privacy: &crate::PrivacyConfig) -> bool {
-    detect_secret_with_policy(text, privacy).is_some()
+    contains_vault_input(text) || detect_secret_with_policy(text, privacy).is_some()
 }
 
 const KNOWN_PREFIXES: &[(&str, usize, &str, &str)] = &[

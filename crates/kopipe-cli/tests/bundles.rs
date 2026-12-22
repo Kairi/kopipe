@@ -84,14 +84,19 @@ impl Drop for Sandbox {
 }
 
 #[test]
-fn hooks_do_not_feed_shared_ids_back_into_history() {
+fn hooks_do_not_feed_shared_ids_or_vault_values_back_into_history() {
     let sandbox = Sandbox::new();
     let id = Ulid::new();
+    let secret = "winter orchard";
+    let temp_store = Store::open_in_dir(sandbox.0.join("kopipe")).unwrap();
+    temp_store.record_secret("trip".into(), "manual".into(), secret.into(), None, 0).unwrap();
     let call = kopipe_core::bundle_mcp_call(id);
     let command = kopipe_core::bundle_get_command(id);
     for text in [
         format!("{call}\nこの資料を確認"),
         format!("Get this with `{command}` to continue"),
+        secret.to_string(),
+        format!("kopipe secret add --label trip --value '{secret}'"),
         "First public note".to_string(),
     ] {
         let output = sandbox.kopipe().args(["hook", "response", "--no-copy", "--text", &text])
@@ -102,7 +107,7 @@ fn hooks_do_not_feed_shared_ids_back_into_history() {
     let history = store.search_history(&Default::default()).unwrap();
     assert_eq!(history.len(), 1);
     assert_eq!(history[0].text_content.as_deref(), Some("First public note"));
-    assert!(store.list_secrets("").unwrap().is_empty());
+    assert_eq!(store.list_secrets("").unwrap().len(), 1);
 }
 
 #[test]

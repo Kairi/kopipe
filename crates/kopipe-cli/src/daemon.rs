@@ -744,7 +744,7 @@ pub(crate) fn record_entry(
     entry: NewHistoryEntry,
 ) -> Result<Option<HistoryItem>> {
     let text = entry.text_content.as_deref();
-    if text.is_some_and(kopipe_core::contains_bundle_reference) {
+    if text.is_some_and(kopipe_core::contains_private_command) {
         return Ok(None);
     }
     if protected_source(cfg, &entry)

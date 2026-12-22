@@ -40,7 +40,7 @@ pub fn kopipe_shell_history_log_path() -> PathBuf {
 /// Append a single shell command with its working directory to kopipe's local shell log.
 pub fn record_shell_command(command: &str, shell: &str, cwd: Option<&str>) -> anyhow::Result<()> {
     let trimmed = command.trim();
-    if trimmed.is_empty() || kopipe_core::contains_bundle_reference(trimmed) {
+    if trimmed.is_empty() || kopipe_core::contains_private_command(trimmed) {
         return Ok(());
     }
     let path = kopipe_shell_history_log_path();
@@ -547,7 +547,7 @@ fn push_entry_with_cwd(
     command: String,
 ) {
     let trimmed = command.trim();
-    if trimmed.is_empty() || kopipe_core::contains_bundle_reference(trimmed) {
+    if trimmed.is_empty() || kopipe_core::contains_private_command(trimmed) {
         return;
     }
     *seq += 1;
@@ -664,6 +664,25 @@ mod tests {
         assert_eq!(raw.len(), 2);
         assert_eq!(raw[0].command, "cargo test");
         assert_eq!(raw[1].command, "kopipe bundle get --help");
+    }
+
+    #[test]
+    fn vault_arguments_stay_out_of_imported_shell_history() {
+        let mut raw = Vec::new();
+        let mut seq = 0;
+        parse_bash_history(
+            b"kopipe secret add --label 'example' --value 'winter orchard'\nkopipe secret add --help\ncargo run --bin kopipe -- secret add --value=private --label work\n",
+            &mut raw, &mut seq,
+        );
+        parse_powershell_history(
+            br#"& 'C:\Local Tools\kopipe.exe' --json secret add --label example --value='private'
+Get-Content token | kopipe.exe secret add --label example --stdin
+other-tool add --value 'ordinary'
+"#,
+            &mut raw, &mut seq,
+        );
+        let commands: Vec<_> = raw.iter().map(|e| e.command.as_str()).collect();
+        assert_eq!(commands, ["kopipe secret add --help", "other-tool add --value 'ordinary'"]);
     }
 
     #[test]

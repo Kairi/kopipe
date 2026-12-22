@@ -1,7 +1,7 @@
 use anyhow::Result;
 use kopipe_core::{
     ClipboardBackend, ClipboardPayload, KopipeConfig, NewHistoryEntry, WindowContext,
-    classify_text, detect_secret,
+    classify_text, contains_secret, history_text_hash,
 };
 use kopipe_ipc::{IpcRequest, write_clipboard_or_local};
 use kopipe_platform::PlatformClipboardBackend;
@@ -72,8 +72,7 @@ pub fn handle_hook_event(
     }
 
     // Never leak detected secrets from prompts/responses into normal history or live clipboard.
-    if cfg.privacy.secret_detection && detect_secret(&text, &cfg.privacy.secret_patterns).is_some()
-    {
+    if contains_secret(&text, &cfg.privacy) {
         print_empty_hook_ack();
         return Ok(());
     }
@@ -89,6 +88,13 @@ pub fn handle_hook_event(
         return Ok(());
     }
 
+    let store = kopipe_store::Store::open_default()?;
+    let hash = history_text_hash(&text);
+    if store.has_active_secret_hash(&hash, cfg.privacy.secret_detection)? {
+        print_empty_hook_ack();
+        return Ok(());
+    }
+
     if copy_to_clipboard {
         let req = IpcRequest::WriteClipboard {
             text: text.clone(),
@@ -96,12 +102,12 @@ pub fn handle_hook_event(
             source_app: Some(source_app.clone()),
         };
         write_clipboard_or_local(sock, &req, || {
-            record_history_offline(&text, &source_app)?;
+            record_history_offline(&store, &text, hash, &source_app)?;
             PlatformClipboardBackend.set_content(&ClipboardPayload::text(&text))
         })?;
     } else {
         // Record in kopipe history only, without overwriting the live OS clipboard.
-        record_history_offline(&text, &source_app)?;
+        record_history_offline(&store, &text, hash, &source_app)?;
     }
 
     print_empty_hook_ack();
@@ -113,8 +119,12 @@ fn print_empty_hook_ack() {
     println!("{{}}");
 }
 
-fn record_history_offline(text: &str, source_app: &str) -> Result<()> {
-    let store = kopipe_store::Store::open_default()?;
+fn record_history_offline(
+    store: &kopipe_store::Store,
+    text: &str,
+    content_hash: String,
+    source_app: &str,
+) -> Result<()> {
     let entry = NewHistoryEntry {
         source: Some(WindowContext {
             address: None,
@@ -124,7 +134,7 @@ fn record_history_offline(text: &str, source_app: &str) -> Result<()> {
         kind: classify_text(text),
         mime_types: vec!["text/plain;charset=utf-8".to_string()],
         byte_size: text.len() as u64,
-        content_hash: blake3::hash(text.as_bytes()).to_hex().to_string(),
+        content_hash,
         text_content: Some(text.to_string()),
         blob_bytes: None,
         image_width: None,

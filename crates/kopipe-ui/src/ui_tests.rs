@@ -438,6 +438,13 @@ fn manual_history_edits_recheck_the_current_privacy_policy() {
         HistorySaveError::Sensitive
     );
     assert_eq!(store.get_history_item(id).unwrap().unwrap().text_content.as_deref(), Some("original"));
+    let private = "winter orchard";
+    store.record_secret("trip".into(), "manual".into(), private.into(), None, 0).unwrap();
+    for input in [private, "kopipe secret add --label trip --value 'winter orchard'"] {
+        assert_eq!(add_history_text(input.into(), "editor").unwrap_err(), HistorySaveError::Sensitive);
+        assert_eq!(update_history_text(id, input.into()).unwrap_err(), HistorySaveError::Sensitive);
+    }
+    assert_eq!(store.history_count().unwrap(), 1);
     let updated = update_history_text(id, "ordinary edit".into()).unwrap();
     assert_eq!(updated.id, id);
     assert_eq!(store.get_history_item(id).unwrap().unwrap().text_content.as_deref(), Some("ordinary edit"));

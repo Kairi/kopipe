@@ -384,6 +384,7 @@ mod tests {
         config.features.shell_history = true;
         config.privacy.secret_detection = false;
         assert!(!command(&kopipe_core::bundle_get_command(Ulid::new())).allowed(&config));
+        assert!(!command("kopipe secret add --value simple --label trip").allowed(&config));
         assert!(command("cargo test").allowed(&config));
         config.features.shell_history = false;
         assert!(!command("cargo test").allowed(&config));

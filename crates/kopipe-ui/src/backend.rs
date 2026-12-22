@@ -405,7 +405,7 @@ pub enum HistorySaveError {
     Unavailable,
 }
 
-fn validate_history_text(text: &str) -> Result<KopipeConfig, HistorySaveError> {
+fn validate_history_text(text: &str) -> Result<(KopipeConfig, Store, String), HistorySaveError> {
     if text.trim().is_empty() {
         return Err(HistorySaveError::Empty);
     }
@@ -416,12 +416,18 @@ fn validate_history_text(text: &str) -> Result<KopipeConfig, HistorySaveError> {
     if kopipe_core::contains_secret(text, &config.privacy) {
         return Err(HistorySaveError::Sensitive);
     }
-    Ok(config)
+    let store = Store::open_default().map_err(|_| HistorySaveError::Unavailable)?;
+    let hash = kopipe_core::history_text_hash(text);
+    if store.has_active_secret_hash(&hash, config.privacy.secret_detection)
+        .map_err(|_| HistorySaveError::Unavailable)?
+    {
+        return Err(HistorySaveError::Sensitive);
+    }
+    Ok((config, store, hash))
 }
 
 pub fn update_history_text(id: Ulid, text: String) -> Result<HistoryItem, HistorySaveError> {
-    let config = validate_history_text(&text)?;
-    let store = Store::open_default().map_err(|_| HistorySaveError::Unavailable)?;
+    let (config, store, _) = validate_history_text(&text)?;
     let original = store.get_history_item(id)
         .map_err(|_| HistorySaveError::Unavailable)?
         .ok_or(HistorySaveError::Unavailable)?;
@@ -631,12 +637,11 @@ pub fn save_image_ocr_text(id: Ulid, ocr_text: String) {
 }
 
 pub fn add_history_text(text: String, source_app: &str) -> Result<HistoryItem, HistorySaveError> {
-    let config = validate_history_text(&text)?;
+    let (config, store, content_hash) = validate_history_text(&text)?;
     if config.is_app_excluded(source_app) {
         return Err(HistorySaveError::Excluded);
     }
     let kind = kopipe_core::classify_text(text.trim());
-    let content_hash = kopipe_core::history_text_hash(&text);
     let byte_size = text.len() as u64;
     let entry = kopipe_core::NewHistoryEntry {
         source: Some(WindowContext {
@@ -653,8 +658,7 @@ pub fn add_history_text(text: String, source_app: &str) -> Result<HistoryItem, H
         content_hash,
         byte_size,
     };
-    Store::open_default()
-        .and_then(|store| store.record_history(entry))
+    store.record_history(entry)
         .map_err(|_| HistorySaveError::Unavailable)
 }
 
