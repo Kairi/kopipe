@@ -117,8 +117,7 @@ pub fn load_recent_files() -> Vec<RecentFile> {
     scan_recent_files(&config.sources.recent_file_dirs, 80)
 }
 
-pub fn load_shell_history() -> Vec<ShellHistoryEntry> {
-    let config = KopipeConfig::load_or_default();
+pub fn load_shell_history(config: &KopipeConfig) -> Vec<ShellHistoryEntry> {
     if !config.features.shell_history {
         return Vec::new();
     }
@@ -142,18 +141,8 @@ pub fn load_secrets() -> Vec<SecretSummary> {
 }
 
 pub fn copy_secret(id: Ulid, strategy: PasteStrategy, target: Option<WindowContext>) {
-    let sock = default_socket_path();
-    if matches!(
-        send_request(
-            &sock,
-            &IpcRequest::CopySecret {
-                id,
-                strategy,
-                target: target.clone(),
-            },
-        ),
-        Ok(IpcResponse::Ok)
-    ) {
+    let req = IpcRequest::CopySecret { id, strategy, target };
+    if !can_run_locally(send_request(&default_socket_path(), &req)) {
         return;
     }
     if let Ok(store) = Store::open_default()
@@ -374,52 +363,84 @@ pub fn toggle_pin(id: Ulid) -> Option<bool> {
         .and_then(|s| s.toggle_pin(id).ok().flatten())
 }
 
-pub fn delete_history_item(id: Ulid) {
-    let sock = default_socket_path();
-    if send_request(&sock, &IpcRequest::Delete { id }).is_ok() {
-        return;
+fn change_history(
+    request: IpcRequest,
+    local: impl FnOnce(&Store) -> anyhow::Result<bool>,
+) -> bool {
+    let socket = default_socket_path();
+    if !matches!(socket.try_exists(), Ok(false)) {
+        let result = send_request(&socket, &request);
+        if let Ok(IpcResponse::Deleted { deleted }) = result {
+            return deleted;
+        }
+        if !can_run_locally(result) {
+            return false;
+        }
     }
-    if let Ok(store) = Store::open_default() {
-        let _ = store.soft_delete(id);
-    }
+    Store::open_default()
+        .and_then(|store| local(&store))
+        .unwrap_or(false)
+}
+
+pub fn delete_history_item(id: Ulid) -> bool {
+    change_history(IpcRequest::Delete { id }, |store| store.soft_delete(id))
 }
 
 pub fn restore_history_item(id: Ulid) -> bool {
-    let sock = default_socket_path();
-    if let Ok(IpcResponse::Deleted { deleted }) =
-        send_request(&sock, &IpcRequest::RestoreHistoryItem { id })
-    {
-        return deleted;
-    }
-    Store::open_default()
-        .ok()
-        .and_then(|s| s.restore_history_item(id).ok())
-        .unwrap_or(false)
+    change_history(IpcRequest::RestoreHistoryItem { id }, |store| store.restore_history_item(id))
 }
 
 pub fn purge_history_item(id: Ulid) -> bool {
-    let sock = default_socket_path();
-    if let Ok(IpcResponse::Deleted { deleted }) =
-        send_request(&sock, &IpcRequest::PurgeHistoryItem { id })
-    {
-        return deleted;
-    }
-    Store::open_default()
-        .ok()
-        .and_then(|s| s.purge_history_item(id).ok())
-        .unwrap_or(false)
+    change_history(IpcRequest::PurgeHistoryItem { id }, |store| store.purge_history_item(id))
 }
 
-pub fn update_history_text(id: Ulid, text: String) -> Option<HistoryItem> {
-    let sock = default_socket_path();
-    if let Ok(IpcResponse::HistoryUpdated { item }) =
-        send_request(&sock, &IpcRequest::UpdateHistoryText { id, text: text.clone() })
-    {
-        return Some(item);
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HistorySaveError {
+    Empty,
+    BundleReference,
+    Sensitive,
+    Excluded,
+    Unavailable,
+}
+
+fn validate_history_text(text: &str) -> Result<KopipeConfig, HistorySaveError> {
+    if text.trim().is_empty() {
+        return Err(HistorySaveError::Empty);
     }
-    Store::open_default()
-        .ok()
-        .and_then(|s| s.update_history_text(id, text).ok().flatten())
+    if kopipe_core::contains_bundle_reference(text) {
+        return Err(HistorySaveError::BundleReference);
+    }
+    let config = KopipeConfig::load().map_err(|_| HistorySaveError::Unavailable)?;
+    if kopipe_core::contains_secret(text, &config.privacy) {
+        return Err(HistorySaveError::Sensitive);
+    }
+    Ok(config)
+}
+
+pub fn update_history_text(id: Ulid, text: String) -> Result<HistoryItem, HistorySaveError> {
+    let config = validate_history_text(&text)?;
+    let store = Store::open_default().map_err(|_| HistorySaveError::Unavailable)?;
+    let original = store.get_history_item(id)
+        .map_err(|_| HistorySaveError::Unavailable)?
+        .ok_or(HistorySaveError::Unavailable)?;
+    if original.source_app.as_deref().is_some_and(|app| config.is_app_excluded(app))
+        || kopipe_core::has_sensitive_mime_hint(&original.mime_types)
+    {
+        return Err(HistorySaveError::Excluded);
+    }
+    let socket = default_socket_path();
+    if !matches!(socket.try_exists(), Ok(false)) {
+        let response = send_request(&socket, &IpcRequest::UpdateHistoryText { id, text: text.clone() });
+        if let Ok(IpcResponse::HistoryUpdated { item }) = response {
+            return Ok(item);
+        }
+        if !can_run_locally(response) {
+            return Err(HistorySaveError::Unavailable);
+        }
+    }
+    store.update_history_text(id, text)
+        .map_err(|_| HistorySaveError::Unavailable)?
+        .ok_or(HistorySaveError::Unavailable)
 }
 
 pub fn upsert_snippet(
@@ -481,6 +502,29 @@ pub fn mark_snippet_used(id: Ulid) {
     }
 }
 
+fn can_run_locally(response: anyhow::Result<IpcResponse>) -> bool {
+    use std::io::ErrorKind;
+    response.is_err_and(|err| {
+        err.downcast_ref::<std::io::Error>().is_some_and(|io| {
+            matches!(io.kind(), ErrorKind::NotFound | ErrorKind::ConnectionRefused)
+        })
+    })
+}
+
+fn paste_after_write(write: anyhow::Result<()>, strategy: PasteStrategy, paste: impl FnOnce()) {
+    if write.is_ok() && strategy != PasteStrategy::CopyOnly {
+        paste();
+    }
+}
+
+fn local_paste(payload: ClipboardPayload, strategy: PasteStrategy, target: Option<WindowContext>) {
+    let write = PlatformClipboardBackend.set_content(&payload);
+    paste_after_write(write, strategy, || {
+        let backend = PlatformWindowBackend::new(KopipeConfig::load_or_default());
+        let _ = backend.paste_into(target.as_ref(), strategy);
+    });
+}
+
 pub fn paste_item(item: &HistoryItem, strategy: PasteStrategy, target: Option<WindowContext>) {
     let sock = default_socket_path();
     let req = IpcRequest::PasteItem {
@@ -488,7 +532,7 @@ pub fn paste_item(item: &HistoryItem, strategy: PasteStrategy, target: Option<Wi
         strategy,
         target: target.clone(),
     };
-    if matches!(send_request(&sock, &req), Ok(IpcResponse::Ok)) {
+    if !can_run_locally(send_request(&sock, &req)) {
         return;
     }
 
@@ -525,11 +569,7 @@ pub fn paste_item(item: &HistoryItem, strategy: PasteStrategy, target: Option<Wi
     if entries.is_empty() {
         return;
     }
-    let _ = PlatformClipboardBackend.set_content(&ClipboardPayload { entries });
-    if strategy != PasteStrategy::CopyOnly {
-        let hypr = PlatformWindowBackend::new(KopipeConfig::load_or_default());
-        let _ = hypr.paste_into(target.as_ref(), strategy);
-    }
+    local_paste(ClipboardPayload { entries }, strategy, target);
 }
 
 pub fn paste_text(text: String, strategy: PasteStrategy, target: Option<WindowContext>) {
@@ -539,15 +579,11 @@ pub fn paste_text(text: String, strategy: PasteStrategy, target: Option<WindowCo
         strategy,
         target: target.clone(),
     };
-    if matches!(send_request(&sock, &req), Ok(IpcResponse::Ok)) {
+    if !can_run_locally(send_request(&sock, &req)) {
         return;
     }
 
-    let _ = PlatformClipboardBackend.set_content(&ClipboardPayload::text(text));
-    if strategy != PasteStrategy::CopyOnly {
-        let hypr = PlatformWindowBackend::new(KopipeConfig::load_or_default());
-        let _ = hypr.paste_into(target.as_ref(), strategy);
-    }
+    local_paste(ClipboardPayload::text(text), strategy, target);
 }
 
 pub fn paste_file_uri(file_uri: String, strategy: PasteStrategy, target: Option<WindowContext>) {
@@ -557,17 +593,13 @@ pub fn paste_file_uri(file_uri: String, strategy: PasteStrategy, target: Option<
         strategy,
         target: target.clone(),
     };
-    if matches!(send_request(&sock, &req), Ok(IpcResponse::Ok)) {
+    if !can_run_locally(send_request(&sock, &req)) {
         return;
     }
 
     let mut entries = BTreeMap::new();
     entries.insert("text/uri-list".to_string(), file_uri.as_bytes().to_vec());
-    let _ = PlatformClipboardBackend.set_content(&ClipboardPayload { entries });
-    if strategy != PasteStrategy::CopyOnly {
-        let hypr = PlatformWindowBackend::new(KopipeConfig::load_or_default());
-        let _ = hypr.paste_into(target.as_ref(), strategy);
-    }
+    local_paste(ClipboardPayload { entries }, strategy, target);
 }
 
 pub fn spawn_color_picker_and_reopen() {
@@ -585,16 +617,6 @@ pub fn spawn_unselectable_text_grabber() {
     }
 }
 
-pub fn create_context_bundle(
-    name: String,
-    item_ids: Vec<Ulid>,
-    combined_text: String,
-) -> Option<kopipe_core::ContextBundle> {
-    Store::open_default()
-        .ok()?
-        .create_context_bundle(name, item_ids, combined_text)
-        .ok()
-}
 
 pub fn save_image_ocr_text(id: Ulid, ocr_text: String) {
     let sock = default_socket_path();
@@ -610,13 +632,14 @@ pub fn save_image_ocr_text(id: Ulid, ocr_text: String) {
     }
 }
 
-pub fn add_history_text(text: String, source_app: &str) -> Option<HistoryItem> {
-    let trimmed = text.trim();
-    if trimmed.is_empty() {
-        return None;
+pub fn add_history_text(text: String, source_app: &str) -> Result<HistoryItem, HistorySaveError> {
+    let config = validate_history_text(&text)?;
+    if config.is_app_excluded(source_app) {
+        return Err(HistorySaveError::Excluded);
     }
-    let kind = kopipe_core::classify_text(trimmed);
-    let content_hash = kopipe_core::ClipboardPayload::text(text.clone()).content_hash();
+    let kind = kopipe_core::classify_text(text.trim());
+    let content_hash = ClipboardPayload::text(&text).content_hash();
+    let byte_size = text.len() as u64;
     let entry = kopipe_core::NewHistoryEntry {
         source: Some(WindowContext {
             address: None,
@@ -625,14 +648,16 @@ pub fn add_history_text(text: String, source_app: &str) -> Option<HistoryItem> {
         }),
         kind,
         mime_types: vec!["text/plain;charset=utf-8".to_string()],
-        text_content: Some(text.clone()),
+        text_content: Some(text),
         blob_bytes: None,
         image_width: None,
         image_height: None,
         content_hash,
-        byte_size: text.len() as u64,
+        byte_size,
     };
-    Store::open_default().ok()?.record_history(entry).ok()
+    Store::open_default()
+        .and_then(|store| store.record_history(entry))
+        .map_err(|_| HistorySaveError::Unavailable)
 }
 
 pub fn add_secret(label: String, value: String) -> Option<SecretSummary> {
@@ -667,7 +692,7 @@ pub fn paste_image_file(
         target: target.clone(),
         save_to_history,
     };
-    if matches!(send_request(&sock, &req), Ok(IpcResponse::Ok)) {
+    if !can_run_locally(send_request(&sock, &req)) {
         return;
     }
 
@@ -676,10 +701,39 @@ pub fn paste_image_file(
     {
         let mut entries = BTreeMap::new();
         entries.insert("image/png".to_string(), bytes);
-        let _ = PlatformClipboardBackend.set_content(&ClipboardPayload { entries });
-        if strategy != PasteStrategy::CopyOnly {
-            let hypr = PlatformWindowBackend::new(KopipeConfig::load_or_default());
-            let _ = hypr.paste_into(target.as_ref(), strategy);
-        }
+        local_paste(ClipboardPayload { entries }, strategy, target);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::{Error, ErrorKind};
+
+    #[test]
+    fn never_paste_previous_clipboard_content_after_a_failed_write() {
+        let mut sent = 0;
+        let mut send = || sent += 1;
+        paste_after_write(
+            Err(anyhow::anyhow!("clipboard locked")),
+            PasteStrategy::Auto,
+            &mut send,
+        );
+        paste_after_write(Ok(()), PasteStrategy::CopyOnly, &mut send);
+        paste_after_write(Ok(()), PasteStrategy::Auto, &mut send);
+        assert_eq!(sent, 1);
+    }
+
+    #[test]
+    fn never_repeat_a_rejected_or_possibly_delivered_paste() {
+        assert!(!can_run_locally(Ok(IpcResponse::Ok)));
+        assert!(!can_run_locally(Ok(IpcResponse::Error {
+            message: "deleted".into(),
+        })));
+        let failed = |kind| Err(anyhow::Error::new(Error::from(kind)).context("IPC"));
+        assert!(!can_run_locally(failed(ErrorKind::TimedOut)));
+        assert!(!can_run_locally(failed(ErrorKind::BrokenPipe)));
+        assert!(can_run_locally(failed(ErrorKind::ConnectionRefused)));
+        assert!(can_run_locally(failed(ErrorKind::NotFound)));
     }
 }

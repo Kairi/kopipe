@@ -16,10 +16,10 @@ impl L10n {
 
     pub fn search_placeholder(self) -> &'static str {
         self.pick(
-            "Search... (Romaji/Pinyin · after:24h · before:2026-12-20 · app: · kind: · dir:)",
-            "検索...（ローマ字・日時 after:24h / before:・app:・kind:・dir: 対応）",
-            "搜索...（拼音 · after:24h · before: · app: · kind: · dir:）",
-            "검색... (로마자 · after:24h · before: · app: · kind: · dir:)",
+            "Search history…",
+            "履歴を検索…",
+            "搜索历史…",
+            "기록 검색…",
         )
     }
 
@@ -197,12 +197,12 @@ impl L10n {
         )
     }
 
-    pub fn empty_offline(self) -> &'static str {
+    pub fn start_recording(self) -> &'static str {
         self.pick(
-            "No items yet. Run `kopipe daemon` to record copies.",
-            "履歴がありません。`kopipe daemon` を起動すると自動記録されます。",
-            "暂无记录。运行 `kopipe daemon` 开始自动记录。",
-            "기록이 없습니다. `kopipe daemon`을 실행하면 자동 기록됩니다.",
+            "To record copies, run kopipe daemon in a terminal.",
+            "コピーを記録するには、ターミナルで kopipe daemon を実行します。",
+            "在终端运行 kopipe daemon 即可记录复制的内容。",
+            "복사 기록을 시작하려면 터미널에서 kopipe daemon을 실행하세요.",
         )
     }
 
@@ -475,7 +475,7 @@ impl L10n {
 
     pub fn help_agent_desc(self, idx: usize) -> &'static str {
         match idx {
-            0 => self.pick("Agent Bundle / Promote Prompt", "Agent バンドル / テンプレ化", "Agent 打包 / 提示词模板化", "Agent 번들 / 템플릿화"),
+            0 => self.pick("New / Saved bundles", "バンドル作成 / 保存済み", "新建 / 已保存的上下文包", "번들 만들기 / 저장된 번들"),
             1 => self.pick("Reader View / Command Palette", "長文閲覧 / コマンドパレット", "阅读模式 / 命令面板", "읽기 모드 / 명령 팔레트"),
             2 => self.pick("Add Record / Inline Edit", "新規追加 / インライン編集", "新增记录 / 行内编辑", "기록 추가 / 인라인 편집"),
             3 => self.pick("Screen OCR / Color picker", "画面 OCR / カラーピッカー", "屏幕 OCR / 取色器", "화면 OCR / 색상 추출"),
@@ -651,15 +651,15 @@ impl L10n {
 
     pub fn add_history_header(self) -> &'static str {
         self.pick(
-            "Add History Record — Multi-line (Enter for newline · Ctrl+Enter to save)",
-            "履歴レコードを追加 — 複数行対応（Enter で改行 · Ctrl+Enter で保存）",
-            "添加历史记录 — 多行编辑（Enter 换行 · Ctrl+Enter 保存）",
-            "기록 추가 — 여러 줄 편집 (Enter 줄바꿈 · Ctrl+Enter 저장)",
+            "Add to history",
+            "履歴に追加",
+            "添加到历史记录",
+            "기록에 추가",
         )
     }
 
     pub fn save_record(self) -> &'static str {
-        self.pick("Save Record", "レコード保存", "保存记录", "기록 저장")
+        self.pick("Save  Ctrl+Enter", "保存  Ctrl+Enter", "保存  Ctrl+Enter", "저장  Ctrl+Enter")
     }
 
     pub fn cancel_esc(self) -> &'static str {
@@ -799,7 +799,11 @@ impl L10n {
     }
 
     pub fn cmd_agent_bundle(self) -> &'static str {
-        self.pick("Create Agent Context Bundle (MCP)", "Agent コンテキストバンドルを作成 (MCP)", "创建 Agent 上下文包 (MCP)", "Agent 컨텍스트 번들 생성 (MCP)")
+        self.pick("Create a private bundle", "バンドルを作成", "创建私密上下文包", "비공개 번들 만들기")
+    }
+
+    pub fn saved_bundles(self) -> &'static str {
+        self.pick("Saved bundles", "保存したバンドル", "已保存的上下文包", "저장된 번들")
     }
 
     pub fn cmd_promote_prompt(self) -> &'static str {

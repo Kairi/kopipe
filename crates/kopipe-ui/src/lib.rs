@@ -1,15 +1,23 @@
 mod backend;
+mod bundles;
 mod command_palette;
 mod highlight;
+mod history;
+mod history_preview;
 mod i18n;
 mod icons;
 mod image_editor;
+mod popup;
 mod reader_view;
+mod selection;
 mod settings_view;
+mod trash;
+mod welcome;
 #[cfg(test)]
 mod ui_tests;
 
 use backend::{DaemonStatus, load_initial_data};
+use gpui_kit::base::TestSupportExt as _;
 use gpui_kit::component::input::{
     Escape as InputEscape, Input, InputEvent, InputState, Textarea, TextareaState,
 };
@@ -32,10 +40,8 @@ use kopipe_ipc::{
 };
 use kopipe_platform::{PlatformWindowBackend, RecentFile, ShellHistoryEntry, shorten_display_dir};
 use kopipe_store::now_ms;
-use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::PathBuf;
-use std::rc::Rc;
 use std::sync::mpsc;
 use std::thread;
 use ulid::Ulid;
@@ -62,9 +68,11 @@ gpui_kit::actions!(
         CycleScope,
         TogglePin,
         DeleteSelected,
+        ConfirmPurge,
         UndoDelete,
         EditSelected,
         NewSnippet,
+        SelectQuery,
         PickColor,
         OpenSettings,
         ToggleCompactMode,
@@ -102,6 +110,7 @@ gpui_kit::actions!(
         OneHandCycle,
         GrabScreenText,
         CreateBundle,
+        OpenBundles,
         PromotePrompt,
         ImageToolCrop,
         ImageToolHighlight,
@@ -368,12 +377,19 @@ pub struct KopipeWindow {
     _host_id: String,
     hostname: String,
     items: Vec<HistoryItem>,
+    history_loaded: bool,
+    pending_paste: Option<selection::PendingPaste>,
+    history_selection_lost: bool,
+    history_search: Option<history::HistorySearch>,
+    text_preview: Option<history_preview::TextPreview>,
+    history_list: ListState,
     trashed_items: Vec<HistoryItem>,
     snippets: SnippetBundle,
     recent_files: Vec<RecentFile>,
     files_loaded: bool,
     shell_history: Vec<ShellHistoryEntry>,
     shell_loaded: bool,
+    shell_scan: Option<Task<()>>,
     secrets: Vec<SecretSummary>,
     secrets_loaded: bool,
     pending_approval: Option<SecretApprovalPrompt>,
@@ -392,12 +408,13 @@ pub struct KopipeWindow {
     pub(crate) settings_status: Option<String>,
     compact_mode: bool,
     expanded_preview: bool,
-    multi_selected: BTreeSet<usize>,
+    multi_selected: Vec<usize>,
     color_adjust: (f64, f64, f64),
     url_meta_cache: HashMap<String, Option<backend::UrlMetadata>>,
     revealed_secret: Option<(Ulid, String)>,
     toast: Option<String>,
     last_trashed_id: Option<Ulid>,
+    pending_purge: Option<trash::PurgePrompt>,
     prompt_role_filter: PromptRoleFilter,
     image_lightbox: Option<PathBuf>,
     active_shell_cwd: Option<String>,
@@ -413,6 +430,7 @@ pub struct KopipeWindow {
     one_hand_paste_armed: bool,
     reader_view: Option<reader_view::ReaderState>,
     command_palette: Option<command_palette::CommandPaletteState>,
+    bundle_view: Option<Entity<bundles::BundleView>>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -439,7 +457,15 @@ impl KopipeWindow {
         });
         window.focus(&search_input.focus_handle(cx), cx);
 
-        let keystroke_sub = cx.observe_keystrokes(|this, _event, _window, cx| {
+        let activation_sub = cx.observe_window_activation(window, |this, window, _| {
+            if !window.is_window_active() {
+                this.pending_paste = None;
+            }
+        });
+        let keystroke_sub = cx.observe_keystrokes(|this, event, _window, cx| {
+            if event.keystroke.key != "enter" {
+                this.pending_paste = None;
+            }
             this.cancel_ctrl_hold(cx);
         });
 
@@ -448,7 +474,11 @@ impl KopipeWindow {
             window,
             |this, state, event: &InputEvent, window, cx| match event {
                 InputEvent::Change => {
+                    this.pending_paste = None;
                     this.query = state.read(cx).value().to_string();
+                    this.one_hand_paste_armed = false;
+                    this.multi_selected.clear();
+                    this.refresh_history_search(cx);
                     this.selected_idx = 0;
                     this.scroll_list_to_selected();
                     cx.notify();
@@ -472,7 +502,25 @@ impl KopipeWindow {
             },
         );
 
-        let data = load_initial_data();
+        cx.spawn(async move |this, cx| {
+            let data = cx
+                .background_executor()
+                .spawn(async { load_initial_data() })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                this._host_id = data.host_id;
+                this.hostname = data.hostname;
+                this.daemon_status = data.status;
+                this.items = data.items;
+                this.trashed_items = data.trashed_items;
+                this.snippets = data.snippets;
+                this.history_loaded = true;
+                this.refresh_history_search(cx);
+                this.scroll_list_to_selected();
+                cx.notify();
+            });
+        })
+        .detach();
         let blobs_dir = kopipe_core::default_data_dir().join("blobs");
         let ui_font = Theme::global(cx).font_family.clone();
         let ui_font_fallbacks = FontFallbacks::from_fonts(vec![EMBEDDED_CJK_FONT_FAMILY.to_string()]);
@@ -494,21 +542,7 @@ impl KopipeWindow {
         })
         .detach();
 
-        cx.spawn(async move |this, cx| {
-            let shell_history = cx
-                .background_executor()
-                .spawn(async { backend::load_shell_history() })
-                .await;
-            let _ = this.update(cx, |this, cx| {
-                this.shell_history = shell_history;
-                this.shell_loaded = true;
-                if matches!(this.category, CategoryTab::Shell | CategoryTab::Timeline) {
-                    this.scroll_list_to_selected();
-                }
-                cx.notify();
-            });
-        })
-        .detach();
+        let shell_scan = Self::scan_commands(&config, cx);
 
         cx.spawn(async move |this, cx| {
             let secrets = cx
@@ -526,7 +560,7 @@ impl KopipeWindow {
         })
         .detach();
 
-        let palette = ThemePalette::resolve_with_preset(&config.theme.preset, palette);
+        let palette = popup_palette(&config.theme.preset, palette, cx);
         let preview_opacity = config.theme.opacity.clamp(0.55, 1.0);
         let preview_font_size = config.ui.clamped_font_size();
         let preview_width = config.ui.clamped_width();
@@ -557,20 +591,38 @@ impl KopipeWindow {
             query: String::new(),
             category: effective_tab,
             scope: initial_scope,
-            _host_id: data.host_id,
-            hostname: data.hostname,
-            items: data.items,
-            trashed_items: data.trashed_items,
-            snippets: data.snippets,
+            _host_id: String::new(),
+            hostname: String::new(),
+            items: Vec::new(),
+            history_loaded: false,
+            pending_paste: None,
+            history_selection_lost: false,
+            history_search: None,
+            text_preview: None,
+            history_list: ListState::new(
+                0,
+                if layout_direction.is_reversed() {
+                    ListAlignment::Bottom
+                } else {
+                    ListAlignment::Top
+                },
+                px(80.),
+            ),
+            trashed_items: Vec::new(),
+            snippets: SnippetBundle {
+                folders: Vec::new(),
+                snippets: Vec::new(),
+            },
             recent_files: Vec::new(),
             files_loaded: false,
             shell_history: Vec::new(),
-            shell_loaded: false,
+            shell_loaded: shell_scan.is_none(),
+            shell_scan,
             secrets: Vec::new(),
             secrets_loaded: false,
             pending_approval: None,
             selected_idx: 0,
-            daemon_status: data.status,
+            daemon_status: DaemonStatus::Offline,
             target_window,
             blobs_dir,
             right_mode: RightPaneMode::Preview,
@@ -584,12 +636,13 @@ impl KopipeWindow {
             settings_status: None,
             compact_mode,
             expanded_preview: false,
-            multi_selected: BTreeSet::new(),
+            multi_selected: Vec::new(),
             color_adjust: (0.0, 0.0, 0.0),
             url_meta_cache: HashMap::new(),
             revealed_secret: None,
             toast: None,
             last_trashed_id: None,
+            pending_purge: None,
             prompt_role_filter: PromptRoleFilter::All,
             image_lightbox: None,
             active_shell_cwd,
@@ -605,7 +658,8 @@ impl KopipeWindow {
             one_hand_paste_armed: false,
             reader_view: None,
             command_palette: None,
-            _subscriptions: vec![sub, keystroke_sub],
+            bundle_view: None,
+            _subscriptions: vec![sub, keystroke_sub, activation_sub],
         };
         window_state.scroll_list_to_selected();
         window_state
@@ -665,13 +719,12 @@ impl KopipeWindow {
     }
 
     pub(crate) fn show_toast(&mut self, msg: impl Into<String>, cx: &mut Context<Self>) {
-        let message = msg.into();
-        let duration_secs = if self.last_trashed_id.is_some() && message == "Moved to Trash" {
-            4
-        } else {
-            self.last_trashed_id = None;
-            2
-        };
+        self.show_toast_with_undo(msg.into(), None, cx);
+    }
+
+    fn show_toast_with_undo(&mut self, message: String, undo: Option<Ulid>, cx: &mut Context<Self>) {
+        self.last_trashed_id = undo;
+        let duration_secs = if undo.is_some() { 4 } else { 2 };
         self.toast = Some(message.clone());
         cx.notify();
         cx.spawn(async move |this, cx| {
@@ -679,7 +732,7 @@ impl KopipeWindow {
                 .timer(std::time::Duration::from_secs(duration_secs))
                 .await;
             let _ = this.update(cx, |this, cx| {
-                if this.toast.as_deref() == Some(message.as_str()) {
+                if this.last_trashed_id == undo && this.toast.as_deref() == Some(message.as_str()) {
                     this.toast = None;
                     this.last_trashed_id = None;
                     cx.notify();
@@ -747,57 +800,6 @@ impl KopipeWindow {
         }
     }
 
-    fn extend_select_next(
-        &mut self,
-        _: &ExtendSelectNext,
-        _window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if self.settings_open || !matches!(self.right_mode, RightPaneMode::Preview) {
-            return;
-        }
-        let len = self.visible_len();
-        if len == 0 {
-            return;
-        }
-        self.multi_selected.insert(self.selected_idx);
-        let next = if self.layout_direction.is_reversed() {
-            self.selected_idx.saturating_sub(1)
-        } else {
-            (self.selected_idx + 1).min(len - 1)
-        };
-        self.multi_selected.insert(next);
-        self.selected_idx = next;
-        self.color_adjust = (0.0, 0.0, 0.0);
-        self.scroll_list_to_selected();
-        cx.notify();
-    }
-
-    fn extend_select_prev(
-        &mut self,
-        _: &ExtendSelectPrev,
-        _window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if self.settings_open || !matches!(self.right_mode, RightPaneMode::Preview) {
-            return;
-        }
-        let len = self.visible_len();
-        if len == 0 {
-            return;
-        }
-        self.multi_selected.insert(self.selected_idx);
-        let prev = if self.layout_direction.is_reversed() {
-            (self.selected_idx + 1).min(len - 1)
-        } else {
-            self.selected_idx.saturating_sub(1)
-        };
-        self.multi_selected.insert(prev);
-        self.selected_idx = prev;
-        self.color_adjust = (0.0, 0.0, 0.0);
-        self.scroll_list_to_selected();
-        cx.notify();
-    }
 
     fn ensure_url_metadata_loaded(&mut self, url: &str, cx: &mut Context<Self>) {
         let key = url.trim().to_string();
@@ -812,7 +814,15 @@ impl KopipeWindow {
                 .spawn(async move { backend::fetch_url_metadata(&fetch_url) })
                 .await;
             let _ = this.update(cx, |this, cx| {
-                this.url_meta_cache.insert(key, meta);
+                if meta.is_some() {
+                    this.url_meta_cache.insert(key, meta);
+                } else {
+                    this.url_meta_cache.remove(&key);
+                    this.show_toast(this.l10n().pick(
+                        "No page information available", "ページ情報を取得できませんでした",
+                        "无法获取网页信息", "페이지 정보를 가져올 수 없습니다",
+                    ), cx);
+                }
                 cx.notify();
             });
         })
@@ -820,15 +830,20 @@ impl KopipeWindow {
     }
 
     fn tab_item_count(&self, tab: CategoryTab) -> usize {
+        if tab.is_active_history() {
+            let rows = self.current_search().map_or(&self.items, |s| &s.rows);
+            let app = self.history_app_filter();
+            if tab == CategoryTab::All && app.is_none() {
+                return rows.len();
+            }
+            return rows.iter().filter(|item| {
+                tab.matches_history(item)
+                    && app.is_none_or(|app| item.source_app.as_deref().is_some_and(|s| s.eq_ignore_ascii_case(app)))
+                    && (tab != CategoryTab::Prompts || self.prompt_role_matches(item))
+            }).count();
+        }
         match tab {
-            CategoryTab::All => self.items.len(),
-            CategoryTab::Pinned => self.items.iter().filter(|i| i.pinned).count(),
             CategoryTab::Snippets => self.snippets.snippets.len(),
-            CategoryTab::Prompts => self
-                .items
-                .iter()
-                .filter(|i| kopipe_core::is_agent_prompt_or_response(i.source_app.as_deref()))
-                .count(),
             CategoryTab::Timeline => {
                 self.items
                     .iter()
@@ -836,30 +851,11 @@ impl KopipeWindow {
                     .count()
                     + self.shell_history.len()
             }
-            CategoryTab::Text => self
-                .items
-                .iter()
-                .filter(|i| CategoryTab::Text.matches_history(i))
-                .count(),
-            CategoryTab::Images => self
-                .items
-                .iter()
-                .filter(|i| i.kind == ContentKind::Image)
-                .count(),
-            CategoryTab::Links => self
-                .items
-                .iter()
-                .filter(|i| i.kind == ContentKind::Url)
-                .count(),
             CategoryTab::Files => self.recent_files.len(),
             CategoryTab::Shell => self.shell_history.len(),
-            CategoryTab::Colors => self
-                .items
-                .iter()
-                .filter(|i| i.kind == ContentKind::Color)
-                .count(),
             CategoryTab::Secrets => self.secrets.len(),
             CategoryTab::Trash => self.trashed_items.len(),
+            _ => unreachable!("active history tabs counted above"),
         }
     }
 
@@ -896,6 +892,26 @@ impl KopipeWindow {
         cx.notify();
     }
 
+    fn scan_commands(config: &KopipeConfig, cx: &mut Context<Self>) -> Option<Task<()>> {
+        let limit = config.sources.shell_history_limit;
+        config.features.shell_history.then(|| {
+            cx.spawn(async move |this, cx| {
+                let commands = cx
+                    .background_executor()
+                    .spawn(async move { kopipe_platform::scan_shell_history(limit) })
+                    .await;
+                let _ = this.update(cx, |this, cx| {
+                    this.shell_history = commands;
+                    this.shell_loaded = true;
+                    if matches!(this.category, CategoryTab::Shell | CategoryTab::Timeline) {
+                        this.scroll_list_to_selected();
+                    }
+                    cx.notify();
+                });
+            })
+        })
+    }
+
     pub(crate) fn apply_config(
         &mut self,
         cfg: KopipeConfig,
@@ -918,15 +934,33 @@ impl KopipeWindow {
             let (win_w, win_h) = fit_popup_size_to_display(next_w, next_h, display_size);
             window.resize(size(px(win_w), px(win_h)));
         }
-        self.palette = ThemePalette::resolve_with_preset(
-            &cfg.theme.preset,
-            kopipe_platform::load_platform_theme(),
-        );
+        self.palette = popup_palette(&cfg.theme.preset, kopipe_platform::load_platform_theme(), cx);
+        if self.config.features.romaji_search != cfg.features.romaji_search {
+            self.selected_idx = 0;
+            self.multi_selected.clear();
+        }
+        if self.config.features.shell_history != cfg.features.shell_history
+            || self.config.sources.shell_history_limit != cfg.sources.shell_history_limit
+            || !cfg.features.shell_history && !self.shell_history.is_empty()
+        {
+            self.shell_history.clear();
+            self.shell_scan = Self::scan_commands(&cfg, cx);
+            self.shell_loaded = self.shell_scan.is_none();
+            if matches!(self.category, CategoryTab::Shell | CategoryTab::Timeline) {
+                self.multi_selected.clear();
+                self.selected_idx = 0;
+                self.one_hand_paste_armed = false;
+            }
+        }
         self.config = cfg.clone();
         self.settings_draft = cfg;
+        if let Some(bundle) = &self.bundle_view {
+            bundle.update(cx, |bundle, cx| bundle.reload_config(self, cx));
+        }
         let visible = self.visible_tabs();
         if !visible.contains(&self.category) {
             self.category = visible[0];
+            self.multi_selected.clear();
             self.selected_idx = 0;
             self.scroll_list_to_selected();
         }
@@ -954,10 +988,7 @@ impl KopipeWindow {
             let (win_w, win_h) = fit_popup_size_to_display(saved_w, saved_h, display_size);
             window.resize(size(px(win_w), px(win_h)));
         }
-        self.palette = ThemePalette::resolve_with_preset(
-            &self.config.theme.preset,
-            kopipe_platform::load_platform_theme(),
-        );
+        self.palette = popup_palette(&self.config.theme.preset, kopipe_platform::load_platform_theme(), cx);
         cx.notify();
     }
 
@@ -998,42 +1029,51 @@ impl KopipeWindow {
     fn active_history_slice(&self) -> &[HistoryItem] {
         if self.category == CategoryTab::Trash {
             &self.trashed_items
+        } else if let Some(search) = self.current_search() {
+            &search.rows
         } else {
             &self.items
         }
     }
 
-    fn visible_history_indices(&self) -> Vec<usize> {
-        let app_filter = match self.scope {
+    fn history_app_filter(&self) -> Option<&str> {
+        match self.scope {
             SearchScope::CurrentApp => self
                 .target_window
                 .as_ref()
                 .map(|w| w.app_class.as_str())
                 .filter(|s| !s.is_empty()),
             SearchScope::Global => None,
+        }
+    }
+
+    fn prompt_role_matches(&self, item: &HistoryItem) -> bool {
+        let suffix = match self.prompt_role_filter {
+            PromptRoleFilter::All => return true,
+            PromptRoleFilter::Prompts => ":prompt",
+            PromptRoleFilter::Responses => ":response",
+        };
+        item.source_app.as_deref().is_some_and(|app| app.to_ascii_lowercase().ends_with(suffix))
+    }
+
+    fn visible_history_indices(&self) -> Vec<usize> {
+        let app_filter = self.history_app_filter();
+        let query = if self.category != CategoryTab::Trash && self.current_search().is_some() {
+            ""
+        } else {
+            &self.query
         };
         let mut indices = filter_history_indices(
             self.active_history_slice(),
             self.category,
-            &self.query,
+            query,
             app_filter,
             None,
             self.config.features.romaji_search,
         );
         if self.category == CategoryTab::Prompts && self.prompt_role_filter != PromptRoleFilter::All {
             let source = self.active_history_slice();
-            indices.retain(|&i| {
-                let app = source[i]
-                    .source_app
-                    .as_deref()
-                    .unwrap_or("")
-                    .to_ascii_lowercase();
-                match self.prompt_role_filter {
-                    PromptRoleFilter::All => true,
-                    PromptRoleFilter::Prompts => app.ends_with(":prompt"),
-                    PromptRoleFilter::Responses => app.ends_with(":response"),
-                }
-            });
+            indices.retain(|&i| self.prompt_role_matches(&source[i]));
         }
         indices
     }
@@ -1102,6 +1142,9 @@ impl KopipeWindow {
     }
 
     fn visible_timeline(&self) -> Vec<TimelineEntry> {
+        if !self.history_loaded || !self.shell_loaded {
+            return Vec::new();
+        }
         let matcher = KopipeMatcher::with_romaji(&self.query, self.config.features.romaji_search);
         let mut entries = Vec::with_capacity(self.items.len() + self.shell_history.len());
         for (idx, item) in self.items.iter().enumerate() {
@@ -1173,12 +1216,17 @@ impl KopipeWindow {
             CategoryTab::Shell => self.visible_shell_history().len(),
             CategoryTab::Secrets => self.visible_secrets().len(),
             CategoryTab::Timeline => self.visible_timeline().len(),
-            _ => self.visible_history().len(),
+            _ => self.visible_history_indices().len(),
         }
     }
 
     fn rendered_list_len(&self) -> usize {
-        self.visible_len().min(120)
+        let len = self.visible_len();
+        if self.category.is_active_history() {
+            len
+        } else {
+            len.min(120)
+        }
     }
 
     pub(crate) fn list_scroll_child_index(&self, logical_idx: usize) -> Option<usize> {
@@ -1196,7 +1244,10 @@ impl KopipeWindow {
     }
 
     pub(crate) fn scroll_list_to_selected(&self) {
-        if let Some(child_idx) = self.list_scroll_child_index(self.selected_idx) {
+        let len = self.rendered_list_len();
+        if self.category.is_active_history() && len > history::STATIC_ROWS {
+            self.sync_history_list(len);
+        } else if let Some(child_idx) = self.list_scroll_child_index(self.selected_idx) {
             self.list_scroll.scroll_to_item(child_idx);
         }
     }
@@ -1211,6 +1262,12 @@ impl KopipeWindow {
             .find(|f| f.id == fid)
             .map(|f| f.name.as_str())
             .unwrap_or("General")
+    }
+
+    fn quick_paste(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if matches!(self.right_mode, RightPaneMode::Preview) && !self.history_pending() {
+            self.activate_index(index, PasteStrategy::Auto, window, cx);
+        }
     }
 
     fn activate_index(
@@ -1293,7 +1350,10 @@ impl KopipeWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.pending_paste = None;
         self.query = new_query.clone();
+        self.one_hand_paste_armed = false;
+        self.refresh_history_search(cx);
         self.selected_idx = 0;
         self.multi_selected.clear();
         self.search_input.update(cx, |input, cx| {
@@ -1570,6 +1630,7 @@ impl KopipeWindow {
         let tabs = self.visible_tabs();
         if let Some(&tab) = tabs.get(idx) {
             self.category = tab;
+            self.one_hand_paste_armed = false;
             self.selected_idx = 0;
             self.multi_selected.clear();
             self.scroll_list_to_selected();
@@ -1877,9 +1938,14 @@ impl KopipeWindow {
 
     fn open_new_history_form(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let initial = self.query.trim().to_string();
+        let placeholder = self.l10n().pick(
+            "Type text, a URL, code or a color. Press Enter for a new line.",
+            "文章や URL、コード、色を入力できます。Enter で改行します。",
+            "输入文字、网址、代码或颜色。按 Enter 换行。",
+            "텍스트, URL, 코드 또는 색상을 입력하세요. Enter로 줄을 바꿉니다.",
+        );
         let body_input = cx.new(|cx| {
-            let s = TextareaState::new(window, cx)
-                .placeholder("Enter text, URL, code, or color (#89B4FA) to add to history...");
+            let s = TextareaState::new(window, cx).placeholder(placeholder);
             if initial.is_empty() {
                 s
             } else {
@@ -1897,21 +1963,76 @@ impl KopipeWindow {
             RightPaneMode::NewHistoryForm { body_input } => body_input.read(cx).value().to_string(),
             _ => return,
         };
-        if body.trim().is_empty() {
-            return;
-        }
         let source_app = if self.category == CategoryTab::Prompts {
             "agent:prompt"
         } else {
             "kopipe-ui"
         };
-        if let Some(item) = backend::add_history_text(body, source_app) {
-            self.items.retain(|i| i.id != item.id);
-            self.items.insert(0, item);
-            self.selected_idx = 0;
-            self.exit_right_mode(window, cx);
-            self.show_toast("Added record to History", cx);
+        let item = match backend::add_history_text(body, source_app) {
+            Ok(item) => item,
+            Err(err) => return self.history_save_failed(err, cx),
+        };
+        self.items.retain(|i| i.id != item.id);
+        self.items.insert(0, item);
+        self.multi_selected.clear();
+        self.history_changed(cx);
+        self.selected_idx = 0;
+        self.exit_right_mode(window, cx);
+        self.show_toast(self.l10n().pick(
+            "Added record to History", "履歴に追加しました", "已添加至历史记录", "기록에 추가했습니다",
+        ), cx);
+    }
+
+    fn save_inline_text_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let RightPaneMode::InlineTextEdit { item_id, editor } = &self.right_mode else {
+            return;
+        };
+        let text = editor.read(cx).value().to_string();
+        let updated = match backend::update_history_text(*item_id, text.clone()) {
+            Ok(item) => item,
+            Err(err) => return self.history_save_failed(err, cx),
+        };
+        if let Some(entry) = self.items.iter_mut().find(|item| item.id == updated.id) {
+            *entry = updated;
         }
+        backend::paste_text(text, PasteStrategy::Auto, self.target_window.clone());
+        self.close_popup(window, cx);
+    }
+
+    fn history_save_failed(&mut self, err: backend::HistorySaveError, cx: &mut Context<Self>) {
+        use backend::HistorySaveError::*;
+        let t = self.l10n();
+        let message = match err {
+            Empty => t.pick(
+                "Enter text to save", "保存する内容を入力してください",
+                "请输入要保存的内容", "저장할 내용을 입력하세요",
+            ),
+            BundleReference => t.pick(
+                "Remove the shared bundle reference before saving",
+                "共有バンドルの参照を削除してから保存してください",
+                "请先移除共享上下文包引用再保存",
+                "공유 번들 참조를 지운 후 저장하세요",
+            ),
+            Sensitive => t.pick(
+                "Possible secret. Use the Secrets tab instead of History.",
+                "機密情報の可能性があります。シークレットタブをご利用ください",
+                "可能含有机密信息，请改用密钥标签页",
+                "민감한 정보일 수 있습니다. 시크릿 탭을 사용하세요",
+            ),
+            Excluded => t.pick(
+                "Privacy settings exclude this source from History",
+                "プライバシー設定で記録対象外のコピー元です",
+                "隐私设置已禁止记录此来源",
+                "개인정보 설정에서 제외한 출처입니다",
+            ),
+            Unavailable => t.pick(
+                "Could not save to History. Please try again.",
+                "履歴に保存できませんでした。もう一度お試しください",
+                "无法保存到历史记录，请重试",
+                "기록에 저장하지 못했습니다. 다시 시도하세요",
+            ),
+        };
+        self.show_toast(message, cx);
     }
 
     fn open_new_secret_form(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -1966,56 +2087,41 @@ impl KopipeWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let len = self.visible_len();
-        if len == 0 {
+        self.pending_paste = None;
+        let len = self.rendered_list_len();
+        if self.waiting_for_best_match() || (len == 0 && self.history_pending()) {
+            self.pending_paste = Some(selection::PendingPaste::new(self, strategy));
             return;
         }
-        // Batch paste when multiple items are selected via Shift+Down / Shift+Up!
+        if self.selected_idx >= len
+            || self.multi_selected.iter().any(|&idx| idx >= len)
+            || (self.category.is_active_history() && self.history_selection_lost)
+        {
+            return;
+        }
         if self.multi_selected.len() > 1 {
-            let mut parts: Vec<String> = Vec::new();
-            let indices: Vec<usize> = self.multi_selected.iter().copied().collect();
-            match self.category {
-                CategoryTab::Shell => {
-                    let vis = self.visible_shell_history();
-                    for i in indices {
-                        if let Some(e) = vis.get(i) {
-                            parts.push(e.command.clone());
-                        }
-                    }
-                }
-                CategoryTab::Snippets => {
-                    let vis = self.visible_snippets();
-                    for i in indices {
-                        if let Some(s) = vis.get(i) {
-                            parts.push(expand_template(
-                                &s.body,
-                                &BTreeMap::new(),
-                                &self.builtin_context(),
-                            ));
-                        }
-                    }
-                }
-                _ => {
-                    let vis = self.visible_history();
-                    for i in indices {
-                        if let Some(item) = vis.get(i)
-                            && let Some(t) = &item.text_content
-                        {
-                            parts.push(t.clone());
-                        }
-                    }
-                }
-            }
-            if !parts.is_empty() {
-                let joined = parts.join("\n");
-                backend::paste_text(joined, strategy, self.target_window.clone());
+            if let Some(text) = self.selected_text() {
+                backend::paste_text(text, strategy, self.target_window.clone());
                 self.multi_selected.clear();
                 self.close_popup(window, cx);
-                return;
+            } else if self.category == CategoryTab::Snippets {
+                self.show_toast(self.l10n().pick(
+                    "Paste snippets with input fields one at a time.",
+                    "入力欄のある定型文は、1件ずつ貼り付けてください",
+                    "含输入字段的片段请逐个粘贴。",
+                    "입력란이 있는 스니펫은 하나씩 붙여넣어 주세요.",
+                ), cx);
+            } else {
+                self.show_toast(self.l10n().pick(
+                    "Batch paste needs text. Use Ctrl+B to include images.",
+                    "まとめて貼れるのはテキストです。画像を含めるには Ctrl+B を押してください",
+                    "批量粘贴仅支持文本。按 Ctrl+B 可加入图片。",
+                    "텍스트만 함께 붙여넣을 수 있습니다. 이미지는 Ctrl+B로 묶으세요.",
+                ), cx);
             }
+            return;
         }
-        let idx = self.selected_idx.min(len - 1);
-        self.activate_index(idx, strategy, window, cx);
+        self.activate_index(self.selected_idx, strategy, window, cx);
     }
 
     fn select_next(&mut self, _: &SelectNext, _window: &mut Window, cx: &mut Context<Self>) {
@@ -2035,8 +2141,9 @@ impl KopipeWindow {
         if !matches!(self.right_mode, RightPaneMode::Preview) {
             return;
         }
-        let len = self.visible_len();
+        let len = self.rendered_list_len();
         if len > 0 {
+            self.anchor_history_cursor();
             self.multi_selected.clear();
             self.color_adjust = (0.0, 0.0, 0.0);
             self.selected_idx = if self.layout_direction.is_reversed() {
@@ -2066,8 +2173,9 @@ impl KopipeWindow {
         if !matches!(self.right_mode, RightPaneMode::Preview) {
             return;
         }
-        let len = self.visible_len();
+        let len = self.rendered_list_len();
         if len > 0 {
+            self.anchor_history_cursor();
             self.multi_selected.clear();
             self.color_adjust = (0.0, 0.0, 0.0);
             self.selected_idx = if self.layout_direction.is_reversed() {
@@ -2090,6 +2198,8 @@ impl KopipeWindow {
         }
         let tabs = self.visible_tabs();
         self.category = self.category.next_in(&tabs);
+        self.one_hand_paste_armed = false;
+        self.multi_selected.clear();
         self.selected_idx = 0;
         self.scroll_list_to_selected();
         if let Some(idx) = tabs.iter().position(|&t| t == self.category) {
@@ -2108,6 +2218,8 @@ impl KopipeWindow {
         }
         let tabs = self.visible_tabs();
         self.category = self.category.prev_in(&tabs);
+        self.one_hand_paste_armed = false;
+        self.multi_selected.clear();
         self.selected_idx = 0;
         self.scroll_list_to_selected();
         if let Some(idx) = tabs.iter().position(|&t| t == self.category) {
@@ -2121,6 +2233,8 @@ impl KopipeWindow {
             return;
         }
         self.scope = self.scope.next();
+        self.one_hand_paste_armed = false;
+        self.multi_selected.clear();
         self.selected_idx = 0;
         self.scroll_list_to_selected();
         cx.notify();
@@ -2132,16 +2246,8 @@ impl KopipeWindow {
             return;
         }
         match &self.right_mode {
-            RightPaneMode::InlineTextEdit { item_id, editor } => {
-                let id = *item_id;
-                let text = editor.read(cx).value().to_string();
-                if let Some(updated) = backend::update_history_text(id, text.clone())
-                    && let Some(entry) = self.items.iter_mut().find(|i| i.id == id)
-                {
-                    *entry = updated;
-                }
-                backend::paste_text(text, PasteStrategy::Auto, self.target_window.clone());
-                self.close_popup(window, cx);
+            RightPaneMode::InlineTextEdit { .. } => {
+                self.save_inline_text_edit(window, cx);
                 return;
             }
             RightPaneMode::InlineImageEdit(state) => {
@@ -2198,17 +2304,12 @@ impl KopipeWindow {
             return;
         }
         let visible = self.visible_history();
-        let Some(item) = visible
-            .get(self.selected_idx.min(visible.len().saturating_sub(1)))
-            .copied()
-        else {
+        let Some(item) = visible.get(self.selected_idx) else {
             return;
         };
         let id = item.id;
         if let Some(pinned) = backend::toggle_pin(id) {
-            if let Some(entry) = self.items.iter_mut().find(|i| i.id == id) {
-                entry.pinned = pinned;
-            }
+            self.patch_history_item(id, |row| row.pinned = pinned, cx);
             cx.notify();
         }
     }
@@ -2216,10 +2317,14 @@ impl KopipeWindow {
     fn delete_selected(
         &mut self,
         _: &DeleteSelected,
-        _window: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !matches!(self.right_mode, RightPaneMode::Preview) {
+        if !matches!(self.right_mode, RightPaneMode::Preview)
+            || self.pending_approval.is_some()
+            || self.settings_open
+            || self.pending_purge.is_some()
+        {
             return;
         }
         if matches!(self.category, CategoryTab::Files | CategoryTab::Shell) {
@@ -2247,60 +2352,64 @@ impl KopipeWindow {
             let id = snip.id;
             backend::delete_snippet(id);
             self.snippets.snippets.retain(|s| s.id != id);
-        } else if self.category == CategoryTab::Trash {
-            let visible = self.visible_history();
-            let Some(item) = visible
-                .get(self.selected_idx.min(visible.len().saturating_sub(1)))
-                .copied()
-            else {
-                return;
-            };
-            let id = item.id;
-            backend::purge_history_item(id);
-            self.trashed_items.retain(|i| i.id != id);
-            self.show_toast("Permanently deleted from Trash", cx);
         } else {
-            let visible = self.visible_history();
-            let Some(item) = visible
-                .get(self.selected_idx.min(visible.len().saturating_sub(1)))
-                .copied()
-            else {
+            let Some(&item) = self.visible_history().get(self.selected_idx) else {
                 return;
             };
             let id = item.id;
-            backend::delete_history_item(id);
-            if let Some(pos) = self.items.iter().position(|i| i.id == id) {
-                let mut removed = self.items.remove(pos);
-                removed.deleted_at_ms = Some(now_ms());
-                self.trashed_items.insert(0, removed);
+            if self.category == CategoryTab::Trash {
+                self.ask_purge(id, window, cx);
+                return;
             }
-            self.last_trashed_id = Some(id);
-            self.show_toast("Moved to Trash", cx);
+            let t = self.l10n();
+            if !backend::delete_history_item(id) {
+                self.show_toast(t.pick(
+                    "Could not move to Trash", "ごみ箱に移動できませんでした",
+                    "无法移至回收站", "휴지통으로 이동하지 못했습니다",
+                ), cx);
+                return;
+            }
+            let mut removed = item.clone();
+            self.items.retain(|i| i.id != id);
+            if let Some(search) = self.history_search.as_mut() {
+                search.rows.retain(|row| row.id != id);
+            }
+            self.multi_selected.clear();
+            self.one_hand_paste_armed = false;
+            removed.deleted_at_ms = Some(now_ms());
+            self.trashed_items.insert(0, removed);
+            self.history_changed(cx);
+            let msg = t.pick("Moved to Trash", "ごみ箱に移動しました", "已移至回收站", "휴지통으로 이동했습니다");
+            self.show_toast_with_undo(msg.into(), Some(id), cx);
         }
-        let new_len = self.visible_len();
-        if new_len == 0 {
-            self.selected_idx = 0;
-        } else if self.selected_idx >= new_len {
-            self.selected_idx = new_len - 1;
-        }
+        self.clamp_after_removal(cx);
+    }
+
+    fn clamp_after_removal(&mut self, cx: &mut Context<Self>) {
+        self.selected_idx = self.selected_idx.min(self.rendered_list_len().saturating_sub(1));
         self.scroll_list_to_selected();
         cx.notify();
     }
 
     fn restore_trashed_item(&mut self, id: Ulid, cx: &mut Context<Self>) {
-        let _ = backend::restore_history_item(id);
-        if let Some(pos) = self.trashed_items.iter().position(|i| i.id == id) {
-            let mut item = self.trashed_items.remove(pos);
-            item.deleted_at_ms = None;
-            self.items.insert(0, item);
-            let new_len = self.visible_len();
-            if new_len == 0 {
-                self.selected_idx = 0;
-            } else if self.selected_idx >= new_len {
-                self.selected_idx = new_len - 1;
-            }
-            self.show_toast("Restored from Trash", cx);
+        let t = self.l10n();
+        let Some(pos) = self.trashed_items.iter().position(|i| i.id == id) else {
+            return;
+        };
+        if !backend::restore_history_item(id) {
+            let msg = t.pick("Could not restore", "復元できませんでした", "无法恢复", "복원하지 못했습니다");
+            self.show_toast_with_undo(msg.into(), self.last_trashed_id, cx);
+            return;
         }
+        let mut item = self.trashed_items.remove(pos);
+        item.deleted_at_ms = None;
+        self.items.insert(0, item);
+        self.multi_selected.clear();
+        self.history_changed(cx);
+        self.clamp_after_removal(cx);
+        self.show_toast(t.pick(
+            "Restored from Trash", "復元しました", "已从回收站恢复", "휴지통에서 복원했습니다",
+        ), cx);
     }
 
     fn edit_selected(&mut self, _: &EditSelected, window: &mut Window, cx: &mut Context<Self>) {
@@ -2342,10 +2451,11 @@ impl KopipeWindow {
         if self.settings_open || !matches!(self.right_mode, RightPaneMode::Preview) {
             return;
         }
-        let len = self.visible_len();
+        let len = self.rendered_list_len();
         if len == 0 {
             return;
         }
+        self.anchor_history_cursor();
         if !self.one_hand_paste_armed {
             self.one_hand_paste_armed = true;
             if len > 1 {
@@ -2359,40 +2469,6 @@ impl KopipeWindow {
         cx.notify();
     }
 
-    fn create_bundle_action(&mut self, _: &CreateBundle, _window: &mut Window, cx: &mut Context<Self>) {
-        if !matches!(self.right_mode, RightPaneMode::Preview) {
-            return;
-        }
-        let visible = self.visible_history();
-        let indices: Vec<usize> = if !self.multi_selected.is_empty() {
-            self.multi_selected.iter().copied().collect()
-        } else if !visible.is_empty() {
-            vec![self.selected_idx.min(visible.len() - 1)]
-        } else {
-            Vec::new()
-        };
-        let mut item_ids = Vec::new();
-        let mut parts = Vec::new();
-        for idx in indices {
-            if let Some(item) = visible.get(idx) {
-                item_ids.push(item.id);
-                let src = item.source_app.as_deref().unwrap_or("clipboard");
-                let body = item.text_content.as_deref().unwrap_or("[binary/image]");
-                parts.push(format!("### [{src} · {}]\n{body}", item.kind.label()));
-            }
-        }
-        if parts.is_empty() {
-            self.show_toast("Select item(s) to bundle for Agent", cx);
-            return;
-        }
-        let count = item_ids.len();
-        let combined = parts.join("\n\n---\n\n");
-        let name = format!("Agent Bundle ({count} items)");
-        backend::create_context_bundle(name, item_ids, combined.clone());
-        backend::paste_text(combined, PasteStrategy::CopyOnly, self.target_window.clone());
-        self.multi_selected.clear();
-        self.show_toast(format!("Bundled {count} item(s) for AI Agent (MCP ready)"), cx);
-    }
 
     fn promote_prompt_action(
         &mut self,
@@ -2683,7 +2759,8 @@ impl KopipeWindow {
                         t.help_ctx_title("trash"),
                         vec![
                             ("Restore button", "Move item back to active history"),
-                            ("Ctrl+D", "Permanently purge selected item"),
+                            ("Ctrl+D", "Review permanent deletion"),
+                            ("Ctrl+Shift+D / Esc", "Confirm / cancel deletion"),
                             ("Enter / ⇧Enter", "Paste / Copy without restoring"),
                         ],
                     ),
@@ -2700,7 +2777,7 @@ impl KopipeWindow {
                         t.help_ctx_title("prompts"),
                         vec![
                             ("Ctrl+T", "Promote prompt to {{file}}/{{url}} Snippet"),
-                            ("Ctrl+B", "Bundle selected items for Agent (MCP)"),
+                            ("Ctrl+B", t.cmd_agent_bundle()),
                             ("Enter / ⇧Enter", "Paste / Copy prompt"),
                         ],
                     ),
@@ -2733,7 +2810,7 @@ impl KopipeWindow {
                         vec![
                             ("Enter / ⇧Enter", t.help_nav_desc(2)),
                             ("Alt+V (hold Alt)", t.help_nav_desc(4)),
-                            ("Shift+↑/↓ + Ctrl+B", t.help_agent_desc(0)),
+                            ("Shift+↑/↓ + Ctrl+B", t.cmd_agent_bundle()),
                             ("Ctrl+A / Ctrl+E", t.help_agent_desc(2)),
                             ("Ctrl+S / Ctrl+D", "Pin / Trash"),
                         ],
@@ -2779,7 +2856,8 @@ impl KopipeWindow {
             ("dir:<path> / kind:<type>", "Filter Shell by directory or items by kind/len:>100"),
         ];
         let agent_rows = [
-            ("Ctrl+B / Ctrl+T", t.help_agent_desc(0)),
+            ("Ctrl+B / Ctrl+⇧B", t.help_agent_desc(0)),
+            ("Ctrl+T", t.cmd_promote_prompt()),
             ("Ctrl+R / Ctrl+⇧P", t.help_agent_desc(1)),
             ("Ctrl+A / Ctrl+E", t.help_agent_desc(2)),
             ("Ctrl+Shift+O / Ctrl+K", t.help_agent_desc(3)),
@@ -3087,7 +3165,7 @@ impl KopipeWindow {
     }
 
     fn undo_last_delete(&mut self, _: &UndoDelete, _window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(id) = self.last_trashed_id.take() {
+        if let Some(id) = self.last_trashed_id {
             self.restore_trashed_item(id, cx);
         }
     }
@@ -3117,13 +3195,11 @@ impl KopipeWindow {
     ) -> AnyElement {
         let palette = &self.palette;
         match &self.right_mode {
-            RightPaneMode::InlineTextEdit { item_id, editor } => {
-                let id = *item_id;
+            RightPaneMode::InlineTextEdit { editor, .. } => {
                 let current_val = editor.read(cx).value().to_string();
                 let line_count = current_val.lines().count().max(1);
                 let char_count = current_val.chars().count();
                 let editor_for_paste = editor.clone();
-                let editor_for_save = editor.clone();
                 let ed_trim = editor.clone();
                 let ed_single = editor.clone();
                 let ed_json = editor.clone();
@@ -3332,22 +3408,10 @@ impl KopipeWindow {
                                             palette,
                                             "edit-save-paste",
                                         )
-                                            .on_click(cx.listener(move |this, _, window, cx| {
-                                                let text = editor_for_save.read(cx).value().to_string();
-                                                if let Some(updated) =
-                                                    backend::update_history_text(id, text.clone())
-                                                    && let Some(e) =
-                                                        this.items.iter_mut().find(|i| i.id == id)
-                                                {
-                                                    *e = updated;
-                                                }
-                                                backend::paste_text(
-                                                    text,
-                                                    PasteStrategy::Auto,
-                                                    this.target_window.clone(),
-                                                );
-                                                this.close_popup(window, cx);
-                                            })),
+                                        .on_click(cx.listener(|this, _, window, cx| {
+                                            this.save_inline_text_edit(window, cx);
+                                        }))
+                                        .test_support(),
                                     )
                                     .child(
                                         action_button_with_icon(
@@ -4009,7 +4073,7 @@ impl KopipeWindow {
                                 .child(
                                     action_button_with_icon(
                                         icons::SNIPPET,
-                                        "As Snippet",
+                                        t.pick("As Snippet", "スニペットへ", "转到片段", "스니펫으로"),
                                         false,
                                         palette,
                                         "switch-new-snip",
@@ -4021,7 +4085,7 @@ impl KopipeWindow {
                                 .child(
                                     action_button_with_icon(
                                         icons::LOCK,
-                                        "As Secret",
+                                        t.pick("As Secret", "シークレットへ", "转到密钥", "비밀로"),
                                         false,
                                         palette,
                                         "switch-new-sec",
@@ -4059,9 +4123,10 @@ impl KopipeWindow {
                                 palette,
                                 "new-hist-save",
                             )
-                                .on_click(cx.listener(|this, _, window, cx| {
-                                    this.save_new_history_form(window, cx);
-                                })),
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.save_new_history_form(window, cx);
+                            }))
+                            .test_support(),
                         ),
                 )
                 .into_any_element()
@@ -5042,8 +5107,14 @@ impl KopipeWindow {
                                         item.use_count,
                                         format_bytes(item.byte_size)
                                     )),
-                            ),
+                            )
+                            .when(self.category.is_active_history(), |el| {
+                                el.child(self.move_to_trash_button(item.id, cx))
+                            }),
                     )
+                    .when(self.category == CategoryTab::Trash, |el| {
+                        el.child(self.trash_buttons(item.id, cx))
+                    })
                     .children(parsed_color.clone().map(|base_color| {
                         let (dh, ds, dl) = self.color_adjust;
                         let color = base_color.adjust_hsl(dh, ds, dl);
@@ -5415,13 +5486,11 @@ impl KopipeWindow {
                                                             img_item_id,
                                                             text.clone(),
                                                         );
-                                                        if let Some(it) = this
-                                                            .items
-                                                            .iter_mut()
-                                                            .find(|i| i.id == img_item_id)
-                                                        {
-                                                            it.text_content = Some(text.clone());
-                                                        }
+                                                        this.patch_history_item(
+                                                            img_item_id,
+                                                            |item| item.text_content = Some(text.clone()),
+                                                            cx,
+                                                        );
                                                         backend::paste_text(
                                                             text,
                                                             PasteStrategy::CopyOnly,
@@ -5472,39 +5541,31 @@ impl KopipeWindow {
                             )
                     }))
                     .when(item.kind != ContentKind::Image && parsed_color.is_none(), |el| {
-                        let raw_text = {
-                            let raw = item.text_content.clone().unwrap_or_default();
-                            if kopipe_core::is_agent_prompt_or_response(item.source_app.as_deref()) {
-                                kopipe_core::clean_agent_prompt_text(&raw)
-                            } else {
-                                raw
-                            }
-                        };
-                        let line_count = raw_text.lines().count().max(1);
-                        let char_count = raw_text.chars().count();
+                        let item_id = item.id;
+                        let preview = self.text_preview.as_ref().expect("selected text preview");
+                        let line_count = preview.line_count;
+                        let char_count = preview.char_count;
                         let is_url = item.kind == ContentKind::Url;
-                        let url_to_open = raw_text.trim().to_string();
-                        let url_meta = if is_url {
-                            self.url_meta_cache
-                                .get(&url_to_open)
-                                .and_then(|m| m.clone())
+                        let url_to_open = if is_url {
+                            item.text_content.as_deref().unwrap_or_default().trim().to_owned()
                         } else {
-                            None
+                            String::new()
                         };
-                        let snip_body = raw_text.clone();
-                        let snip_title: String = raw_text
-                            .lines()
-                            .next()
-                            .unwrap_or("Snippet")
-                            .trim()
-                            .chars()
-                            .take(36)
-                            .collect();
-                        let single_line: String = raw_text
-                            .split_whitespace()
-                            .collect::<Vec<_>>()
-                            .join(" ");
-                        el.when_some(url_meta, |el, meta| {
+                        let url_meta = self.url_meta_cache.get(&url_to_open).and_then(Clone::clone);
+                        let info_url = url_to_open.clone();
+                        el.when(is_url && !self.url_meta_cache.contains_key(&info_url), |el| {
+                            el.child(
+                                action_button_with_icon(
+                                    icons::LINK,
+                                    self.l10n().pick("Fetch page info", "ページ情報を取得", "获取网页信息", "페이지 정보 가져오기"),
+                                    false, palette, "fetch-url-info",
+                                )
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.ensure_url_metadata_loaded(&info_url, cx);
+                                })),
+                            )
+                        })
+                        .when_some(url_meta, |el, meta| {
                             el.child(
                                 div()
                                     .v_flex()
@@ -5534,11 +5595,8 @@ impl KopipeWindow {
                             )
                         })
                         .child({
-                            let preview_text: String = raw_text.chars().take(4000).collect();
-                            let is_code = item.kind == ContentKind::Code
-                                || highlight::looks_like_code(&preview_text);
                             div()
-                                .id("text-preview-scroll")
+                                .id(preview.scroll_id.clone())
                                 .flex_1()
                                 .min_h_0()
                                 .overflow_y_scroll()
@@ -5548,11 +5606,11 @@ impl KopipeWindow {
                                 .border_1()
                                 .border_color(rgb(palette.border))
                                 .text_sm()
-                                .child(highlight::styled_code_or_search_element(
-                                    preview_text,
-                                    is_code,
-                                    &self.query,
+                                .child(highlight::styled_text_with_ranges(
+                                    preview.text.clone(),
+                                    preview.syntax,
                                     palette,
+                                    &preview.ranges,
                                 ))
                         })
                         .child(
@@ -5567,7 +5625,11 @@ impl KopipeWindow {
                                     div()
                                         .flex_shrink_0()
                                         .text_color(rgb(palette.muted))
-                                        .child(format!("{line_count} lines · {char_count} chars")),
+                                        .child(if preview.clipped {
+                                            format!("{line_count} lines · {char_count} chars · Ctrl+R")
+                                        } else {
+                                            format!("{line_count} lines · {char_count} chars")
+                                        }),
                                 )
                                 .child(
                                     div()
@@ -5586,46 +5648,6 @@ impl KopipeWindow {
                                                 .on_click(cx.listener(move |this, _, _, cx| {
                                                     backend::open_url(&url_to_open);
                                                     this.show_toast("Opened URL in browser", cx);
-                                                })),
-                                            )
-                                        })
-                                        .when(self.category == CategoryTab::Trash, |el| {
-                                            let restore_id = item.id;
-                                            let purge_id = item.id;
-                                            el.child(
-                                                action_button_with_icon(
-                                                    icons::RESTORE,
-                                                    self.l10n().restore_btn(),
-                                                    true,
-                                                    palette,
-                                                    "trash-restore-btn",
-                                                )
-                                                .on_click(cx.listener(move |this, _, _, cx| {
-                                                    this.restore_trashed_item(restore_id, cx);
-                                                })),
-                                            )
-                                            .child(
-                                                action_button_with_icon(
-                                                    icons::DELETE_FOREVER,
-                                                    self.l10n().delete_forever_btn(),
-                                                    false,
-                                                    palette,
-                                                    "trash-purge-btn",
-                                                )
-                                                .on_click(cx.listener(move |this, _, _, cx| {
-                                                    backend::purge_history_item(purge_id);
-                                                    this.trashed_items
-                                                        .retain(|i| i.id != purge_id);
-                                                    let new_len = this.visible_len();
-                                                    if new_len == 0 {
-                                                        this.selected_idx = 0;
-                                                    } else if this.selected_idx >= new_len {
-                                                        this.selected_idx = new_len - 1;
-                                                    }
-                                                    this.show_toast(
-                                                        "Permanently deleted from Trash",
-                                                        cx,
-                                                    );
                                                 })),
                                             )
                                         })
@@ -5666,8 +5688,10 @@ impl KopipeWindow {
                                                     self.l10n().tip_join_single_line(),
                                                 ))
                                                 .on_click(cx.listener(move |this, _, _, cx| {
+                                                    let Some(text) = this.history_action_text(item_id) else { return };
+                                                    let single_line = text.split_whitespace().collect::<Vec<_>>().join(" ");
                                                     backend::paste_text(
-                                                        single_line.clone(),
+                                                        single_line,
                                                         PasteStrategy::CopyOnly,
                                                         this.target_window.clone(),
                                                     );
@@ -5725,6 +5749,10 @@ impl KopipeWindow {
                                                 "quick-to-snippet",
                                             )
                                             .on_click(cx.listener(move |this, _, window, cx| {
+                                                let Some(text) = this.history_action_text(item_id) else { return };
+                                                let snip_body = text.into_owned();
+                                                let snip_title: String = snip_body.lines().next()
+                                                    .unwrap_or("Snippet").trim().chars().take(36).collect();
                                                 this.open_new_snippet_prefilled(
                                                     "General",
                                                     &snip_title,
@@ -5786,14 +5814,25 @@ impl Render for KopipeWindow {
         if (f32::from(window.rem_size()) - self.preview_font_size).abs() > 0.05 {
             apply_font_size_to_window(self.preview_font_size, window, cx);
         }
-        let is_history_tab = !matches!(
-            self.category,
-            CategoryTab::Snippets
-                | CategoryTab::Files
-                | CategoryTab::Shell
-                | CategoryTab::Secrets
-                | CategoryTab::Timeline
-        );
+        if let Some(prompt) = &self.pending_purge {
+            return self.render_purge(prompt, cx);
+        }
+        if let Some(bundles) = &self.bundle_view {
+            return div()
+                .size_full()
+                .font(Font {
+                    family: self.ui_font.clone(),
+                    fallbacks: Some(self.ui_font_fallbacks.clone()),
+                    ..Font::default()
+                })
+                .child(bundles.clone());
+        }
+        self.refresh_history_search(cx);
+        if self.pending_paste.is_some() && !self.history_pending() {
+            cx.defer_in(window, Self::finish_pending_paste);
+        }
+        self.history_selection_lost = false;
+        let is_history_tab = self.category.is_active_history() || self.category == CategoryTab::Trash;
         let history_indices = if is_history_tab {
             self.visible_history_indices()
         } else {
@@ -5823,13 +5862,7 @@ impl Render for KopipeWindow {
             .map(|w| w.app_class.as_str())
             .filter(|s| !s.is_empty());
         let scope_label = self.scope.label_l10n(target_app, t, compact_toolbar);
-        if is_history_tab
-            && let Some(&item_idx) = history_indices.get(selected_idx)
-            && self.active_history_slice()[item_idx].kind == ContentKind::Url
-            && let Some(url) = self.active_history_slice()[item_idx].text_content.clone()
-        {
-            self.ensure_url_metadata_loaded(&url, cx);
-        }
+        self.prepare_text_preview(history_indices.get(selected_idx).copied());
         let selected_history_item = if is_history_tab {
             let source = self.active_history_slice();
             history_indices.get(selected_idx).map(|&i| &source[i])
@@ -5839,6 +5872,7 @@ impl Render for KopipeWindow {
         let right_pane_content = self.render_right_pane(now, selected_history_item, cx);
 
         let is_reversed = self.layout_direction.is_reversed();
+        let use_history_list = self.category.is_active_history() && visible_len > history::STATIC_ROWS;
         let mut left_rows: Vec<AnyElement> = if self.category == CategoryTab::Snippets {
             self.visible_snippets()
                 .iter()
@@ -6065,7 +6099,7 @@ impl Render for KopipeWindow {
                 .take(120)
                 .enumerate()
                 .map(|(idx, entry)| {
-                    let is_selected = idx == selected_idx;
+                    let is_selected = idx == selected_idx || self.multi_selected.contains(&idx);
                     let row_bg = if is_selected {
                         self.selection_alpha()
                     } else {
@@ -6354,24 +6388,23 @@ impl Render for KopipeWindow {
                 .collect()
         } else {
             let source = self.active_history_slice();
-            let shown_len = history_indices.len().min(120);
-            let show_dates = shown_len > 1
-                && (0..shown_len)
-                    .map(|i| date_bucket(now, source[history_indices[i]].last_used_at_ms))
-                    .collect::<BTreeSet<_>>()
-                    .len()
-                    > 1;
-            history_indices
-                .iter()
-                .take(120)
-                .enumerate()
-                .map(|(idx, &item_idx)| {
-                    let item = &source[item_idx];
-                    let is_selected = idx == selected_idx || self.multi_selected.contains(&idx);
+            let shown_len = if use_history_list { visible_len } else { visible_len.min(120) };
+            let show_dates = shown_len > 1 && {
+                let first = date_bucket(now, source[history_indices[0]].last_used_at_ms);
+                history_indices.iter().take(shown_len).skip(1)
+                    .any(|&i| date_bucket(now, source[i].last_used_at_ms) != first)
+            };
+            let palette = palette.clone();
+            let render_row = move |this: &Self, idx: usize, cx: &Context<Self>| {
+                    let source = this.active_history_slice();
+                    let Some(item) = source.get(history_indices[idx]) else {
+                        return div().into_any_element();
+                    };
+                    let is_selected = idx == selected_idx || this.multi_selected.contains(&idx);
                     let row_bg = if is_selected {
-                        self.selection_alpha()
+                        this.selection_alpha()
                     } else {
-                        self.row_idle_alpha()
+                        this.row_idle_alpha()
                     };
                     let row_fg = if is_selected {
                         rgb(palette.selection_fg)
@@ -6393,9 +6426,11 @@ impl Render for KopipeWindow {
                     } else {
                         None
                     };
-                    let title = compact_preview(item);
-                    let title_el = if !is_selected && !self.query.trim().is_empty() {
-                        highlight::highlighted_text_element(title, &self.query, &palette)
+                    let title = this.history_row_title(item);
+                    let title_el = if !this.query.trim().is_empty() {
+                        highlight::styled_text_with_romaji(
+                            title, false, &this.query, &palette, this.config.features.romaji_search,
+                        )
                     } else {
                         title.into_any_element()
                     };
@@ -6410,7 +6445,7 @@ impl Render for KopipeWindow {
                     let thumb_path = if item.kind == ContentKind::Image {
                         item.blob_hash
                             .as_deref()
-                            .map(|h| self.blob_path_for(h))
+                            .map(|h| this.blob_path_for(h))
                             .filter(|p| p.exists())
                     } else {
                         None
@@ -6425,13 +6460,12 @@ impl Render for KopipeWindow {
                             icons::content_kind_color(item.kind, &palette),
                         )
                     };
-                    let meta = format!(
-                        "{} · {}",
-                        item.source_app.as_deref().unwrap_or("unknown"),
-                        format_relative_time(now, item.last_used_at_ms),
-                    );
+                    let item_id = item.id;
+                    let meta = history::row_metadata(item, now);
                     div()
                         .id(("history-row", idx))
+                        .w_full()
+                        .min_w_0()
                         .flex_shrink_0()
                         .v_flex()
                         .gap_1()
@@ -6441,6 +6475,8 @@ impl Render for KopipeWindow {
                         .child(
                             div()
                                 .id(("history-row-body", idx))
+                                .w_full()
+                                .min_w_0()
                                 .v_flex()
                                 .px_2p5()
                                 .py_1p5()
@@ -6456,6 +6492,11 @@ impl Render for KopipeWindow {
                                 .text_color(row_fg)
                                 .cursor_pointer()
                                 .on_click(cx.listener(move |this, _, window, cx| {
+                                    let Some(idx) = this.visible_history().iter().position(|row| row.id == item_id) else {
+                                        return;
+                                    };
+                                    this.anchor_history_cursor();
+                                    this.multi_selected.clear();
                                     if this.selected_idx == idx {
                                         this.activate_index(idx, PasteStrategy::Auto, window, cx);
                                     } else {
@@ -6476,6 +6517,7 @@ impl Render for KopipeWindow {
                                                 .items_center()
                                                 .gap_1p5()
                                                 .flex_1()
+                                                .min_w_0()
                                                 .overflow_hidden()
                                                 .children(color_dot.map(|hex| {
                                                     div()
@@ -6521,17 +6563,21 @@ impl Render for KopipeWindow {
                                                         )
                                                     },
                                                 )
-                                                .child(title_el),
+                                                .child(div().flex_1().min_w_0().truncate().child(title_el)),
                                         )
                                         .child(
                                             div()
                                                 .h_flex()
+                                                .flex_shrink_0()
                                                 .items_center()
                                                 .gap_1p5()
                                                 .when(item.pinned, |el| {
                                                     el.child(pin_icon(rgb(palette.accent)))
                                                 })
-                                                .when(idx < 9, |el| {
+                                                .when_some(this.selection_number(idx), |el, order| {
+                                                    el.child(div().text_xs().text_color(rgb(palette.accent)).child(format!("#{order}")))
+                                                })
+                                                .when(idx < 9 && !this.history_pending() && this.multi_selected.is_empty(), |el| {
                                                     el.child(
                                                         div()
                                                             .px_1()
@@ -6546,11 +6592,22 @@ impl Render for KopipeWindow {
                                                 }),
                                         ),
                                 )
-                                .child(div().text_xs().text_color(rgb(palette.muted)).child(meta)),
+                                .child(div().text_xs().truncate().text_color(rgb(palette.muted)).child(meta)),
                         )
                         .into_any_element()
-                })
-                .collect()
+            };
+            if use_history_list {
+                if self.history_list.item_count() != shown_len {
+                    self.sync_history_list(shown_len);
+                }
+                let render = cx.processor(move |this, visual: usize, _, cx| {
+                    let idx = if is_reversed { shown_len - 1 - visual } else { visual };
+                    render_row(this, idx, cx)
+                });
+                vec![gpui_kit::list(self.history_list.clone(), render).size_full().into_any_element()]
+            } else {
+                (0..shown_len).map(|idx| render_row(self, idx, cx)).collect()
+            }
         };
         if is_reversed {
             left_rows.reverse();
@@ -6667,6 +6724,8 @@ impl Render for KopipeWindow {
                             .tooltip(make_tooltip(t.tip_scope()))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.scope = this.scope.next();
+                                this.one_hand_paste_armed = false;
+                                this.multi_selected.clear();
                                 this.selected_idx = 0;
                                 this.scroll_list_to_selected();
                                 cx.notify();
@@ -6748,7 +6807,13 @@ impl Render for KopipeWindow {
                             .text_xs()
                             .text_color(rgb(palette.muted))
                             .opacity(0.75)
-                            .child(format!("{visible_len}/{tab_total}")),
+                            .child(if self.history_pending() {
+                                format!("{visible_len} …")
+                            } else if self.category.is_active_history() && self.current_search().is_some() {
+                                visible_len.to_string()
+                            } else {
+                                format!("{visible_len}/{tab_total}")
+                            }),
                     )
                     .child(
                         div()
@@ -6872,6 +6937,23 @@ impl Render for KopipeWindow {
             )
             .child(
                 div()
+                    .id("saved-bundles-btn")
+                    .flex_shrink_0()
+                    .px_2()
+                    .py_1()
+                    .rounded_md()
+                    .bg(rgb(palette.surface))
+                    .hover(move |s| s.bg(hover_btn_bg))
+                    .text_xs()
+                    .cursor_pointer()
+                    .tooltip(make_tooltip(t.saved_bundles()))
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.open_bundles(&OpenBundles, window, cx);
+                    }))
+                    .child(icons::icon_glyph(icons::PACKAGE, rgb(palette.muted))).test_support(),
+            )
+            .child(
+                div()
                     .id("open-palette-btn")
                     .flex_shrink_0()
                     .px_2()
@@ -6969,25 +7051,12 @@ impl Render for KopipeWindow {
                     .text_color(status_badge)
                     .text_xs()
                     .cursor_pointer()
-                    .tooltip(make_tooltip(t.tip_daemon_status()))
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        let currently_paused = this.daemon_status == DaemonStatus::Paused;
-                        if let Some(now_paused) = backend::toggle_daemon_pause(currently_paused) {
-                            this.daemon_status = if now_paused {
-                                DaemonStatus::Paused
-                            } else {
-                                DaemonStatus::Live
-                            };
-                            this.show_toast(
-                                if now_paused {
-                                    "Incognito mode: recording paused"
-                                } else {
-                                    "Recording resumed"
-                                },
-                                cx,
-                            );
-                        }
+                    .tooltip(make_tooltip(if self.daemon_status == DaemonStatus::Offline {
+                        t.start_recording()
+                    } else {
+                        t.tip_daemon_status()
                     }))
+                    .on_click(cx.listener(|this, _, _, cx| this.toggle_recording(cx)))
                     .child(icons::icon_glyph(
                         match self.daemon_status {
                             DaemonStatus::Live => icons::DOT_SOLID,
@@ -7253,7 +7322,15 @@ impl Render for KopipeWindow {
                         .text_xs()
                         .children(visible_tabs.into_iter().enumerate().map(|(tab_idx, tab)| {
                             let active = tab == self.category;
-                            let count = self.tab_item_count(tab);
+                            let count = if self.query.trim().is_empty() {
+                                self.tab_item_count(tab)
+                            } else if active && !self.history_pending() {
+                                visible_len
+                            } else if tab.is_active_history() && self.current_search().is_some_and(|s| !s.pending()) {
+                                self.tab_item_count(tab)
+                            } else {
+                                0
+                            };
                             let shortcut_badge = match tab_idx {
                                 0..=8 => Some(format!("{}", tab_idx + 1)),
                                 9 => Some("0".to_string()),
@@ -7281,6 +7358,8 @@ impl Render for KopipeWindow {
                                 .cursor_pointer()
                                 .on_click(cx.listener(move |this, _, window, cx| {
                                     this.category = tab;
+                                    this.one_hand_paste_armed = false;
+                                    this.multi_selected.clear();
                                     this.selected_idx = 0;
                                     this.scroll_list_to_selected();
                                     this.tabs_scroll.scroll_to_item(tab_idx);
@@ -7349,10 +7428,19 @@ impl Render for KopipeWindow {
                                 icons::MULTI_SELECT,
                                 rgb(palette.accent),
                             ))
-                            .child(format!(
-                                "{n} items selected — press Enter to batch paste (Esc to clear)"
-                            )),
+                            .child(format!("{n} {}", t.pick(
+                                "selected   Enter  Paste   ·   Esc  Clear",
+                                "件を選択中   Enter  まとめて貼る   ·   Esc  解除",
+                                "项已选   Enter  批量粘贴   ·   Esc  取消选择",
+                                "개 선택   Enter  함께 붙여넣기   ·   Esc  선택 해제",
+                            ))),
                     )
+                    .when(self.category.can_bundle(), |el| el.child(
+                        action_button_with_icon(icons::PACKAGE, t.bundle_btn(), false, &palette, "selection-bundle")
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.create_bundle_action(&CreateBundle, window, cx);
+                            })),
+                    ))
                     .into_any_element()
             });
 
@@ -7365,12 +7453,17 @@ impl Render for KopipeWindow {
                     | RightPaneMode::NewHistoryForm { .. }
             ) || (self.expanded_preview && matches!(self.right_mode, RightPaneMode::Preview));
 
+            let show_guide = visible_len == 0
+                && self.category.is_active_history()
+                && !self.history_pending()
+                && matches!(self.right_mode, RightPaneMode::Preview);
             let main_panes: AnyElement = div()
                 .h_flex()
                 .flex_1()
                 .min_h_0()
                 .gap_3()
-                .when(!hide_left, |el| {
+                .when(show_guide, |el| el.child(self.empty_history(cx)))
+                .when(!show_guide && !hide_left, |el| {
                     el.child(
                         div()
                             .id("left-list-scroll")
@@ -7388,9 +7481,12 @@ impl Render for KopipeWindow {
                             .border_color(rgb(palette.border))
                             .p_1p5()
                             .gap_1()
-                            .overflow_y_scroll()
+                            .when(!use_history_list, |el| el.overflow_y_scroll())
                             .when(visible_len == 0, |el| {
                                 let (icon, msg, loading) = match self.category {
+                                    _ if is_history_tab && (!self.history_loaded || self.current_search().is_some_and(|s| s.pending())) => {
+                                        (icons::SYNC, t.pick("Searching…", "検索中…", "搜索中…", "검색 중…"), true)
+                                    }
                                     CategoryTab::Files if !self.files_loaded => {
                                         (icons::SYNC, t.loading_files(), true)
                                     }
@@ -7408,28 +7504,28 @@ impl Render for KopipeWindow {
                                     CategoryTab::Secrets => {
                                         (icons::LOCK, t.empty_secrets(), false)
                                     }
+                                    CategoryTab::Timeline if !self.history_loaded || !self.shell_loaded => {
+                                        (icons::SYNC, t.loading_shell(), true)
+                                    }
                                     CategoryTab::Timeline => {
                                         (icons::HISTORY, t.empty_timeline(), false)
                                     }
-                                    _ if self.items.is_empty()
-                                        && self.daemon_status == DaemonStatus::Offline =>
-                                    {
-                                        (icons::PLUG_OFF, t.empty_offline(), false)
-                                    }
+                                    CategoryTab::Trash if self.query.trim().is_empty() =>
+                                        (icons::TRASH, t.pick("Trash is empty", "ごみ箱は空です", "回收站为空", "휴지통이 비어 있습니다"), false),
                                     _ => (icons::SEARCH, t.empty_no_match(), false),
                                 };
                                 el.items_center().justify_center().child(
                                     render_empty_state(icon, msg, loading, &palette),
                                 )
                             })
-                            .when(visible_len > 0 && is_reversed, |el| {
+                            .when(visible_len > 0 && is_reversed && !use_history_list, |el| {
                                 el.child(div().flex_1().min_h_0())
                             })
                             .children(left_rows),
                     )
                 })
                 // Right preview / edit / variable pane
-                .when(!hide_right, |el| {
+                .when(!show_guide && !hide_right, |el| {
                     el.child(
                         div()
                             .v_flex()
@@ -7690,6 +7786,8 @@ impl Render for KopipeWindow {
                                 .cursor_pointer()
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     this.prompt_role_filter = role;
+                                    this.one_hand_paste_armed = false;
+                                    this.multi_selected.clear();
                                     this.selected_idx = 0;
                                     this.scroll_list_to_selected();
                                     cx.notify();
@@ -7748,6 +7846,7 @@ impl Render for KopipeWindow {
 
         div()
             .key_context("KopipePopup")
+            .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, _| this.pending_paste = None))
             .on_action(cx.listener(Self::quit))
             .on_action(cx.listener(Self::quit_on_input_escape))
             .on_action(cx.listener(Self::select_next))
@@ -7762,6 +7861,13 @@ impl Render for KopipeWindow {
             .on_action(cx.listener(Self::undo_last_delete))
             .on_action(cx.listener(Self::edit_selected))
             .on_action(cx.listener(Self::new_snippet_action))
+            .on_action(cx.listener(|this, _: &SelectQuery, window, cx| {
+                if this.query.is_empty() {
+                    this.new_snippet_action(&NewSnippet, window, cx);
+                } else {
+                    this.search_input.update(cx, |input, cx| input.select_all(window, cx));
+                }
+            }))
             .on_action(cx.listener(Self::pick_color_action))
             .on_action(cx.listener(Self::toggle_settings))
             .on_action(cx.listener(Self::toggle_compact_mode))
@@ -7803,49 +7909,31 @@ impl Render for KopipeWindow {
             .on_action(cx.listener(Self::confirm_edit_paste))
             .on_action(cx.listener(Self::save_edit_and_paste))
             .on_action(cx.listener(|this, _: &QuickPaste1, window, cx| {
-                if matches!(this.right_mode, RightPaneMode::Preview) {
-                    this.activate_index(0, PasteStrategy::Auto, window, cx);
-                }
+                this.quick_paste(0, window, cx);
             }))
             .on_action(cx.listener(|this, _: &QuickPaste2, window, cx| {
-                if matches!(this.right_mode, RightPaneMode::Preview) {
-                    this.activate_index(1, PasteStrategy::Auto, window, cx);
-                }
+                this.quick_paste(1, window, cx);
             }))
             .on_action(cx.listener(|this, _: &QuickPaste3, window, cx| {
-                if matches!(this.right_mode, RightPaneMode::Preview) {
-                    this.activate_index(2, PasteStrategy::Auto, window, cx);
-                }
+                this.quick_paste(2, window, cx);
             }))
             .on_action(cx.listener(|this, _: &QuickPaste4, window, cx| {
-                if matches!(this.right_mode, RightPaneMode::Preview) {
-                    this.activate_index(3, PasteStrategy::Auto, window, cx);
-                }
+                this.quick_paste(3, window, cx);
             }))
             .on_action(cx.listener(|this, _: &QuickPaste5, window, cx| {
-                if matches!(this.right_mode, RightPaneMode::Preview) {
-                    this.activate_index(4, PasteStrategy::Auto, window, cx);
-                }
+                this.quick_paste(4, window, cx);
             }))
             .on_action(cx.listener(|this, _: &QuickPaste6, window, cx| {
-                if matches!(this.right_mode, RightPaneMode::Preview) {
-                    this.activate_index(5, PasteStrategy::Auto, window, cx);
-                }
+                this.quick_paste(5, window, cx);
             }))
             .on_action(cx.listener(|this, _: &QuickPaste7, window, cx| {
-                if matches!(this.right_mode, RightPaneMode::Preview) {
-                    this.activate_index(6, PasteStrategy::Auto, window, cx);
-                }
+                this.quick_paste(6, window, cx);
             }))
             .on_action(cx.listener(|this, _: &QuickPaste8, window, cx| {
-                if matches!(this.right_mode, RightPaneMode::Preview) {
-                    this.activate_index(7, PasteStrategy::Auto, window, cx);
-                }
+                this.quick_paste(7, window, cx);
             }))
             .on_action(cx.listener(|this, _: &QuickPaste9, window, cx| {
-                if matches!(this.right_mode, RightPaneMode::Preview) {
-                    this.activate_index(8, PasteStrategy::Auto, window, cx);
-                }
+                this.quick_paste(8, window, cx);
             }))
             .on_action(cx.listener(|this, _: &SwitchTab1, window, cx| {
                 this.switch_to_tab_index(0, window, cx);
@@ -7892,6 +7980,7 @@ impl Render for KopipeWindow {
             .on_action(cx.listener(Self::one_hand_cycle))
             .on_action(cx.listener(Self::grab_screen_text_action))
             .on_action(cx.listener(Self::create_bundle_action))
+            .on_action(cx.listener(Self::open_bundles))
             .on_action(cx.listener(Self::promote_prompt_action))
             .on_action(cx.listener(|this, _: &ImageToolCrop, _, cx| {
                 if let RightPaneMode::InlineImageEdit(st) = &mut this.right_mode {
@@ -7980,10 +8069,12 @@ impl Render for KopipeWindow {
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .cursor_pointer()
                                     .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.last_trashed_id = None;
                                         this.restore_trashed_item(id, cx);
                                     }))
-                                    .child("Undo (Ctrl+Z)"),
+                                    .child(self.l10n().pick(
+                                        "Undo (Ctrl+Z)", "元に戻す (Ctrl+Z)",
+                                        "撤销 (Ctrl+Z)", "실행 취소 (Ctrl+Z)",
+                                    )),
                             )
                         }),
                 )
@@ -8199,7 +8290,10 @@ fn action_button_with_icon(
 }
 
 fn bind_kopipe_keys(cx: &mut App) {
+    bundles::bind_keys(cx);
     cx.bind_keys([
+        KeyBinding::new("escape", Quit, Some("KopipePurge")),
+        KeyBinding::new("ctrl-shift-d", ConfirmPurge, Some("KopipePurge")),
         KeyBinding::new("escape", Quit, Some("KopipePopup")),
         KeyBinding::new("ctrl-n", SelectNext, Some("KopipePopup")),
         KeyBinding::new("down", SelectNext, Some("KopipePopup")),
@@ -8218,7 +8312,9 @@ fn bind_kopipe_keys(cx: &mut App) {
         KeyBinding::new("ctrl-e", EditSelected, Some("KopipePopup")),
         KeyBinding::new("ctrl-e", EditSelected, Some("KopipeSearchInput > Input")),
         KeyBinding::new("ctrl-a", NewSnippet, Some("KopipePopup")),
-        KeyBinding::new("ctrl-a", NewSnippet, Some("KopipeSearchInput > Input")),
+        KeyBinding::new("ctrl-a", SelectQuery, Some("KopipeSearchInput > Input")),
+        KeyBinding::new("ctrl-shift-a", NewSnippet, Some("KopipePopup")),
+        KeyBinding::new("ctrl-shift-a", NewSnippet, Some("KopipeSearchInput > Input")),
         KeyBinding::new("ctrl-k", PickColor, Some("KopipePopup")),
         KeyBinding::new("ctrl-,", OpenSettings, Some("KopipePopup")),
         KeyBinding::new("ctrl-/", ToggleCompactMode, Some("KopipePopup")),
@@ -8284,6 +8380,8 @@ fn bind_kopipe_keys(cx: &mut App) {
         KeyBinding::new("ctrl-shift-o", GrabScreenText, Some("KopipeSearchInput > Input")),
         KeyBinding::new("ctrl-b", CreateBundle, Some("KopipePopup")),
         KeyBinding::new("ctrl-b", CreateBundle, Some("KopipeSearchInput > Input")),
+        KeyBinding::new("ctrl-shift-b", OpenBundles, Some("KopipePopup")),
+        KeyBinding::new("ctrl-shift-b", OpenBundles, Some("KopipeSearchInput > Input")),
         KeyBinding::new("ctrl-t", PromotePrompt, Some("KopipePopup")),
         KeyBinding::new("ctrl-t", PromotePrompt, Some("KopipeSearchInput > Input")),
         KeyBinding::new("1", ImageToolCrop, Some("KopipeImageEdit")),
@@ -8323,9 +8421,9 @@ fn open_kopipe_window(
     target_window: Option<WindowContext>,
     initial_tab: CategoryTab,
     resident: bool,
-    active_window: Option<Rc<RefCell<Option<AnyWindowHandle>>>>,
+    approval: Option<(SecretApprovalPrompt, std::time::Instant)>,
     cx: &mut App,
-) {
+) -> Task<Option<popup::ResidentPopup>> {
     let cfg = KopipeConfig::load_or_default();
     let display_size = cx.primary_display().map(|d| d.bounds().size);
     let (win_w, win_h) = fit_popup_size_to_display(cfg.ui.width, cfg.ui.height, display_size);
@@ -8400,62 +8498,59 @@ fn open_kopipe_window(
         })
     });
 
-    cx.spawn(async move |cx| match open_task.await {
-        Ok((handle, _)) => {
-            let _ = handle.update(cx, |_, window, cx| {
-                gpui_kit::base::Root::update(window, cx, |root, _, cx| {
-                    root.style().background = Some(gpui_kit::transparent_black().into());
-                    cx.notify();
-                });
-            });
-            if let Some(slot) = active_window {
-                *slot.borrow_mut() = Some(handle);
-            }
-        }
-        Err(_) => {
-            let fallback_task = cx.update(|cx| {
-                let fallback_options = WindowOptions {
-                    window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
-                        None,
-                        size(px(win_w), px(win_h)),
-                        cx,
-                    ))),
-                    titlebar: None,
-                    window_background: WindowBackgroundAppearance::Blurred,
-                    focus: true,
-                    show: true,
-                    kind: WindowKind::PopUp,
-                    app_id: Some("kopipe".to_string()),
-                    ..Default::default()
-                };
-                gpui_kit::open_window(fallback_options, cx, move |window, cx| {
-                    cx.new(|cx| {
-                        KopipeWindow::new(
-                            fallback_palette.clone(),
-                            fallback_target.clone(),
-                            initial_tab,
-                            PopupLayoutDirection::TopToBottom,
-                            resident,
-                            window,
+    cx.spawn(async move |cx| {
+        let (handle, view) = match open_task.await {
+            Ok(opened) => opened,
+            Err(_) => {
+                let fallback_task = cx.update(|cx| {
+                    let fallback_options = WindowOptions {
+                        window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
+                            None,
+                            size(px(win_w), px(win_h)),
                             cx,
-                        )
+                        ))),
+                        titlebar: None,
+                        window_background: WindowBackgroundAppearance::Blurred,
+                        focus: true,
+                        show: true,
+                        kind: WindowKind::PopUp,
+                        app_id: Some("kopipe".to_string()),
+                        ..Default::default()
+                    };
+                    gpui_kit::open_window(fallback_options, cx, move |window, cx| {
+                        cx.new(|cx| {
+                            KopipeWindow::new(
+                                fallback_palette.clone(),
+                                fallback_target.clone(),
+                                initial_tab,
+                                PopupLayoutDirection::TopToBottom,
+                                resident,
+                                window,
+                                cx,
+                            )
+                        })
                     })
-                })
-            });
-            if let Ok((handle, _)) = fallback_task.await {
-                let _ = handle.update(cx, |_, window, cx| {
-                    gpui_kit::base::Root::update(window, cx, |root, _, cx| {
-                        root.style().background = Some(gpui_kit::transparent_black().into());
-                        cx.notify();
-                    });
                 });
-                if let Some(slot) = active_window {
-                    *slot.borrow_mut() = Some(handle);
-                }
+                fallback_task.await.ok()?
             }
-        }
+        };
+        let popup = popup::ResidentPopup::new(handle, &view);
+        handle.update(cx, |_, window, cx| {
+            gpui_kit::base::Root::update(window, cx, |root, _, cx| {
+                root.style().background = Some(gpui_kit::transparent_black().into());
+                cx.notify();
+            });
+            let weak = view.downgrade();
+            window.on_window_should_close(cx, move |window, cx| {
+                weak.update(cx, |this, cx| this.allow_popup_close(window, cx))
+                    .unwrap_or(true)
+            });
+            if let Some((prompt, received)) = approval {
+                view.update(cx, |this, cx| this.request_secret_approval(prompt, received, window, cx));
+            }
+        }).ok()?;
+        Some(popup)
     })
-    .detach();
 }
 
 pub fn run_ui(target_window: Option<WindowContext>, initial_tab: CategoryTab) {
@@ -8466,7 +8561,7 @@ pub fn run_ui(target_window: Option<WindowContext>, initial_tab: CategoryTab) {
             gpui_kit::init(cx);
             configure_system_fonts(cx);
             bind_kopipe_keys(cx);
-            open_kopipe_window(palette, target_window, initial_tab, false, None, cx);
+            open_kopipe_window(palette, target_window, initial_tab, false, None, cx).detach();
         });
 }
 
@@ -8492,7 +8587,7 @@ pub fn run_ui_server(
     // Pre-warm the embedded Japanese Romaji dictionary once per resident process.
     thread::spawn(kopipe_core::warm_romaji_dictionary);
 
-    let (tx, rx) = mpsc::channel::<UiCommand>();
+    let (tx, rx) = mpsc::channel();
     thread::spawn(move || {
         for incoming in listener.incoming() {
             let Ok(stream) = incoming else {
@@ -8502,7 +8597,7 @@ pub fn run_ui_server(
             let _ = handle_ui_connection(stream, move |cmd| match cmd {
                 UiCommand::Ping => UiResponse::Pong,
                 other => {
-                    if tx.send(other).is_ok() {
+                    if tx.send((other, std::time::Instant::now())).is_ok() {
                         UiResponse::Ok
                     } else {
                         UiResponse::Error {
@@ -8522,34 +8617,15 @@ pub fn run_ui_server(
             configure_system_fonts(cx);
             bind_kopipe_keys(cx);
 
-            let active_window: Rc<RefCell<Option<AnyWindowHandle>>> = Rc::new(RefCell::new(None));
-
-            // Clear tracked handle whenever the popup closes (Esc, paste, or compositor close).
-            let slot_on_close = active_window.clone();
-            cx.on_window_closed(move |_cx, closed_id| {
-                let matches = slot_on_close
-                    .borrow()
-                    .is_some_and(|h| h.window_id() == closed_id);
-                if matches {
-                    *slot_on_close.borrow_mut() = None;
-                }
-            })
-            .detach();
-
-            if let Some(tab) = initial_open {
+            let initial = initial_open.map(|tab| {
                 let palette = kopipe_platform::load_platform_theme();
-                open_kopipe_window(
-                    palette,
-                    initial_target,
-                    tab,
-                    true,
-                    Some(active_window.clone()),
-                    cx,
-                );
-            }
-
-            let slot_for_cmds = active_window.clone();
+                open_kopipe_window(palette, initial_target, tab, true, None, cx)
+            });
             cx.spawn(async move |cx| {
+                let mut active = match initial {
+                    Some(opening) => opening.await,
+                    None => None,
+                };
                 let mut rx = rx;
                 loop {
                     let (cmd_opt, returned_rx) = cx
@@ -8560,151 +8636,13 @@ pub fn run_ui_server(
                         })
                         .await;
                     rx = returned_rx;
-                    let Some(cmd) = cmd_opt else {
+                    let Some((cmd, received)) = cmd_opt else {
                         break;
                     };
-                    let slot = slot_for_cmds.clone();
-                    cx.update(move |cx| {
-                        let existing = slot
-                            .borrow()
-                            .filter(|h| cx.windows().contains(h));
-                        match cmd {
-                            UiCommand::Ping => {}
-                            UiCommand::Quit => {
-                                cx.quit();
-                            }
-                            UiCommand::Close => {
-                                if let Some(handle) = existing {
-                                    let _ = handle.update(cx, |_, window, _| {
-                                        window.remove_window();
-                                    });
-                                    *slot.borrow_mut() = None;
-                                }
-                            }
-                            UiCommand::PromptSecretApproval {
-                                request_id,
-                                secret_id,
-                                secret_label,
-                                masked_preview,
-                                requester,
-                                reason,
-                            } => {
-                                let prompt = SecretApprovalPrompt {
-                                    request_id,
-                                    secret_id,
-                                    secret_label,
-                                    masked_preview,
-                                    requester,
-                                    reason,
-                                    close_after: existing.is_none(),
-                                };
-                                if let Some(handle) = existing {
-                                    let _ = handle.update(cx, |root, _window, cx| {
-                                        if let Ok(view) = root.downcast::<KopipeWindow>() {
-                                            view.update(cx, |this, cx| {
-                                                this.pending_approval = Some(prompt.clone());
-                                                cx.notify();
-                                            });
-                                        }
-                                    });
-                                } else {
-                                    let cfg = KopipeConfig::load_or_default();
-                                    let hypr = PlatformWindowBackend::new(cfg);
-                                    let target = hypr.active_window().ok().flatten();
-                                    let palette = kopipe_platform::load_platform_theme();
-                                    let slot_after = slot.clone();
-                                    open_kopipe_window(
-                                        palette,
-                                        target,
-                                        CategoryTab::Secrets,
-                                        true,
-                                        Some(slot),
-                                        cx,
-                                    );
-                                    // Attach prompt once the window handle is stored
-                                    cx.spawn(async move |cx| {
-                                        for _ in 0..20 {
-                                            let handle = cx.update(|_| *slot_after.borrow());
-                                            if let Some(h) = handle {
-                                                let _ = cx.update(|cx| {
-                                                    let _ = h.update(cx, |root, _, cx| {
-                                                        if let Ok(view) =
-                                                            root.downcast::<KopipeWindow>()
-                                                        {
-                                                            view.update(cx, |this, cx| {
-                                                                this.pending_approval =
-                                                                    Some(prompt.clone());
-                                                                cx.notify();
-                                                            });
-                                                        }
-                                                    });
-                                                });
-                                                break;
-                                            }
-                                            cx.background_executor()
-                                                .timer(std::time::Duration::from_millis(25))
-                                                .await;
-                                        }
-                                    })
-                                    .detach();
-                                }
-                            }
-                            UiCommand::ReloadConfig => {
-                                if let Some(handle) = existing {
-                                    let fresh = KopipeConfig::load_or_default();
-                                    let _ = handle.update(cx, |root, window, cx| {
-                                        if let Ok(view) = root.downcast::<KopipeWindow>() {
-                                            view.update(cx, |this, cx| {
-                                                this.apply_config(fresh.clone(), window, cx);
-                                                cx.notify();
-                                            });
-                                        }
-                                    });
-                                }
-                            }
-                            UiCommand::Toggle => {
-                                if let Some(handle) = existing {
-                                    let _ = handle.update(cx, |_, window, _| {
-                                        window.remove_window();
-                                    });
-                                    *slot.borrow_mut() = None;
-                                } else {
-                                    let cfg = KopipeConfig::load_or_default();
-                                    let default_tab = CategoryTab::from_str_name(&cfg.ui.default_tab);
-                                    let hypr = PlatformWindowBackend::new(cfg);
-                                    let target = hypr.active_window().ok().flatten();
-                                    let palette = kopipe_platform::load_platform_theme();
-                                    open_kopipe_window(
-                                        palette,
-                                        target,
-                                        default_tab,
-                                        true,
-                                        Some(slot),
-                                        cx,
-                                    );
-                                }
-                            }
-                            UiCommand::Open { tab } => {
-                                if let Some(handle) = existing {
-                                    let _ = handle.update(cx, |_, window, _| {
-                                        window.remove_window();
-                                    });
-                                    *slot.borrow_mut() = None;
-                                }
-                                let hypr = PlatformWindowBackend::new(KopipeConfig::load_or_default());
-                                let target = hypr.active_window().ok().flatten();
-                                let palette = kopipe_platform::load_platform_theme();
-                                open_kopipe_window(
-                                    palette,
-                                    target,
-                                    CategoryTab::from_str_name(&tab),
-                                    true,
-                                    Some(slot),
-                                    cx,
-                                );
-                            }
-                        }
-                    });
+                    let opening = cx.update(|cx| popup::dispatch(&mut active, cmd, received, cx));
+                    if let Some(opening) = opening {
+                        active = opening.await;
+                    }
                 }
             })
             .detach();
@@ -8723,6 +8661,22 @@ pub(crate) const EMBEDDED_FONTS: &[&[u8]] = &[
     include_bytes!("../assets/fonts/OpenMonoNerd-Bold.ttf"),
     include_bytes!("../assets/fonts/NotoSansMonoCJKjp-VF.otf"),
 ];
+
+fn popup_palette(preset: &str, platform: ThemePalette, cx: &mut App) -> ThemePalette {
+    let palette = ThemePalette::resolve_with_preset(preset, platform);
+    let colors = &mut Theme::global_mut(cx).colors;
+    colors.background = rgb(palette.surface).into();
+    colors.foreground = rgb(palette.foreground).into();
+    colors.muted_foreground = rgb(palette.muted).into();
+    colors.input = rgb(palette.border).into();
+    colors.border = rgb(palette.border).into();
+    colors.ring = rgb(palette.accent).into();
+    colors.caret = rgb(palette.accent).into();
+    colors.selection = hex_alpha(palette.accent, 0.32).into();
+    colors.popover = rgb(palette.surface).into();
+    colors.popover_foreground = rgb(palette.foreground).into();
+    palette
+}
 
 pub(crate) fn configure_system_fonts(cx: &mut App) {
     // Remove gpui-component's default light-colored 1px client-side window border.
@@ -8760,6 +8714,12 @@ fn filter_history_indices(
     host_filter: Option<&str>,
     romaji_search: bool,
 ) -> Vec<usize> {
+    if items.is_empty() {
+        return Vec::new();
+    }
+    if query.is_empty() && app_filter.is_none() && host_filter.is_none() && category == CategoryTab::All {
+        return (0..items.len()).collect();
+    }
     let matcher = KopipeMatcher::with_romaji(query, romaji_search);
     let mut filtered: Vec<usize> = items
         .iter()
@@ -8786,7 +8746,7 @@ fn filter_history_indices(
         .map(|(i, _)| i)
         .collect();
     if !matcher.is_empty() {
-        filtered.sort_by_key(|&i| std::cmp::Reverse(matcher.score_item(&items[i])));
+        filtered.sort_by_cached_key(|&i| std::cmp::Reverse(matcher.score_item(&items[i])));
     }
     filtered
 }
@@ -8874,10 +8834,12 @@ fn compact_preview(item: &HistoryItem) -> String {
         Some(text) => text,
         None => "[binary]",
     };
-    let single = raw.replace(['\n', '\r', '\t'], " ");
-    let trimmed = single.trim();
-    let mut out: String = trimmed.chars().take(42).collect();
-    if trimmed.chars().count() > 42 {
+    if item.kind == ContentKind::Url {
+        return history::compact_url(raw);
+    }
+    let mut chars = raw.trim_start().chars();
+    let mut out: String = chars.by_ref().take(42).collect::<String>().replace(['\n', '\r', '\t'], " ");
+    if chars.next().is_some() {
         out.push_str("...");
     }
     out

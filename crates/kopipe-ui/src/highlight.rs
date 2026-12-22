@@ -6,11 +6,15 @@ use std::ops::Range;
 /// including CJK romanized search (e.g. `sosite` -> `そして`, `kurippu` -> `クリップ`,
 /// `nihongo` -> `日本語`) and reverse IME-on matching.
 pub fn find_query_match_ranges(text: &str, query: &str) -> Vec<Range<usize>> {
+    query_ranges(text, query, true)
+}
+
+pub(super) fn query_ranges(text: &str, query: &str, romaji: bool) -> Vec<Range<usize>> {
     let trimmed = query.trim();
     if trimmed.is_empty() || text.is_empty() {
         return Vec::new();
     }
-    KopipeMatcher::new(trimmed).find_match_ranges(text)
+    KopipeMatcher::with_romaji(trimmed, romaji).find_match_ranges(text)
 }
 
 /// Render `text` with search query matches highlighted using `StyledText`.
@@ -197,12 +201,31 @@ pub fn styled_code_or_search_element(
     search_query: &str,
     palette: &ThemePalette,
 ) -> AnyElement {
+    styled_text_with_romaji(text, syntax, search_query, palette, true)
+}
+
+pub fn styled_text_with_romaji(
+    text: String,
+    syntax: bool,
+    search_query: &str,
+    palette: &ThemePalette,
+    romaji: bool,
+) -> AnyElement {
+    let match_ranges = query_ranges(&text, search_query, romaji);
+    styled_text_with_ranges(text.into(), syntax, palette, &match_ranges)
+}
+
+pub(super) fn styled_text_with_ranges(
+    text: SharedString,
+    syntax: bool,
+    palette: &ThemePalette,
+    match_ranges: &[Range<usize>],
+) -> AnyElement {
     let base = if syntax {
         syntax_highlights(&text, palette)
     } else {
         Vec::new()
     };
-    let match_ranges = find_query_match_ranges(&text, search_query);
     if base.is_empty() && match_ranges.is_empty() {
         return text.into_any_element();
     }
@@ -214,7 +237,7 @@ pub fn styled_code_or_search_element(
         ..HighlightStyle::default()
     };
 
-    let merged = overlay_highlights(base, &match_ranges, search_style);
+    let merged = overlay_highlights(base, match_ranges, search_style);
     if merged.is_empty() {
         text.into_any_element()
     } else {
@@ -396,6 +419,8 @@ mod tests {
         assert_eq!(&"Hello 日本語クリップボード world"[ranges[0].clone()], "Hello");
         assert_eq!(&"Hello 日本語クリップボード world"[ranges[1].clone()], "クリップ");
 
+        assert!(query_ranges("検索", "kensaku", false).is_empty());
+        assert_eq!(query_ranges("検索", "kensaku", true), vec![0..6]);
         let kana_ranges = find_query_match_ranges("あれから、そして次へ", "sosite");
         assert_eq!(kana_ranges.len(), 1);
         assert_eq!(&"あれから、そして次へ"[kana_ranges[0].clone()], "そして");

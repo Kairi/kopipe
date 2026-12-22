@@ -21,6 +21,7 @@ pub(crate) enum PaletteCommandId {
     NewSnippet,
     NewSecret,
     CreateAgentBundle,
+    OpenBundles,
     PromotePrompt,
     GrabScreenText,
     PickColor,
@@ -148,6 +149,13 @@ impl KopipeWindow {
                 title: t.cmd_agent_bundle().to_string(),
                 keywords: "agent mcp bundle context shared memory バンドル",
                 shortcut: "Ctrl+B",
+            },
+            PaletteCommand {
+                id: PaletteCommandId::OpenBundles,
+                category: "Agent",
+                title: t.saved_bundles().to_owned(),
+                keywords: "saved resume bundle find work バンドル 作業 再開",
+                shortcut: "Ctrl+Shift+B",
             },
             PaletteCommand {
                 id: PaletteCommandId::PromotePrompt,
@@ -479,6 +487,9 @@ impl KopipeWindow {
             PaletteCommandId::CreateAgentBundle => {
                 self.create_bundle_action(&crate::CreateBundle, window, cx);
             }
+            PaletteCommandId::OpenBundles => {
+                self.open_bundles(&crate::OpenBundles, window, cx);
+            }
             PaletteCommandId::PromotePrompt => {
                 self.promote_prompt_action(&crate::PromotePrompt, window, cx);
             }
@@ -555,6 +566,8 @@ impl KopipeWindow {
                 self.settings_open = false;
                 self.reader_view = None;
                 self.category = tab;
+                self.multi_selected.clear();
+                self.one_hand_paste_armed = false;
                 self.selected_idx = 0;
                 self.scroll_list_to_selected();
                 cx.notify();

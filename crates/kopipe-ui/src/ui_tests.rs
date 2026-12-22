@@ -20,9 +20,7 @@ static ENV_LOCK: Mutex<()> = Mutex::new(());
 struct TempKopipeEnv {
     _guard: MutexGuard<'static, ()>,
     root: PathBuf,
-    prev_data: Option<std::ffi::OsString>,
-    prev_config: Option<std::ffi::OsString>,
-    prev_runtime: Option<std::ffi::OsString>,
+    previous: Vec<(&'static str, Option<std::ffi::OsString>)>,
 }
 
 impl TempKopipeEnv {
@@ -36,23 +34,28 @@ impl TempKopipeEnv {
         std::fs::create_dir_all(&config_home).expect("create temp config dir");
         std::fs::create_dir_all(&runtime_dir).expect("create temp runtime dir");
 
-        let prev_data = std::env::var_os("XDG_DATA_HOME");
-        let prev_config = std::env::var_os("XDG_CONFIG_HOME");
-        let prev_runtime = std::env::var_os("XDG_RUNTIME_DIR");
-        // SAFETY: Serialized by ENV_LOCK across all UI tests in this binary.
-        unsafe {
-            std::env::set_var("XDG_DATA_HOME", &data_home);
-            std::env::set_var("XDG_CONFIG_HOME", &config_home);
-            std::env::set_var("XDG_RUNTIME_DIR", &runtime_dir);
-        }
-
-        Self {
-            _guard: guard,
-            root,
-            prev_data,
-            prev_config,
-            prev_runtime,
-        }
+        let paths = [
+            ("XDG_DATA_HOME", &data_home),
+            ("XDG_CONFIG_HOME", &config_home),
+            ("XDG_RUNTIME_DIR", &runtime_dir),
+            ("HOME", &root),
+            ("USERPROFILE", &root),
+            ("APPDATA", &data_home),
+            ("LOCALAPPDATA", &data_home),
+            ("XDG_STATE_HOME", &data_home),
+            ("ZDOTDIR", &root),
+            ("HISTFILE", &root.join(".bash_history")),
+        ];
+        let previous = paths
+            .into_iter()
+            .map(|(key, path)| {
+                let old = std::env::var_os(key);
+                // SAFETY: Serialized by ENV_LOCK across UI tests in this binary.
+                unsafe { std::env::set_var(key, path) };
+                (key, old)
+            })
+            .collect();
+        Self { _guard: guard, root, previous }
     }
 
     fn seed_sample_store(&self) {
@@ -129,20 +132,33 @@ impl Drop for TempKopipeEnv {
     fn drop(&mut self) {
         // SAFETY: Serialized by ENV_LOCK across all UI tests in this binary.
         unsafe {
-            match &self.prev_data {
-                Some(v) => std::env::set_var("XDG_DATA_HOME", v),
-                None => std::env::remove_var("XDG_DATA_HOME"),
-            }
-            match &self.prev_config {
-                Some(v) => std::env::set_var("XDG_CONFIG_HOME", v),
-                None => std::env::remove_var("XDG_CONFIG_HOME"),
-            }
-            match &self.prev_runtime {
-                Some(v) => std::env::set_var("XDG_RUNTIME_DIR", v),
-                None => std::env::remove_var("XDG_RUNTIME_DIR"),
+            for (key, old) in &self.previous {
+                match old {
+                    Some(value) => std::env::set_var(key, value),
+                    None => std::env::remove_var(key),
+                }
             }
         }
         let _ = std::fs::remove_dir_all(&self.root);
+    }
+}
+
+#[test]
+fn test_paths_never_resolve_to_user_data() {
+    let env = TempKopipeEnv::new("paths");
+    for path in [
+        kopipe_core::default_config_path(),
+        kopipe_core::default_data_dir(),
+        kopipe_ipc::default_socket_path(),
+        kopipe_ipc::default_ui_socket_path(),
+        kopipe_core::user_home_dir().unwrap(),
+    ] {
+        assert!(path.starts_with(&env.root));
+    }
+    for name in ["APPDATA", "LOCALAPPDATA", "USERPROFILE", "HISTFILE", "ZDOTDIR", "XDG_STATE_HOME"] {
+        if let Some(value) = std::env::var_os(name) {
+            assert!(PathBuf::from(value).starts_with(&env.root));
+        }
     }
 }
 
@@ -154,6 +170,16 @@ fn open_test_kopipe_window(
 }
 
 fn open_test_kopipe_window_with_layout(
+    cx: &mut TestAppContext,
+    initial_tab: CategoryTab,
+    layout_direction: PopupLayoutDirection,
+) -> (WindowHandle<Root>, Entity<KopipeWindow>) {
+    let opened = open_loading_window(cx, initial_tab, layout_direction);
+    cx.run_until_parked();
+    opened
+}
+
+fn open_loading_window(
     cx: &mut TestAppContext,
     initial_tab: CategoryTab,
     layout_direction: PopupLayoutDirection,
@@ -324,6 +350,122 @@ fn searches_with_romaji_navigates_and_renders_settings(cx: &mut TestAppContext) 
 }
 
 #[gpui_kit::test]
+fn manual_history_save_keeps_private_text_in_the_form(cx: &mut TestAppContext) {
+    let _env = TempKopipeEnv::new("manual-private");
+    let store = Store::open_default().unwrap();
+    let (win, view) = open_test_kopipe_window(cx, CategoryTab::All);
+    let mut config = kopipe_core::KopipeConfig::default();
+    config.privacy.secret_patterns.push("internal-only".into());
+    config.save().unwrap();
+    cx.update_window(win.into(), |_, w, cx| {
+        view.update(cx, |state, _| state.config.ui.language = "ja".into());
+        w.render_frame(cx);
+        w.press("ctrl-shift-a", cx);
+        w.render_frame(cx);
+        let RightPaneMode::NewHistoryForm { body_input } = &view.read(cx).right_mode else {
+            panic!("missing new history form")
+        };
+        let input = body_input.clone();
+        for text in [
+            "internal-only",
+            "notes\nexport BUILD_TOKEN=abcdef123456789",
+            "deploy --key sk-demo-1234567890abcdef1234567890",
+        ] {
+            input.update(cx, |state, cx| state.set_value(text, w, cx));
+            w.press("ctrl-s", cx);
+            assert_eq!(store.history_count().unwrap(), 0);
+            assert!(matches!(view.read(cx).right_mode, RightPaneMode::NewHistoryForm { .. }));
+            assert_eq!(input.read(cx).value().to_string(), text);
+            let msg = view.read(cx).toast.as_deref().unwrap();
+            assert!(msg.contains("シークレット"));
+            assert!(!msg.contains(text));
+        }
+        assert!(store.list_secrets("").unwrap().is_empty());
+        config.privacy.secret_detection = false;
+        config.save().unwrap();
+        let id = Ulid::new();
+        for text in [kopipe_core::bundle_get_command(id), kopipe_core::bundle_mcp_call(id)] {
+            input.update(cx, |state, cx| state.set_value(text.clone(), w, cx));
+            w.press("ctrl-enter", cx);
+            assert_eq!(store.history_count().unwrap(), 0);
+            assert_eq!(input.read(cx).value().to_string(), text);
+            assert!(view.read(cx).toast.as_deref().unwrap().contains("バンドル"));
+        }
+        input.update(cx, |state, cx| state.set_value("internal-only", w, cx));
+        std::fs::write(kopipe_core::default_config_path(), "[invalid").unwrap();
+        w.click("new-hist-save", cx);
+        assert_eq!(store.history_count().unwrap(), 0);
+        assert_eq!(input.read(cx).value().to_string(), "internal-only");
+        assert!(view.read(cx).toast.as_deref().unwrap().contains("もう一度"));
+        config.save().unwrap();
+        w.click("new-hist-save", cx);
+        assert_eq!(store.history_count().unwrap(), 1);
+        assert!(matches!(view.read(cx).right_mode, RightPaneMode::Preview));
+        assert_eq!(view.read(cx).items[0].text_content.as_deref(), Some("internal-only"));
+    })
+    .unwrap();
+}
+
+#[test]
+fn manual_history_edits_recheck_the_current_privacy_policy() {
+    use super::backend::{HistorySaveError, add_history_text, update_history_text};
+    let _env = TempKopipeEnv::new("manual-edit");
+    let store = Store::open_default().unwrap();
+    let id = record_test_clip(&store, "original").id;
+    let mut config = kopipe_core::KopipeConfig::default();
+    config.privacy.excluded_apps.push("ghostty".into());
+    config.save().unwrap();
+    assert_eq!(update_history_text(id, "excluded".into()).unwrap_err(), HistorySaveError::Excluded);
+    assert_eq!(add_history_text("excluded".into(), "ghostty").unwrap_err(), HistorySaveError::Excluded);
+    config.privacy.excluded_apps.pop();
+    config.save().unwrap();
+    assert_eq!(
+        update_history_text(id, kopipe_core::bundle_get_command(Ulid::new())).unwrap_err(),
+        HistorySaveError::BundleReference
+    );
+    assert_eq!(
+        update_history_text(id, "sk-demo-1234567890abcdef1234567890".into()).unwrap_err(),
+        HistorySaveError::Sensitive
+    );
+    assert_eq!(store.get_history_item(id).unwrap().unwrap().text_content.as_deref(), Some("original"));
+    let updated = update_history_text(id, "ordinary edit".into()).unwrap();
+    assert_eq!(updated.id, id);
+    assert_eq!(store.get_history_item(id).unwrap().unwrap().text_content.as_deref(), Some("ordinary edit"));
+}
+
+#[gpui_kit::test]
+fn manual_history_edit_failure_keeps_the_editor_open(cx: &mut TestAppContext) {
+    let _env = TempKopipeEnv::new("edit-failed");
+    let store = Store::open_default().unwrap();
+    let id = record_test_clip(&store, "original").id;
+    let (win, view) = open_test_kopipe_window(cx, CategoryTab::All);
+    cx.update_window(win.into(), |_, w, cx| {
+        view.update(cx, |state, _| state.config.ui.language = "en".into());
+        w.render_frame(cx);
+        w.press("ctrl-e", cx);
+        w.render_frame(cx);
+        let RightPaneMode::InlineTextEdit { editor, .. } = &view.read(cx).right_mode else {
+            panic!("missing inline editor")
+        };
+        let editor = editor.clone();
+        let command = kopipe_core::bundle_mcp_call(Ulid::new());
+        editor.update(cx, |state, cx| state.set_value(command.clone(), w, cx));
+        w.press("ctrl-s", cx);
+        assert_eq!(editor.read(cx).value().to_string(), command);
+        assert!(view.read(cx).toast.as_deref().unwrap().contains("bundle"));
+        assert_eq!(store.get_history_item(id).unwrap().unwrap().text_content.as_deref(), Some("original"));
+        assert!(store.soft_delete(id).unwrap());
+        editor.update(cx, |state, cx| state.set_value("unsaved edit", w, cx));
+        w.click("edit-save-paste", cx);
+        assert!(matches!(view.read(cx).right_mode, RightPaneMode::InlineTextEdit { .. }));
+        assert!(view.read(cx).toast.as_deref().unwrap().contains("try again"));
+        assert_eq!(editor.read(cx).value().to_string(), "unsaved edit");
+        assert_eq!(store.list_trashed_history(1).unwrap()[0].text_content.as_deref(), Some("original"));
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
 fn renders_inline_editor_new_snippet_and_secret_approval_modal(cx: &mut TestAppContext) {
     let env = TempKopipeEnv::new("modals");
     env.seed_sample_store();
@@ -423,28 +565,152 @@ fn clamps_popup_size_to_narrow_display() {
     assert_eq!(h, 680.0);
 }
 
+fn record_test_clip(store: &Store, text: &str) -> HistoryItem {
+    store
+        .record_history(NewHistoryEntry {
+            source: Some(WindowContext {
+                app_class: "ghostty".into(),
+                title: "Terminal".into(),
+                address: None,
+            }),
+            kind: ContentKind::Text,
+            mime_types: vec!["text/plain".into()],
+            text_content: Some(text.into()),
+            content_hash: format!("test-hash-{text}"),
+            byte_size: text.len() as u64,
+            image_width: None,
+            image_height: None,
+            blob_bytes: None,
+        })
+        .unwrap()
+}
+
+#[gpui_kit::test]
+fn trash_requires_explicit_confirmation_for_the_original_clip(cx: &mut TestAppContext) {
+    let _env = TempKopipeEnv::new("trash-confirm");
+    let store = Store::open_default().unwrap();
+    for text in ["first", "second"] {
+        assert!(store.soft_delete(record_test_clip(&store, text).id).unwrap());
+    }
+    let (handle, view) = open_test_kopipe_window(cx, CategoryTab::Trash);
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.render_frame(cx);
+        let target = view.read(cx).visible_history()[0].id;
+        let other = view.read(cx).visible_history()[1].id;
+        for key in ["ctrl-d", "ctrl-d", "down", "enter", "escape"] {
+            window.press(key, cx);
+            window.render_frame(cx);
+        }
+        assert!(view.read(cx).pending_purge.is_none());
+        assert_eq!(view.read(cx).selected_idx, 0);
+        assert_eq!(store.list_trashed_history(10).unwrap().len(), 2);
+        assert_eq!(view.read(cx).visible_history().len(), 2);
+        window.press("ctrl-d", cx);
+        window.render_frame(cx);
+        assert!(view.read(cx).pending_purge.is_some());
+        view.update(cx, |this, cx| {
+            let prompt = SecretApprovalPrompt {
+                request_id: "req-purge".into(),
+                secret_id: Ulid::new(),
+                secret_label: "Test key".into(),
+                masked_preview: "masked".into(),
+                requester: "test".into(),
+                reason: None,
+                close_after: false,
+            };
+            this.request_secret_approval(prompt, std::time::Instant::now(), window, cx);
+            assert!(this.pending_approval.is_none());
+        });
+        view.update(cx, |this, _| this.trashed_items.reverse());
+        window.press("ctrl-shift-d", cx);
+        window.render_frame(cx);
+        assert!(view.read(cx).pending_purge.is_none());
+        assert_eq!(view.read(cx).visible_history().len(), 1);
+        assert_eq!(view.read(cx).visible_history()[0].id, other);
+        let trash = store.list_trashed_history(10).unwrap();
+        assert_eq!(trash.len(), 1);
+        assert_eq!(trash[0].id, other);
+        assert!(store.get_history_item(target).unwrap().is_none());
+
+        window.click("trash-purge-btn", cx);
+        window.click("trash-cancel-btn", cx);
+        assert_eq!(store.list_trashed_history(10).unwrap().len(), 1);
+        window.double_click("trash-purge-btn", cx);
+        assert_eq!(store.list_trashed_history(10).unwrap().len(), 1);
+        window.click("trash-confirm-btn", cx);
+        assert!(store.list_trashed_history(10).unwrap().is_empty());
+        assert!(view.read(cx).visible_history().is_empty());
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn failed_trash_operations_leave_rows_in_place(cx: &mut TestAppContext) {
+    let _env = TempKopipeEnv::new("trash-conflict");
+    let store = Store::open_default().unwrap();
+    let active = record_test_clip(&store, "active").id;
+    let trashed = record_test_clip(&store, "trashed").id;
+    assert!(store.soft_delete(trashed).unwrap());
+    let (handle, view) = open_test_kopipe_window(cx, CategoryTab::Trash);
+    cx.update_window(handle.into(), |_, window, cx| {
+        view.update(cx, |this, _| this.config.ui.language = "ja".into());
+        window.render_frame(cx);
+        window.press("ctrl-d", cx);
+        assert!(store.restore_history_item(trashed).unwrap());
+        window.press("ctrl-shift-d", cx);
+        window.render_frame(cx);
+        assert_eq!(view.read(cx).visible_history()[0].id, trashed);
+        assert_eq!(view.read(cx).toast.as_deref(), Some("完全削除できませんでした"));
+        window.click("trash-restore-btn", cx);
+        assert_eq!(view.read(cx).visible_history()[0].id, trashed);
+        assert_eq!(view.read(cx).toast.as_deref(), Some("復元できませんでした"));
+        assert!(store.get_history_item(trashed).unwrap().is_some());
+
+        window.press("ctrl-1", cx);
+        assert!(store.soft_delete(active).unwrap());
+        window.press("ctrl-d", cx);
+        assert_eq!(view.read(cx).visible_history()[0].id, active);
+        assert!(view.read(cx).last_trashed_id.is_none());
+        assert_eq!(view.read(cx).toast.as_deref(), Some("ごみ箱に移動できませんでした"));
+    })
+    .unwrap();
+}
+
 #[gpui_kit::test]
 fn ctrl_d_moves_item_to_trash_and_ctrl_0_minus_equals_switch_later_tabs(cx: &mut TestAppContext) {
     let env = TempKopipeEnv::new("trash-and-tabs");
     env.seed_sample_store();
-
+    let store = Store::open_default().unwrap();
+    let target = record_test_clip(&store, "unique-trash-target").id;
     let (handle, view) = open_test_kopipe_window(cx, CategoryTab::All);
 
     cx.update_window(handle.into(), |_, window, cx| {
         view.update(cx, |this, cx| {
-            this.items.insert(0, sample_history_item("unique-trash-target", ContentKind::Text));
-            this.selected_idx = 0;
+            this.selected_idx = this.visible_history().iter().position(|row| row.id == target).unwrap();
             cx.notify();
         });
         window.render_frame(cx);
 
         // Press Ctrl+D while search input is focused -> moves selected item to Trash.
         window.click("kopipe-search-input", cx);
+        assert_eq!(view.read(cx).visible_history()[view.read(cx).selected_idx].id, target);
         window.press("ctrl-d", cx);
         window.render_frame(cx);
 
-        assert!(!view.read(cx).items.iter().any(|i| i.text_content.as_deref() == Some("unique-trash-target")));
+        assert!(!view.read(cx).items.iter().any(|item| item.id == target));
         assert_eq!(view.read(cx).trashed_items.len(), 1);
+
+        assert_eq!(store.list_trashed_history(1).unwrap()[0].id, target);
+        window.press("ctrl-z", cx);
+        window.render_frame(cx);
+        assert!(store.get_history_item(target).unwrap().is_some());
+        assert!(view.read(cx).trashed_items.is_empty());
+        view.update(cx, |this, cx| {
+            this.selected_idx = 0;
+            cx.notify();
+        });
+        window.click("history-trash-btn", cx);
+        assert_eq!(store.list_trashed_history(1).unwrap()[0].id, target);
 
         // Ctrl+0, Ctrl+-, Ctrl+= reach tabs 10, 11, 12 (Shell, Colors, Secrets) and Tab reaches Trash.
         window.press("ctrl-5", cx);
@@ -517,6 +783,340 @@ fn toggles_and_renders_keybind_help_overlay(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn opening_or_canceling_a_bundle_never_shares_the_selection(cx: &mut TestAppContext) {
+    let env = TempKopipeEnv::new("cancel-bundle");
+    env.seed_sample_store();
+    let (handle, view) = open_test_kopipe_window(cx, CategoryTab::All);
+    cx.run_until_parked();
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.render_frame(cx);
+        window.click("kopipe-search-input", cx);
+        window.press("shift-down", cx);
+        window.press("ctrl-b", cx);
+        window.render_frame(cx);
+        window.press("escape", cx);
+        window.render_frame(cx);
+        assert!(view.read(cx).bundle_view.is_none());
+        assert_eq!(view.read(cx).visible_len(), 5);
+        assert_eq!(view.read(cx).multi_selected.len(), 2);
+    })
+    .expect("cancel bundle");
+    cx.run_until_parked();
+    let store = Store::open_default().unwrap();
+    assert!(store.find_bundles("", true).unwrap().is_empty());
+}
+
+fn interact(
+    cx: &mut TestAppContext,
+    window: WindowHandle<Root>,
+    actions: impl FnOnce(&mut gpui_kit::Window, &mut App),
+) {
+    cx.update_window(window.into(), |_, w, cx| {
+        w.render_frame(cx);
+        actions(w, cx);
+        w.render_frame(cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+}
+
+#[gpui_kit::test]
+fn first_paste_guide_follows_recording_state_and_manual_entry(cx: &mut TestAppContext) {
+    use super::DaemonStatus;
+    let _env = TempKopipeEnv::new("welcome");
+    let (window, view) = open_test_kopipe_window(cx, CategoryTab::All);
+    interact(cx, window, |w, cx| {
+        assert!(w.try_find("first-paste-guide").is_some());
+        assert!(w.try_find("recording-offline").is_some());
+        assert!(w.try_find("resume-recording").is_none());
+        w.click("first-add", cx);
+        w.render_frame(cx);
+        assert!(matches!(view.read(cx).right_mode, RightPaneMode::NewHistoryForm { .. }));
+        w.press("escape", cx);
+        view.update(cx, |v, cx| {
+            v.daemon_status = DaemonStatus::Paused;
+            v.compact_mode = true;
+            cx.notify();
+        });
+        w.render_frame(cx);
+        assert!(w.try_find("recording-offline").is_none());
+        assert!(w.try_find("resume-recording").is_some());
+        view.update(cx, |v, cx| {
+            v.daemon_status = DaemonStatus::Live;
+            cx.notify();
+        });
+        w.render_frame(cx);
+        assert!(w.try_find("first-paste-guide").is_some());
+        assert!(w.try_find("resume-recording").is_none());
+        w.click("kopipe-search-input", cx);
+        w.press("ctrl-shift-a", cx);
+        w.input("My first note", cx);
+        w.press("ctrl-s", cx);
+    });
+    interact(cx, window, |w, cx| {
+        assert!(w.try_find("first-paste-guide").is_none());
+        assert_eq!(view.read(cx).items.len(), 1);
+        assert_eq!(view.read(cx).items[0].text_content.as_deref(), Some("My first note"));
+    });
+}
+
+#[gpui_kit::test]
+fn empty_search_can_broaden_or_clear_without_retyping(cx: &mut TestAppContext) {
+    let env = TempKopipeEnv::new("empty-search");
+    env.seed_sample_store();
+    let (window, view) = open_test_kopipe_window(cx, CategoryTab::Images);
+    interact(cx, window, |w, cx| {
+        w.click("kopipe-search-input", cx);
+        w.input("kensaku", cx);
+    });
+    interact(cx, window, |w, cx| {
+        assert!(w.try_find("first-paste-guide").is_none());
+        w.click("broaden-history", cx);
+        assert_eq!(view.read(cx).query, "kensaku");
+        assert_eq!(view.read(cx).category, CategoryTab::All);
+        assert_eq!(view.read(cx).visible_len(), 1);
+        w.press("ctrl-a", cx);
+        w.input("no-such-record", cx);
+    });
+    interact(cx, window, |w, cx| {
+        assert!(w.try_find("broaden-history").is_none());
+        w.click("clear-empty-search", cx);
+        assert!(view.read(cx).query.is_empty());
+        assert_eq!(view.read(cx).visible_len(), 5);
+        w.input("github", cx);
+    });
+    view.read_with(cx, |view, _| {
+        assert_eq!(view.query, "github");
+        assert_eq!(view.visible_len(), 1);
+    });
+}
+
+#[gpui_kit::test]
+fn bundle_review_cancel_reopen_and_revoke_with_only_the_keyboard(cx: &mut TestAppContext) {
+    use kopipe_core::{BundleContent, HistoryQuery};
+    let env = TempKopipeEnv::new("bundle-review");
+    env.seed_sample_store();
+    let store = Store::open_default().unwrap();
+    let original = store.search_history(&HistoryQuery::default()).unwrap();
+    let (window, view) = open_test_kopipe_window(cx, CategoryTab::All);
+    interact(cx, window, |w, cx| {
+        cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string("keep me".into()));
+        w.click("kopipe-search-input", cx);
+        w.press("shift-down", cx);
+        w.press("shift-down", cx);
+        w.press("ctrl-b", cx);
+    });
+    let selected = view.read_with(cx, |view, _| {
+        view.visible_history().iter().take(3).map(|i| i.id).collect::<Vec<_>>()
+    });
+    interact(cx, window, |w, cx| {
+        w.input("Search task", cx);
+        w.press("tab", cx);
+        w.input("English works", cx);
+        w.press("tab", cx);
+        w.input("Test Japanese", cx);
+        w.press("tab", cx);
+        w.press("alt-down", cx);
+        w.press("down", cx);
+        w.press("delete", cx);
+        w.press("ctrl-enter", cx);
+        assert!(w.try_find("bundle-confirm").is_some());
+        w.press("ctrl-enter", cx);
+        w.press("escape", cx);
+        assert!(w.try_find("bundle-save").is_some());
+        assert_eq!(cx.read_from_clipboard().unwrap().text().unwrap(), "keep me");
+    });
+    assert!(store.find_bundles("", true).unwrap().is_empty());
+    interact(cx, window, |w, cx| w.press("ctrl-s", cx));
+    let results = store.find_bundles("Japanese", true).unwrap();
+    assert_eq!(results.len(), 1);
+    let first = store.open_bundle(results[0].id).unwrap().unwrap();
+    assert_eq!(first.name, "Search task");
+    assert_eq!(first.tried, "English works");
+    assert_eq!(first.next, "Test Japanese");
+    assert_eq!(
+        first.entries.iter().map(|e| e.history_id.unwrap()).collect::<Vec<_>>(),
+        [selected[1], selected[0]]
+    );
+    assert!(first.share_id.is_none());
+    assert!(store.get_shared_bundle(first.id).unwrap().is_none());
+    assert_eq!(original, store.search_history(&HistoryQuery::default()).unwrap());
+
+    interact(cx, window, |w, cx| {
+        w.press("escape", cx);
+        assert!(view.read(cx).bundle_view.is_none());
+    });
+    store.save_bundle(&kopipe_core::BundleDraft::new("Other task".to_string())).unwrap();
+
+    let (reopened, _) = open_test_kopipe_window(cx, CategoryTab::All);
+    interact(cx, reopened, |w, cx| {
+        w.click("kopipe-search-input", cx);
+        w.press("ctrl-shift-b", cx);
+        w.input("English", cx);
+    });
+    interact(cx, reopened, |w, cx| {
+        assert!(w.try_find("bundle-choose").is_some());
+        w.press("enter", cx);
+    });
+    interact(cx, reopened, |w, cx| {
+        assert!(w.try_find("bundle-save").is_some());
+        w.press("ctrl-enter", cx);
+        w.press("ctrl-shift-enter", cx);
+    });
+    let id = store.open_bundle(first.id).unwrap().unwrap().share_id.unwrap();
+    assert_ne!(id, first.id);
+    let shared = Store::read_shared_bundle(id, 0).unwrap().unwrap();
+    assert_eq!(shared.name, first.name);
+    assert_eq!(shared.tried, first.tried);
+    assert_eq!(shared.next, first.next);
+    assert_eq!(
+        shared.entries,
+        first.entries.iter().map(|e| e.content.clone()).collect::<Vec<BundleContent>>()
+    );
+    interact(cx, reopened, |w, cx| {
+        assert!(w.try_find("bundle-copy").is_some());
+        assert_eq!(cx.read_from_clipboard().unwrap().text().unwrap(), "keep me");
+        w.press("ctrl-c", cx);
+        assert_eq!(cx.read_from_clipboard().unwrap().text().unwrap(), format!("kopipe bundle get {id} --json"));
+        w.press("ctrl-shift-c", cx);
+        let prompt = cx.read_from_clipboard().unwrap().text().unwrap();
+        assert!(prompt.contains(&format!(r#"clipboard_get_bundle {{"id":"{id}"}}"#)));
+        assert!(!prompt.contains(&first.name));
+        assert!(!prompt.contains(&first.tried));
+        assert!(!prompt.contains(&first.next));
+        assert!(kopipe_core::contains_bundle_reference(&prompt));
+        w.click("bundle-copy", cx);
+        assert_ne!(cx.read_from_clipboard().unwrap().text().unwrap(), prompt);
+        w.click("bundle-copy-mcp", cx);
+        assert_eq!(cx.read_from_clipboard().unwrap().text().unwrap(), prompt);
+        w.press("ctrl-r", cx);
+        w.press("escape", cx);
+        w.press("ctrl-g", cx);
+    });
+    assert!(store.get_shared_bundle(id).unwrap().is_some());
+    interact(cx, reopened, |w, cx| {
+        w.press("ctrl-r", cx);
+        w.press("ctrl-shift-enter", cx);
+    });
+    assert!(store.get_shared_bundle(id).unwrap().is_none());
+    assert!(store.open_bundle(first.id).unwrap().unwrap().share_id.is_none());
+}
+
+#[gpui_kit::test]
+fn bundle_add_by_search_then_cancel_discard_or_delete_privately(cx: &mut TestAppContext) {
+    let env = TempKopipeEnv::new("bundle-picker");
+    env.seed_sample_store();
+    let store = Store::open_default().unwrap();
+    let (window, view) = open_test_kopipe_window(cx, CategoryTab::Links);
+    interact(cx, window, |w, cx| {
+        w.click("kopipe-search-input", cx);
+        w.press("ctrl-b", cx);
+    });
+    interact(cx, window, |w, cx| {
+        w.input("Notes", cx);
+        w.press("ctrl-k", cx);
+        w.input("kensaku", cx);
+    });
+    interact(cx, window, |w, cx| {
+        assert!(w.try_find("bundle-choose").is_some());
+        w.press("enter", cx);
+    });
+    interact(cx, window, |w, cx| {
+        w.press("escape", cx);
+        assert!(w.try_find("bundle-confirm").is_some());
+        w.press("escape", cx);
+        w.press("ctrl-s", cx);
+    });
+    let rows = store.find_bundles("検索", true).unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].entry_count, 2);
+    interact(cx, window, |w, cx| {
+        w.press("escape", cx);
+        assert!(view.read(cx).bundle_view.is_none());
+        assert_eq!(view.read(cx).category, CategoryTab::Links);
+        w.click("saved-bundles-btn", cx);
+    });
+    interact(cx, window, |w, cx| {
+        w.click("bundle-delete", cx);
+        w.click("bundle-confirm", cx);
+    });
+    assert!(store.find_bundles("", true).unwrap().is_empty());
+    assert_eq!(store.search_history(&Default::default()).unwrap().len(), 5);
+}
+
+#[gpui_kit::test]
+fn saving_a_bundle_does_not_interrupt_the_next_sentence(cx: &mut TestAppContext) {
+    let env = TempKopipeEnv::new("bundle-focus");
+    env.seed_sample_store();
+    let (window, _) = open_test_kopipe_window(cx, CategoryTab::Links);
+    interact(cx, window, |w, cx| {
+        w.click("kopipe-search-input", cx);
+        w.press("ctrl-b", cx);
+    });
+    interact(cx, window, |w, cx| {
+        w.input("Notes", cx);
+        w.press("tab", cx);
+        w.input("first", cx);
+        w.press("ctrl-s", cx);
+        w.input(" second", cx);
+    });
+    let store = Store::open_default().unwrap();
+    let id = store.find_bundles("Notes", true).unwrap()[0].id;
+    assert_eq!(store.open_bundle(id).unwrap().unwrap().tried, "first");
+    interact(cx, window, |w, cx| {
+        w.input(" third", cx);
+        w.press("ctrl-s", cx);
+    });
+    let saved = store.open_bundle(id).unwrap().unwrap();
+    assert_eq!(saved.tried, "first second third");
+    assert_eq!(saved.entries.len(), 1);
+    assert!(saved.share_id.is_none());
+}
+
+#[gpui_kit::test]
+fn disabled_shell_history_and_unreadable_config_fail_closed(cx: &mut TestAppContext) {
+    let env = TempKopipeEnv::new("bundle-config");
+    env.seed_sample_store();
+    let (window, view) = open_test_kopipe_window(cx, CategoryTab::Links);
+    interact(cx, window, |w, cx| {
+        view.update(cx, |this, cx| {
+            this.shell_history = vec![kopipe_platform::ShellHistoryEntry {
+                command: "echo hiddencommand".to_string(),
+                cwd: None,
+                shell: "bash".to_string(),
+                timestamp_ms: Some(now_ms()),
+                frequency: 1,
+            }];
+            let mut config = this.config.clone();
+            config.features.shell_history = false;
+            this.apply_config(config, w, cx);
+            assert!(this.shell_history.is_empty());
+        });
+        w.click("kopipe-search-input", cx);
+        w.press("ctrl-b", cx);
+    });
+    interact(cx, window, |w, cx| {
+        w.press("ctrl-k", cx);
+        w.input("hiddencommand", cx);
+    });
+    interact(cx, window, |w, cx| {
+        assert!(w.try_find("bundle-choose").is_none());
+        w.press("escape", cx);
+        w.press("ctrl-enter", cx);
+        assert!(w.try_find("bundle-confirm").is_some());
+        let path = kopipe_core::default_config_path();
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, "[mcp").unwrap();
+        w.press("ctrl-shift-enter", cx);
+    });
+    interact(cx, window, |w, _| {
+        assert!(w.try_find("bundle-copy").is_none());
+        assert!(w.try_find("bundle-confirm").is_some());
+    });
+    assert!(Store::open_default().unwrap().find_bundles("", true).unwrap().is_empty());
+}
+
+#[gpui_kit::test]
 fn supports_one_hand_cycle_agent_bundle_and_prompt_promotion(cx: &mut TestAppContext) {
     let env = TempKopipeEnv::new("agent-features");
     env.seed_sample_store();
@@ -535,16 +1135,13 @@ fn supports_one_hand_cycle_agent_bundle_and_prompt_promotion(cx: &mut TestAppCon
         assert!(view.read(cx).one_hand_paste_armed);
         assert_eq!(view.read(cx).selected_idx, 1);
 
-        // Reset armed state and test Ctrl+B Agent Context Bundle creation.
         view.update(cx, |this, _| this.one_hand_paste_armed = false);
         window.press("ctrl-b", cx);
         window.render_frame(cx);
-        assert!(
-            view.read(cx)
-                .toast
-                .as_deref()
-                .is_some_and(|t| t.contains("Bundled"))
-        );
+        assert!(view.read(cx).bundle_view.is_some());
+        window.press("escape", cx);
+        window.render_frame(cx);
+        assert!(view.read(cx).bundle_view.is_none());
 
         // Ctrl+T promotes selected text with URL/file path into a templated NewSnippetForm.
         view.update(cx, |this, cx| {
@@ -1067,7 +1664,7 @@ fn excludes_prompts_from_text_and_timeline_and_supports_dir_and_search_help(
             updated_at_ms: ts,
             deleted_at_ms: None,
         };
-        let clip = make_item("plain clipboard note", "ghostty", now);
+        let clip = record_test_clip(&Store::open_default().unwrap(), "plain clipboard note");
         let prompt = make_item(
             "<USER_REQUEST>\nSummarize this PR\n</USER_REQUEST>\n<ADDITIONAL_METADATA>meta</ADDITIONAL_METADATA>",
             "agy:prompt",
@@ -1170,4 +1767,1114 @@ fn excludes_prompts_from_text_and_timeline_and_supports_dir_and_search_help(
     .expect("prompt exclusion, timeline, shell dir filter, and search help test succeeded");
 
     cx.run_until_parked();
+}
+
+#[gpui_kit::test]
+fn finds_the_501st_clip_when_typing_immediately(cx: &mut TestAppContext) {
+    let _env = TempKopipeEnv::new("full-history");
+    let store = Store::open_default().unwrap();
+    let record = |text: String| {
+        store
+            .record_history(NewHistoryEntry {
+                source: None,
+                kind: ContentKind::Text,
+                mime_types: vec!["text/plain".into()],
+                content_hash: text.clone(),
+                byte_size: text.len() as u64,
+                text_content: Some(text),
+                blob_bytes: None,
+                image_width: None,
+                image_height: None,
+            })
+            .unwrap()
+            .id
+    };
+    let old_id = record("検索 hello".into());
+    for n in 0..500 {
+        store.toggle_pin(record(format!("entry {n}"))).unwrap();
+    }
+
+    let (win, view) = open_loading_window(cx, CategoryTab::All, PopupLayoutDirection::TopToBottom);
+    cx.update_window(win.into(), |_, window, cx| {
+        window.input("kensaku", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(win.into(), |_, window, cx| {
+        let state = view.read(cx);
+        assert_eq!(state.query, "kensaku");
+        assert_eq!(state.visible_len(), 1);
+        assert_eq!(state.visible_history()[0].id, old_id);
+        assert_eq!(state.tab_item_count(CategoryTab::All), 1);
+        assert_eq!(state.tab_item_count(CategoryTab::Text), 1);
+        assert_eq!(state.tab_item_count(CategoryTab::Pinned), 0);
+        window.press("escape", cx);
+        window.input("へっぉ", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(win.into(), |_, window, cx| {
+        let state = view.read(cx);
+        assert_eq!(state.query, "へっぉ");
+        assert_eq!(state.visible_history()[0].id, old_id);
+        window.press("ctrl-r", cx);
+        assert!(view.read(cx).reader_view.is_some());
+        window.press("escape", cx);
+        window.press("ctrl-d", cx);
+        assert!(
+            view.read(cx)
+                .trashed_items
+                .iter()
+                .any(|item| item.id == old_id)
+        );
+    })
+    .unwrap();
+    cx.run_until_parked();
+    win.update(cx, |_, _, cx| {
+        assert!(view.read(cx).visible_history().is_empty());
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn renders_the_keyboard_selection_beyond_120_in_both_directions(cx: &mut TestAppContext) {
+    let _env = TempKopipeEnv::new("long-list");
+    for direction in [
+        PopupLayoutDirection::TopToBottom,
+        PopupLayoutDirection::BottomToTop,
+    ] {
+        let (win, view) = open_test_kopipe_window_with_layout(cx, CategoryTab::All, direction);
+        cx.update_window(win.into(), |_, window, cx| {
+            view.update(cx, |state, cx| {
+                state.items = (0..150)
+                    .map(|i| sample_history_item(&format!("row {i}"), ContentKind::Text))
+                    .collect();
+                cx.notify();
+            });
+            window.render_frame(cx);
+            window.press(
+                if direction.is_reversed() {
+                    "down"
+                } else {
+                    "up"
+                },
+                cx,
+            );
+            window.render_frame(cx);
+            assert_eq!(view.read(cx).selected_idx, 149);
+            let list = &view.read(cx).history_list;
+            let idx = if direction.is_reversed() { 0 } else { 149 };
+            let row = list.bounds_for_item(idx).unwrap_or_else(|| {
+                panic!(
+                    "row {idx} missing in {:?}, top {:?}",
+                    list.viewport_bounds(),
+                    list.logical_scroll_top()
+                )
+            });
+            assert!(list.viewport_bounds().contains(&row.center()));
+            view.update(cx, |state, cx| {
+                state.selected_idx = 119;
+                state.scroll_list_to_selected();
+                cx.notify();
+            });
+            window.render_frame(cx);
+            window.press(
+                if direction.is_reversed() {
+                    "up"
+                } else {
+                    "down"
+                },
+                cx,
+            );
+            window.render_frame(cx);
+            assert_eq!(view.read(cx).selected_idx, 120);
+            let list = &view.read(cx).history_list;
+            let idx = if direction.is_reversed() { 29 } else { 120 };
+            let row = list.bounds_for_item(idx).expect("row 121 rendered");
+            assert!(list.viewport_bounds().contains(&row.center()));
+        })
+        .unwrap();
+    }
+}
+
+#[gpui_kit::test]
+fn search_follows_the_best_match_until_the_user_moves_the_cursor(cx: &mut TestAppContext) {
+    let _env = TempKopipeEnv::new("choose-top");
+    let (win, view) = open_test_kopipe_window(cx, CategoryTab::All);
+    interact(cx, win, |window, cx| {
+        view.update(cx, |state, cx| {
+            let log = sample_history_item(&format!("needle {}", "log ".repeat(1300)), ContentKind::Text);
+            let a = sample_history_item("needle one", ContentKind::Text);
+            let b = sample_history_item("needle two", ContentKind::Text);
+            state.items = vec![log.clone(), a.clone(), b.clone()];
+            state.set_search_query_text("needle".into(), window, cx);
+            assert_eq!(state.visible_history()[0].id, a.id);
+            let token = state.current_search().unwrap().token.clone();
+            let rows = vec![log.clone(), a.clone(), b.clone()];
+            state.apply_history_matches(&token, rows.clone(), Default::default());
+            assert_eq!(state.visible_history()[state.selected_idx].id, log.id);
+
+            state.set_search_query_text("need".into(), window, cx);
+            state.select_next(&super::SelectNext, window, cx);
+            state.select_prev(&super::SelectPrev, window, cx);
+            let token = state.current_search().unwrap().token.clone();
+            state.apply_history_matches(&token, rows, Default::default());
+            assert_eq!(state.visible_history()[state.selected_idx].id, a.id);
+        });
+    });
+}
+
+#[gpui_kit::test]
+fn enter_at_startup_waits_for_the_initial_list_and_cancels_on_typing(cx: &mut TestAppContext) {
+    let _env = TempKopipeEnv::new("startup-enter");
+    let (win, view) = open_test_kopipe_window(cx, CategoryTab::All);
+    interact(cx, win, |w, cx| {
+        view.update(cx, |state, _| state.history_loaded = false);
+        w.press("enter", cx);
+    });
+    interact(cx, win, |w, cx| {
+        assert!(view.read(cx).pending_paste.is_some());
+        w.input("other", cx);
+    });
+    view.read_with(cx, |state, _| assert!(state.pending_paste.is_none()));
+}
+
+#[gpui_kit::test]
+fn snippets_with_user_fields_never_paste_blanks_in_a_batch(cx: &mut TestAppContext) {
+    let env = TempKopipeEnv::new("snippet-batch");
+    env.seed_sample_store();
+    Store::open_default().unwrap().upsert_snippet(None, None, "Closing".into(), "Regards, {{sender}}".into(), None).unwrap();
+    let (win, view) = open_test_kopipe_window(cx, CategoryTab::Snippets);
+    interact(cx, win, |w, cx| {
+        w.press("shift-down", cx);
+        assert_eq!(view.read(cx).multi_selected.len(), 2);
+        assert!(view.read(cx).selected_text().is_none());
+        w.press("enter", cx);
+        assert_eq!(view.read(cx).multi_selected.len(), 2);
+        assert!(view.read(cx).toast.is_some());
+    });
+}
+
+#[gpui_kit::test]
+fn shell_and_timeline_navigation_never_select_unrendered_commands(cx: &mut TestAppContext) {
+    let _env = TempKopipeEnv::new("visible-command");
+    let (win, view) = open_test_kopipe_window(cx, CategoryTab::Shell);
+    interact(cx, win, |window, cx| {
+        view.update(cx, |state, cx| {
+            state.shell_loaded = true;
+            state.shell_history = (0..200).map(|i| kopipe_platform::ShellHistoryEntry {
+                command: format!("command-{i}"), shell: "bash".into(),
+                timestamp_ms: Some(i), cwd: None, frequency: 1,
+            }).collect();
+            for tab in [CategoryTab::Shell, CategoryTab::Timeline] {
+                state.category = tab;
+                state.selected_idx = 0;
+                state.select_prev(&super::SelectPrev, window, cx);
+                assert_eq!(state.selected_idx + 1, state.rendered_list_len());
+                state.extend_select_next(&super::ExtendSelectNext, window, cx);
+                assert!(state.multi_selected.is_empty());
+                state.one_hand_cycle(&super::OneHandCycle, window, cx);
+                assert_eq!(state.selected_idx, 0);
+            }
+        });
+    });
+}
+
+#[gpui_kit::test]
+fn entering_a_query_then_changing_course_cancels_the_early_paste(cx: &mut TestAppContext) {
+    let _env = TempKopipeEnv::new("paste-cancel");
+    let (win, view) = open_test_kopipe_window(cx, CategoryTab::All);
+    interact(cx, win, |w, cx| {
+        view.update(cx, |state, _| state.history_loaded = false);
+        w.input("kensaku", cx);
+    });
+    for (key, change) in [("enter", "more"), ("shift-enter", "escape"), ("enter", "tab")] {
+        interact(cx, win, |w, cx| w.press(key, cx));
+        interact(cx, win, |w, cx| {
+            assert!(view.read(cx).pending_paste.is_some(), "{key} with query {}", view.read(cx).query);
+            match change {
+                "more" => w.input(change, cx),
+                _ => w.press(change, cx),
+            }
+        });
+        interact(cx, win, |w, cx| {
+            assert!(view.read(cx).pending_paste.is_none());
+            if change == "escape" { w.input("kensaku", cx); }
+        });
+    }
+    cx.update(|cx| {
+        assert!(view.read(cx).pending_paste.is_none());
+    });
+}
+
+#[gpui_kit::test]
+fn replace_the_current_query_without_creating_a_record(cx: &mut TestAppContext) {
+    let env = TempKopipeEnv::new("replace-query");
+    env.seed_sample_store();
+    let (win, view) = open_test_kopipe_window(cx, CategoryTab::All);
+    interact(cx, win, |w, cx| w.input("kaigi", cx));
+    interact(cx, win, |w, cx| {
+        w.press("ctrl-a", cx);
+        w.input("kensaku", cx);
+    });
+    interact(cx, win, |w, cx| {
+        assert!(matches!(view.read(cx).right_mode, RightPaneMode::Preview));
+        assert_eq!(view.read(cx).query, "kensaku");
+        assert_eq!(view.read(cx).visible_len(), 1);
+        w.press("ctrl-shift-a", cx);
+        assert!(matches!(view.read(cx).right_mode, RightPaneMode::NewHistoryForm { .. }));
+    });
+}
+
+#[gpui_kit::test]
+fn timeline_pastes_all_selected_text_and_never_substitutes_ocr(cx: &mut TestAppContext) {
+    let _env = TempKopipeEnv::new("timeline-batch");
+    let (win, view) = open_test_kopipe_window(cx, CategoryTab::Timeline);
+    interact(cx, win, |w, cx| {
+        view.update(cx, |state, cx| {
+            let item = sample_history_item("schedule", ContentKind::Text);
+            state.shell_history = vec![kopipe_platform::ShellHistoryEntry {
+                command: "date -u".into(), shell: "bash".into(), cwd: None,
+                timestamp_ms: Some(item.last_used_at_ms - 1000), frequency: 1,
+            }];
+            state.items = vec![item];
+            cx.notify();
+        });
+        w.render_frame(cx);
+        w.press("shift-down", cx);
+        assert_eq!(view.read(cx).selected_text().as_deref(), Some("schedule\ndate -u"));
+        view.update(cx, |state, _| state.items[0].kind = ContentKind::Image);
+        assert!(view.read(cx).selected_text().is_none());
+        w.press("enter", cx);
+        assert!(view.read(cx).toast.is_some());
+    });
+}
+
+#[gpui_kit::test]
+fn selection_follows_the_order_of_the_meeting_invitation(cx: &mut TestAppContext) {
+    let _env = TempKopipeEnv::new("meeting-order");
+    let (win, view) = open_test_kopipe_window(cx, CategoryTab::All);
+    interact(cx, win, |w, cx| {
+        view.update(cx, |state, cx| {
+            state.items = vec![
+                sample_history_item("Exclude me", ContentKind::Text),
+                sample_history_item("https://example.org/room/34", ContentKind::Url),
+                sample_history_item("Thursday at 2", ContentKind::Text),
+            ];
+            cx.notify();
+        });
+        w.render_frame(cx);
+        w.press("down", cx);
+        w.press("down", cx);
+        w.press("shift-up", cx);
+        w.press("shift-up", cx);
+        w.press("shift-down", cx);
+        assert_eq!(view.read(cx).multi_selected, [2, 1]);
+        assert_eq!(view.read(cx).selected_text().unwrap(), "Thursday at 2\nhttps://example.org/room/34");
+        w.press("ctrl-b", cx);
+    });
+    interact(cx, win, |w, cx| w.press("ctrl-s", cx));
+    let store = Store::open_default().unwrap();
+    let summary = store.find_bundles("", false).unwrap().pop().unwrap();
+    let draft = store.open_bundle(summary.id).unwrap().unwrap();
+    let texts: Vec<_> = draft.entries.iter().map(|entry| match &entry.content {
+        kopipe_core::BundleContent::Text { text, .. } => text.as_str(),
+        _ => panic!("unexpected image"),
+    }).collect();
+    assert_eq!(texts, ["Thursday at 2", "https://example.org/room/34"]);
+}
+
+#[gpui_kit::test]
+fn changing_query_or_tab_clears_batch_selection(cx: &mut TestAppContext) {
+    let env = TempKopipeEnv::new("batch-selection");
+    env.seed_sample_store();
+    let (win, view) = open_test_kopipe_window(cx, CategoryTab::All);
+    cx.update_window(win.into(), |_, window, cx| {
+        window.render_frame(cx);
+        window.press("shift-down", cx);
+        assert_eq!(view.read(cx).multi_selected.len(), 2);
+        window.input("kensaku", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(win.into(), |_, window, cx| {
+        assert!(view.read(cx).multi_selected.is_empty());
+        window.press("escape", cx);
+        window.press("shift-down", cx);
+        window.press("tab", cx);
+        assert!(view.read(cx).multi_selected.is_empty());
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn late_results_preserve_selected_ids_and_ignore_superseded_queries(cx: &mut TestAppContext) {
+    let env = TempKopipeEnv::new("late-search");
+    env.seed_sample_store();
+    let (win, view) = open_test_kopipe_window(cx, CategoryTab::All);
+    cx.update_window(win.into(), |_, window, cx| {
+        view.update(cx, |state, cx| {
+            let a = sample_history_item("match one", ContentKind::Text);
+            let b = sample_history_item("match two", ContentKind::Text);
+            let extra = sample_history_item("match three", ContentKind::Text);
+            state.items = vec![a.clone(), b.clone()];
+            state.set_search_query_text("match".into(), window, cx);
+            let stale = state.current_search().unwrap().token.clone();
+            state.set_search_query_text("different".into(), window, cx);
+            state.set_search_query_text("match".into(), window, cx);
+            let latest = state.current_search().unwrap().token.clone();
+            state.selected_idx = 1;
+            state.multi_selected.extend([0, 1]);
+            state.apply_history_matches(&latest, vec![extra, a, b.clone()], Default::default());
+            state.apply_history_matches(&stale, vec![], Default::default());
+            let rows = state.visible_history();
+            assert_eq!(rows.len(), 3);
+            assert_eq!(rows[state.selected_idx].id, b.id);
+            assert_eq!(state.multi_selected, [1, 2]);
+        });
+    })
+    .unwrap();
+    cx.run_until_parked();
+}
+
+#[gpui_kit::test]
+fn distinguishes_links_locally_without_fetching_them(cx: &mut TestAppContext) {
+    let _env = TempKopipeEnv::new("url-preview");
+    let (win, view) = open_test_kopipe_window(cx, CategoryTab::All);
+    cx.update_window(win.into(), |_, window, cx| {
+        view.update(cx, |state, cx| {
+            let mut link = sample_history_item(
+                "https://meet.example.org/a/very/long/common/path/room-42",
+                ContentKind::Url,
+            );
+            link.source_title = Some("Weekly meeting".into());
+            let title = super::compact_preview(&link);
+            assert!(title.starts_with("meet.example.org"));
+            assert!(title.ends_with("room-42"));
+            assert!(super::history::row_metadata(&link, now_ms()).contains("Weekly meeting"));
+            state.items = vec![link];
+            cx.notify();
+        });
+        window.render_frame(cx);
+        assert!(view.read(cx).url_meta_cache.is_empty());
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn pinning_a_deep_search_result_preserves_the_selection_during_refresh(cx: &mut TestAppContext) {
+    let _env = TempKopipeEnv::new("deep-pin");
+    let store = Store::open_default().unwrap();
+    for n in 0..531 {
+        let text = if n < 31 {
+            format!("rare {n}")
+        } else {
+            format!("filler {n}")
+        };
+        let row = store
+            .record_history(NewHistoryEntry {
+                source: None,
+                kind: ContentKind::Text,
+                mime_types: vec!["text/plain".into()],
+                text_content: Some(text.clone()),
+                content_hash: text.clone(),
+                byte_size: text.len() as u64,
+                blob_bytes: None,
+                image_width: None,
+                image_height: None,
+            })
+            .unwrap();
+        if n >= 31 {
+            store.toggle_pin(row.id).unwrap();
+        }
+    }
+    let (win, view) = open_test_kopipe_window(cx, CategoryTab::All);
+    cx.update_window(win.into(), |_, window, cx| window.input("rare", cx))
+        .unwrap();
+    cx.run_until_parked();
+    let selected = cx
+        .update_window(win.into(), |_, window, cx| {
+            window.render_frame(cx);
+            window.press("up", cx);
+            let state = view.read(cx);
+            assert_eq!(state.selected_idx, 30);
+            let id = state.visible_history()[30].id;
+            assert!(!state.items.iter().any(|row| row.id == id));
+            window.press("ctrl-s", cx);
+            let state = view.read(cx);
+            let row = state.visible_history()[state.selected_idx];
+            assert_eq!(row.id, id);
+            assert!(row.pinned);
+            id
+        })
+        .unwrap();
+    cx.run_until_parked();
+    cx.update_window(win.into(), |_, window, cx| {
+        let state = view.read(cx);
+        assert_eq!(state.visible_history()[state.selected_idx].id, selected);
+        window.press("escape", cx);
+        window.press("ctrl-2", cx);
+        assert!(
+            view.read(cx)
+                .visible_history()
+                .iter()
+                .any(|item| item.id == selected)
+        );
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn returning_to_a_query_edited_on_another_tab_restarts_the_search(cx: &mut TestAppContext) {
+    let env = TempKopipeEnv::new("interrupted-search");
+    env.seed_sample_store();
+    let (win, view) = open_test_kopipe_window(cx, CategoryTab::All);
+    win.update(cx, |_, window, cx| {
+        view.update(cx, |state, cx| {
+            state.set_search_query_text("kensaku".into(), window, cx);
+            state.category = CategoryTab::Snippets;
+            state.set_search_query_text("other".into(), window, cx);
+        });
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(win.into(), |_, window, cx| {
+        view.update(cx, |state, cx| {
+            state.set_search_query_text("kensaku".into(), window, cx);
+        });
+        window.render_frame(cx);
+        window.press("ctrl-1", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    win.update(cx, |_, _, cx| {
+        assert!(!view.read(cx).current_search().unwrap().pending());
+        assert_eq!(view.read(cx).visible_len(), 1);
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn a_late_ocr_update_keeps_batch_selection_and_changing_filters_disarms_paste(
+    cx: &mut TestAppContext,
+) {
+    let env = TempKopipeEnv::new("late-ocr");
+    env.seed_sample_store();
+    let (win, view) = open_test_kopipe_window(cx, CategoryTab::All);
+    cx.update_window(win.into(), |_, window, cx| {
+        view.update(cx, |state, cx| {
+            let a = sample_history_item("match A", ContentKind::Text);
+            let b = sample_history_item("match B", ContentKind::Text);
+            let mut image = sample_history_item("match image", ContentKind::Image);
+            state.items = vec![a.clone(), b.clone(), image.clone()];
+            state.set_search_query_text("match".into(), window, cx);
+            state.selected_idx = 1;
+            state.multi_selected.extend([0, 1]);
+            image.text_content = Some("match from OCR".into());
+            state.patch_history_item(
+                image.id,
+                |row| row.text_content = image.text_content.clone(),
+                cx,
+            );
+            assert!(state.history_pending());
+            assert_eq!(state.visible_history()[1].id, b.id);
+            assert_eq!(state.multi_selected, [0, 1]);
+            let latest = state.current_search().unwrap().token.clone();
+            state.apply_history_matches(&latest, vec![image, a, b.clone()], Default::default());
+            assert_eq!(state.visible_history()[state.selected_idx].id, b.id);
+            assert_eq!(state.multi_selected, [1, 2]);
+            state.one_hand_paste_armed = true;
+            state.set_search_query_text("other".into(), window, cx);
+            assert!(!state.one_hand_paste_armed);
+            assert!(state.multi_selected.is_empty());
+        });
+    })
+    .unwrap();
+    cx.run_until_parked();
+}
+
+#[gpui_kit::test]
+fn inspect_bundle_png_without_confirming_or_leaking_ocr(cx: &mut TestAppContext) {
+    use kopipe_core::BundleContent;
+    let _env = TempKopipeEnv::new("inspect-bundle-images");
+    let store = Store::open_default().unwrap();
+    let mut expected = Vec::new();
+    for (width, height) in [(560u32, 320u32), (60, 40)] {
+        // Uncompressed RGB BMP with rows already aligned to four bytes.
+        let size = 54 + width * height * 3;
+        let mut bmp = vec![0; size as usize];
+        bmp[..2].copy_from_slice(b"BM");
+        for (offset, value) in [(2, size), (10, 54), (14, 40), (18, width), (22, height)] {
+            bmp[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+        }
+        bmp[26] = 1;
+        bmp[28] = 24;
+        expected.push(BundleContent::from_image(&bmp).unwrap());
+        let item = store
+            .record_history(NewHistoryEntry {
+                source: None,
+                kind: ContentKind::Image,
+                mime_types: vec!["image/bmp".into()],
+                content_hash: format!("image-{width}"),
+                byte_size: size as u64,
+                text_content: Some("Private OCR label".into()),
+                blob_bytes: Some(bmp),
+                image_width: Some(width),
+                image_height: Some(height),
+            })
+            .unwrap();
+        if expected.len() == 1 {
+            store.toggle_pin(item.id).unwrap();
+        }
+    }
+    let (window, _) = open_test_kopipe_window(cx, CategoryTab::Images);
+    interact(cx, window, |w, cx| {
+        w.press("shift-down", cx);
+        w.press("ctrl-b", cx);
+    });
+    interact(cx, window, |w, cx| {
+        w.input("Screens", cx);
+        w.press("ctrl-enter", cx);
+        assert!(w.try_find("bundle-inspect").is_some());
+        w.press("i", cx);
+        let native = w.find("bundle-image-pixels").bounds();
+        assert_eq!(native.size, size(px(560.), px(320.)));
+        assert!(w.try_find("bundle-confirm").is_none());
+        w.press("space", cx);
+        let enlarged = w.find("bundle-image-pixels").bounds();
+        assert_eq!(enlarged.size, size(px(1120.), px(640.)));
+        w.press("right", cx);
+        w.press("down", cx);
+        let panned = w.find("bundle-image-pixels").bounds();
+        assert!(panned.origin.x < enlarged.origin.x && panned.origin.y < enlarged.origin.y);
+        w.press("tab", cx);
+        assert_eq!(
+            w.find("bundle-image-pixels").bounds().size,
+            size(px(60.), px(40.))
+        );
+        w.press("shift-tab", cx);
+        assert_eq!(w.find("bundle-image-pixels").bounds().size, native.size);
+        w.press("enter", cx);
+        w.press("ctrl-shift-enter", cx);
+        assert!(w.try_find("bundle-image-back").is_some());
+        w.press("escape", cx);
+        assert!(w.try_find("bundle-confirm").is_some());
+    });
+    assert!(store.find_bundles("", false).unwrap().is_empty());
+    interact(cx, window, |w, cx| w.press("ctrl-shift-enter", cx));
+    let id = store.find_bundles("", false).unwrap()[0].share_id.unwrap();
+    let shared = Store::read_shared_bundle(id, 1_000_000).unwrap().unwrap();
+    assert_eq!(shared.entries, expected);
+    interact(cx, window, |w, cx| {
+        w.press("i", cx);
+        w.press("ctrl-r", cx);
+        w.press("ctrl-shift-enter", cx);
+        assert!(w.try_find("bundle-image-back").is_some());
+        w.press("escape", cx);
+        assert!(w.try_find("bundle-copy").is_some());
+        w.click(("bundle-png", 0usize), cx);
+        w.click("bundle-image-zoom", cx);
+        assert_eq!(
+            w.find("bundle-image-pixels").bounds().size,
+            size(px(1120.), px(640.))
+        );
+        w.click("bundle-image-back", cx);
+        w.click("bundle-inspect", cx);
+        w.click("bundle-image-next", cx);
+        assert_eq!(
+            w.find("bundle-image-pixels").bounds().size,
+            size(px(60.), px(40.))
+        );
+        w.click("bundle-image-back", cx);
+        assert!(w.try_find("bundle-copy").is_some());
+    });
+    assert!(store.get_shared_bundle(id).unwrap().is_some());
+}
+
+#[gpui_kit::test]
+fn resident_commands_keep_edits_review_and_inflight_publication(cx: &mut TestAppContext) {
+    use super::popup::{ResidentPopup, dispatch};
+    use kopipe_ipc::UiCommand;
+    use std::time::Instant;
+
+    let env = TempKopipeEnv::new("popup-commands");
+    env.seed_sample_store();
+    let (window, view) = open_test_kopipe_window(cx, CategoryTab::All);
+    let mut active = Some(ResidentPopup::new(window.into(), &view));
+    let mut send = |cmd, cx: &mut App| {
+        assert!(dispatch(&mut active, cmd, Instant::now(), cx).is_none());
+    };
+
+    interact(cx, window, |w, cx| w.press("ctrl-b", cx));
+    interact(cx, window, |w, cx| w.input("Keep my work", cx));
+    cx.update(|cx| send(UiCommand::Toggle, cx));
+    interact(cx, window, |w, cx| {
+        assert!(w.try_find("bundle-confirm").is_some());
+        w.press("escape", cx);
+        w.press("ctrl-enter", cx);
+    });
+    cx.update(|cx| {
+        send(UiCommand::Open { tab: "images".into() }, cx);
+        send(UiCommand::Close, cx);
+        send(UiCommand::Toggle, cx);
+    });
+    interact(cx, window, |w, _| assert!(w.try_find("bundle-confirm").is_some()));
+    cx.update_window(window.into(), |_, w, cx| {
+        w.press("ctrl-shift-enter", cx);
+    }).unwrap();
+    cx.update(|cx| send(UiCommand::Close, cx));
+    cx.run_until_parked();
+    interact(cx, window, |w, cx| {
+        assert!(w.try_find("bundle-copy").is_some());
+        w.press("escape", cx);
+    });
+    let store = Store::open_default().unwrap();
+    let saved = store.find_bundles("Keep my work", false).unwrap();
+    assert_eq!(saved.len(), 1);
+    assert!(saved[0].share_id.is_some());
+    cx.update(|cx| {
+        send(UiCommand::Toggle, cx);
+        assert!(!cx.windows().contains(&window.into()));
+    });
+}
+
+#[gpui_kit::test]
+fn resident_commands_target_content_and_expire_approvals(cx: &mut TestAppContext) {
+    use super::popup::{ResidentPopup, dispatch};
+    use kopipe_ipc::UiCommand;
+    use std::time::{Duration, Instant};
+
+    let env = TempKopipeEnv::new("popup-approval");
+    env.seed_sample_store();
+    let (window, view) = open_test_kopipe_window(cx, CategoryTab::All);
+    let mut active = Some(ResidentPopup::new(window.into(), &view));
+    let mut send = |cmd, cx: &mut App| {
+        assert!(dispatch(&mut active, cmd, Instant::now(), cx).is_none());
+    };
+    let prompt = || UiCommand::PromptSecretApproval {
+        request_id: Ulid::new().to_string(),
+        secret_id: Ulid::new(),
+        secret_label: "test".into(),
+        masked_preview: "masked".into(),
+        requester: "test".into(),
+        reason: None,
+    };
+    let mut cfg = kopipe_core::KopipeConfig::default();
+    cfg.features.romaji_search = false;
+    cfg.save().unwrap();
+    cx.update(|cx| {
+        send(UiCommand::ReloadConfig, cx);
+        assert!(!view.read(cx).config.features.romaji_search);
+    });
+    interact(cx, window, |w, cx| w.press("ctrl-b", cx));
+    cx.update(|cx| send(prompt(), cx));
+    interact(cx, window, |w, cx| {
+        assert!(view.read(cx).pending_approval.is_none());
+        assert!(w.try_find("bundle-message").is_some());
+        assert!(w.try_find("bundle-save").is_some());
+        w.press("escape", cx);
+    });
+    cx.update(|cx| {
+        assert!(view.read(cx).pending_approval.is_none());
+        send(prompt(), cx);
+        assert!(view.read(cx).pending_approval.is_some());
+    });
+    cx.run_until_parked();
+    cx.executor().advance_clock(Duration::from_secs(31));
+    cx.run_until_parked();
+    cx.update(|cx| {
+        assert!(view.read(cx).pending_approval.is_none());
+        send(UiCommand::Close, cx);
+        assert!(!cx.windows().contains(&window.into()));
+    });
+}
+
+#[gpui_kit::test]
+fn shows_the_matching_log_context_and_keeps_the_full_reader_text(cx: &mut TestAppContext) {
+    let _env = TempKopipeEnv::new("long-log");
+    let log = format!(
+        "{}🔧 exit code 7 検索 failed\n{}",
+        "🗂 before\n".repeat(800),
+        "after\n".repeat(900)
+    );
+    let store = Store::open_default().unwrap();
+    let row = store
+        .record_history(NewHistoryEntry {
+            source: None,
+            kind: ContentKind::Text,
+            mime_types: vec!["text/plain".into()],
+            text_content: Some(log.clone()),
+            content_hash: "long-log".into(),
+            byte_size: log.len() as u64,
+            blob_bytes: None,
+            image_width: None,
+            image_height: None,
+        })
+        .unwrap();
+    let (win, view) = open_test_kopipe_window(cx, CategoryTab::All);
+    cx.update_window(win.into(), |_, window, cx| window.input("kensaku", cx))
+        .unwrap();
+    cx.run_until_parked();
+    cx.update_window(win.into(), |_, window, cx| {
+        window.render_frame(cx);
+        let state = view.read(cx);
+        let item = state.visible_history()[0];
+        assert_eq!(item.id, row.id);
+        assert!(state.history_row_title(item).contains("検索 failed"));
+        let preview = state.text_preview.as_ref().unwrap();
+        assert!(preview.text.starts_with("…🔧 exit code 7 検索 failed"));
+        assert!(preview.clipped);
+        assert_eq!(&preview.text[preview.ranges[0].clone()], "検索");
+        assert!(preview.text.chars().count() <= 4002);
+        assert_eq!(preview.line_count, log.lines().count());
+        assert_eq!(preview.char_count, log.chars().count());
+        assert_eq!(state.history_action_text(item.id).unwrap(), log.as_str());
+        assert_eq!(item.text_content.as_deref(), Some(log.as_str()));
+        window.press("ctrl-r", cx);
+        assert_eq!(view.read(cx).reader_view.as_ref().unwrap().text, log);
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn bundle_reload_disarms_removed_command_until_the_user_selects_a_row(cx: &mut TestAppContext) {
+    use super::popup::{ResidentPopup, dispatch};
+    let env = TempKopipeEnv::new("bundle-reload-shell");
+    env.seed_sample_store();
+    let (window, view) = open_test_kopipe_window(cx, CategoryTab::Links);
+    let mut active = Some(ResidentPopup::new(window.into(), &view));
+    interact(cx, window, |w, cx| {
+        view.update(cx, |this, _| {
+            this.shell_loaded = true;
+            this.shell_history = vec![kopipe_platform::ShellHistoryEntry {
+                command: "echo Windows".into(),
+                cwd: None,
+                shell: "bash".into(),
+                timestamp_ms: None,
+                frequency: 1,
+            }];
+        });
+        w.press("ctrl-b", cx);
+    });
+    interact(cx, window, |w, cx| {
+        w.input("Keep the draft", cx);
+        w.press("tab", cx);
+        w.input("Keep the notes", cx);
+        w.press("ctrl-k", cx);
+        w.input("Windows", cx);
+    });
+    interact(cx, window, |w, cx| {
+        assert!(w.try_find("bundle-choose").is_some());
+        w.press("down", cx);
+    });
+
+    let mut config = kopipe_core::KopipeConfig::default();
+    config.features.shell_history = false;
+    config.save().unwrap();
+    cx.update(|cx| {
+        dispatch(&mut active, kopipe_ipc::UiCommand::ReloadConfig, std::time::Instant::now(), cx);
+    });
+    cx.run_until_parked();
+    interact(cx, window, |w, cx| {
+        w.press("enter", cx);
+        assert!(w.try_find("bundle-choose").is_none());
+        w.press("down", cx);
+        assert!(w.try_find("bundle-choose").is_some());
+        w.press("enter", cx);
+    });
+    interact(cx, window, |w, cx| w.press("ctrl-enter", cx));
+    config.privacy.secret_patterns.push("Windows".into());
+    config.save().unwrap();
+    cx.update(|cx| {
+        dispatch(&mut active, kopipe_ipc::UiCommand::ReloadConfig, std::time::Instant::now(), cx);
+    });
+    cx.run_until_parked();
+    interact(cx, window, |w, cx| {
+        assert!(w.try_find("bundle-secret-warning").is_some());
+        assert!(w.try_find("bundle-share-anyway").is_some());
+        w.press("ctrl-shift-enter", cx);
+        w.press("escape", cx);
+        w.press("ctrl-s", cx);
+    });
+    let store = Store::open_default().unwrap();
+    let rows = store.find_bundles("Keep the draft", false).unwrap();
+    assert_eq!(rows.len(), 1);
+    assert!(rows[0].share_id.is_none());
+    assert_eq!(rows[0].tried, "Keep the notes");
+    assert_eq!(rows[0].entry_count, 2);
+    assert!(store.find_bundles("echo Windows", false).unwrap().is_empty());
+    assert_eq!(store.find_bundles("Windows CI", false).unwrap().len(), 1);
+}
+
+#[gpui_kit::test]
+fn bundle_reload_refilters_open_query_and_cancels_a_pending_add(cx: &mut TestAppContext) {
+    use super::popup::{ResidentPopup, dispatch};
+    let env = TempKopipeEnv::new("bundle-reload-privacy");
+    env.seed_sample_store();
+    let (window, view) = open_test_kopipe_window(cx, CategoryTab::Links);
+    let mut active = Some(ResidentPopup::new(window.into(), &view));
+    let mut reload = |cx: &mut App| {
+        dispatch(&mut active, kopipe_ipc::UiCommand::ReloadConfig, std::time::Instant::now(), cx);
+    };
+    interact(cx, window, |w, cx| w.press("ctrl-b", cx));
+    interact(cx, window, |w, cx| {
+        w.input("Privacy", cx);
+        w.press("ctrl-k", cx);
+        w.input("kensaku", cx);
+    });
+    cx.update_window(window.into(), |_, w, cx| {
+        w.render_frame(cx);
+        assert!(w.try_find("bundle-choose").is_some());
+        w.press("enter", cx);
+    }).unwrap();
+    let mut cfg = kopipe_core::KopipeConfig::default();
+    cfg.privacy.secret_patterns.push("検索".into());
+    cfg.save().unwrap();
+    cx.update(&mut reload);
+    cx.run_until_parked();
+    interact(cx, window, |w, cx| {
+        assert!(w.try_find("bundle-save").is_none());
+        assert!(w.try_find("bundle-choose").is_none());
+        w.press("enter", cx);
+    });
+    std::fs::write(kopipe_core::default_config_path(), "broken = [").unwrap();
+    cx.update(&mut reload);
+    cx.run_until_parked();
+    interact(cx, window, |w, _| assert!(w.try_find("bundle-choose").is_none()));
+
+    cfg.privacy.secret_patterns.clear();
+    cfg.privacy.excluded_apps.push("ghostty".into());
+    cfg.save().unwrap();
+    cx.update(&mut reload);
+    cx.run_until_parked();
+    interact(cx, window, |w, cx| {
+        w.press("down", cx);
+        assert!(w.try_find("bundle-choose").is_none());
+    });
+    cfg.privacy.excluded_apps.pop();
+    cfg.save().unwrap();
+    cx.update(&mut reload);
+    cx.run_until_parked();
+    interact(cx, window, |w, cx| {
+        w.press("down", cx);
+        assert!(w.try_find("bundle-choose").is_some());
+        w.press("escape", cx);
+        w.press("ctrl-s", cx);
+    });
+    let store = Store::open_default().unwrap();
+    assert_eq!(store.find_bundles("Privacy", false).unwrap()[0].entry_count, 1);
+}
+
+#[gpui_kit::test]
+fn mixed_bundle_selection_keeps_safe_items_in_selection_order(cx: &mut TestAppContext) {
+    let env = TempKopipeEnv::new("bundle-skipped");
+    env.seed_sample_store();
+    let (window, view) = open_test_kopipe_window(cx, CategoryTab::All);
+    let first = sample_history_item("first safe", ContentKind::Text);
+    let second = sample_history_item("second safe", ContentKind::Text);
+    let mut excluded = sample_history_item("excluded", ContentKind::Text);
+    excluded.source_app = Some("hiddenapp".into());
+    let expected = [second.id, first.id];
+    interact(cx, window, |w, cx| {
+        view.update(cx, |state, cx| {
+            state.config.privacy.secret_patterns.push("private-marker".into());
+            state.config.privacy.excluded_apps.push("hiddenapp".into());
+            state.items = vec![
+                first, sample_history_item("private-marker", ContentKind::Text),
+                second, excluded, sample_history_item("", ContentKind::Image),
+            ];
+            state.multi_selected = vec![2, 1, 4, 0, 3];
+            cx.notify();
+        });
+        w.press("ctrl-b", cx);
+    });
+    interact(cx, window, |w, cx| {
+        assert!(w.try_find("bundle-skipped").is_some());
+        w.input("Mixed selection", cx);
+        w.press("ctrl-s", cx);
+    });
+    let store = Store::open_default().unwrap();
+    let id = store.find_bundles("Mixed selection", false).unwrap()[0].id;
+    let draft = store.open_bundle(id).unwrap().unwrap();
+    assert_eq!(draft.entries.iter().map(|e| e.history_id.unwrap()).collect::<Vec<_>>(), expected);
+}
+
+#[gpui_kit::test]
+fn review_warns_about_notes_and_numbered_items_before_explicit_override(cx: &mut TestAppContext) {
+    let env = TempKopipeEnv::new("bundle-warning");
+    env.seed_sample_store();
+    let store = Store::open_default().unwrap();
+    let (window, view) = open_test_kopipe_window(cx, CategoryTab::Links);
+    interact(cx, window, |w, cx| w.press("ctrl-b", cx));
+    interact(cx, window, |w, cx| {
+        w.input("Task marker", cx);
+        w.press("tab", cx);
+        w.input("Tried marker", cx);
+        w.press("tab", cx);
+        w.input("Next marker", cx);
+        w.press("ctrl-enter", cx);
+        assert!(w.try_find("bundle-confirm").is_some());
+        let mut cfg = view.read(cx).config.clone();
+        cfg.privacy.secret_patterns = vec!["marker".into(), "github.com".into()];
+        cfg.save().unwrap();
+        view.update(cx, |state, cx| state.apply_config(cfg, w, cx));
+        w.render_frame(cx);
+        assert!(w.try_find("bundle-secret-warning").is_some());
+        assert!(w.try_find("bundle-confirm").is_none());
+        w.press("ctrl-shift-enter", cx);
+    });
+    assert!(store.find_bundles("", false).unwrap().is_empty());
+    interact(cx, window, |w, cx| {
+        w.press("escape", cx);
+        assert!(w.try_find("bundle-save").is_some());
+        w.press("ctrl-enter", cx);
+        assert!(w.try_find("bundle-share-anyway").is_some());
+        w.press("ctrl-alt-enter", cx);
+    });
+    let id = store.find_bundles("Task marker", false).unwrap()[0].share_id.unwrap();
+    let shared = Store::read_shared_bundle(id, 0).unwrap().unwrap();
+    assert_eq!(shared.tried, "Tried marker");
+    assert_eq!(shared.next, "Next marker");
+    assert_eq!(shared.entries.len(), 1);
+}
+
+#[gpui_kit::test]
+fn publishing_checks_for_changed_privacy_rules_before_writing(cx: &mut TestAppContext) {
+    let env = TempKopipeEnv::new("bundle-review-policy");
+    env.seed_sample_store();
+    let (window, view) = open_test_kopipe_window(cx, CategoryTab::Links);
+    interact(cx, window, |w, cx| w.press("ctrl-b", cx));
+    interact(cx, window, |w, cx| {
+        w.input("Private marker", cx);
+        w.press("ctrl-enter", cx);
+        let mut cfg = view.read(cx).config.clone();
+        cfg.privacy.secret_patterns = vec!["marker".into()];
+        cfg.save().unwrap();
+        w.press("ctrl-shift-enter", cx);
+    });
+    assert!(Store::open_default().unwrap().find_bundles("", false).unwrap().is_empty());
+    interact(cx, window, |w, cx| {
+        assert!(w.try_find("bundle-secret-warning").is_some());
+        let mut cfg = view.read(cx).config.clone();
+        cfg.privacy.secret_detection = false;
+        cfg.save().unwrap();
+        view.update(cx, |state, cx| state.apply_config(cfg, w, cx));
+        w.render_frame(cx);
+        assert!(w.try_find("bundle-secret-warning").is_none());
+        assert!(w.try_find("bundle-confirm").is_some());
+        w.press("ctrl-shift-enter", cx);
+    });
+    assert!(Store::open_default().unwrap().find_bundles("", false).unwrap()[0].share_id.is_some());
+}
+
+#[gpui_kit::test]
+fn large_review_waits_for_detection_and_escape_cancels_the_pending_check(cx: &mut TestAppContext) {
+    let env = TempKopipeEnv::new("bundle-large-review");
+    env.seed_sample_store();
+    let (window, view) = open_test_kopipe_window(cx, CategoryTab::All);
+    interact(cx, window, |w, cx| {
+        view.update(cx, |state, cx| {
+            state.items = vec![sample_history_item(&"log entry  ".repeat(3200), ContentKind::Text)];
+            cx.notify();
+        });
+        w.press("ctrl-b", cx);
+    });
+    interact(cx, window, |w, cx| {
+        w.input("sk-demo-1234567890abcdef1234567890", cx);
+        w.press("ctrl-enter", cx);
+        w.press("ctrl-shift-enter", cx);
+        w.press("ctrl-alt-enter", cx);
+        w.press("escape", cx);
+        assert!(w.try_find("bundle-save").is_some());
+    });
+    interact(cx, window, |w, cx| {
+        assert!(w.try_find("bundle-secret-warning").is_none());
+        w.press("ctrl-enter", cx);
+    });
+    interact(cx, window, |w, cx| {
+        assert!(w.try_find("bundle-secret-warning").is_some());
+        w.press("escape", cx);
+    });
+    assert!(Store::open_default().unwrap().find_bundles("", false).unwrap().is_empty());
+}
+
+#[gpui_kit::test]
+fn bundle_keep_adding_retains_filter_skips_added_rows_and_returns_to_last(cx: &mut TestAppContext) {
+    let env = TempKopipeEnv::new("bundle-keep-adding");
+    env.seed_sample_store();
+    let (window, view) = open_test_kopipe_window(cx, CategoryTab::Shell);
+    interact(cx, window, |w, cx| {
+        view.update(cx, |state, cx| {
+            state.shell_loaded = true;
+            state.shell_history = ["needle seed", "needle first", "needle last", "needle wrapped", "unrelated"]
+                .into_iter().zip([2000, 3000, 1000, 4000, 500])
+                .map(|(command, time)| kopipe_platform::ShellHistoryEntry {
+                    shell: "bash".into(), command: command.into(), cwd: None,
+                    timestamp_ms: Some(time), frequency: 1,
+                }).collect();
+            cx.notify();
+        });
+        w.press("ctrl-b", cx);
+    });
+    interact(cx, window, |w, cx| {
+        w.input("Collect notes", cx);
+        w.press("ctrl-k", cx);
+        w.input("needle", cx);
+    });
+    interact(cx, window, |w, cx| {
+        w.press("down", cx);
+        w.press("shift-enter", cx);
+        w.press("shift-enter", cx);
+    });
+    interact(cx, window, |w, cx| {
+        assert!(w.try_find("bundle-add-more").is_some());
+        w.press("shift-enter", cx);
+    });
+    interact(cx, window, |w, cx| w.press("shift-enter", cx));
+    interact(cx, window, |w, cx| {
+        assert!(w.try_find("bundle-matches-added").is_some());
+        w.press("shift-enter", cx);
+        w.press("enter", cx);
+        w.press("escape", cx);
+        w.press("alt-up", cx);
+        w.press("ctrl-s", cx);
+    });
+    let store = Store::open_default().unwrap();
+    let rows = store.find_bundles("Collect notes", false).unwrap();
+    assert_eq!(rows.len(), 1);
+    assert!(rows[0].share_id.is_none());
+    let draft = store.open_bundle(rows[0].id).unwrap().unwrap();
+    let texts = draft.entries.iter().map(|e| match &e.content {
+        kopipe_core::BundleContent::Text { text, .. } => text.as_str(),
+        _ => panic!("unexpected image"),
+    }).collect::<Vec<_>>();
+    assert_eq!(texts, ["needle seed", "needle first", "needle wrapped", "needle last"]);
+}
+
+#[gpui_kit::test]
+fn bundle_add_more_allows_another_search_then_enter_returns(cx: &mut TestAppContext) {
+    let env = TempKopipeEnv::new("bundle-add-filter");
+    env.seed_sample_store();
+    let (window, _) = open_test_kopipe_window(cx, CategoryTab::Links);
+    interact(cx, window, |w, cx| w.press("ctrl-b", cx));
+    interact(cx, window, |w, cx| {
+        w.input("More notes", cx);
+        w.press("ctrl-k", cx);
+        w.input("kensaku", cx);
+    });
+    interact(cx, window, |w, cx| w.click("bundle-add-more", cx));
+    interact(cx, window, |w, cx| {
+        assert!(w.try_find("bundle-matches-added").is_some());
+        w.press("ctrl-a", cx);
+        w.input("Windows", cx);
+    });
+    interact(cx, window, |w, cx| w.press("enter", cx));
+    interact(cx, window, |w, cx| {
+        assert!(w.try_find("bundle-save").is_some());
+        w.press("ctrl-s", cx);
+    });
+    let store = Store::open_default().unwrap();
+    assert_eq!(store.find_bundles("More notes", false).unwrap()[0].entry_count, 3);
+    assert_eq!(store.find_bundles("Windows CI", false).unwrap().len(), 1);
+    assert_eq!(store.find_bundles("検索", false).unwrap().len(), 1);
 }

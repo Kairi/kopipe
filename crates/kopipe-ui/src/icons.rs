@@ -226,7 +226,7 @@ pub fn palette_command_icon(id: PaletteCommandId) -> &'static str {
         PaletteCommandId::NewHistoryRecord => PLUS,
         PaletteCommandId::NewSnippet => SNIPPET,
         PaletteCommandId::NewSecret => LOCK,
-        PaletteCommandId::CreateAgentBundle => PACKAGE,
+        PaletteCommandId::CreateAgentBundle | PaletteCommandId::OpenBundles => PACKAGE,
         PaletteCommandId::PromotePrompt => SPARKLE,
         PaletteCommandId::GrabScreenText => OCR,
         PaletteCommandId::PickColor => EYEDROPPER,

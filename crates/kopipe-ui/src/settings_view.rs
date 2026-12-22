@@ -315,9 +315,10 @@ impl KopipeWindow {
                     .unwrap_or(0);
                 let next_id = THEME_PRESETS[(pos + 1) % THEME_PRESETS.len()].0.to_string();
                 self.settings_draft.theme.preset = next_id.clone();
-                self.palette = ThemePalette::resolve_with_preset(
+                self.palette = crate::popup_palette(
                     &next_id,
                     kopipe_platform::load_platform_theme(),
+                    cx,
                 );
                 self.settings_status = None;
                 cx.notify();
@@ -843,9 +844,10 @@ impl KopipeWindow {
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         let defaults = KopipeConfig::default();
                                         this.preview_opacity = defaults.theme.opacity.clamp(0.55, 1.0);
-                                        this.palette = ThemePalette::resolve_with_preset(
+                                        this.palette = crate::popup_palette(
                                             &defaults.theme.preset,
                                             kopipe_platform::load_platform_theme(),
+                                            cx,
                                         );
                                         this.set_preview_font_size(
                                             defaults.ui.clamped_font_size(),
@@ -1530,9 +1532,10 @@ impl KopipeWindow {
                                 .cursor_pointer()
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     this.settings_draft.theme.preset = id_owned.clone();
-                                    this.palette = ThemePalette::resolve_with_preset(
+                                    this.palette = crate::popup_palette(
                                         &id_owned,
                                         kopipe_platform::load_platform_theme(),
+                                        cx,
                                     );
                                     this.settings_status = None;
                                     cx.notify();
@@ -2239,7 +2242,8 @@ impl KopipeWindow {
                         div()
                             .text_xs()
                             .text_color(rgb(palette.muted))
-                            .child("MCP Server (Claude / Antigravity / Cursor / Codex):  kopipe mcp install --target all"),
+                            .child(format!("{}   kopipe mcp --bundle-only install --target all",
+                                self.l10n().pick("MCP for shared bundles", "共有バンドル専用 MCP", "仅共享上下文包的 MCP", "공유 번들 전용 MCP"))),
                     )
                     .child(
                         div()

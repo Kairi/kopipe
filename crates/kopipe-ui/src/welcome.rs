@@ -1,0 +1,255 @@
+use super::*;
+use gpui_kit::base::TestSupportExt as _;
+
+impl KopipeWindow {
+    pub(super) fn toggle_recording(&mut self, cx: &mut Context<Self>) {
+        let t = self.l10n();
+        let message = if self.daemon_status == DaemonStatus::Offline {
+            t.start_recording()
+        } else {
+            match backend::toggle_daemon_pause(self.daemon_status == DaemonStatus::Paused) {
+                Some(true) => {
+                    self.daemon_status = DaemonStatus::Paused;
+                    t.pick(
+                        "Recording paused",
+                        "記録を一時停止しました",
+                        "已暂停记录",
+                        "기록이 일시 중지되었습니다",
+                    )
+                }
+                Some(false) => {
+                    self.daemon_status = DaemonStatus::Live;
+                    t.pick(
+                        "Recording resumed",
+                        "記録を再開しました",
+                        "已恢复记录",
+                        "기록을 다시 시작했습니다",
+                    )
+                }
+                None => t.pick(
+                    "Could not change recording. Check kopipe status.",
+                    "記録を切り替えられません。kopipe status で状態を確認してください。",
+                    "无法切换记录。请运行 kopipe status 查看状态。",
+                    "기록 상태를 변경하지 못했습니다. kopipe status로 확인하세요.",
+                ),
+            }
+        };
+        self.show_toast(message, cx);
+    }
+
+    pub(super) fn empty_history(&self, cx: &mut Context<Self>) -> AnyElement {
+        let p = &self.palette;
+        let t = self.l10n();
+        let all = self
+            .visible_tabs()
+            .iter()
+            .position(|&tab| tab == CategoryTab::All);
+        let can_broaden = self.category != CategoryTab::All || self.scope != SearchScope::Global;
+        let mut panel = div()
+            .id("history-guide")
+            .v_flex()
+            .flex_1()
+            .min_h_0()
+            .items_center()
+            .rounded_lg()
+            .bg(self.surface_alpha())
+            .border_1()
+            .border_color(rgb(p.border))
+            .p_4()
+            .overflow_y_scroll()
+            .child(div().flex_1());
+        if !can_broaden && self.query.trim().is_empty() {
+            panel = panel.child(self.first_paste_guide(cx));
+        } else {
+            panel = panel.child(
+                div()
+                    .v_flex()
+                    .items_center()
+                    .gap_3()
+                    .flex_shrink_0()
+                    .child(
+                        div()
+                            .text_xl()
+                            .text_color(rgb(p.muted))
+                            .child(icons::SEARCH),
+                    )
+                    .child(div().text_sm().child(t.empty_no_match()))
+                    .child(
+                        div()
+                            .h_flex()
+                            .flex_wrap()
+                            .justify_center()
+                            .gap_2()
+                            .text_xs()
+                            .when_some(all.filter(|_| can_broaden), |el, index| {
+                                el.child(
+                                    action_button(
+                                        t.pick(
+                                            "Search all history",
+                                            "すべての履歴から探す",
+                                            "搜索全部历史记录",
+                                            "전체 기록 검색",
+                                        ),
+                                        true,
+                                        p,
+                                        "broaden-history",
+                                    )
+                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                        this.pending_paste = None;
+                                        this.scope = SearchScope::Global;
+                                        this.switch_to_tab_index(index, window, cx);
+                                        window.focus(&this.search_input.focus_handle(cx), cx);
+                                    }))
+                                    .test_support(),
+                                )
+                            })
+                            .when(!self.query.trim().is_empty(), |el| {
+                                el.child(
+                                    action_button(
+                                        t.pick(
+                                            "Clear search  Esc",
+                                            "検索をクリア  Esc",
+                                            "清空搜索  Esc",
+                                            "검색어 지우기  Esc",
+                                        ),
+                                        !can_broaden,
+                                        p,
+                                        "clear-empty-search",
+                                    )
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.set_search_query_text(String::new(), window, cx);
+                                    }))
+                                    .test_support(),
+                                )
+                            }),
+                    ),
+            );
+        }
+        panel.child(div().flex_1()).into_any_element()
+    }
+
+    fn first_paste_guide(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let t = self.l10n();
+        let p = &self.palette;
+        let steps = [
+            t.pick(
+                "Close kopipe with Esc. Copy two different lines, one at a time.",
+                "Esc で閉じて、別々の文を一つずつコピーします。",
+                "按 Esc 关闭窗口。依次复制两段不同的文字。",
+                "Esc로 닫고 서로 다른 문장을 하나씩 복사하세요.",
+            ),
+            t.pick(
+                "Click where you want to paste, then open kopipe again.",
+                "貼り付けたい場所にカーソルを置き、もう一度 Kopipe を開きます。",
+                "把光标放到要粘贴的位置，然后重新打开 kopipe。",
+                "붙여넣을 곳에 커서를 두고 kopipe를 다시 여세요.",
+            ),
+            t.pick(
+                "Type a word from the first line. Press Enter to paste it.",
+                "最初の文にある言葉で検索し、Enter で貼り付けます。",
+                "输入第一段文字中的词，按 Enter 粘贴。",
+                "첫 문장의 단어를 검색하고 Enter로 붙여넣으세요.",
+            ),
+        ];
+        div()
+            .id("first-paste-guide")
+            .v_flex()
+            .w_full()
+            .max_w(px(630.))
+            .flex_shrink_0()
+            .gap_3()
+            .text_sm()
+            .child(
+                div()
+                    .h_flex()
+                    .items_center()
+                    .gap_2()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_lg()
+                    .child(icons::icon_glyph(icons::CLIPBOARD, rgb(p.accent)))
+                    .child(t.pick(
+                        "Paste the first thing you copied",
+                        "先にコピーした文を貼ってみよう",
+                        "试试粘贴先复制的文字",
+                        "먼저 복사한 문장을 붙여보세요",
+                    )),
+            )
+            .when(self.daemon_status == DaemonStatus::Offline, |el| {
+                el.child(
+                    div()
+                        .id("recording-offline")
+                        .text_color(rgb(p.accent))
+                        .child(t.start_recording())
+                        .test_support(),
+                )
+            })
+            .when(self.daemon_status == DaemonStatus::Paused, |el| {
+                el.child(
+                    div()
+                        .h_flex()
+                        .gap_2()
+                        .items_center()
+                        .text_xs()
+                        .child(t.pick(
+                            "Recording is paused",
+                            "記録は一時停止中です",
+                            "已暂停记录",
+                            "기록이 일시 중지되었습니다",
+                        ))
+                        .child(
+                            action_button(
+                                t.pick(
+                                    "Resume recording",
+                                    "記録を再開",
+                                    "恢复记录",
+                                    "기록 다시 시작",
+                                ),
+                                true,
+                                p,
+                                "resume-recording",
+                            )
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                if this.daemon_status == DaemonStatus::Paused {
+                                    this.toggle_recording(cx);
+                                }
+                            }))
+                            .test_support(),
+                        ),
+                )
+            })
+            .children(steps.into_iter().enumerate().map(|(i, text)| {
+                div()
+                    .h_flex()
+                    .items_start()
+                    .gap_3()
+                    .child(
+                        div()
+                            .text_color(rgb(p.accent))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child((i + 1).to_string()),
+                    )
+                    .child(div().flex_1().min_w_0().child(text))
+            }))
+            .child(
+                div().h_flex().pt_1().text_xs().child(
+                    action_button_with_icon(
+                        icons::PLUS,
+                        t.pick(
+                            "Add text manually  Ctrl+Shift+A",
+                            "手入力で追加  Ctrl+Shift+A",
+                            "手动添加文字  Ctrl+Shift+A",
+                            "직접 추가  Ctrl+Shift+A",
+                        ),
+                        false,
+                        p,
+                        "first-add",
+                    )
+                    .on_click(
+                        cx.listener(|this, _, window, cx| this.open_new_history_form(window, cx)),
+                    )
+                    .test_support(),
+                ),
+            )
+            .test_support()
+    }
+}
