@@ -1,0 +1,139 @@
+mod modes;
+mod overlay;
+mod tabs;
+
+use super::*;
+
+type Row = (&'static str, &'static str);
+
+struct Section {
+    icon: &'static str,
+    title: &'static str,
+    rows: Vec<Row>,
+}
+
+pub(crate) struct Help {
+    context: Section,
+    note: Option<&'static str>,
+    sections: Vec<Section>,
+    tabs: Vec<Row>,
+}
+
+impl Help {
+    pub(crate) fn new(icon: &'static str, title: &'static str, rows: Vec<Row>) -> Self {
+        Self { context: Section { icon, title, rows }, note: None, sections: Vec::new(), tabs: Vec::new() }
+    }
+
+    pub(crate) fn section(mut self, icon: &'static str, title: &'static str, rows: Vec<Row>) -> Self {
+        if !rows.is_empty() {
+            self.sections.push(Section { icon, title, rows });
+        }
+        self
+    }
+
+    pub(crate) fn note(mut self, note: &'static str) -> Self {
+        self.note = Some(note);
+        self
+    }
+
+    #[cfg(test)]
+    pub(super) fn title(&self) -> &'static str {
+        self.context.title
+    }
+
+    #[cfg(test)]
+    pub(super) fn rows(&self) -> impl Iterator<Item = Row> + '_ {
+        self.context.rows.iter().chain(self.sections.iter().flat_map(|s| &s.rows)).chain(&self.tabs).copied()
+    }
+}
+
+impl KopipeWindow {
+    pub(super) fn default_copies(&self) -> bool {
+        let app = self.target_window.as_ref().map(|w| w.app_class.as_str());
+        self.config.effective_paste_strategy(app) == PasteStrategy::CopyOnly
+    }
+
+    fn handle_modifiers_changed(&mut self, event: &ModifiersChangedEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let m = event.modifiers;
+        let was_down = self.ctrl_pressed;
+        self.ctrl_pressed = m.control;
+        if !m.control || m.alt || m.shift || m.platform || m.function {
+            self.cancel_ctrl_hold(cx);
+        } else if !was_down && !self.keybind_overlay_pinned {
+            // A chord stays consumed until Ctrl itself is released, even if Shift lifts first.
+            self.ctrl_used_combo = false;
+            self.ctrl_hold_gen = self.ctrl_hold_gen.wrapping_add(1);
+            let generation = self.ctrl_hold_gen;
+            cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(std::time::Duration::from_millis(500)).await;
+                let _ = this.update(cx, |this, cx| {
+                    if this.ctrl_pressed && !this.ctrl_used_combo && this.ctrl_hold_gen == generation {
+                        this.keybind_overlay_open = true;
+                        this.help_scroll.set_offset(point(px(0.), px(0.)));
+                        cx.notify();
+                    }
+                });
+            })
+            .detach();
+        }
+        if self.one_hand_paste_armed && !m.alt {
+            self.one_hand_paste_armed = false;
+            self.activate_selected(PasteStrategy::Auto, window, cx);
+        }
+    }
+
+    pub(super) fn cancel_ctrl_hold(&mut self, cx: &mut Context<Self>) {
+        self.ctrl_used_combo = true;
+        self.ctrl_hold_gen = self.ctrl_hold_gen.wrapping_add(1);
+        if self.keybind_overlay_open && !self.keybind_overlay_pinned {
+            self.close_keybind_help(cx);
+        }
+    }
+
+    pub(super) fn close_keybind_help(&mut self, cx: &mut Context<Self>) {
+        self.keybind_overlay_open = false;
+        self.keybind_overlay_pinned = false;
+        cx.notify();
+    }
+
+    pub(super) fn toggle_keybind_overlay(&mut self, cx: &mut Context<Self>) {
+        if self.keybind_overlay_open {
+            self.close_keybind_help(cx);
+        } else {
+            self.keybind_overlay_open = true;
+            self.keybind_overlay_pinned = true;
+            self.help_scroll.set_offset(point(px(0.), px(0.)));
+            cx.notify();
+        }
+    }
+
+    // Attach help to each root without enabling popup actions inside a modal dialog.
+    pub(super) fn with_keybind_help(
+        &mut self,
+        root: Div,
+        help: Option<Help>,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        if let Some(help) = &help
+            && self.last_help_title != Some(help.context.title)
+        {
+            self.help_scroll.set_offset(point(px(0.), px(0.)));
+            self.last_help_title = Some(help.context.title);
+        }
+        root.relative()
+            .on_modifiers_changed(cx.listener(Self::handle_modifiers_changed))
+            .capture_key_down(cx.listener(|this, _, _, cx| this.cancel_ctrl_hold(cx)))
+            .when_some(help, |el, help| {
+                el.capture_action(cx.listener(|this, _: &InputEscape, _, cx| {
+                    this.close_keybind_help(cx);
+                    cx.stop_propagation();
+                }))
+                .capture_action(cx.listener(|this, _: &Quit, _, cx| {
+                    this.close_keybind_help(cx);
+                    cx.stop_propagation();
+                }))
+                .child(self.render_keybind_overlay(help, window, cx))
+            })
+    }
+}

@@ -5,7 +5,15 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use kopipe_core::{ContentKind, PasteStrategy};
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ReaderSource {
+    Clip(ulid::Ulid),
+    MaskedSecret,
+    ReadOnly,
+}
+
 pub(crate) struct ReaderState {
+    pub(crate) source: ReaderSource,
     pub(crate) title: String,
     pub(crate) subtitle: String,
     pub(crate) text: String,
@@ -81,13 +89,13 @@ impl ReaderState {
 }
 
 impl KopipeWindow {
-    fn extract_reader_payload(&self) -> Option<(String, String, String)> {
+    fn extract_reader_payload(&self) -> Option<(String, String, String, ReaderSource)> {
         match self.category {
             crate::CategoryTab::Snippets => {
                 let list = self.visible_snippets();
                 let snip = list.get(self.selected_idx.min(list.len().saturating_sub(1)))?;
                 let title = snip.title.clone();
-                Some((title, "Snippet".to_string(), snip.body.clone()))
+                Some((title, "Snippet".to_string(), snip.body.clone(), ReaderSource::ReadOnly))
             }
             crate::CategoryTab::Shell => {
                 let list = self.visible_shell_history();
@@ -96,6 +104,7 @@ impl KopipeWindow {
                     format!("Shell · {}", entry.shell),
                     "Command".to_string(),
                     entry.command.clone(),
+                    ReaderSource::ReadOnly,
                 ))
             }
             crate::CategoryTab::Timeline => {
@@ -105,6 +114,7 @@ impl KopipeWindow {
                     format!("Timeline · {}", entry.origin),
                     "Unified Timeline".to_string(),
                     entry.text.clone(),
+                    ReaderSource::ReadOnly,
                 ))
             }
             crate::CategoryTab::Files => {
@@ -114,6 +124,7 @@ impl KopipeWindow {
                     file.file_name.clone(),
                     "File Path".to_string(),
                     file.path.display().to_string(),
+                    ReaderSource::ReadOnly,
                 ))
             }
             crate::CategoryTab::Secrets => {
@@ -125,6 +136,7 @@ impl KopipeWindow {
                         "Secret preview", "シークレットのプレビュー", "密钥预览", "시크릿 미리보기",
                     ).into(),
                     sec.masked_preview.clone(),
+                    ReaderSource::MaskedSecret,
                 ))
             }
             _ => {
@@ -145,7 +157,12 @@ impl KopipeWindow {
                     text.chars().count(),
                     text.lines().count().max(1)
                 );
-                Some((title, subtitle, text))
+                let source = if item.kind == ContentKind::Image {
+                    ReaderSource::ReadOnly
+                } else {
+                    ReaderSource::Clip(item.id)
+                };
+                Some((title, subtitle, text, source))
             }
         }
     }
@@ -161,7 +178,7 @@ impl KopipeWindow {
         if self.revealed_secret.take().is_some() {
             self.toast = None;
         }
-        let Some((title, subtitle, text)) = self.extract_reader_payload() else {
+        let Some((title, subtitle, text, source)) = self.extract_reader_payload() else {
             self.show_toast("No readable text selected", cx);
             return;
         };
@@ -213,6 +230,7 @@ impl KopipeWindow {
             crate::CategoryTab::Shell | crate::CategoryTab::Snippets
         ) || highlight::looks_like_code(&text);
         self.reader_view = Some(ReaderState {
+            source,
             title,
             subtitle,
             text,
@@ -326,8 +344,12 @@ impl KopipeWindow {
                 self.finish_paste(write, window, cx);
             }
             ("e", false, false) => {
-                self.close_reader_view(window, cx);
-                self.edit_selected(&crate::EditSelected, window, cx);
+                if let ReaderSource::Clip(id) = reader.source
+                    && self.visible_history().get(self.selected_idx).is_some_and(|item| item.id == id)
+                {
+                    self.close_reader_view(window, cx);
+                    self.edit_selected(&crate::EditSelected, window, cx);
+                }
             }
             ("q", false, false) | ("escape", false, false) => {
                 if reader.search_open {
@@ -349,7 +371,7 @@ impl KopipeWindow {
         }
     }
 
-    pub(crate) fn render_reader_overlay(&self, cx: &mut Context<Self>) -> Option<impl IntoElement> {
+    pub(crate) fn render_reader_overlay(&self, window: &Window, cx: &mut Context<Self>) -> Option<impl IntoElement> {
         let reader = self.reader_view.as_ref()?;
         let palette = &self.palette;
         let t = self.l10n();
@@ -630,10 +652,17 @@ impl KopipeWindow {
                         .pt_1()
                         .text_xs()
                         .text_color(rgb(palette.muted))
-                        .child(
-                            "j/k ↑/↓ Scroll · Space/b Page · g/G Top/End · / Search · n/N Match · w Wrap · l Line# · +/- Size",
-                        )
-                        .child("y Copy · Enter Paste · e Edit · q/Esc Close"),
+                        .child(if reader.search_open && reader.search_input.focus_handle(cx).is_focused(window) {
+                            t.pick("Enter  Return to text", "Enter  本文に戻る", "Enter  返回正文", "Enter  본문으로 돌아가기")
+                        } else {
+                            t.pick(
+                                "j/k  Scroll · Space/b  Page · /  Find · y  Copy · q  Back",
+                                "j/k  行移動 · Space/b  ページ移動 · /  検索 · y  コピー · q  戻る",
+                                "j/k  滚动 · Space/b  翻页 · /  查找 · y  复制 · q  返回",
+                                "j/k  줄 이동 · Space/b  페이지 이동 · /  검색 · y  복사 · q  돌아가기",
+                            )
+                        })
+                        .child(t.tip_help()),
                 ),
         )
     }

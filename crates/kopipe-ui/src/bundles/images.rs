@@ -89,6 +89,10 @@ impl Images {
         !self.pictures.is_empty()
     }
 
+    pub(super) fn has_multiple(&self) -> bool {
+        self.pictures.len() > 1
+    }
+
     pub(super) fn active(&self) -> bool {
         self.viewer.is_some()
     }

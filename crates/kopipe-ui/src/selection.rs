@@ -29,6 +29,10 @@ impl PendingPaste {
 }
 
 impl CategoryTab {
+    pub(super) fn can_extend_selection(self) -> bool {
+        self.can_bundle() || self == Self::Snippets
+    }
+
     pub(super) fn can_bundle(self) -> bool {
         self.is_active_history() || matches!(self, Self::Shell | Self::Timeline)
     }
@@ -85,7 +89,7 @@ impl KopipeWindow {
     fn extend_selection(&mut self, down: bool, cx: &mut Context<Self>) {
         if self.settings_open
             || !matches!(self.right_mode, RightPaneMode::Preview)
-            || !(self.category.can_bundle() || self.category == CategoryTab::Snippets)
+            || !self.category.can_extend_selection()
         {
             return;
         }

@@ -8,6 +8,7 @@ mod history_preview;
 mod i18n;
 mod icons;
 mod image_editor;
+mod keybind_help;
 mod popup;
 mod reader_view;
 mod selection;
@@ -141,6 +142,11 @@ pub enum CategoryTab {
 }
 
 impl CategoryTab {
+    const SHORTCUTS: [&'static str; 12] = [
+        "Ctrl+1", "Ctrl+2", "Ctrl+3", "Ctrl+4", "Ctrl+5", "Ctrl+6",
+        "Ctrl+7", "Ctrl+8", "Ctrl+9", "Ctrl+0", "Ctrl+-", "Ctrl+=",
+    ];
+
     pub const ALL: [CategoryTab; 13] = [
         Self::All,
         Self::Pinned,
@@ -471,7 +477,9 @@ pub struct KopipeWindow {
     active_shell_cwd: Option<String>,
     list_scroll: ScrollHandle,
     tabs_scroll: ScrollHandle,
+    image_focus: FocusHandle,
     help_scroll: ScrollHandle,
+    last_help_title: Option<&'static str>,
     ctrl_pressed: bool,
     ctrl_used_combo: bool,
     ctrl_hold_gen: u64,
@@ -520,6 +528,9 @@ impl KopipeWindow {
 
         let activation_sub = cx.observe_window_activation(window, |this, window, cx| {
             if !window.is_window_active() {
+                this.one_hand_paste_armed = false;
+                this.ctrl_pressed = false;
+                this.cancel_ctrl_hold(cx);
                 this.revealed_secret = None;
                 this.pending_paste = None;
             } else if this.items.is_empty() {
@@ -709,7 +720,9 @@ impl KopipeWindow {
             active_shell_cwd,
             list_scroll: ScrollHandle::new(),
             tabs_scroll,
+            image_focus: cx.focus_handle(),
             help_scroll: ScrollHandle::new(),
+            last_help_title: None,
             ctrl_pressed: false,
             ctrl_used_combo: false,
             ctrl_hold_gen: 0,
@@ -1697,6 +1710,7 @@ impl KopipeWindow {
                 && let Ok(state) = ImageEditorState::from_bytes(bytes)
             {
                 self.right_mode = RightPaneMode::InlineImageEdit(state);
+                window.focus(&self.image_focus, cx);
                 cx.notify();
             }
             return;
@@ -1718,6 +1732,7 @@ impl KopipeWindow {
                 && let Ok(state) = ImageEditorState::from_bytes(bytes)
             {
                 self.right_mode = RightPaneMode::InlineImageEdit(state);
+                window.focus(&self.image_focus, cx);
                 cx.notify();
             }
             return;
@@ -2566,6 +2581,9 @@ impl KopipeWindow {
         if !matches!(self.right_mode, RightPaneMode::Preview)
             || self.pending_approval.is_some()
             || self.settings_open
+            || self.command_palette.is_some()
+            || self.reader_view.is_some()
+            || self.image_lightbox.is_some()
             || self.pending_purge.is_some()
         {
             return;
@@ -2851,559 +2869,10 @@ impl KopipeWindow {
         }
     }
 
-    fn handle_modifiers_changed(
-        &mut self,
-        event: &ModifiersChangedEvent,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        // Paco-style one-handed consecutive paste: release Alt after cycling with Alt+V to paste immediately.
-        if self.one_hand_paste_armed && !event.modifiers.alt {
-            self.one_hand_paste_armed = false;
-            self.activate_selected(PasteStrategy::Auto, window, cx);
-            return;
-        }
-
-        let only_ctrl = event.modifiers.control
-            && !event.modifiers.alt
-            && !event.modifiers.shift
-            && !event.modifiers.platform;
-        if only_ctrl {
-            if !self.ctrl_pressed {
-                self.ctrl_pressed = true;
-                self.ctrl_used_combo = false;
-                self.ctrl_hold_gen = self.ctrl_hold_gen.wrapping_add(1);
-                let hold_gen = self.ctrl_hold_gen;
-                cx.spawn(async move |this, cx| {
-                    cx.background_executor()
-                        .timer(std::time::Duration::from_millis(500))
-                        .await;
-                    let _ = this.update(cx, |this, cx| {
-                        if this.ctrl_pressed
-                            && !this.ctrl_used_combo
-                            && this.ctrl_hold_gen == hold_gen
-                        {
-                            this.keybind_overlay_open = true;
-                            cx.notify();
-                        }
-                    });
-                })
-                .detach();
-            }
-        } else {
-            self.ctrl_pressed = false;
-            self.ctrl_used_combo = false;
-            self.ctrl_hold_gen = self.ctrl_hold_gen.wrapping_add(1);
-            if self.keybind_overlay_open && !self.keybind_overlay_pinned {
-                self.keybind_overlay_open = false;
-                cx.notify();
-            }
-        }
-    }
-
-    fn cancel_ctrl_hold(&mut self, cx: &mut Context<Self>) {
-        self.ctrl_used_combo = true;
-        self.ctrl_hold_gen = self.ctrl_hold_gen.wrapping_add(1);
-        if self.keybind_overlay_open && !self.keybind_overlay_pinned {
-            self.keybind_overlay_open = false;
-            cx.notify();
-        }
-    }
-
-    fn toggle_keybind_overlay(&mut self, cx: &mut Context<Self>) {
-        if self.keybind_overlay_open {
-            self.keybind_overlay_open = false;
-            self.keybind_overlay_pinned = false;
-        } else {
-            self.keybind_overlay_open = true;
-            self.keybind_overlay_pinned = true;
-        }
-        cx.notify();
-    }
-
-    fn render_keybind_overlay(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let palette = &self.palette;
-        let t = self.l10n();
-        let (ctx_title, ctx_rows): (&str, Vec<(&str, &str)>) = if self.command_palette.is_some() {
-            (
-                t.help_ctx_title("palette"),
-                vec![
-                    ("Type to filter", "Search all actions, tabs & languages (Romaji/CJK supported)"),
-                    ("↑ / ↓ or Ctrl+P/N", "Move command selection"),
-                    ("Enter", "Execute selected command"),
-                    ("Esc", "Close Command Palette"),
-                ],
-            )
-        } else if self.reader_view.is_some() {
-            (
-                t.help_ctx_title("reader"),
-                vec![
-                    ("j / k or ↑ / ↓", "Scroll line by line"),
-                    ("Space / b or PgDn/PgUp", "Scroll page down / up"),
-                    ("g / G or Home / End", "Jump to top / bottom"),
-                    ("/ · n / N", "Find in text · Next / Prev match"),
-                    ("w · l · + / -", "Wrap · Line numbers · Font size"),
-                    ("y · Enter · e · q/Esc", "Copy · Paste · Edit · Close"),
-                ],
-            )
-        } else if self.settings_open {
-            (
-                t.help_ctx_title("settings"),
-                vec![
-                    ("Tab / Ctrl+1–6", t.settings_kbd_hint()),
-                    ("↑ / ↓ · Enter", "Focus & toggle/cycle setting"),
-                    ("Ctrl+S", t.save_and_apply()),
-                    ("Ctrl+, / Esc", t.close()),
-                ],
-            )
-        } else {
-            match &self.right_mode {
-                RightPaneMode::InlineTextEdit { .. } => (
-                    t.help_ctx_title("text_edit"),
-                    vec![
-                        ("Enter", "Insert newline"),
-                        ("Ctrl+Enter", "Paste edited text"),
-                        ("Ctrl+S", "Save edit to history & paste"),
-                        ("Ctrl+Shift+E", "Open in external $EDITOR"),
-                        ("Ctrl+Shift+S", "Export text to file"),
-                        ("Esc", "Cancel and return to preview"),
-                    ],
-                ),
-                RightPaneMode::InlineImageEdit(_) => (
-                    t.help_ctx_title("img_edit"),
-                    vec![
-                        ("1 / 2 / 3 / 4", "Crop / Highlight / Mosaic / Arrow tool"),
-                        ("Drag on image", "Apply selected tool to region"),
-                        ("Ctrl+Z", "Undo last edit"),
-                        ("Resize & Format", "25%–100% (±10%), PNG / JPEG (Q60–Q95) / WebP"),
-                        ("Ctrl+Enter", "Paste edited image"),
-                        ("Esc", "Cancel and return to preview"),
-                    ],
-                ),
-                RightPaneMode::NewHistoryForm { .. } => (
-                    t.help_ctx_title("new_hist"),
-                    vec![
-                        ("Enter", "Insert newline"),
-                        ("Ctrl+Enter / Ctrl+S", "Save record to History"),
-                        ("As Snippet / As Secret", "Switch record type in header"),
-                        ("Esc", "Cancel and return"),
-                    ],
-                ),
-                RightPaneMode::NewSnippetForm { .. } => (
-                    t.help_ctx_title("new_snip"),
-                    vec![
-                        ("{{name:default}}", "Define fillable text placeholder"),
-                        ("{{env|dev|stg|prod}}", "Define selectable dropdown placeholder"),
-                        ("Ctrl+Enter / Ctrl+S", "Save snippet"),
-                        ("Esc", "Cancel and return"),
-                    ],
-                ),
-                RightPaneMode::NewSecretForm { .. } => (
-                    t.help_ctx_title("new_sec"),
-                    vec![
-                        ("Tab / Shift+Tab", t.pick(
-                            "Move between label and value", "名前と値を移動", "切换名称与密钥值", "이름과 값 사이 이동",
-                        )),
-                        ("Ctrl+Enter / Ctrl+S", t.pick(
-                            "Save locally in plain text", "この端末に平文で保存", "在本机以明文保存", "이 기기에 평문으로 저장",
-                        )),
-                        ("Esc", t.cancel_btn()),
-                    ],
-                ),
-                RightPaneMode::SnippetVariableForm { strategy, .. } => (
-                    t.help_ctx_title("snip_var"),
-                    vec![
-                        ("Tab / Shift+Tab", t.pick(
-                            "Move between fields", "入力欄を移動", "切换字段", "입력란 이동",
-                        )),
-                        ("← → / ↑ ↓", t.pick(
-                            "Change the selected option", "選択肢を切り替え", "切换选项", "선택 항목 변경",
-                        )),
-                        ("Enter / Ctrl+Enter", if *strategy == PasteStrategy::CopyOnly {
-                            t.copy_btn()
-                        } else {
-                            t.pick("Paste", "貼り付け", "粘贴", "붙여넣기")
-                        }),
-                        ("Esc", t.cancel_btn()),
-                    ],
-                ),
-                RightPaneMode::Preview => match self.category {
-                    CategoryTab::Trash => (
-                        t.help_ctx_title("trash"),
-                        vec![
-                            ("Ctrl+Enter", "Move item back to active history"),
-                            ("Ctrl+D", t.review_deletion()),
-                            ("Ctrl+Shift+D / Esc", t.confirm_cancel_deletion()),
-                            ("Enter / ⇧Enter", "Paste / Copy without restoring"),
-                        ],
-                    ),
-                    CategoryTab::Secrets => (
-                        t.help_ctx_title("secrets"),
-                        vec![
-                            ("Ctrl+Shift+A", t.cmd_new_secret()),
-                            ("Ctrl+S", t.cmd_toggle_pin()),
-                            ("Ctrl+D", t.review_deletion()),
-                            ("Ctrl+Shift+D / Esc", t.confirm_cancel_deletion()),
-                            ("Enter / ⇧Enter", t.pick(
-                                "Paste / copy the full value", "値を貼り付け / コピー", "粘贴 / 复制完整密钥值", "전체 값 붙여넣기 / 복사",
-                            )),
-                        ],
-                    ),
-                    CategoryTab::Prompts => (
-                        t.help_ctx_title("prompts"),
-                        vec![
-                            ("Ctrl+T", "Promote prompt to {{file}}/{{url}} Snippet"),
-                            ("Ctrl+B", t.cmd_agent_bundle()),
-                            ("Enter / ⇧Enter", "Paste / Copy prompt"),
-                        ],
-                    ),
-                    CategoryTab::Timeline => (
-                        t.help_ctx_title("timeline"),
-                        vec![
-                            ("Type to filter", "Search across clipboard & shell (after:, dir:)"),
-                            ("↑/↓ or Ctrl+P/N", "Walk chronological working memory"),
-                            ("Enter / ⇧Enter", "Paste / Copy selected timeline entry"),
-                        ],
-                    ),
-                    CategoryTab::Snippets => (
-                        t.help_ctx_title("snippets"),
-                        vec![
-                            ("Ctrl+A", "Create new Snippet template"),
-                            ("Enter", "Fill {{placeholders}} & paste"),
-                            ("Ctrl+D", t.review_deletion()),
-                            ("Ctrl+Shift+D / Esc", t.confirm_cancel_deletion()),
-                        ],
-                    ),
-                    CategoryTab::Images => (
-                        t.help_ctx_title("images"),
-                        vec![
-                            ("Ctrl+E", "Open Image Editor (Mosaic / Crop / Resize / JPG)"),
-                            ("OCR Extract Text", "Index & copy text from screenshot"),
-                            ("Ctrl+Shift+O", "Grab unselectable text from screen"),
-                        ],
-                    ),
-                    _ => (
-                        t.help_ctx_title("history"),
-                        vec![
-                            ("Enter / ⇧Enter", t.help_nav_desc(2)),
-                            ("Alt+V (hold Alt)", t.help_nav_desc(4)),
-                            ("Shift+↑/↓ + Ctrl+B", t.cmd_agent_bundle()),
-                            ("Ctrl+A / Ctrl+E", t.help_agent_desc(2)),
-                            ("Ctrl+S / Ctrl+D", "Pin / Trash"),
-                        ],
-                    ),
-                },
-            }
-        };
-
-        let ctx_icon: &'static str = if self.command_palette.is_some() {
-            icons::COMMAND
-        } else if self.reader_view.is_some() {
-            icons::READER
-        } else if self.settings_open {
-            icons::SETTINGS
-        } else {
-            match &self.right_mode {
-                RightPaneMode::InlineTextEdit { .. } => icons::PENCIL,
-                RightPaneMode::InlineImageEdit(_) => icons::IMAGE,
-                RightPaneMode::NewHistoryForm { .. } => icons::PLUS,
-                RightPaneMode::NewSnippetForm { .. } | RightPaneMode::SnippetVariableForm { .. } => {
-                    icons::SNIPPET
-                }
-                RightPaneMode::NewSecretForm { .. } => icons::LOCK,
-                RightPaneMode::Preview => icons::category_icon(self.category),
-            }
-        };
-        let nav_rows = [
-            ("↑ / ↓ or Ctrl+P/N", t.help_nav_desc(0)),
-            ("Shift+↑ / ↓", t.help_nav_desc(1)),
-            ("Enter / ⇧Enter", t.help_nav_desc(2)),
-            ("Alt+1 .. 9", t.help_nav_desc(3)),
-            ("Alt+V (hold Alt)", t.help_nav_desc(4)),
-            ("Esc", t.help_nav_desc(5)),
-        ];
-        let search_rows = [
-            ("Tab / Shift+Tab", t.help_search_desc(0)),
-            ("Ctrl+1 .. 9", t.help_search_desc(1)),
-            ("Ctrl+0 / - / =", t.help_search_desc(2)),
-            ("Ctrl+F", t.help_search_desc(3)),
-            ("CJK ↔ EN", t.help_search_desc(4)),
-            ("app: / uses:> / after:", t.help_search_desc(5)),
-            ("after:YYYY-MM-DD / before:", "Date range (e.g. after:24h, after:today, before:7d)"),
-            ("dir:<path> / kind:<type>", "Filter Shell by directory or items by kind/len:>100"),
-        ];
-        let agent_rows = [
-            ("Ctrl+B / Ctrl+⇧B", t.help_agent_desc(0)),
-            ("Ctrl+T", t.cmd_promote_prompt()),
-            ("Ctrl+R / Ctrl+⇧P", t.help_agent_desc(1)),
-            ("Ctrl+A / Ctrl+E", t.help_agent_desc(2)),
-            ("Ctrl+Shift+O / Ctrl+K", t.help_agent_desc(3)),
-            ("Ctrl+/ · Ctrl+L · Ctrl+,", t.help_agent_desc(4)),
-        ];
-        let sections: [(&'static str, &str, &[(&str, &str)]); 3] = [
-            (icons::COMPASS, t.help_sec_nav(), &nav_rows),
-            (icons::FILTER, t.help_sec_search(), &search_rows),
-            (icons::SPARKLE, t.help_sec_agent(), &agent_rows),
-        ];
-
-        div()
-            .id("keybind-help-backdrop")
-            .absolute()
-            .inset_0()
-            .p_4()
-            .flex()
-            .items_center()
-            .justify_center()
-            .overflow_hidden()
-            .bg(rgba(0x000000B8))
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.keybind_overlay_open = false;
-                this.keybind_overlay_pinned = false;
-                cx.notify();
-            }))
-            .child(
-                div()
-                    .id("keybind-help-card")
-                    .v_flex()
-                    .w_full()
-                    .max_w(px(920.0))
-                    .max_h_full()
-                    .overflow_hidden()
-                    .p_4()
-                    .gap_3()
-                    .rounded_xl()
-                    .bg(rgb(palette.background))
-                    .border_1()
-                    .border_color(rgb(palette.border))
-                    .text_color(rgb(palette.foreground))
-                    .on_click(|_, _, cx| {
-                        cx.stop_propagation();
-                    })
-                    .child(
-                        div()
-                            .flex_shrink_0()
-                            .w_full()
-                            .h_flex()
-                            .flex_wrap()
-                            .items_center()
-                            .justify_between()
-                            .gap_2()
-                            .child(
-                                div()
-                                    .h_flex()
-                                    .flex_wrap()
-                                    .items_center()
-                                    .gap_2()
-                                    .min_w_0()
-                                    .child(
-                                        div()
-                                            .h_flex()
-                                            .items_center()
-                                            .gap_2()
-                                            .text_base()
-                                            .font_weight(FontWeight::BOLD)
-                                            .child(icons::icon_glyph(
-                                                icons::KEYBOARD,
-                                                rgb(palette.accent),
-                                            ))
-                                            .child(t.help_title()),
-                                    )
-                                    .child(
-                                        div()
-                                            .px_2()
-                                            .py_0p5()
-                                            .rounded_md()
-                                            .bg(rgb(palette.surface))
-                                            .text_xs()
-                                            .text_color(rgb(palette.accent))
-                                            .child(t.help_hint()),
-                                    ),
-                            )
-                            .child(
-                                div()
-                                    .min_w_0()
-                                    .text_xs()
-                                    .text_color(rgb(palette.muted))
-                                    .child(if self.keybind_overlay_pinned {
-                                        t.help_close_pinned()
-                                    } else {
-                                        t.help_close_release()
-                                    }),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .id("keybind-help-scroll")
-                            .track_scroll(&self.help_scroll)
-                            .flex_1()
-                            .min_h_0()
-                            .w_full()
-                            .overflow_y_scroll()
-                            .child(
-                                div()
-                                    .v_flex()
-                                    .w_full()
-                                    .gap_3()
-                                    // Highlighted context-aware section for current tab / edit mode
-                                    .child(
-                                        div()
-                                            .flex_shrink_0()
-                                            .w_full()
-                                            .v_flex()
-                                            .p_3()
-                                            .gap_2()
-                                            .rounded_lg()
-                                            .bg(rgb(palette.surface))
-                                            .border_1()
-                                            .border_color(rgb(palette.accent))
-                                            .overflow_hidden()
-                                            .child(
-                                                div()
-                                                    .h_flex()
-                                                    .items_center()
-                                                    .gap_1p5()
-                                                    .min_w_0()
-                                                    .text_xs()
-                                                    .font_weight(FontWeight::BOLD)
-                                                    .text_color(rgb(palette.accent))
-                                                    .child(icons::icon_glyph(
-                                                        ctx_icon,
-                                                        rgb(palette.accent),
-                                                    ))
-                                                    .child(ctx_title),
-                                            )
-                                            .child(
-                                                div()
-                                                    .w_full()
-                                                    .h_flex()
-                                                    .flex_wrap()
-                                                    .gap_2()
-                                                    .children(ctx_rows.into_iter().map(
-                                                        |(key, desc)| {
-                                                            div()
-                                                                .max_w_full()
-                                                                .h_flex()
-                                                                .flex_wrap()
-                                                                .items_center()
-                                                                .gap_1p5()
-                                                                .px_2()
-                                                                .py_1()
-                                                                .rounded_md()
-                                                                .bg(rgb(palette.background))
-                                                                .text_xs()
-                                                                .child(
-                                                                    div()
-                                                                        .flex_shrink_0()
-                                                                        .whitespace_nowrap()
-                                                                        .px_1p5()
-                                                                        .py_0p5()
-                                                                        .rounded_sm()
-                                                                        .bg(rgb(palette.surface))
-                                                                        .border_1()
-                                                                        .border_color(rgb(
-                                                                            palette.border,
-                                                                        ))
-                                                                        .font_weight(
-                                                                            FontWeight::SEMIBOLD,
-                                                                        )
-                                                                        .text_color(rgb(
-                                                                            palette.foreground,
-                                                                        ))
-                                                                        .child(key),
-                                                                )
-                                                                .child(
-                                                                    div()
-                                                                        .min_w_0()
-                                                                        .text_color(rgb(
-                                                                            palette.muted,
-                                                                        ))
-                                                                        .child(desc),
-                                                                )
-                                                        },
-                                                    )),
-                                            ),
-                                    )
-                                    // Responsive structured reference columns
-                                    .child(
-                                        div()
-                                            .flex_shrink_0()
-                                            .w_full()
-                                            .h_flex()
-                                            .flex_wrap()
-                                            .gap_3()
-                                            .children(sections.into_iter().map(
-                                                |(sec_icon, title, rows)| {
-                                                    div()
-                                                        .v_flex()
-                                                        .flex_1()
-                                                        .min_w(px(320.0))
-                                                        .max_w_full()
-                                                        .overflow_hidden()
-                                                        .p_3()
-                                                        .gap_2()
-                                                        .rounded_lg()
-                                                        .bg(rgb(palette.surface))
-                                                        .child(
-                                                            div()
-                                                                .h_flex()
-                                                                .items_center()
-                                                                .gap_1p5()
-                                                                .min_w_0()
-                                                                .text_xs()
-                                                                .font_weight(FontWeight::SEMIBOLD)
-                                                                .text_color(rgb(palette.accent))
-                                                                .child(icons::icon_glyph(
-                                                                    sec_icon,
-                                                                    rgb(palette.accent),
-                                                                ))
-                                                                .child(title),
-                                                        )
-                                                        .children(rows.iter().map(|(key, desc)| {
-                                                            div()
-                                                                .w_full()
-                                                                .h_flex()
-                                                                .items_start()
-                                                                .justify_between()
-                                                                .gap_2()
-                                                                .text_xs()
-                                                                .child(
-                                                                    div()
-                                                                        .flex_shrink_0()
-                                                                        .whitespace_nowrap()
-                                                                        .px_1p5()
-                                                                        .py_0p5()
-                                                                        .rounded_sm()
-                                                                        .bg(rgb(palette.background))
-                                                                        .border_1()
-                                                                        .border_color(rgb(
-                                                                            palette.border,
-                                                                        ))
-                                                                        .text_color(rgb(
-                                                                            palette.foreground,
-                                                                        ))
-                                                                        .child(*key),
-                                                                )
-                                                                .child(
-                                                                    div()
-                                                                        .flex_1()
-                                                                        .min_w_0()
-                                                                        .text_right()
-                                                                        .text_color(rgb(
-                                                                            palette.muted,
-                                                                        ))
-                                                                        .child(*desc),
-                                                                )
-                                                        }))
-                                                },
-                                            )),
-                                    ),
-                            ),
-                    ),
-            )
-    }
-
     fn handle_escape(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.image_lightbox.is_some() {
+        if self.keybind_overlay_open {
+            self.close_keybind_help(cx);
+        } else if self.image_lightbox.is_some() {
             self.image_lightbox = None;
             cx.notify();
         } else if self.command_palette.is_some() {
@@ -3417,10 +2886,6 @@ impl KopipeWindow {
             } else {
                 self.close_reader_view(window, cx);
             }
-        } else if self.keybind_overlay_open {
-            self.keybind_overlay_open = false;
-            self.keybind_overlay_pinned = false;
-            cx.notify();
         } else if self.settings_open {
             self.close_settings_discard_preview(window, cx);
         } else if self.search_help_open {
@@ -3464,6 +2929,14 @@ impl KopipeWindow {
         kopipe_store::BlobStore::blob_path_in(&self.blobs_dir, hash)
     }
 
+    fn image_preview_path(&self, item: &HistoryItem) -> Option<PathBuf> {
+        if item.kind != ContentKind::Image {
+            return None;
+        }
+        let path = self.blob_path_for(item.blob_hash.as_deref()?);
+        path.is_file().then_some(path)
+    }
+
     fn render_right_pane(
         &self,
         now: i64,
@@ -3485,7 +2958,6 @@ impl KopipeWindow {
                 let ed_code = editor.clone();
                 let ed_quote = editor.clone();
                 div()
-                    .key_context("KopipeImageEdit")
                     .v_flex()
                     .flex_1()
                     .min_h_0()
@@ -3732,6 +3204,7 @@ impl KopipeWindow {
 
                 div()
                     .key_context("KopipeImageEdit")
+                    .track_focus(&self.image_focus)
                     .v_flex()
                     .flex_1()
                     .min_h_0()
@@ -5377,14 +4850,7 @@ impl KopipeWindow {
                 let Some(item) = selected_history_item else {
                     return div().flex_1().into_any_element();
                 };
-                let img_path = if item.kind == ContentKind::Image {
-                    item.blob_hash
-                        .as_deref()
-                        .map(|h| self.blob_path_for(h))
-                        .filter(|p| p.exists())
-                } else {
-                    None
-                };
+                let img_path = self.image_preview_path(item);
                 let parsed_color = if item.kind == ContentKind::Color {
                     item.text_content.as_deref().and_then(parse_color)
                 } else {
@@ -6109,13 +5575,18 @@ impl Render for KopipeWindow {
             apply_font_size_to_window(self.preview_font_size, window, cx);
         }
         if let Some(prompt) = &self.pending_discard {
-            return self.render_discard(prompt, cx);
+            let root = self.render_discard(prompt, cx);
+            let help = self.keybind_overlay_open.then(|| self.discard_help());
+            return self.with_keybind_help(root, help, window, cx);
         }
         if let Some(prompt) = &self.pending_purge {
-            return self.render_purge(prompt, cx);
+            let root = self.render_purge(prompt, cx);
+            let help = self.keybind_overlay_open.then(|| self.purge_help(prompt));
+            return self.with_keybind_help(root, help, window, cx);
         }
         if let Some(bundles) = &self.bundle_view {
-            return div()
+            let help = self.keybind_overlay_open.then(|| bundles.read(cx).keyboard_help(window, cx));
+            let root = div()
                 .size_full()
                 .font(Font {
                     family: self.ui_font.clone(),
@@ -6123,6 +5594,7 @@ impl Render for KopipeWindow {
                     ..Font::default()
                 })
                 .child(bundles.clone());
+            return self.with_keybind_help(root, help, window, cx);
         }
         self.refresh_history_search(cx);
         self.history_selection_lost = false;
@@ -6160,6 +5632,7 @@ impl Render for KopipeWindow {
         let batch_active = self.multi_selected.len() > 1 && matches!(self.right_mode, RightPaneMode::Preview);
         let batch = batch_active.then(|| self.batch_preview(&rows));
         let can_paste_batch = matches!(batch, Some(selection::BatchPreview::Text { .. }));
+        let help = self.keybind_overlay_open.then(|| self.keyboard_help(&rows, can_paste_batch, window, cx));
         let right_pane_content = if let Some(preview) = batch {
             self.render_batch_preview(preview)
         } else {
@@ -7566,13 +7039,8 @@ impl Render for KopipeWindow {
                             } else {
                                 0
                             };
-                            let shortcut_badge = match tab_idx {
-                                0..=8 => Some(format!("{}", tab_idx + 1)),
-                                9 => Some("0".to_string()),
-                                10 => Some("-".to_string()),
-                                11 => Some("=".to_string()),
-                                _ => None,
-                            };
+                            let shortcut_badge = CategoryTab::SHORTCUTS.get(tab_idx)
+                                .and_then(|key| key.strip_prefix("Ctrl+"));
                             let (bg, fg) = if active {
                                 (rgb(palette.accent), rgb(palette.background))
                             } else {
@@ -7631,7 +7099,14 @@ impl Render for KopipeWindow {
 
             let multi_select_banner = batch_active.then(|| {
                 let n = self.multi_selected.len();
-                let keys = if can_paste_batch {
+                let keys = if can_paste_batch && self.default_copies() {
+                    t.pick(
+                        "selected   Enter  Copy in order   ·   Esc  Clear",
+                        "件を選択中   Enter  番号順にコピー   ·   Esc  解除",
+                        "项已选   Enter  按编号复制   ·   Esc  取消选择",
+                        "개 선택   Enter  번호순 복사   ·   Esc  선택 해제",
+                    )
+                } else if can_paste_batch {
                     t.pick(
                         "selected   Enter  Paste in order   ·   Esc  Clear",
                         "件を選択中   Enter  番号順に貼る   ·   Esc  解除",
@@ -8084,7 +7559,7 @@ impl Render for KopipeWindow {
             }
         }
 
-        div()
+        let root = div()
             .key_context("KopipePopup")
             .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, _| this.pending_paste = None))
             .on_action(cx.listener(Self::quit))
@@ -8127,15 +7602,11 @@ impl Render for KopipeWindow {
                     if let Some(item) = visible
                         .get(this.selected_idx.min(visible.len().saturating_sub(1)))
                         .copied()
-                        && item.kind == ContentKind::Image
-                        && let Some(hash) = item.blob_hash.as_deref()
+                        && let Some(path) = this.image_preview_path(item)
                     {
-                        let p = this.blob_path_for(hash);
-                        if p.exists() {
-                            this.image_lightbox = Some(p);
-                            cx.notify();
-                            return;
-                        }
+                        this.image_lightbox = Some(path);
+                        cx.notify();
+                        return;
                     }
                 }
                 this.open_reader_view(window, cx);
@@ -8252,14 +7723,6 @@ impl Render for KopipeWindow {
                     cx.notify();
                 }
             }))
-            .relative()
-            .on_modifiers_changed(cx.listener(Self::handle_modifiers_changed))
-            .capture_key_down(cx.listener(|this, _, _, cx| {
-                this.cancel_ctrl_hold(cx);
-            }))
-            .on_key_down(cx.listener(|this, _, _, cx| {
-                this.cancel_ctrl_hold(cx);
-            }))
             .v_flex()
             .size_full()
             .font(Font {
@@ -8274,7 +7737,7 @@ impl Render for KopipeWindow {
             .p_3()
             .gap_2p5()
             .children(body_sections)
-            .when_some(self.render_reader_overlay(cx), |el, overlay| {
+            .when_some(self.render_reader_overlay(window, cx), |el, overlay| {
                 el.child(overlay)
             })
             // Floating toast notification (positioned clear of top/bottom action bars)
@@ -8379,10 +7842,8 @@ impl Render for KopipeWindow {
             })
             .when_some(self.render_command_palette_overlay(cx), |el, overlay| {
                 el.child(overlay)
-            })
-            .when(self.keybind_overlay_open, |el| {
-                el.child(self.render_keybind_overlay(cx))
-            })
+            });
+        self.with_keybind_help(root, help, window, cx)
     }
 }
 
@@ -8546,6 +8007,7 @@ fn bind_kopipe_keys(cx: &mut App) {
         KeyBinding::new("tab", NextCategory, Some("KopipePopup")),
         KeyBinding::new("shift-tab", PrevCategory, Some("KopipePopup")),
         KeyBinding::new("ctrl-f", CycleScope, Some("KopipePopup")),
+        KeyBinding::new("ctrl-f", CycleScope, Some("KopipeSearchInput > Input")),
         KeyBinding::new("ctrl-s", TogglePin, Some("KopipePopup")),
         KeyBinding::new("ctrl-d", DeleteSelected, Some("KopipePopup")),
         KeyBinding::new("ctrl-d", DeleteSelected, Some("KopipeSearchInput > Input")),
@@ -8558,6 +8020,7 @@ fn bind_kopipe_keys(cx: &mut App) {
         KeyBinding::new("ctrl-shift-a", NewSnippet, Some("KopipePopup")),
         KeyBinding::new("ctrl-shift-a", NewSnippet, Some("KopipeSearchInput > Input")),
         KeyBinding::new("ctrl-k", PickColor, Some("KopipePopup")),
+        KeyBinding::new("ctrl-k", PickColor, Some("KopipeSearchInput > Input")),
         KeyBinding::new("ctrl-,", OpenSettings, Some("KopipePopup")),
         KeyBinding::new("ctrl-/", ToggleCompactMode, Some("KopipePopup")),
         KeyBinding::new("ctrl-l", ToggleExpandPreview, Some("KopipePopup")),
@@ -8619,6 +8082,7 @@ fn bind_kopipe_keys(cx: &mut App) {
         KeyBinding::new("ctrl-=", SwitchTab12, Some("KopipePopup")),
         KeyBinding::new("ctrl-shift-s", SaveToFile, Some("KopipePopup")),
         KeyBinding::new("ctrl-shift-e", OpenExternalEditor, Some("KopipePopup")),
+        KeyBinding::new("ctrl-shift-e", OpenExternalEditor, Some("KopipeSearchInput > Input")),
         KeyBinding::new("alt-v", OneHandCycle, Some("KopipePopup")),
         KeyBinding::new("alt-v", OneHandCycle, Some("KopipeSearchInput > Input")),
         KeyBinding::new("ctrl-shift-o", GrabScreenText, Some("KopipePopup")),

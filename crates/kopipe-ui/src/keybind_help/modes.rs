@@ -1,0 +1,305 @@
+use super::*;
+
+impl KopipeWindow {
+    // Mirror the order of the rendered layers. Only the frontmost mode owns the guide.
+    pub(crate) fn keyboard_help(&self, rows: &ListRows, can_paste_batch: bool, window: &Window, cx: &App) -> Help {
+        let t = self.l10n();
+        if let Some(palette) = &self.command_palette {
+            let mut keys = Vec::new();
+            let count = self.filtered_palette_commands().len();
+            if count > 1 {
+                keys.push((
+                    "↑ ↓ / Ctrl+P / Ctrl+N",
+                    t.pick("Select command", "コマンドを選ぶ", "选择命令", "명령 선택"),
+                ));
+            }
+            if count > 0 {
+                keys.push(("Enter", t.pick("Run command", "実行する", "执行命令", "명령 실행")));
+            }
+            keys.push(("Esc", if palette.query.is_empty() { t.close() } else { clear_search(t) }));
+            keys.push(("Ctrl+Shift+P / Ctrl+Space", t.close()));
+            let note = if count == 0 {
+                t.palette_no_match()
+            } else {
+                t.pick(
+                    "Type to filter commands and tabs.",
+                    "入力してコマンドやタブを絞り込めます。",
+                    "输入关键词筛选命令和标签。",
+                    "입력하여 명령과 탭을 검색하세요.",
+                )
+            };
+            return Help::new(icons::COMMAND, t.palette_title(), keys).note(note);
+        }
+        if self.image_lightbox.is_some() {
+            return Help::new(
+                icons::IMAGE,
+                t.pick("Image preview", "画像プレビュー", "图片预览", "이미지 미리 보기"),
+                vec![("Esc", t.close())],
+            );
+        }
+        if let Some(reader) = &self.reader_view {
+            return self.reader_help(reader, rows, window, cx);
+        }
+        if self.settings_open {
+            return Help::new(
+                icons::SETTINGS,
+                t.settings_title(),
+                vec![
+                    (
+                        "Tab / Shift+Tab",
+                        t.pick("Next / previous section", "次／前のカテゴリへ", "下一栏 / 上一栏", "다음 / 이전 섹션"),
+                    ),
+                    ("Ctrl+1–6", t.pick("Jump to section", "カテゴリを指定", "跳到指定分区", "섹션으로 이동")),
+                    ("↑ ↓ / Ctrl+P / Ctrl+N", t.pick("Select setting", "項目を選ぶ", "选择设置项", "설정 항목 선택")),
+                    ("Enter", t.pick("Change setting", "設定を変更", "更改设置", "설정 변경")),
+                    ("Ctrl+S", t.save_and_apply()),
+                    (
+                        "Esc / Ctrl+,",
+                        t.pick("Close without saving", "保存せずに閉じる", "不保存并关闭", "저장하지 않고 닫기"),
+                    ),
+                ],
+            )
+            .note(t.settings_section_label(self.settings_section as usize));
+        }
+        if matches!(self.right_mode, RightPaneMode::Preview) {
+            self.tab_help(rows, can_paste_batch)
+        } else {
+            self.form_help(window, cx)
+        }
+    }
+
+    pub(crate) fn discard_help(&self) -> Help {
+        let t = self.l10n();
+        Help::new(
+            icons::PENCIL,
+            t.unsaved_changes(),
+            vec![
+                ("Esc", t.pick("Keep editing", "編集を続ける", "继续编辑", "계속 편집")),
+                ("Ctrl+Shift+D", t.pick("Discard changes", "変更を破棄する", "放弃更改", "변경 사항 버리기")),
+            ],
+        )
+    }
+
+    pub(crate) fn purge_help(&self, prompt: &trash::PurgePrompt) -> Help {
+        let t = self.l10n();
+        Help::new(
+            icons::DELETE_FOREVER,
+            prompt.question(t),
+            vec![("Esc", t.cancel_btn()), ("Ctrl+Shift+D", t.delete_forever_btn())],
+        )
+        .note(t.pick(
+            "This cannot be undone.",
+            "この操作は取り消せません。",
+            "此操作无法撤销。",
+            "이 작업은 취소할 수 없습니다.",
+        ))
+    }
+
+    fn reader_help(&self, reader: &reader_view::ReaderState, rows: &ListRows, window: &Window, cx: &App) -> Help {
+        let t = self.l10n();
+        let find = t.pick("Find in text", "本文内を検索", "在文中查找", "본문 검색");
+        let stop = t.pick("Close search", "検索を閉じる", "关闭搜索", "검색 닫기");
+        if reader.search_open && reader.search_input.focus_handle(cx).is_focused(window) {
+            return Help::new(
+                icons::SEARCH,
+                find,
+                vec![
+                    ("Enter", t.pick("Return to text", "本文に戻る", "返回正文", "본문으로 돌아가기")),
+                    ("Esc", if reader.search_query.is_empty() { stop } else { clear_search(t) }),
+                ],
+            );
+        }
+        let mut keys = vec![
+            ("j k / ↓ ↑", t.pick("Move one line", "1 行ずつ移動", "逐行移动", "한 줄씩 이동")),
+            ("Space b / PgDn PgUp", t.pick("Page down / up", "次／前のページへ", "下翻 / 上翻", "다음 / 이전 페이지")),
+            ("g G / Home End", t.pick("First / last line", "先頭／末尾へ", "首行 / 末行", "첫 줄 / 마지막 줄")),
+            ("/", find),
+        ];
+        if !reader.match_lines.is_empty() {
+            keys.push((
+                "n / N",
+                t.pick("Next / previous match", "次／前の一致箇所へ", "下一处 / 上一处", "다음 / 이전 검색 결과"),
+            ));
+        }
+        keys.extend([
+            ("w", t.pick("Toggle word wrap", "折り返しを切り替え", "切换自动换行", "줄 바꿈 전환")),
+            ("l", t.pick("Toggle line numbers", "行番号を切り替え", "切换行号", "줄 번호 전환")),
+            ("+ / −", t.font_size_title()),
+            ("y / Shift+Enter", t.pick("Copy full text", "全文をコピー", "复制全文", "전체 복사")),
+            (
+                "Enter",
+                if self.default_copies() {
+                    t.copy_btn()
+                } else {
+                    t.pick("Paste full text", "全文を貼り付け", "粘贴全文", "전체 붙여넣기")
+                },
+            ),
+        ]);
+        if let reader_view::ReaderSource::Clip(id) = reader.source
+            && let ListRows::History(indices) = rows
+            && let Some(&index) = indices.get(self.selected_idx)
+            && self.active_history_slice()[index].id == id
+        {
+            keys.push(("e", t.cmd_edit_inline()));
+        }
+        keys.push(("Ctrl+Shift+P", t.palette_title()));
+        keys.push(("q / Esc", if reader.search_open { stop } else { t.close() }));
+        let help = Help::new(icons::TEXT_DOC, t.reader_badge(), keys);
+        if reader.source == reader_view::ReaderSource::MaskedSecret {
+            help.note(t.pick(
+                "Only the masked preview is available here.",
+                "ここでコピー・貼り付けできるのは伏せ字のプレビューだけです。",
+                "此处只能复制和粘贴已遮盖的预览。",
+                "여기서는 가려진 미리 보기만 복사하고 붙여넣을 수 있습니다.",
+            ))
+        } else {
+            help
+        }
+    }
+
+    fn form_help(&self, window: &Window, cx: &App) -> Help {
+        let t = self.l10n();
+        let next_field = (
+            "Tab / Shift+Tab",
+            t.pick("Next / previous field", "次／前の入力欄へ", "下一项 / 上一项", "다음 / 이전 입력란"),
+        );
+        let save = ("Ctrl+Enter / Ctrl+S", t.pick("Save", "保存", "保存", "저장"));
+        let newline = ("Enter", t.pick("Insert line break", "改行", "换行", "줄 바꿈"));
+        let (icon, title, mut keys) = match &self.right_mode {
+            RightPaneMode::Preview => unreachable!(),
+            RightPaneMode::NewHistoryForm { .. } => (icons::CLIPBOARD, t.add_history_header(), vec![save, newline]),
+            RightPaneMode::NewSecretForm { .. } => (
+                icons::LOCK,
+                t.cmd_new_secret(),
+                vec![
+                    next_field,
+                    (
+                        save.0,
+                        t.pick(
+                            "Save locally in plain text",
+                            "この端末に平文で保存",
+                            "在本机以明文保存",
+                            "이 기기에 평문으로 저장",
+                        ),
+                    ),
+                ],
+            ),
+            RightPaneMode::NewSnippetForm { body_input, .. } => {
+                let mut keys = vec![next_field, save];
+                if body_input.focus_handle(cx).is_focused(window) {
+                    keys.push(newline);
+                }
+                (icons::CODE_TAGS, t.cmd_new_snippet(), keys)
+            }
+            RightPaneMode::SnippetVariableForm { strategy, fields, .. } => {
+                let mut keys = Vec::new();
+                if fields.len() > 1 {
+                    keys.push(next_field);
+                }
+                if fields
+                    .iter()
+                    .any(|field| matches!(field, PlaceholderField::Choice { focus, .. } if focus.is_focused(window)))
+                {
+                    keys.push(("← → / ↑ ↓", t.pick("Select option", "候補を選ぶ", "选择选项", "옵션 선택")));
+                }
+                let submit = if *strategy == PasteStrategy::CopyOnly
+                    || (*strategy == PasteStrategy::Auto && self.default_copies())
+                {
+                    t.pick("Copy filled snippet", "入力した内容でコピー", "复制填好的片段", "입력한 스니펫 복사")
+                } else {
+                    t.pick("Paste filled snippet", "入力した内容で貼り付け", "粘贴填好的片段", "입력한 스니펫 붙여넣기")
+                };
+                keys.push(("Enter", submit));
+                keys.push(("Ctrl+Enter / Ctrl+S", submit));
+                (
+                    icons::CODE_TAGS,
+                    t.pick("Fill in snippet", "スニペットの変数入力", "填写片段变量", "스니펫 변수 입력"),
+                    keys,
+                )
+            }
+            RightPaneMode::InlineTextEdit { .. } | RightPaneMode::InlineImageEdit(_) => {
+                let copy = self.default_copies();
+                let mut keys = vec![
+                    (
+                        "Ctrl+Enter",
+                        if copy {
+                            t.pick("Copy edits", "編集結果をコピー", "复制编辑结果", "수정본 복사")
+                        } else {
+                            t.paste_edited_btn()
+                        },
+                    ),
+                    (
+                        "Ctrl+S",
+                        if copy {
+                            t.pick("Save and copy", "保存してコピー", "保存并复制", "저장하고 복사")
+                        } else {
+                            t.save_and_paste_btn()
+                        },
+                    ),
+                    ("Ctrl+Shift+S", t.save_file()),
+                ];
+                if let RightPaneMode::InlineImageEdit(state) = &self.right_mode {
+                    keys.extend([
+                        ("1", t.pick("Crop", "切り抜き", "裁剪", "자르기")),
+                        ("2", t.pick("Highlight", "ハイライト", "高亮", "강조")),
+                        ("3", t.pick("Mosaic", "モザイク", "马赛克", "모자이크")),
+                        ("4", t.pick("Arrow", "矢印", "箭头", "화살표")),
+                    ]);
+                    if !state.ops.is_empty() {
+                        keys.push((
+                            "Ctrl+Z",
+                            t.pick("Undo image edit", "画像の編集を元に戻す", "撤销图片编辑", "이미지 편집 실행 취소"),
+                        ));
+                    }
+                    (icons::IMAGE, edit_image(t), keys)
+                } else {
+                    keys.push(newline);
+                    keys.push(("Ctrl+Shift+E", t.cmd_external_editor()));
+                    (icons::PENCIL, t.inline_edit_title(), keys)
+                }
+            }
+        };
+        keys.push((
+            "Esc",
+            if self.right_mode.changed(cx) {
+                t.pick("Review unsaved changes", "変更を破棄するか確認", "确认是否放弃更改", "변경 사항 버리기 확인")
+            } else {
+                t.cancel_btn()
+            },
+        ));
+        let help = Help::new(icon, title, keys);
+        match self.right_mode {
+            RightPaneMode::NewSnippetForm { .. } => help.section(
+                icons::CODE_TAGS,
+                t.pick("Template examples", "変数の書き方", "模板变量示例", "변수 예시"),
+                vec![
+                    (
+                        "{{name:default}}",
+                        t.pick(
+                            "Text with a default value",
+                            "初期値付きの入力欄",
+                            "带默认值的输入框",
+                            "기본값이 있는 입력란",
+                        ),
+                    ),
+                    ("{{env|dev|prod}}", t.pick("Choice of values", "選択肢付きの入力欄", "可选值列表", "선택 목록")),
+                ],
+            ),
+            RightPaneMode::InlineImageEdit(_) => help.note(t.pick(
+                "Choose a tool and drag on the image.",
+                "ツールを選び、画像の上でドラッグします。",
+                "选择工具后在图片上拖动。",
+                "도구를 선택한 다음 이미지 위에서 드래그하세요.",
+            )),
+            _ => help,
+        }
+    }
+}
+
+pub(super) fn clear_search(t: i18n::L10n) -> &'static str {
+    t.pick("Clear search", "検索語を消す", "清空搜索", "검색어 지우기")
+}
+
+pub(super) fn edit_image(t: i18n::L10n) -> &'static str {
+    t.pick("Edit image", "画像を編集", "编辑图片", "이미지 편집")
+}

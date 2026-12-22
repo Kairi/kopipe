@@ -32,6 +32,31 @@ pub(super) struct PurgePrompt {
     pub(super) approval_denied: bool,
 }
 
+impl PurgePrompt {
+    pub(super) fn question(&self, t: i18n::L10n) -> &'static str {
+        match &self.target {
+            PurgeTarget::Clip { .. } => t.pick(
+                "Delete this clip forever?",
+                "この履歴を完全に削除しますか？",
+                "永久删除此条记录？",
+                "이 기록을 영구 삭제할까요?",
+            ),
+            PurgeTarget::Secret { .. } => t.pick(
+                "Delete this secret forever?",
+                "このシークレットを完全に削除しますか？",
+                "永久删除此密钥？",
+                "이 시크릿을 영구 삭제할까요?",
+            ),
+            PurgeTarget::Snippet { .. } => t.pick(
+                "Delete this snippet forever?",
+                "このスニペットを完全に削除しますか？",
+                "永久删除此片段？",
+                "이 스니펫을 영구 삭제할까요?",
+            ),
+        }
+    }
+}
+
 impl KopipeWindow {
     // Before the snapshot loads, trashed_items only holds local moves for Undo.
     // Never expose a partial list whose selection could shift on completion.
@@ -209,6 +234,8 @@ impl KopipeWindow {
         }
         let focus = cx.focus_handle();
         self.pending_paste = None;
+        self.one_hand_paste_armed = false;
+        self.cancel_ctrl_hold(cx);
         self.pending_purge = Some(PurgePrompt {
             target,
             focus: focus.clone(),
@@ -280,45 +307,11 @@ impl KopipeWindow {
     pub(super) fn render_purge(&self, prompt: &PurgePrompt, cx: &mut Context<Self>) -> Div {
         let t = self.l10n();
         let p = &self.palette;
-        let (question, preview, source, image) = match &prompt.target {
-            PurgeTarget::Clip {
-                preview,
-                source,
-                image,
-                ..
-            } => (
-                t.pick(
-                    "Delete this clip forever?",
-                    "この履歴を完全に削除しますか？",
-                    "永久删除此条记录？",
-                    "이 기록을 영구 삭제할까요?",
-                ),
-                preview,
-                Some(source),
-                image.clone(),
-            ),
-            PurgeTarget::Secret { label, .. } => (
-                t.pick(
-                    "Delete this secret forever?",
-                    "このシークレットを完全に削除しますか？",
-                    "永久删除此密钥？",
-                    "이 시크릿을 영구 삭제할까요?",
-                ),
-                label,
-                None,
-                None,
-            ),
-            PurgeTarget::Snippet { title, .. } => (
-                t.pick(
-                    "Delete this snippet forever?",
-                    "このスニペットを完全に削除しますか？",
-                    "永久删除此片段？",
-                    "이 스니펫을 영구 삭제할까요?",
-                ),
-                title,
-                None,
-                None,
-            ),
+        let question = prompt.question(t);
+        let (preview, source, image) = match &prompt.target {
+            PurgeTarget::Clip { preview, source, image, .. } => (preview, Some(source), image.clone()),
+            PurgeTarget::Secret { label, .. } => (label, None, None),
+            PurgeTarget::Snippet { title, .. } => (title, None, None),
         };
         let warning = if matches!(prompt.target, PurgeTarget::Clip { .. }) {
             t.pick(

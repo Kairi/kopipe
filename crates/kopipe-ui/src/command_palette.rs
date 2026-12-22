@@ -228,7 +228,7 @@ impl KopipeWindow {
                 category: "App",
                 title: t.cmd_keyboard_guide().to_string(),
                 keywords: "help shortcuts keybindings guide ヘルプ ショートカット",
-                shortcut: "?",
+                shortcut: t.pick("Hold Ctrl", "Ctrl 長押し", "长按 Ctrl", "Ctrl 길게 누르기"),
             },
             // Font & Window Size quick controls
             PaletteCommand {
@@ -318,13 +318,13 @@ impl KopipeWindow {
             },
         ];
 
-        for tab in self.visible_tabs() {
+        for (idx, tab) in self.visible_tabs().into_iter().enumerate() {
             cmds.push(PaletteCommand {
                 id: PaletteCommandId::SwitchTab(tab),
                 category: "Tab",
                 title: format!("{}: {}", t.cmd_tab_prefix(), t.tab_label(tab.as_str())),
                 keywords: tab.as_str(),
-                shortcut: "",
+                shortcut: CategoryTab::SHORTCUTS.get(idx).copied().unwrap_or_default(),
             });
         }
 

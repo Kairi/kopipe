@@ -1,4 +1,5 @@
 mod actions;
+mod help;
 mod images;
 mod related;
 mod view;
@@ -72,7 +73,6 @@ impl KopipeWindow {
             return;
         }
         self.cancel_ctrl_hold(cx);
-        self.ctrl_pressed = false;
         self.one_hand_paste_armed = false;
         self.keybind_overlay_open = false;
         self.keybind_overlay_pinned = false;

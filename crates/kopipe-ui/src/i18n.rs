@@ -444,10 +444,10 @@ impl L10n {
 
     pub fn settings_kbd_hint(self) -> &'static str {
         self.pick(
-            "Tab / 1–6 Sections · ↑/↓ Item · Enter/Space Toggle · Ctrl+S Save",
-            "Tab / 1–6 カテゴリ · ↑/↓ 項目 · Enter/Space 切替 · Ctrl+S 保存",
-            "Tab / 1–6 分区 · ↑/↓ 选项 · Enter/Space 切换 · Ctrl+S 保存",
-            "Tab / 1–6 섹션 · ↑/↓ 항목 · Enter/Space 전환 · Ctrl+S 저장",
+            "Tab / Ctrl+1–6 Sections · ↑/↓ Item · Enter Toggle · Ctrl+S Save",
+            "Tab / Ctrl+1–6 カテゴリ · ↑/↓ 項目 · Enter 切替 · Ctrl+S 保存",
+            "Tab / Ctrl+1–6 分区 · ↑/↓ 选项 · Enter 切换 · Ctrl+S 保存",
+            "Tab / Ctrl+1–6 섹션 · ↑/↓ 항목 · Enter 전환 · Ctrl+S 저장",
         )
     }
 
@@ -576,59 +576,6 @@ impl L10n {
         }
     }
 
-    pub fn help_nav_desc(self, idx: usize) -> &'static str {
-        match idx {
-            0 => self.pick("Move selection", "選択を移動", "移动选中项", "선택 이동"),
-            1 => self.pick("Multi-select items", "複数選択", "多选项目", "다중 선택"),
-            2 => self.pick("Paste / Copy only", "貼付 / コピーのみ", "粘贴 / 仅复制", "붙여넣기 / 복사만"),
-            3 => self.pick("Quick paste Nth item", "N番目を即ペースト", "快速粘贴第 N 项", "N번째 빠른 붙여넣기"),
-            4 => self.pick("One-hand cycle & paste", "片手巡回＆離して貼付", "单手循环并松手粘贴", "한 손 순환 및 붙여넣기"),
-            _ => self.pick("Back / Close overlay", "戻る / 閉じる", "返回 / 关闭弹窗", "뒤로 / 닫기"),
-        }
-    }
-
-    pub fn help_search_desc(self, idx: usize) -> &'static str {
-        match idx {
-            0 => self.pick("Next / Previous tab", "次 / 前のタブ", "下一个 / 上一个标签", "다음 / 이전 탭"),
-            1 => self.pick("Tabs 1–9 (5 = Timeline)", "タブ 1–9 (5 = Timeline)", "标签 1–9 (5 = 时间线)", "탭 1–9 (5 = 타임라인)"),
-            2 => self.pick("Shell / Colors / Secrets", "シェル / カラー / 機密", "终端 / 颜色 / 密钥", "셸 / 색상 / 시크릿"),
-            3 => self.pick("Scope: Global / App", "検索範囲: 全体 / アプリ", "范围：全局 / 应用", "범위: 전체 / 앱"),
-            4 => self.pick("Romaji/Pinyin + reverse IME-on", "ローマ字・逆変換検索", "拼音 / 反向输入法搜索", "로마자·역변환 검색"),
-            _ => self.pick("Structured filters", "構造化フィルタ検索", "结构化筛选条件", "구조화 필터 검색"),
-        }
-    }
-
-    pub fn help_agent_desc(self, idx: usize) -> &'static str {
-        match idx {
-            0 => self.pick("New / Saved bundles", "バンドル作成 / 保存済み", "新建 / 已保存的上下文包", "번들 만들기 / 저장된 번들"),
-            1 => self.pick("Reader View / Command Palette", "長文閲覧 / コマンドパレット", "阅读模式 / 命令面板", "읽기 모드 / 명령 팔레트"),
-            2 => self.pick("Add Record / Inline Edit", "新規追加 / インライン編集", "新增记录 / 行内编辑", "기록 추가 / 인라인 편집"),
-            3 => self.pick("Screen OCR / Color picker", "画面 OCR / カラーピッカー", "屏幕 OCR / 取色器", "화면 OCR / 색상 추출"),
-            _ => self.pick("Compact · Expand · Settings", "コンパクト · 拡大 · 設定", "紧凑 · 放大 · 设置", "컴팩트 · 확대 · 설정"),
-        }
-    }
-
-    pub fn help_ctx_title(self, key: &str) -> &'static str {
-        match key {
-            "palette" => self.pick("Current Mode: Command Palette", "現在のモード: コマンドパレット", "当前模式：命令面板", "현재 모드: 명령 팔레트"),
-            "reader" => self.pick("Current Mode: Reader View", "現在のモード: 長文閲覧モード", "当前模式：阅读模式", "현재 모드: 읽기 모드"),
-            "settings" => self.pick("Current Mode: Settings", "現在のモード: 設定", "当前模式：设置", "현재 모드: 설정"),
-            "text_edit" => self.pick("Current Mode: Inline Text Editor", "現在のモード: インラインテキスト編集", "当前模式：行内文本编辑", "현재 모드: 인라인 텍스트 편집"),
-            "img_edit" => self.pick("Current Mode: Inline Image Editor", "現在のモード: インライン画像編集", "当前模式：行内图片编辑", "현재 모드: 인라인 이미지 편집"),
-            "new_hist" => self.pick("Current Mode: Add History Record", "現在のモード: 履歴レコードを追加", "当前模式：添加历史记录", "현재 모드: 새 기록 추가"),
-            "new_snip" => self.pick("Current Mode: New Snippet Template", "現在のモード: スニペット新規作成", "当前模式：新建片段模板", "현재 모드: 새 스니펫 작성"),
-            "new_sec" => self.pick("Current Mode: Add Secret to Vault", "現在のモード: シークレットを Vault に追加", "当前模式：添加密钥到保险库", "현재 모드: 볼트에 시크릿 추가"),
-            "snip_var" => self.pick("Current Mode: Fill Snippet Variables", "現在のモード: スニペット変数を入力", "当前模式：填写片段变量", "현재 모드: 스니펫 변수 입력"),
-            "trash" => self.pick("Current Tab: Trash", "現在のタブ: ゴミ箱", "当前标签：回收站", "현재 탭: 휴지통"),
-            "secrets" => self.pick("Current Tab: Secrets Vault", "現在のタブ: シークレット Vault", "当前标签：密钥保险库", "현재 탭: 시크릿 볼트"),
-            "prompts" => self.pick("Current Tab: AI Agent Prompts", "現在のタブ: AI プロンプト", "当前标签：AI 提示词", "현재 탭: AI 프롬프트"),
-            "timeline" => self.pick("Current Tab: Unified Timeline", "現在のタブ: 統合タイムライン", "当前标签：统一时间线", "현재 탭: 통합 타임라인"),
-            "snippets" => self.pick("Current Tab: Reusable Snippets", "現在のタブ: スニペット", "当前标签：可复用片段", "현재 탭: 스니펫"),
-            "images" => self.pick("Current Tab: Images & Screenshots", "現在のタブ: 画像・スクリーンショット", "当前标签：图片与截图", "현재 탭: 이미지 및 스크린샷"),
-            _ => self.pick("Current Tab: Clipboard History", "現在のタブ: クリップボード履歴", "当前标签：剪贴板历史", "현재 탭: 클립보드 기록"),
-        }
-    }
-
     pub fn release_alt_to_paste(self) -> &'static str {
         self.pick(
             "Release Alt to paste",
@@ -725,15 +672,6 @@ impl L10n {
         )
     }
 
-    pub fn help_hint(self) -> &'static str {
-        self.pick(
-            "Hold Ctrl (500ms) or click ?",
-            "Ctrl 長押し (500ms) または ? ボタン",
-            "长按 Ctrl (500ms) 或点击 ?",
-            "Ctrl 길게 누르기 (500ms) 또는 ? 클릭",
-        )
-    }
-
     pub fn help_close_pinned(self) -> &'static str {
         self.pick(
             "Click outside or press Esc to close",
@@ -749,28 +687,6 @@ impl L10n {
             "Ctrl を離すと閉じます",
             "松开 Ctrl 关闭",
             "Ctrl 키를 떼면 닫힙니다",
-        )
-    }
-
-    pub fn help_sec_nav(self) -> &'static str {
-        self.pick("Navigation & Paste", "移動・ペースト", "导航与粘贴", "이동 및 붙여넣기")
-    }
-
-    pub fn help_sec_search(self) -> &'static str {
-        self.pick(
-            "Tabs & Bidirectional Search",
-            "タブ・双方向検索",
-            "标签与双向搜索",
-            "탭 및 양방향 검색",
-        )
-    }
-
-    pub fn help_sec_agent(self) -> &'static str {
-        self.pick(
-            "Agent, Edit & Tools",
-            "Agent・編集・ツール",
-            "Agent、编辑与工具",
-            "Agent·편집·도구",
         )
     }
 
@@ -909,10 +825,6 @@ impl L10n {
 
     pub fn review_deletion(self) -> &'static str {
         self.pick("Review permanent deletion", "完全削除の確認画面を開く", "确认永久删除", "영구 삭제 확인 창 열기")
-    }
-
-    pub fn confirm_cancel_deletion(self) -> &'static str {
-        self.pick("Confirm / cancel deletion", "削除を確定 / キャンセル", "确认 / 取消删除", "삭제 확인 / 취소")
     }
 
     pub fn cmd_open_url(self) -> &'static str {

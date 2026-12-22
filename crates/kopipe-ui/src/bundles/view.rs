@@ -55,7 +55,7 @@ impl BundleView {
         self.t.pick("Private", "非公開", "私密", "비공개")
     }
 
-    fn shared(&self) -> &'static str {
+    pub(super) fn shared(&self) -> &'static str {
         self.t.pick("Shared copy", "共有中の版", "共享版本", "공유 버전")
     }
 
@@ -63,11 +63,11 @@ impl BundleView {
         self.t.pick("Remove from bundle  Del", "資料から外す  Del", "从包中移除  Del", "번들에서 빼기  Del")
     }
 
-    fn revoke_label(&self) -> &'static str {
+    pub(super) fn revoke_label(&self) -> &'static str {
         self.t.pick("Revoke", "共有を停止", "撤销共享", "공유 중지")
     }
 
-    fn delete_label(&self) -> &'static str {
+    pub(super) fn delete_label(&self) -> &'static str {
         self.t.pick("Delete bundle", "バンドルを削除", "删除上下文包", "번들 삭제")
     }
 

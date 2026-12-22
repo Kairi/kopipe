@@ -802,6 +802,8 @@ fn toggles_and_renders_keybind_help_overlay(cx: &mut TestAppContext) {
     cx.run_until_parked();
 }
 
+mod keybind_help;
+
 #[gpui_kit::test]
 fn opening_or_canceling_a_bundle_never_shares_the_selection(cx: &mut TestAppContext) {
     let env = TempKopipeEnv::new("cancel-bundle");
@@ -1670,6 +1672,8 @@ fn japanese_help_overlay_stays_within_window_bounds(cx: &mut TestAppContext) {
         for (lang, font_sz, w, h) in [
             ("ja", 16.0f32, 960.0f32, 620.0f32),
             ("ja", 20.0f32, 820.0f32, 540.0f32),
+            ("ja", 22.0f32, 640.0f32, 420.0f32),
+            ("en", 22.0f32, 640.0f32, 420.0f32),
             ("zh", 18.0f32, 820.0f32, 540.0f32),
             ("ko", 18.0f32, 820.0f32, 540.0f32),
         ] {

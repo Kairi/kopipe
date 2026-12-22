@@ -53,7 +53,7 @@ impl RightPaneMode {
 
     // Compare with the normalized input as opened. Rope snapshots share unchanged
     // text, and an undo back to the initial value needs no confirmation.
-    fn changed(&self, cx: &App) -> bool {
+    pub(super) fn changed(&self, cx: &App) -> bool {
         match self {
             Self::Preview | Self::InlineImageEdit(_) => false,
             Self::NewHistoryForm {
@@ -126,7 +126,6 @@ impl KopipeWindow {
             return false;
         }
         self.cancel_ctrl_hold(cx);
-        self.ctrl_pressed = false;
         self.one_hand_paste_armed = false;
         self.pending_paste = None;
         let restore = window
