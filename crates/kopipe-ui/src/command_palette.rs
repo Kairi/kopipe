@@ -17,6 +17,7 @@ pub(crate) enum PaletteCommandId {
     TogglePin,
     DeleteSelected,
     OpenSelectedUrl,
+    PreviewLink,
     NewHistoryRecord,
     NewSnippet,
     NewSecret,
@@ -127,6 +128,13 @@ impl KopipeWindow {
                 title: t.cmd_open_url().to_string(),
                 keywords: "url link browser open リンク ブラウザ",
                 shortcut: "Ctrl+O",
+            },
+            PaletteCommand {
+                id: PaletteCommandId::PreviewLink,
+                category: "Action",
+                title: t.preview_link().to_string(),
+                keywords: "url link page preview title リンク プレビュー ページ",
+                shortcut: "Ctrl+I",
             },
             PaletteCommand {
                 id: PaletteCommandId::NewHistoryRecord,
@@ -480,6 +488,9 @@ impl KopipeWindow {
             }
             PaletteCommandId::OpenSelectedUrl => {
                 self.open_selected_url(&crate::OpenSelectedUrl, window, cx);
+            }
+            PaletteCommandId::PreviewLink => {
+                self.preview_link(&crate::PreviewLink, window, cx);
             }
             PaletteCommandId::NewHistoryRecord => {
                 self.open_new_history_form(window, cx);

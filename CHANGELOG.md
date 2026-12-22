@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Show links as a card with the site and a readable address. `Ctrl+I` fetches the page title, description and image. Nothing is requested until you ask.
+- Find katakana by typing hiragana and the other way round, so `すまほ` finds `スマホ`. This also works in Vault search and with romaji search off.
+- On Windows, open a copied URL without `cmd`, which ran any text after an `&`.
 - Keep the existing Unix executable if a replacement cannot start. Build both Linux release archives on Ubuntu 24.04.
 - Recognize Sway windows for app exclusions, source search and terminal paste when the session socket is available.
 - Reach all loaded rows of long snippet, command, file, timeline and Vault lists by keyboard.

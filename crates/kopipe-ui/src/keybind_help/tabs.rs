@@ -237,6 +237,7 @@ impl KopipeWindow {
             keys.push(("Ctrl+D", t.review_deletion()));
         }
         if item.kind == ContentKind::Url && !text.is_empty() {
+            keys.push(("Ctrl+I", t.preview_link()));
             keys.push(("Ctrl+O", t.cmd_open_url()));
         }
         if !trash && item.pinned {

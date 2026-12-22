@@ -827,6 +827,10 @@ impl L10n {
         self.pick("Review permanent deletion", "完全削除の確認画面を開く", "确认永久删除", "영구 삭제 확인 창 열기")
     }
 
+    pub fn preview_link(self) -> &'static str {
+        self.pick("Preview page", "リンク先を見る", "预览网页", "페이지 미리보기")
+    }
+
     pub fn cmd_open_url(self) -> &'static str {
         self.pick("Open Selected URL in Browser", "選択 URL をブラウザで開く", "在浏览器中打开链接", "선택 URL 브라우저로 열기")
     }

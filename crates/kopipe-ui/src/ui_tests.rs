@@ -2492,7 +2492,34 @@ fn distinguishes_links_locally_without_fetching_them(cx: &mut TestAppContext) {
             cx.notify();
         });
         window.render_frame(cx);
-        assert!(view.read(cx).url_meta_cache.is_empty());
+        assert!(view.read(cx).link_previews.is_empty());
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn ctrl_i_requests_only_the_selected_link_and_shows_the_page(cx: &mut TestAppContext) {
+    let _env = TempKopipeEnv::new("link-page");
+    // Nothing listens on port 1, so the request fails without leaving this machine.
+    let url = "http://127.0.0.1:1/room";
+    let (win, view) = open_test_kopipe_window(cx, CategoryTab::All);
+    cx.update_window(win.into(), |_, window, cx| {
+        view.update(cx, |state, cx| {
+            state.items = vec![
+                sample_history_item(url, ContentKind::Url),
+                sample_history_item("plain", ContentKind::Text),
+            ];
+            cx.notify();
+        });
+        window.render_frame(cx);
+        assert!(window.try_find("link-card").is_some());
+        window.press("ctrl-i", cx);
+        assert!(matches!(view.read(cx).link_previews.get(url), Some(None)));
+        window.press("down", cx);
+        window.press("ctrl-i", cx);
+        assert_eq!(view.read(cx).link_previews.len(), 1);
+        window.render_frame(cx);
+        assert!(window.try_find("link-card").is_none());
     })
     .unwrap();
 }

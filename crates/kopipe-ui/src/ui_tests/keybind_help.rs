@@ -178,7 +178,7 @@ fn ctrl_help_follows_every_tab_and_never_exposes_unavailable_actions(cx: &mut Te
                     check_keys(&help, &["Ctrl+E", "Ctrl+T", "Ctrl+B", "Ctrl+S", "Ctrl+D"], &["Ctrl+O", "Ctrl+Enter"]);
                 }
                 Pinned | Links => {
-                    check_keys(&help, &["Ctrl+O", "Ctrl+S", "Ctrl+B"], &["Ctrl+Enter"]);
+                    check_keys(&help, &["Ctrl+I", "Ctrl+O", "Ctrl+S", "Ctrl+B"], &["Ctrl+Enter"]);
                     assert_eq!(label(&help, "Ctrl+S"), "ピン留めを外す");
                 }
                 Snippets => {

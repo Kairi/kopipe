@@ -107,6 +107,7 @@ Hold `Ctrl` for half a second to see shortcuts for the current tab and selection
 | Paste several text clips in numbered order | With the link on top, press `↓` then `Shift+↑`. [Check the preview](https://kairi.github.io/kopipe/functions.html#paste-in-order) for the time followed by the link. `Enter` pastes both. `Esc` clears the selection. |
 | Switch tabs or fields | `Tab` or `Shift+Tab`. Use arrows for a snippet choice. |
 | Paste a numbered row directly | `Alt+1` through `Alt+9` |
+| Preview the page behind a selected URL | `Ctrl+I` (source build). kopipe contacts the site only when you ask. |
 | Open a selected URL in the browser | `Ctrl+O` |
 | Paste a file URI or copy its path in Files | `Enter` or `Shift+Enter` |
 | Find a command or tab by name | `Ctrl+Shift+P` or `Ctrl+Space` |

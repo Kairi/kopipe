@@ -9,6 +9,7 @@ mod i18n;
 mod icons;
 mod image_editor;
 mod keybind_help;
+mod link_preview;
 mod popup;
 mod reader_view;
 mod selection;
@@ -84,6 +85,7 @@ gpui_kit::actions!(
         OpenReaderView,
         OpenCommandPalette,
         OpenSelectedUrl,
+        PreviewLink,
         PasteSelected,
         CopyOnlySelected,
         ConfirmEditPaste,
@@ -467,7 +469,8 @@ pub struct KopipeWindow {
     expanded_preview: bool,
     multi_selected: Vec<usize>,
     color_adjust: (f64, f64, f64),
-    url_meta_cache: HashMap<String, Option<backend::UrlMetadata>>,
+    /// `None` while the page is loading.
+    link_previews: HashMap<String, Option<link_preview::LinkPreview>>,
     revealed_secret: Option<(Ulid, String)>,
     toast: Option<String>,
     last_trashed_id: Option<Ulid>,
@@ -710,7 +713,7 @@ impl KopipeWindow {
             expanded_preview: false,
             multi_selected: Vec::new(),
             color_adjust: (0.0, 0.0, 0.0),
-            url_meta_cache: HashMap::new(),
+            link_previews: HashMap::new(),
             revealed_secret: None,
             toast: None,
             last_trashed_id: None,
@@ -860,47 +863,10 @@ impl KopipeWindow {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !matches!(self.right_mode, RightPaneMode::Preview) || self.settings_open {
-            return;
-        }
-        let visible = self.visible_history();
-        let idx = self.selected_idx.min(visible.len().saturating_sub(1));
-        if let Some(item) = visible.get(idx)
-            && item.kind == ContentKind::Url
-            && let Some(url) = item.text_content.as_deref()
-        {
-            backend::open_url(url.trim());
+        if let Some(url) = self.selected_url() {
+            backend::open_url(&url);
             self.show_toast("Opened URL in browser", cx);
         }
-    }
-
-
-    fn ensure_url_metadata_loaded(&mut self, url: &str, cx: &mut Context<Self>) {
-        let key = url.trim().to_string();
-        if self.url_meta_cache.contains_key(&key) {
-            return;
-        }
-        self.url_meta_cache.insert(key.clone(), None);
-        let fetch_url = key.clone();
-        cx.spawn(async move |this, cx| {
-            let meta = cx
-                .background_executor()
-                .spawn(async move { backend::fetch_url_metadata(&fetch_url) })
-                .await;
-            let _ = this.update(cx, |this, cx| {
-                if meta.is_some() {
-                    this.url_meta_cache.insert(key, meta);
-                } else {
-                    this.url_meta_cache.remove(&key);
-                    this.show_toast(this.l10n().pick(
-                        "No page information available", "ページ情報を取得できませんでした",
-                        "无法获取网页信息", "페이지 정보를 가져올 수 없습니다",
-                    ), cx);
-                }
-                cx.notify();
-            });
-        })
-        .detach();
     }
 
     fn tab_item_count(&self, tab: CategoryTab) -> usize {
@@ -1248,20 +1214,7 @@ impl KopipeWindow {
     }
 
     fn visible_secrets(&self) -> Vec<&SecretSummary> {
-        let q = self.query.trim().to_lowercase();
-        self.secrets
-            .iter()
-            .filter(|s| {
-                q.is_empty()
-                    || s.label.to_lowercase().contains(&q)
-                    || s.detector.to_lowercase().contains(&q)
-                    || s.source_app
-                        .as_deref()
-                        .unwrap_or("")
-                        .to_lowercase()
-                        .contains(&q)
-            })
-            .collect()
+        self.secrets.iter().filter(|s| s.matches(&self.query)).collect()
     }
 
     fn visible_timeline(&self) -> Vec<TimelineEntry> {
@@ -5350,41 +5303,13 @@ impl KopipeWindow {
                         } else {
                             String::new()
                         };
-                        let url_meta = self.url_meta_cache.get(&url_to_open).and_then(Clone::clone);
-                        let info_url = url_to_open.clone();
                         let quick_action = |icon, label: &'static str, id| {
                             let caption = if compact_preview { "" } else { label };
                             action_button_with_icon(icon, caption, false, palette, id)
                                 .when(compact_preview, |el| el.px_1p5().tooltip(make_tooltip(label)))
                         };
-                        el.when_some(url_meta, |el, meta| {
-                            el.child(
-                                div()
-                                    .v_flex()
-                                    .gap_0p5()
-                                    .p_2p5()
-                                    .rounded_md()
-                                    .bg(rgb(palette.background))
-                                    .border_1()
-                                    .border_color(rgb(palette.border))
-                                    .when_some(meta.title, |el, title| {
-                                        el.child(
-                                            div()
-                                                .text_sm()
-                                                .font_weight(FontWeight::SEMIBOLD)
-                                                .text_color(rgb(palette.accent))
-                                                .child(title),
-                                        )
-                                    })
-                                    .when_some(meta.description, |el, desc| {
-                                        el.child(
-                                            div()
-                                                .text_xs()
-                                                .text_color(rgb(palette.muted))
-                                                .child(desc.chars().take(180).collect::<String>()),
-                                        )
-                                    }),
-                            )
+                        el.when(is_url, |el| {
+                            el.child(self.link_card(&url_to_open, compact_preview, cx))
                         })
                         .child({
                             div()
@@ -5430,18 +5355,6 @@ impl KopipeWindow {
                                         .h_flex()
                                         .flex_wrap()
                                         .gap_1p5()
-                                        .when(is_url && !self.url_meta_cache.contains_key(&info_url), |el| {
-                                            el.child(
-                                                quick_action(
-                                                    icons::LINK,
-                                                    self.l10n().pick("Fetch page info", "ページ情報を取得", "获取网页信息", "페이지 정보 가져오기"),
-                                                    "fetch-url-info",
-                                                )
-                                                .on_click(cx.listener(move |this, _, _, cx| {
-                                                    this.ensure_url_metadata_loaded(&info_url, cx);
-                                                })),
-                                            )
-                                        })
                                         .when(is_url, |el| {
                                             el.child(
                                                 quick_action(icons::OPEN_EXTERNAL, self.l10n().open_url_btn(), "quick-open-url")
@@ -7615,6 +7528,7 @@ impl Render for KopipeWindow {
                 this.open_command_palette(window, cx);
             }))
             .on_action(cx.listener(Self::open_selected_url))
+            .on_action(cx.listener(Self::preview_link))
             .on_action(cx.listener(Self::paste_selected))
             .on_action(cx.listener(Self::copy_only_selected))
             .on_action(cx.listener(Self::confirm_edit_paste))
@@ -8053,6 +7967,7 @@ fn bind_kopipe_keys(cx: &mut App) {
         KeyBinding::new("up", SelectPrev, Some("KopipePaletteInput > Input")),
         KeyBinding::new("ctrl-p", SelectPrev, Some("KopipePaletteInput > Input")),
         KeyBinding::new("ctrl-o", OpenSelectedUrl, Some("KopipePopup")),
+        KeyBinding::new("ctrl-i", PreviewLink, Some("KopipePopup")),
         KeyBinding::new("ctrl-enter", ConfirmEditPaste, Some("KopipePopup")),
         KeyBinding::new("enter", ConfirmEditPaste, Some("KopipeChoice")),
         KeyBinding::new("left", SelectPrev, Some("KopipeChoice")),

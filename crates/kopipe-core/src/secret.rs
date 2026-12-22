@@ -26,6 +26,15 @@ pub struct SecretSummary {
     pub expires_at_ms: Option<i64>,
 }
 
+impl SecretSummary {
+    pub fn matches(&self, query: &str) -> bool {
+        let query = crate::search::fold_search_text(query.trim());
+        [&self.label, &self.detector, self.source_app.as_ref().unwrap_or(&self.detector)]
+            .iter()
+            .any(|field| crate::search::fold_search_text(field).contains(&query))
+    }
+}
+
 impl From<&SecretItem> for SecretSummary {
     fn from(item: &SecretItem) -> Self {
         Self {

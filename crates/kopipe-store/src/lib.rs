@@ -1116,22 +1116,7 @@ impl Store {
         let rows: Vec<SecretSummary> = stmt
             .query_map([], row_to_secret_summary)?
             .collect::<std::result::Result<_, _>>()?;
-        let q = query.trim().to_lowercase();
-        if q.is_empty() {
-            return Ok(rows);
-        }
-        Ok(rows
-            .into_iter()
-            .filter(|s| {
-                s.label.to_lowercase().contains(&q)
-                    || s.detector.to_lowercase().contains(&q)
-                    || s.source_app
-                        .as_deref()
-                        .unwrap_or("")
-                        .to_lowercase()
-                        .contains(&q)
-            })
-            .collect())
+        Ok(rows.into_iter().filter(|s| s.matches(query)).collect())
     }
 
     pub fn get_secret_item(&self, id: Ulid) -> Result<Option<SecretItem>> {

@@ -28,7 +28,9 @@ pub fn warm_romaji_dictionary() {
 }
 
 struct TermQuery<'a> {
+    /// Lowercase, with katakana as hiragana.
     raw_lower: String,
+    kana: bool,
     romaji: bool,
     matcher: Option<IbMatcher<'a>>,
     romaji_alt: Option<Box<IbMatcher<'a>>>,
@@ -37,6 +39,7 @@ struct TermQuery<'a> {
 
 impl<'a> TermQuery<'a> {
     fn new(term: &'a str, romaji: bool) -> Self {
+        let raw_lower = fold_search_text(term);
         let (matcher, romaji_alt, reverse_romaji) = if romaji {
             (
                 Some(Self::build_matcher(term)),
@@ -47,7 +50,8 @@ impl<'a> TermQuery<'a> {
             (None, None, Vec::new())
         };
         Self {
-            raw_lower: term.to_lowercase(),
+            kana: contains_kana(term),
+            raw_lower,
             romaji,
             matcher,
             romaji_alt,
@@ -90,8 +94,11 @@ impl<'a> TermQuery<'a> {
         if self.raw_lower.is_empty() {
             return Some(0..0);
         }
-        if !self.romaji {
-            return find_case_insensitive_range(haystack, std::slice::from_ref(&self.raw_lower));
+        if !self.romaji || self.kana {
+            let direct = find_case_insensitive_range(haystack, std::slice::from_ref(&self.raw_lower));
+            if direct.is_some() || !self.romaji {
+                return direct;
+            }
         }
         if let Some(m) = self.matcher.as_ref().and_then(|m| m.find(haystack)) {
             return Some(m.start()..m.end());
@@ -197,7 +204,7 @@ fn find_case_insensitive_range(text: &str, needles: &[String]) -> Option<std::op
             if ch.is_ascii() {
                 lower.push(ch.to_ascii_lowercase());
             } else {
-                lower.extend(ch.to_lowercase());
+                lower.extend(normalize_kana_char(ch).to_lowercase());
                 remap |= lower.len() != start + ch.len_utf8();
             }
         }
@@ -236,6 +243,12 @@ fn contains_kana(s: &str) -> bool {
     })
 }
 
+/// Lowercase text in which すまほ and スマホ are the same word.
+pub(crate) fn fold_search_text(text: &str) -> String {
+    text.to_lowercase().chars().map(normalize_kana_char).collect()
+}
+
+/// Both scripts take three bytes per character, so this keeps byte offsets.
 fn normalize_kana_char(c: char) -> char {
     let u = c as u32;
     if (0x30A1..=0x30F6).contains(&u) {
@@ -1693,6 +1706,20 @@ mod tests {
         let short_only = KopipeMatcher::new("len:<=5");
         assert!(short_only.matches_text("hello"));
         assert!(!short_only.matches_text("hello world"));
+    }
+
+    #[test]
+    fn hiragana_and_katakana_find_each_other() {
+        for romaji in [true, false] {
+            let find = |query, text| KopipeMatcher::with_romaji(query, romaji).find_match_ranges(text);
+            assert_eq!(find("すまほ", "新しいスマホ、すまほ"), vec![9..18, 21..30]);
+            assert_eq!(find("スマホ", "すまほとスマホ"), vec![0..9, 12..21]);
+            assert_eq!(find("でーた移行", "データ移行"), vec![0..15]);
+            assert_eq!(find("ゔぃ", "ヴィ"), vec![0..6]);
+            assert!(find("すまほ", "スマート").is_empty());
+            // A folded match keeps its place after characters that change width.
+            assert_eq!(find("すまほ", "İスマホ"), vec![2..11]);
+        }
     }
 
     #[test]

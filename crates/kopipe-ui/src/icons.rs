@@ -223,6 +223,7 @@ pub fn palette_command_icon(id: PaletteCommandId) -> &'static str {
         PaletteCommandId::TogglePin => PIN,
         PaletteCommandId::DeleteSelected => TRASH,
         PaletteCommandId::OpenSelectedUrl => OPEN_EXTERNAL,
+        PaletteCommandId::PreviewLink => EYE,
         PaletteCommandId::NewHistoryRecord => PLUS,
         PaletteCommandId::NewSnippet => SNIPPET,
         PaletteCommandId::NewSecret => LOCK,

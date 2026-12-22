@@ -232,11 +232,8 @@ pub fn open_url(url: &str) {
     let _ = Command::new("open").arg(url).spawn();
     #[cfg(target_os = "windows")]
     {
-        use std::os::windows::process::CommandExt;
-        let _ = Command::new("cmd")
-            .args(["/C", "start", "", url])
-            .creation_flags(0x0800_0000)
-            .spawn();
+        // Not `cmd /C start`: cmd would run whatever follows an `&` in the URL.
+        let _ = Command::new("rundll32").args(["url.dll,FileProtocolHandler", url]).spawn();
     }
     #[cfg(all(not(target_os = "macos"), not(target_os = "windows")))]
     let _ = Command::new("xdg-open").arg(url).spawn();
@@ -274,89 +271,6 @@ pub fn reveal_secret_value(id: Ulid) -> Option<String> {
         .ok()
         .and_then(|s| s.get_secret_item(id).ok().flatten())
         .map(|item| item.secret_value)
-}
-
-#[derive(Debug, Clone)]
-pub struct UrlMetadata {
-    pub title: Option<String>,
-    pub description: Option<String>,
-}
-
-pub fn fetch_url_metadata(url: &str) -> Option<UrlMetadata> {
-    let trimmed = url.trim();
-    if !(trimmed.starts_with("http://") || trimmed.starts_with("https://")) {
-        return None;
-    }
-    let out = Command::new("curl")
-        .args([
-            "-fsSL",
-            "--globoff",
-            "--proto",
-            "=http,https",
-            "--proto-redir",
-            "=http,https",
-            "--max-time",
-            "3",
-            "--range",
-            "0-65535",
-            "-A",
-            "kopipe/1.0",
-            trimmed,
-        ])
-        .output()
-        .ok()?;
-    if out.stdout.is_empty() {
-        return None;
-    }
-    let html = String::from_utf8_lossy(&out.stdout);
-    let title = extract_html_title(&html);
-    let description = extract_meta_description(&html);
-    if title.is_none() && description.is_none() {
-        return None;
-    }
-    Some(UrlMetadata { title, description })
-}
-
-fn extract_html_title(html: &str) -> Option<String> {
-    let lower = html.to_ascii_lowercase();
-    let start = lower.find("<title")?;
-    let gt = lower[start..].find('>')? + start + 1;
-    let end = lower[gt..].find("</title>")? + gt;
-    let raw = html[gt..end].trim();
-    let cleaned = raw
-        .replace("&amp;", "&")
-        .replace("&lt;", "<")
-        .replace("&gt;", ">")
-        .replace("&quot;", "\"")
-        .replace("&#39;", "'");
-    let collapsed: String = cleaned.split_whitespace().collect::<Vec<_>>().join(" ");
-    (!collapsed.is_empty()).then_some(collapsed)
-}
-
-fn extract_meta_description(html: &str) -> Option<String> {
-    let lower = html.to_ascii_lowercase();
-    for needle in ["name=\"description\"", "property=\"og:description\""] {
-        if let Some(pos) = lower.find(needle) {
-            let tag_start = lower[..pos].rfind('<').unwrap_or(pos);
-            let tag_end = lower[pos..].find('>').map(|o| pos + o).unwrap_or(html.len());
-            let tag = &html[tag_start..tag_end];
-            let tag_lower = &lower[tag_start..tag_end];
-            if let Some(cpos) = tag_lower.find("content=") {
-                let rest = &tag[cpos + 8..];
-                let quote = rest.chars().next()?;
-                if quote == '"' || quote == '\'' {
-                    let inner = &rest[1..];
-                    if let Some(end_q) = inner.find(quote) {
-                        let val = inner[..end_q].trim();
-                        if !val.is_empty() {
-                            return Some(val.to_string());
-                        }
-                    }
-                }
-            }
-        }
-    }
-    None
 }
 
 pub fn ocr_image_file(path: &std::path::Path) -> anyhow::Result<String> {
