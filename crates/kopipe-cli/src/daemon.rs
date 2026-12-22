@@ -103,11 +103,11 @@ impl DaemonState {
         if let Ok(mut guard) = self.config.write() {
             *guard = fresh;
         }
-        if let Ok(mut pause) = self.config_pause.lock() {
-            if *pause == Some(true) {
-                self.recording.resume()?;
-            }
-            *pause = None;
+        // Clear it first: a failed resume leaves recording paused, but the config is valid.
+        if let Ok(mut pause) = self.config_pause.lock()
+            && pause.take() == Some(true)
+        {
+            self.recording.resume()?;
         }
         Ok(())
     }
@@ -1180,8 +1180,9 @@ mod tests {
                 dispatch_request(&state, IpcRequest::Pause);
             }
 
-            state.apply_config(KopipeConfig::default()).unwrap();
-            assert_eq!(state.recording.is_paused(), user_paused);
+            // Windows and macOS stay paused when the test host has no clipboard to read.
+            let resumed = state.apply_config(KopipeConfig::default()).is_ok();
+            assert_eq!(state.recording.is_paused(), user_paused || !resumed);
             handle_write_clipboard(&state, "allowed".into(), true, None);
             assert_eq!(state.store.lock().unwrap().history_count().unwrap(), 1);
         }
