@@ -39,7 +39,7 @@ use kopipe_core::{
     matches_snippet, parse_color,
 };
 use kopipe_ipc::{
-    UiCommand, UiResponse, bind_ui_listener, default_ui_socket_path, handle_ui_connection,
+    UiCommand, UiResponse, bind_ui_listener, default_ui_pid_path, default_ui_socket_path, handle_ui_connection,
     send_ui_command,
 };
 use kopipe_platform::{PlatformWindowBackend, RecentFile, ShellHistoryEntry, shorten_display_dir};
@@ -496,6 +496,9 @@ pub struct KopipeWindow {
     _subscriptions: Vec<Subscription>,
 }
 
+/// Set by the external-editor thread, shown by the next popup.
+static UNSAVED_EDIT: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
 // A user can save a row before the background read finishes.
 fn merge_initial_rows<T>(rows: &mut Vec<T>, initial: Vec<T>, id: impl Fn(&T) -> Ulid) {
     if rows.is_empty() {
@@ -715,7 +718,8 @@ impl KopipeWindow {
             color_adjust: (0.0, 0.0, 0.0),
             link_previews: HashMap::new(),
             revealed_secret: None,
-            toast: None,
+            // No timer: the path must stay readable.
+            toast: UNSAVED_EDIT.lock().unwrap_or_else(|e| e.into_inner()).take(),
             last_trashed_id: None,
             pending_purge: None,
             prompt_role_filter: PromptRoleFilter::All,
@@ -1756,17 +1760,7 @@ impl KopipeWindow {
                 let text = editor.read(cx).value().to_string();
                 kopipe_core::export_text_to_dir(&export_dir, &text)
             }
-            RightPaneMode::InlineImageEdit(state) => {
-                let ext = state
-                    .preview_path
-                    .extension()
-                    .and_then(|e| e.to_str())
-                    .unwrap_or("png");
-                match std::fs::read(&state.preview_path) {
-                    Ok(bytes) => kopipe_core::export_bytes_to_dir(&export_dir, ext, &bytes),
-                    Err(err) => Err(err.into()),
-                }
-            }
+            RightPaneMode::InlineImageEdit(state) => state.export_to_dir(&export_dir),
             _ => {
                 if self.category == CategoryTab::Snippets {
                     let visible = self.visible_snippets();
@@ -1836,9 +1830,9 @@ impl KopipeWindow {
     }
 
     fn open_in_external_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let (item_id, text) = match &self.right_mode {
-            RightPaneMode::InlineTextEdit { item_id, editor, .. } => {
-                (Some(*item_id), editor.read(cx).value().to_string())
+        let (item_id, saved_text, text) = match &self.right_mode {
+            RightPaneMode::InlineTextEdit { item_id, editor, initial } => {
+                (*item_id, initial.to_string(), editor.read(cx).value().to_string())
             }
             RightPaneMode::Preview => {
                 let visible = self.visible_history();
@@ -1851,7 +1845,8 @@ impl KopipeWindow {
                 if item.kind == ContentKind::Image {
                     return;
                 }
-                (Some(item.id), item.text_content.clone().unwrap_or_default())
+                let text = item.text_content.clone().unwrap_or_default();
+                (item.id, text.clone(), text)
             }
             _ => return,
         };
@@ -1873,11 +1868,11 @@ impl KopipeWindow {
             .filter(|s| !s.trim().is_empty())
             .or_else(|| std::env::var("EDITOR").ok().filter(|s| !s.trim().is_empty()))
             .unwrap_or_else(|| default_editor.to_string());
-        let original = text;
+        let t = self.l10n();
         let target_window = self.target_window.clone();
         let return_tab = self.category.as_str().to_string();
 
-        thread::spawn(move || {
+        let editing = thread::spawn(move || {
             let bin = editor_cmd
                 .split_whitespace()
                 .next()
@@ -1937,18 +1932,28 @@ impl KopipeWindow {
                 cmd.status().ok()
             };
 
-            if status.is_some_and(|s| s.success())
-                && let Ok(edited) = std::fs::read_to_string(&tmp_path)
-                && edited != original
-            {
-                if let Some(id) = item_id {
-                    let _ = backend::update_history_text(id, edited.clone());
+            let saved = match std::fs::read_to_string(&tmp_path) {
+                Ok(edited) if edited == saved_text => true,
+                Ok(edited) if status.is_some_and(|s| s.success()) => {
+                    let saved = backend::update_history_text(item_id, edited.clone()).is_ok();
+                    if let Err(err) = backend::paste_text(edited, PasteStrategy::CopyOnly, target_window) {
+                        eprintln!("kopipe: {err}");
+                    }
+                    saved
                 }
-                if let Err(err) = backend::paste_text(edited, PasteStrategy::CopyOnly, target_window) {
-                    eprintln!("kopipe: {err}");
-                }
+                _ => false,
+            };
+            if saved {
+                let _ = std::fs::remove_file(&tmp_path);
+            } else {
+                let message = format!(
+                    "{} {}",
+                    t.pick("Edit not saved. Your text is in", "編集を保存できませんでした。内容の保存先:", "编辑未保存。内容保留在", "편집을 저장하지 못했습니다. 내용 위치:"),
+                    tmp_path.display()
+                );
+                eprintln!("kopipe: {message}");
+                *UNSAVED_EDIT.lock().unwrap_or_else(|e| e.into_inner()) = Some(message);
             }
-            let _ = std::fs::remove_file(&tmp_path);
 
             // Reopen kopipe on the original tab after the external editor closes.
             let ui_sock = default_ui_socket_path();
@@ -1968,7 +1973,19 @@ impl KopipeWindow {
             }
         });
 
-        self.close_popup(window, cx);
+        if self.resident {
+            return self.close_popup(window, cx);
+        }
+        // A one-shot process must outlive its window to save the edit. Without the
+        // PID file, `kopipe toggle` can't mistake it for an open popup and kill it.
+        let _ = std::fs::remove_file(default_ui_pid_path());
+        cx.set_quit_mode(QuitMode::Explicit);
+        window.remove_window();
+        cx.spawn(async move |_, cx| {
+            cx.background_executor().spawn(async move { editing.join() }).await.ok();
+            cx.update(|cx| cx.quit());
+        })
+        .detach();
     }
 
     fn prepare_add_form(&mut self, tab: CategoryTab) {
@@ -3377,58 +3394,7 @@ impl KopipeWindow {
                                             palette,
                                             "img-export-fmt",
                                         )
-                                        .on_click(cx.listener(move |this, _, _, cx| {
-                                            let export_dir = this.config.ui.resolved_export_dir();
-                                            if let RightPaneMode::InlineImageEdit(st) =
-                                                &mut this.right_mode
-                                            {
-                                                let fmt = st.export_format;
-                                                match st.export_to_dir(&export_dir, fmt) {
-                                                    Ok((p, sz)) => this.show_toast(
-                                                        format!(
-                                                            "Saved {} ({})",
-                                                            p.file_name()
-                                                                .and_then(|n| n.to_str())
-                                                                .unwrap_or("image"),
-                                                            format_bytes(sz as u64)
-                                                        ),
-                                                        cx,
-                                                    ),
-                                                    Err(e) => this.show_toast(
-                                                        format!("Export failed: {e}"),
-                                                        cx,
-                                                    ),
-                                                }
-                                            }
-                                        })),
-                                    )
-                                    .child(
-                                        action_button("WebP", false, palette, "img-export-webp")
-                                            .on_click(cx.listener(|this, _, _, cx| {
-                                                let export_dir = this.config.ui.resolved_export_dir();
-                                                if let RightPaneMode::InlineImageEdit(st) =
-                                                    &mut this.right_mode
-                                                {
-                                                    match st
-                                                        .export_to_dir(&export_dir, ImageExportFormat::Webp)
-                                                    {
-                                                        Ok((p, sz)) => this.show_toast(
-                                                            format!(
-                                                                "Saved {} ({})",
-                                                                p.file_name()
-                                                                    .and_then(|n| n.to_str())
-                                                                    .unwrap_or("image.webp"),
-                                                                format_bytes(sz as u64)
-                                                            ),
-                                                            cx,
-                                                        ),
-                                                        Err(e) => this.show_toast(
-                                                            format!("Export failed: {e}"),
-                                                            cx,
-                                                        ),
-                                                    }
-                                                }
-                                            })),
+                                        .on_click(cx.listener(|this, _, _, cx| this.save_current_to_file(cx))),
                                     ),
                             ),
                     )
@@ -4334,7 +4300,7 @@ impl KopipeWindow {
                                                 this.target_window.clone(),
                                             );
                                             this.finish_paste(write, window, cx);
-                                        })),
+                                        })).test_support(),
                                 )
                                 .child(
                                     action_button_with_icon(
@@ -4351,7 +4317,7 @@ impl KopipeWindow {
                                                 this.target_window.clone(),
                                             );
                                             this.finish_paste(write, window, cx);
-                                        })),
+                                        })).test_support(),
                                 ),
                         )
                         .into_any_element();
@@ -6760,6 +6726,7 @@ impl Render for KopipeWindow {
                         .child(
                             div()
                                 .id("approve-once-btn")
+                                .test_support()
                                 .h_flex()
                                 .items_center()
                                 .gap_1()
@@ -6789,6 +6756,7 @@ impl Render for KopipeWindow {
                         .child(
                             div()
                                 .id("approve-15m-btn")
+                                .test_support()
                                 .px_2p5()
                                 .py_1()
                                 .rounded_md()
@@ -6813,6 +6781,7 @@ impl Render for KopipeWindow {
                             el.child(
                                 div()
                                     .id("approve-cmd-btn")
+                                    .test_support()
                                     .px_2p5()
                                     .py_1()
                                     .rounded_md()
@@ -6837,6 +6806,7 @@ impl Render for KopipeWindow {
                         .child(
                             div()
                                 .id("approve-session-btn")
+                                .test_support()
                                 .px_2p5()
                                 .py_1()
                                 .rounded_md()
@@ -6860,6 +6830,7 @@ impl Render for KopipeWindow {
                         .child(
                             div()
                                 .id("deny-secret-btn")
+                                .test_support()
                                 .h_flex()
                                 .items_center()
                                 .gap_1()

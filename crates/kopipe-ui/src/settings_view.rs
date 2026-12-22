@@ -1,4 +1,5 @@
 use crate::{KopipeWindow, backend, icons};
+use gpui_kit::base::TestSupportExt as _;
 use gpui_kit::component::*;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -59,6 +60,7 @@ fn setting_toggle_card(
     let hover_bg = crate::hex_alpha(palette.selection_bg, 0.45);
     div()
         .id(id)
+        .test_support()
         .flex_shrink_0()
         .w_full()
         .h_flex()
@@ -143,6 +145,7 @@ fn setting_choice_card(
     let hover_bg = crate::hex_alpha(palette.selection_bg, 0.45);
     div()
         .id(id)
+        .test_support()
         .flex_shrink_0()
         .w_full()
         .h_flex()
@@ -526,7 +529,7 @@ impl KopipeWindow {
                 self.show_toast("Settings saved", cx);
             }
             Err(err) => {
-                self.settings_status = Some(format!("Save failed: {err}"));
+                self.settings_status = Some(self.config_save_failed(&err));
             }
         }
         cx.notify();

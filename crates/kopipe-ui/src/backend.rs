@@ -201,6 +201,8 @@ pub fn submit_secret_approval(request_id: String, decision: &str) {
 }
 
 pub fn save_and_reload_config(config: &KopipeConfig) -> anyhow::Result<()> {
+    // The UI falls back to defaults when the file has a typo. Never save those over it.
+    KopipeConfig::load()?;
     config.save()?;
     let sock = default_socket_path();
     let _ = send_request(&sock, &IpcRequest::ReloadConfig);
@@ -212,28 +214,17 @@ pub fn open_config_file() {
     if !path.exists() {
         let _ = KopipeConfig::default().save();
     }
-    #[cfg(target_os = "macos")]
-    let _ = Command::new("open").arg(&path).spawn();
-    #[cfg(target_os = "windows")]
-    {
-        use std::os::windows::process::CommandExt;
-        let _ = Command::new("cmd")
-            .args(["/C", "start", ""])
-            .arg(&path)
-            .creation_flags(0x0800_0000)
-            .spawn();
-    }
-    #[cfg(all(not(target_os = "macos"), not(target_os = "windows")))]
-    let _ = Command::new("xdg-open").arg(&path).spawn();
+    open_url(path);
 }
 
-pub fn open_url(url: &str) {
+pub fn open_url(url: impl AsRef<std::ffi::OsStr>) {
+    let url = url.as_ref();
     #[cfg(target_os = "macos")]
     let _ = Command::new("open").arg(url).spawn();
     #[cfg(target_os = "windows")]
     {
         // Not `cmd /C start`: cmd would run whatever follows an `&` in the URL.
-        let _ = Command::new("rundll32").args(["url.dll,FileProtocolHandler", url]).spawn();
+        let _ = Command::new("rundll32").arg("url.dll,FileProtocolHandler").arg(url).spawn();
     }
     #[cfg(all(not(target_os = "macos"), not(target_os = "windows")))]
     let _ = Command::new("xdg-open").arg(url).spawn();

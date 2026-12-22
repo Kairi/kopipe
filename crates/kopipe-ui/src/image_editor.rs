@@ -212,19 +212,10 @@ impl ImageEditorState {
         self.push_op(op);
     }
 
-    pub fn export_to_dir(
-        &self,
-        dir: &std::path::Path,
-        fmt: ImageExportFormat,
-    ) -> anyhow::Result<(PathBuf, usize)> {
+    pub fn export_to_dir(&self, dir: &std::path::Path) -> anyhow::Result<PathBuf> {
         let png_bytes = std::fs::read(&self.preview_path)?;
-        let encoded = export_image_format_with_quality(&png_bytes, fmt, self.jpeg_quality)?;
-        std::fs::create_dir_all(dir)?;
-        let short_id = &self.session_id.to_string()[..8];
-        let out_path = dir.join(format!("kopipe-{short_id}.{}", fmt.ext()));
-        let len = encoded.len();
-        std::fs::write(&out_path, &encoded)?;
-        Ok((out_path, len))
+        let encoded = export_image_format_with_quality(&png_bytes, self.export_format, self.jpeg_quality)?;
+        kopipe_core::export_bytes_to_dir(dir, self.export_format.ext(), &encoded)
     }
 
     fn rebuild_preview(&mut self) -> anyhow::Result<()> {

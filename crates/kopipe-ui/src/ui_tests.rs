@@ -48,6 +48,7 @@ impl TempKopipeEnv {
             ("XDG_STATE_HOME", &data_home),
             ("ZDOTDIR", &root),
             ("HISTFILE", &root.join(".bash_history")),
+            ("VISUAL", &root.join("no-editor")),
         ];
         let previous = paths
             .into_iter()
@@ -3242,6 +3243,7 @@ fn bundle_add_more_allows_another_search_then_enter_returns(cx: &mut TestAppCont
     assert_eq!(store.find_bundles("検索", false).unwrap().len(), 1);
 }
 
+mod saving;
 mod drafts;
 mod forms;
 mod layout;
