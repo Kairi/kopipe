@@ -2,7 +2,7 @@ use anyhow::{Context, Result};
 use kopipe_core::{
     ClipboardBackend, ClipboardPayload, ContentKind, HistoryItem, KopipeConfig, NewHistoryEntry,
     PasswordManagerPolicy, PasteBackend, PasteStrategy, SecretAccessPolicy, WindowContext,
-    detect_secret, has_sensitive_mime_hint,
+    detect_secret_with_policy, has_sensitive_mime_hint,
 };
 use kopipe_ipc::{
     IpcRequest, IpcResponse, UiCommand, bind_listener, default_socket_path,
@@ -119,30 +119,9 @@ pub fn run_daemon() -> Result<()> {
             }
             let cfg = ingest_state.current_config();
             if let Ok(store) = ingest_state.store.lock() {
-                if let Some(secret_text) = entry.text_content.as_ref()
-                    && let Some((detector, label)) = should_quarantine_entry(&cfg, &entry)
-                {
-                    match store.record_secret(
-                        label,
-                        detector,
-                        secret_text.clone(),
-                        entry.source.as_ref().map(|s| s.app_class.clone()),
-                        cfg.privacy.secret_ttl_hours,
-                    ) {
-                        Ok(sec) => {
-                            tracing::info!(
-                                id = %sec.id,
-                                detector = %sec.detector,
-                                "quarantined secret separately from clipboard history"
-                            );
-                        }
-                        Err(err) => tracing::warn!("failed to store quarantined secret: {err:#}"),
-                    }
-                    continue;
-                }
-
-                match store.record_history(entry) {
-                    Ok(item) => {
+                match record_entry(&store, &cfg, entry) {
+                    Ok(None) => continue,
+                    Ok(Some(item)) => {
                         tracing::debug!(
                             id = %item.id,
                             kind = item.kind.as_str(),
@@ -562,38 +541,6 @@ fn dispatch_request(state: &DaemonState, req: IpcRequest) -> IpcResponse {
             requester,
             reason,
         } => handle_request_secret_access(state, id, requester, reason),
-        IpcRequest::CreateContextBundle {
-            name,
-            item_ids,
-            combined_text,
-        } => {
-            let Ok(store) = state.store.lock() else {
-                return IpcResponse::Error {
-                    message: "store lock poisoned".to_string(),
-                };
-            };
-            match store.create_context_bundle(name, item_ids, combined_text) {
-                Ok(bundle) => IpcResponse::ContextBundle {
-                    bundle: Some(bundle),
-                },
-                Err(err) => IpcResponse::Error {
-                    message: err.to_string(),
-                },
-            }
-        }
-        IpcRequest::GetLatestContextBundle => {
-            let Ok(store) = state.store.lock() else {
-                return IpcResponse::Error {
-                    message: "store lock poisoned".to_string(),
-                };
-            };
-            match store.latest_context_bundle() {
-                Ok(bundle) => IpcResponse::ContextBundle { bundle },
-                Err(err) => IpcResponse::Error {
-                    message: err.to_string(),
-                },
-            }
-        }
         IpcRequest::SetImageOcrText { id, ocr_text } => {
             let Ok(store) = state.store.lock() else {
                 return IpcResponse::Error {
@@ -720,23 +667,48 @@ fn dispatch_request(state: &DaemonState, req: IpcRequest) -> IpcResponse {
     }
 }
 
+pub(crate) fn record_entry(
+    store: &Store,
+    cfg: &KopipeConfig,
+    entry: NewHistoryEntry,
+) -> Result<Option<HistoryItem>> {
+    let text = entry.text_content.as_deref();
+    if text.is_some_and(kopipe_core::contains_bundle_reference) {
+        return Ok(None);
+    }
+    if protected_source(cfg, &entry)
+        && (cfg.privacy.password_manager_policy == PasswordManagerPolicy::Skip || text.is_none())
+    {
+        return Ok(None);
+    }
+    if let Some(value) = text
+        && let Some((detector, label)) = should_quarantine_entry(cfg, &entry)
+    {
+        store.record_secret(
+            label, detector, value.to_owned(), entry.source.map(|source| source.app_class),
+            cfg.privacy.secret_ttl_hours,
+        )?;
+        return Ok(None);
+    }
+    store.record_history(entry).map(Some)
+}
+
+fn protected_source(cfg: &KopipeConfig, entry: &NewHistoryEntry) -> bool {
+    has_sensitive_mime_hint(&entry.mime_types)
+        || entry.source.as_ref().is_some_and(|s| cfg.is_app_excluded(&s.app_class))
+}
+
 fn should_quarantine_entry(
     cfg: &KopipeConfig,
     entry: &NewHistoryEntry,
 ) -> Option<(String, String)> {
     let text = entry.text_content.as_deref()?;
-    if cfg.privacy.secret_detection
-        && let Some(m) = detect_secret(text, &cfg.privacy.secret_patterns)
-    {
+    if let Some(m) = detect_secret_with_policy(text, &cfg.privacy) {
         return Some((m.detector, m.label));
     }
-    let from_pw_mgr = cfg.privacy.password_manager_policy == PasswordManagerPolicy::Quarantine
-        && (has_sensitive_mime_hint(&entry.mime_types)
-            || entry
-                .source
-                .as_ref()
-                .is_some_and(|s| cfg.is_app_excluded(&s.app_class)));
-    if from_pw_mgr {
+    if cfg.privacy.password_manager_policy == PasswordManagerPolicy::Quarantine
+        && protected_source(cfg, entry)
+    {
         let app = entry
             .source
             .as_ref()
@@ -778,21 +750,10 @@ fn handle_write_clipboard(
             image_width: None,
             image_height: None,
         };
-        if let Ok(store) = state.store.lock() {
-            if let Some((detector, label)) = should_quarantine_entry(&cfg, &entry) {
-                let _ = store.record_secret(
-                    label,
-                    detector,
-                    text.clone(),
-                    Some(app),
-                    cfg.privacy.secret_ttl_hours,
-                );
-            } else if store.record_history(entry).is_ok() {
-                let _ = store.enforce_retention(
-                    cfg.history.max_history_items,
-                    cfg.history.retention_days,
-                );
-            }
+        if let Ok(store) = state.store.lock()
+            && let Ok(Some(_)) = record_entry(&store, &cfg, entry)
+        {
+            let _ = store.enforce_retention(cfg.history.max_history_items, cfg.history.retention_days);
         }
     }
 
@@ -1319,6 +1280,19 @@ mod tests {
 
         let q = should_quarantine_entry(&cfg, &entry).expect("should quarantine");
         assert_eq!(q.0, "password_manager");
+        let store = Store::open_in_memory().unwrap();
+        cfg.privacy.password_manager_policy = PasswordManagerPolicy::Skip;
+        assert!(record_entry(&store, &cfg, entry.clone()).unwrap().is_none());
+        assert_eq!(store.history_count().unwrap(), 0);
+        assert!(store.list_secrets("").unwrap().is_empty());
+        cfg.privacy.password_manager_policy = PasswordManagerPolicy::Quarantine;
+        assert!(record_entry(&store, &cfg, entry.clone()).unwrap().is_none());
+        let mut image = entry;
+        image.text_content = None;
+        image.kind = ContentKind::Image;
+        assert!(record_entry(&store, &cfg, image).unwrap().is_none());
+        assert_eq!(store.history_count().unwrap(), 0);
+        assert_eq!(store.list_secrets("").unwrap().len(), 1);
     }
 
     #[test]
@@ -1342,5 +1316,16 @@ mod tests {
 
         let q = should_quarantine_entry(&cfg, &entry).expect("should detect secret");
         assert_eq!(q.0, "openai_key");
+
+        let store = Store::open_in_memory().unwrap();
+        let mut entry = entry;
+        entry.text_content = Some("deploy log\nexport BUILD_TOKEN=abcdef123456789".into());
+        assert!(record_entry(&store, &cfg, entry.clone()).unwrap().is_none());
+        assert_eq!(store.history_count().unwrap(), 0);
+        assert_eq!(store.list_secrets("").unwrap().len(), 1);
+
+        let mut cfg = cfg;
+        cfg.privacy.secret_detection = false;
+        assert!(record_entry(&store, &cfg, entry).unwrap().is_some());
     }
 }

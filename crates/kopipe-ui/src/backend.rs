@@ -590,15 +590,6 @@ pub fn create_context_bundle(
     item_ids: Vec<Ulid>,
     combined_text: String,
 ) -> Option<kopipe_core::ContextBundle> {
-    let sock = default_socket_path();
-    let req = IpcRequest::CreateContextBundle {
-        name: name.clone(),
-        item_ids: item_ids.clone(),
-        combined_text: combined_text.clone(),
-    };
-    if let Ok(IpcResponse::ContextBundle { bundle }) = send_request(&sock, &req) {
-        return bundle;
-    }
     Store::open_default()
         .ok()?
         .create_context_bundle(name, item_ids, combined_text)

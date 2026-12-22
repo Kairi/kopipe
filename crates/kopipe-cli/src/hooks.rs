@@ -66,7 +66,7 @@ pub fn handle_hook_event(
         HookKind::Prompt => kopipe_core::clean_agent_prompt_text(&extracted),
         HookKind::Response => extracted.trim().to_string(),
     };
-    if text.is_empty() {
+    if text.is_empty() || kopipe_core::contains_bundle_reference(&text) {
         print_empty_hook_ack();
         return Ok(());
     }
@@ -84,6 +84,10 @@ pub fn handle_hook_event(
     });
 
     let source_app = format!("{agent}:{}", kind.suffix());
+    if cfg.is_app_excluded(&source_app) {
+        print_empty_hook_ack();
+        return Ok(());
+    }
 
     if copy_to_clipboard {
         if send_request(

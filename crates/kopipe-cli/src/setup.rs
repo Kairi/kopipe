@@ -176,10 +176,11 @@ pub fn run_doctor() -> Result<()> {
         }
     }
     if found_mcp.is_empty() {
-        println!("[WARN] MCP: not registered yet (run `kopipe mcp install --target all`)");
+        println!("[WARN] MCP: not registered yet");
     } else {
         println!("[ OK ] MCP registered in: {}", found_mcp.join(", "));
     }
+    println!("For shared bundles only, run `kopipe mcp --bundle-only install --target all`.");
 
     Ok(())
 }
@@ -222,11 +223,11 @@ pub fn run_setup(install_mcp: bool, no_service: bool, no_bindings: bool) -> Resu
 
     // 5. Optional MCP auto-registration
     if install_mcp {
-        let cfg = KopipeConfig::load_or_default();
-        crate::mcp::install_mcp_config("all", cfg.mcp.default_read_only)?;
+        let options = crate::mcp::McpOptions::default().with_defaults()?;
+        crate::mcp::install_mcp_config("all", options)?;
     } else {
-        println!("==> Tip: Register kopipe with your AI agents using:");
-        println!("    kopipe mcp install --target all");
+        println!("==> To let agents read only explicitly shared bundles, run");
+        println!("    kopipe mcp --bundle-only install --target all");
     }
 
     println!("==> Setup complete! Run `kopipe doctor` to verify your environment.");

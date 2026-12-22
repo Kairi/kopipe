@@ -1,3 +1,4 @@
+mod bundle;
 mod daemon;
 mod hooks;
 mod mcp;
@@ -209,11 +210,15 @@ enum CommandArg {
         #[command(subcommand)]
         action: SnippetAction,
     },
-    /// Run a stdio MCP server (Atuin-inspired) so AI agents can read & write clipboard history
+    /// Read a bundle shared from Kopipe
+    Bundle {
+        #[command(subcommand)]
+        action: BundleAction,
+    },
+    /// Run or configure a stdio MCP server for AI agents
     Mcp {
-        /// Restrict MCP server to read-only tools (disable clipboard_write and snippet_save)
-        #[arg(long)]
-        read_only: bool,
+        #[command(flatten)]
+        options: mcp::McpOptions,
         #[command(subcommand)]
         action: Option<McpAction>,
     },
@@ -234,7 +239,7 @@ enum CommandArg {
     },
     /// Initialize config, background service, shell completions, and keybindings
     Setup {
-        /// Also register kopipe MCP in Claude Code, Antigravity, Cursor, and Codex
+        /// Register MCP for all clients. For shares only, use `kopipe mcp --bundle-only install`.
         #[arg(long)]
         mcp: bool,
         /// Skip installing systemd / LaunchAgent background service
@@ -308,10 +313,24 @@ enum ConfigAction {
 }
 
 #[derive(Debug, Subcommand)]
+enum BundleAction {
+    /// Read a reviewed snapshot by share ID, including its notes and images
+    Get {
+        /// Share ID displayed after you confirm sharing in Kopipe
+        #[arg(value_parser = bundle::parse_share_id)]
+        share_id: ulid::Ulid,
+        /// Save PNGs in a new directory and return paths instead of base64. Requires --json.
+        /// Revoking the share does not delete these copies.
+        #[arg(long, value_name = "NEW_DIR")]
+        out: Option<std::path::PathBuf>,
+    },
+}
+
+#[derive(Debug, Subcommand)]
 enum McpAction {
     /// Print ready-to-paste MCP client configuration JSON
     PrintConfig,
-    /// Register kopipe MCP server into AI coding agents (claude, antigravity, cursor, codex, all)
+    /// Register MCP for clients. Retains existing --bundle-only and --read-only restrictions.
     Install {
         /// Target agent (claude, antigravity, cursor, codex, all)
         #[arg(long, default_value = "all")]
@@ -725,7 +744,7 @@ fn main() -> Result<()> {
             if sent.is_err() {
                 if record {
                     let store = kopipe_store::Store::open_default()?;
-                    let _ = store.record_history(NewHistoryEntry {
+                    let entry = NewHistoryEntry {
                         source: Some(WindowContext {
                             address: None,
                             app_class: source_app,
@@ -739,7 +758,8 @@ fn main() -> Result<()> {
                         blob_bytes: None,
                         image_width: None,
                         image_height: None,
-                    });
+                    };
+                    daemon::record_entry(&store, &KopipeConfig::load()?, entry)?;
                 }
                 PlatformClipboardBackend.set_content(&ClipboardPayload::text(&text))?;
             }
@@ -866,17 +886,24 @@ fn main() -> Result<()> {
             }
         },
         CommandArg::Snippet { action } => handle_snippet_cli(&sock, action, as_json)?,
-        CommandArg::Mcp { read_only, action } => {
-            let cfg = KopipeConfig::load_or_default();
-            let effective_ro = read_only || cfg.mcp.default_read_only;
+        CommandArg::Bundle {
+            action: BundleAction::Get { share_id, out },
+        } => {
+            // Check the global flag after parsing so --json can precede the subcommand.
+            let output = match (as_json, out) {
+                (true, out) => bundle::Output::Json { out },
+                (false, None) => bundle::Output::Text,
+                (false, Some(_)) => anyhow::bail!("--out requires --json"),
+            };
+            bundle::print_share(share_id, output)?;
+        }
+        CommandArg::Mcp { options, action } => {
+            let options = options.with_defaults()?;
             match action {
-                Some(McpAction::PrintConfig) => mcp::print_mcp_config(effective_ro)?,
-                Some(McpAction::Install { target }) => {
-                    mcp::install_mcp_config(&target, effective_ro)?
-                }
+                Some(McpAction::PrintConfig) => mcp::print_mcp_config(options)?,
+                Some(McpAction::Install { target }) => mcp::install_mcp_config(&target, options)?,
                 None => {
-                    let server =
-                        mcp::McpServer::new(mcp::LiveMcpBackend::default_live(), effective_ro);
+                    let server = mcp::McpServer::new(mcp::LiveMcpBackend::default_live(), options);
                     server.serve_stdio()?;
                 }
             }

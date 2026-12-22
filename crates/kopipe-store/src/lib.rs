@@ -1,6 +1,7 @@
 mod history_search;
 pub use history_search::search_active_history;
 pub mod blob;
+mod bundle;
 mod deletion;
 
 pub use blob::BlobStore;
@@ -243,6 +244,7 @@ impl Store {
                 ON context_bundles(updated_at_ms DESC);
             "#,
         )?;
+        self.migrate_bundles()?;
         self.clean_on_open()
     }
 
@@ -1261,78 +1263,6 @@ impl Store {
         Ok(updated > 0)
     }
 
-    pub fn create_context_bundle(
-        &self,
-        name: String,
-        item_ids: Vec<Ulid>,
-        combined_text: String,
-    ) -> Result<kopipe_core::ContextBundle> {
-        let id = Ulid::new();
-        let now = now_ms();
-        let ids_json = serde_json::to_string(
-            &item_ids.iter().map(Ulid::to_string).collect::<Vec<_>>(),
-        )?;
-        self.conn.execute(
-            r#"
-            INSERT INTO context_bundles (id, name, item_ids, combined_text, created_at_ms, updated_at_ms)
-            VALUES (?1, ?2, ?3, ?4, ?5, ?6)
-            "#,
-            params![id.to_string(), name, ids_json, combined_text, now, now],
-        )?;
-        Ok(kopipe_core::ContextBundle {
-            id,
-            name,
-            item_ids,
-            combined_text,
-            created_at_ms: now,
-            updated_at_ms: now,
-        })
-    }
-
-    pub fn latest_context_bundle(&self) -> Result<Option<kopipe_core::ContextBundle>> {
-        let mut list = self.list_context_bundles(1)?;
-        Ok(list.pop())
-    }
-
-    pub fn list_context_bundles(&self, limit: usize) -> Result<Vec<kopipe_core::ContextBundle>> {
-        let mut stmt = self.conn.prepare(
-            r#"
-            SELECT id, name, item_ids, combined_text, created_at_ms, updated_at_ms
-            FROM context_bundles
-            ORDER BY updated_at_ms DESC
-            LIMIT ?1
-            "#,
-        )?;
-        let rows = stmt
-            .query_map(params![limit.max(1) as i64], |row| {
-                let id_s: String = row.get(0)?;
-                let ids_json: String = row.get(2)?;
-                let parsed_ids: Vec<String> = serde_json::from_str(&ids_json).unwrap_or_default();
-                let item_ids = parsed_ids
-                    .into_iter()
-                    .filter_map(|s| Ulid::from_string(&s).ok())
-                    .collect();
-                Ok(kopipe_core::ContextBundle {
-                    id: Ulid::from_string(&id_s).unwrap_or_else(|_| Ulid::new()),
-                    name: row.get(1)?,
-                    item_ids,
-                    combined_text: row.get(3)?,
-                    created_at_ms: row.get(4)?,
-                    updated_at_ms: row.get(5)?,
-                })
-            })?
-            .collect::<std::result::Result<Vec<_>, _>>()?;
-        Ok(rows)
-    }
-
-    pub fn delete_context_bundle(&self, id: Ulid) -> Result<bool> {
-        let deleted = self.conn.execute(
-            "DELETE FROM context_bundles WHERE id = ?1",
-            params![id.to_string()],
-        )?;
-        Ok(deleted > 0)
-    }
-
     fn find_active_by_content_hash(&self, hash: &str) -> Result<Option<HistoryItem>> {
         self.conn
             .query_row(
@@ -1557,6 +1487,97 @@ mod tests {
             content_hash: payload.content_hash(),
             byte_size: text.len() as u64,
         }
+    }
+
+    #[test]
+    fn purge_scrubs_all_saved_versions_without_rewriting_other_entries() -> Result<()> {
+        use kopipe_core::{BundleContent, BundleDraft, BundleEntry};
+
+        let dir = std::env::temp_dir().join(format!("kopipe-purge-{}", Ulid::new()));
+        let store = Store::open_in_dir(&dir)?;
+        let original = "最初の本文";
+        let edited = "edited version";
+        let id = store
+            .record_history(make_text_entry(original, "editor"))?
+            .id;
+        assert_eq!(
+            store
+                .record_history(make_text_entry(original, "browser"))?
+                .id,
+            id
+        );
+        store.update_history_text(id, edited.into())?;
+        store.toggle_pin(id)?;
+        store.mark_used(id)?;
+        let other =
+            store.record_history(make_text_entry(&format!("reference to {id}"), "editor"))?;
+        store.upsert_snippet(None, None, "note".into(), format!("clip {id}"), None)?;
+        let mut draft = BundleDraft::new("saved independently".into());
+        draft.entries.push(BundleEntry {
+            history_id: Some(id),
+            content: BundleContent::Text {
+                kind: ContentKind::Text,
+                text: edited.into(),
+            },
+        });
+        let saved = store.publish_bundle(&draft, 0)?;
+        let share = saved.share_id.unwrap();
+        let snapshot = store.get_shared_bundle(share)?.unwrap();
+
+        assert!(!store.purge_history_item(id)?);
+        assert!(store.soft_delete(id)?);
+        drop(store);
+        let store = Store::open_in_dir(&dir)?;
+        type Record = (String, String, i64, Vec<u8>);
+        let records = || -> Result<Vec<Record>> {
+            let mut stmt = store
+                .conn
+                .prepare("SELECT id, tag, idx, payload FROM sync_records ORDER BY tag, idx")?;
+            let rows = stmt.query_map([], |row| {
+                Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+            })?;
+            Ok(rows.collect::<rusqlite::Result<_>>()?)
+        };
+        let before = records()?;
+        assert!(store.purge_history_item(id)?);
+        assert!(!store.purge_history_item(id)?);
+        let after = records()?;
+        assert_eq!(before.len(), after.len());
+        let mut scrubbed = 0;
+        for ((rid, tag, idx, payload), (new_rid, new_tag, new_idx, replacement)) in
+            before.iter().zip(&after)
+        {
+            assert_eq!((rid, tag, idx), (new_rid, new_tag, new_idx));
+            if tag == "history"
+                && matches!(
+                    serde_json::from_slice::<HistoryMutationRecord>(payload)?,
+                    HistoryMutationRecord::Upsert { item } if item.id == id
+                )
+            {
+                scrubbed += 1;
+                assert!(matches!(
+                    serde_json::from_slice::<HistoryMutationRecord>(replacement)?,
+                    HistoryMutationRecord::Delete { id: deleted, .. } if deleted == id
+                ));
+            } else {
+                assert_eq!(payload, replacement);
+            }
+        }
+        assert_eq!(scrubbed, 3);
+        assert!(store.list_trashed_history(10)?.is_empty());
+        assert_eq!(store.get_history_item(other.id)?, Some(other));
+        assert_eq!(store.open_bundle(saved.id)?, Some(saved));
+        assert_eq!(store.get_shared_bundle(share)?, Some(snapshot));
+        store.record_history(make_text_entry("next", "editor"))?;
+        let indices = records()?
+            .into_iter()
+            .filter(|r| r.1 == "history")
+            .map(|r| r.2)
+            .collect::<Vec<_>>();
+        assert_eq!(indices, (0..indices.len() as i64).collect::<Vec<_>>());
+        drop(store);
+        std::fs::remove_dir_all(dir)?;
+        Ok(())
     }
 
     #[test]

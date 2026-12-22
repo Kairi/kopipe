@@ -1,7 +1,7 @@
 use anyhow::{Context, Result};
 use kopipe_core::{
-    ContextBundle, HistoryItem, HistoryQuery, PasteStrategy, SecretAuditRecord, SecretItem,
-    SecretSummary, Snippet, SnippetBundle, StatsSummary, WindowContext,
+    HistoryItem, HistoryQuery, PasteStrategy, SecretAuditRecord, SecretItem, SecretSummary, Snippet,
+    SnippetBundle, StatsSummary, WindowContext,
 };
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -131,12 +131,6 @@ pub enum IpcRequest {
     ListSecretAudits {
         limit: usize,
     },
-    CreateContextBundle {
-        name: String,
-        item_ids: Vec<Ulid>,
-        combined_text: String,
-    },
-    GetLatestContextBundle,
     SetImageOcrText {
         id: Ulid,
         ocr_text: String,
@@ -206,9 +200,6 @@ pub enum IpcResponse {
     },
     SecretAuditList {
         records: Vec<SecretAuditRecord>,
-    },
-    ContextBundle {
-        bundle: Option<ContextBundle>,
     },
     Ok,
     Error {
@@ -590,6 +581,16 @@ where
 mod tests {
     use super::*;
     use std::thread;
+
+    #[test]
+    fn daemon_rejects_legacy_bundle_access() {
+        for request in [
+            r#"{"type":"get_latest_context_bundle"}"#,
+            r#"{"type":"create_context_bundle","name":"Draft","item_ids":[],"combined_text":"test"}"#,
+        ] {
+            assert!(serde_json::from_str::<IpcRequest>(request).is_err());
+        }
+    }
 
     #[test]
     fn ipc_roundtrip_over_unix_socket_with_0600_permissions() {

@@ -1,8 +1,10 @@
-use anyhow::Result;
+use crate::bundle;
+use anyhow::{Context, Result};
 use kopipe_core::{
-    ClipboardBackend, ClipboardPayload, ContentKind, ContextBundle, HistoryItem, HistoryQuery,
-    KopipeConfig, NewHistoryEntry, SecretItem, SecretSummary, SnippetBundle, StatsSummary,
-    WindowContext, classify_text, extract_custom_placeholders,
+    BundleContent, ClipboardBackend, ClipboardPayload, ContentKind, ContextBundle, HistoryItem,
+    HistoryQuery, KopipeConfig, NewHistoryEntry, PrivacyConfig, SecretItem, SecretSummary,
+    SharedBundle, SnippetBundle, StatsSummary, WindowContext, classify_text, contains_secret,
+    extract_custom_placeholders,
 };
 use kopipe_ipc::{
     IpcRequest, IpcResponse, default_socket_path, send_request, send_request_with_timeout,
@@ -20,7 +22,8 @@ const SERVER_VERSION: &str = env!("CARGO_PKG_VERSION");
 const DEFAULT_PROTOCOL_VERSION: &str = "2024-11-05";
 
 pub trait McpBackend {
-    fn search_history(&self, query: HistoryQuery) -> Result<Vec<HistoryItem>>;
+    fn history_config(&self) -> Result<KopipeConfig>;
+    fn search_history(&self, query: HistoryQuery, romaji: bool) -> Result<Vec<HistoryItem>>;
     fn get_item(&self, id: Option<Ulid>) -> Result<Option<HistoryItem>>;
     fn load_blob(&self, hash: &str) -> Result<Option<Vec<u8>>>;
     fn write_clipboard(&self, text: String, record: bool, source_app: Option<String>)
@@ -35,7 +38,12 @@ pub trait McpBackend {
     ) -> Result<kopipe_core::Snippet>;
     fn delete_snippet(&self, id: Ulid) -> Result<bool>;
     fn toggle_pin(&self, id: Ulid) -> Result<Option<bool>>;
-    fn search_shell_history(&self, query: &str, limit: usize) -> Result<Vec<ShellHistoryEntry>>;
+    fn search_shell_history(
+        &self,
+        query: &str,
+        limit: usize,
+        cfg: &KopipeConfig,
+    ) -> Result<Vec<ShellHistoryEntry>>;
     fn list_secrets(&self, query: &str) -> Result<Vec<SecretSummary>>;
     fn request_secret_access(
         &self,
@@ -44,7 +52,7 @@ pub trait McpBackend {
         reason: Option<String>,
     ) -> Result<Result<(SecretItem, String), String>>;
     fn stats(&self) -> Result<StatsSummary>;
-    fn get_latest_bundle(&self) -> Result<Option<ContextBundle>>;
+    fn get_shared_bundle(&self, id: Ulid) -> Result<SharedBundle>;
     fn create_bundle(
         &self,
         name: String,
@@ -68,7 +76,11 @@ impl LiveMcpBackend {
 }
 
 impl McpBackend for LiveMcpBackend {
-    fn search_history(&self, query: HistoryQuery) -> Result<Vec<HistoryItem>> {
+    fn history_config(&self) -> Result<KopipeConfig> {
+        KopipeConfig::load()
+    }
+
+    fn search_history(&self, query: HistoryQuery, romaji: bool) -> Result<Vec<HistoryItem>> {
         if let Ok(IpcResponse::HistoryList { items }) = send_request(
             &self.socket_path,
             &IpcRequest::Search {
@@ -77,7 +89,6 @@ impl McpBackend for LiveMcpBackend {
         ) {
             return Ok(items);
         }
-        let romaji = KopipeConfig::load_or_default().features.romaji_search;
         Store::open_default()?.search_history_with_romaji(&query, romaji)
     }
 
@@ -135,7 +146,7 @@ impl McpBackend for LiveMcpBackend {
                 image_width: None,
                 image_height: None,
             };
-            store.record_history(entry)?;
+            crate::daemon::record_entry(&store, &KopipeConfig::load()?, entry)?;
         }
         PlatformClipboardBackend.set_content(&ClipboardPayload::text(text))
     }
@@ -191,8 +202,12 @@ impl McpBackend for LiveMcpBackend {
         Store::open_default()?.toggle_pin(id)
     }
 
-    fn search_shell_history(&self, query: &str, limit: usize) -> Result<Vec<ShellHistoryEntry>> {
-        let cfg = KopipeConfig::load_or_default();
+    fn search_shell_history(
+        &self,
+        query: &str,
+        limit: usize,
+        cfg: &KopipeConfig,
+    ) -> Result<Vec<ShellHistoryEntry>> {
         let all = scan_shell_history(cfg.sources.shell_history_limit.max(limit));
         let matcher = kopipe_core::KopipeMatcher::with_romaji(query, cfg.features.romaji_search);
         let filtered: Vec<ShellHistoryEntry> = all
@@ -255,13 +270,8 @@ impl McpBackend for LiveMcpBackend {
         Store::open_default()?.stats()
     }
 
-    fn get_latest_bundle(&self) -> Result<Option<ContextBundle>> {
-        if let Ok(IpcResponse::ContextBundle { bundle }) =
-            send_request(&self.socket_path, &IpcRequest::GetLatestContextBundle)
-        {
-            return Ok(bundle);
-        }
-        Store::open_default()?.latest_context_bundle()
+    fn get_shared_bundle(&self, id: Ulid) -> Result<SharedBundle> {
+        bundle::read_share(id)
     }
 
     fn create_bundle(
@@ -270,30 +280,65 @@ impl McpBackend for LiveMcpBackend {
         item_ids: Vec<Ulid>,
         combined_text: String,
     ) -> Result<ContextBundle> {
-        if let Ok(IpcResponse::ContextBundle {
-            bundle: Some(bundle),
-        }) = send_request(
-            &self.socket_path,
-            &IpcRequest::CreateContextBundle {
-                name: name.clone(),
-                item_ids: item_ids.clone(),
-                combined_text: combined_text.clone(),
-            },
-        ) {
-            return Ok(bundle);
-        }
         Store::open_default()?.create_context_bundle(name, item_ids, combined_text)
     }
 }
 
+const GET_BUNDLE: &str = "clipboard_get_bundle";
+
+#[derive(Debug, Clone, Copy, Default, clap::Args)]
+pub struct McpOptions {
+    /// Disable writes. History and Secret Vault tools remain available.
+    #[arg(long, global = true)]
+    read_only: bool,
+    /// Allow only clipboard_get_bundle with a user-provided share ID.
+    #[arg(long, global = true)]
+    bundle_only: bool,
+}
+
+impl McpOptions {
+    pub fn with_defaults(mut self) -> Result<Self> {
+        self.read_only |= KopipeConfig::load()?.mcp.default_read_only;
+        Ok(self)
+    }
+
+    fn merge_args(self, mut args: Vec<String>) -> Vec<String> {
+        if !args.iter().any(|arg| arg == "mcp") {
+            args.insert(0, "mcp".to_string());
+        }
+        if self.read_only && !args.iter().any(|arg| arg == "--read-only") {
+            args.push("--read-only".to_string());
+        }
+        if self.bundle_only && !args.iter().any(|arg| arg == "--bundle-only") {
+            args.push("--bundle-only".to_string());
+        }
+        args
+    }
+}
+
+// Check entire entries before truncating previews or loading attachments.
+// Old history may predate detection or the user's current custom patterns.
+fn sensitive_history_item(item: &HistoryItem, privacy: &PrivacyConfig) -> bool {
+    [
+        item.text_content.as_deref(),
+        item.source_app.as_deref(),
+        item.source_title.as_deref(),
+        Some(item.hostname.as_str()),
+    ]
+    .into_iter()
+    .flatten()
+    .chain(item.mime_types.iter().map(String::as_str))
+    .any(|text| contains_secret(text, privacy))
+}
+
 pub struct McpServer<B: McpBackend> {
     backend: B,
-    read_only: bool,
+    options: McpOptions,
 }
 
 impl<B: McpBackend> McpServer<B> {
-    pub fn new(backend: B, read_only: bool) -> Self {
-        Self { backend, read_only }
+    pub fn new(backend: B, options: McpOptions) -> Self {
+        Self { backend, options }
     }
 
     pub fn serve_stdio(&self) -> Result<()> {
@@ -369,6 +414,21 @@ impl<B: McpBackend> McpServer<B> {
     }
 
     fn tool_definitions(&self) -> Vec<Value> {
+        let get_bundle = json!({
+            "name": GET_BUNDLE,
+            "description": "Read a bundle shared by the user. Returns notes and entry kinds, then the reviewed text and images in order.",
+            "inputSchema": {
+                "type": "object",
+                "required": ["id"],
+                "additionalProperties": false,
+                "properties": {
+                    "id": { "type": "string", "description": "Share ID shown after confirmation in Kopipe" }
+                }
+            }
+        });
+        if self.options.bundle_only {
+            return vec![get_bundle];
+        }
         let mut tools = vec![
             json!({
                 "name": "clipboard_search",
@@ -405,14 +465,7 @@ impl<B: McpBackend> McpServer<B> {
                     }
                 }
             }),
-            json!({
-                "name": "clipboard_get_bundle",
-                "description": "Retrieve the latest curated Agent Context Bundle created by the user in Kopipe (multiple clipboard items bundled together for agent consumption).",
-                "inputSchema": {
-                    "type": "object",
-                    "properties": {}
-                }
-            }),
+            get_bundle,
             json!({
                 "name": "clipboard_stats",
                 "description": "Get Atuin-style clipboard history statistics (total items, pinned count, top source apps, sync record count).",
@@ -458,7 +511,7 @@ impl<B: McpBackend> McpServer<B> {
             }),
         ];
 
-        if !self.read_only {
+        if !self.options.read_only {
             tools.push(json!({
                 "name": "clipboard_write",
                 "description": "Write text to the live system clipboard and optionally record it in kopipe history.",
@@ -510,7 +563,7 @@ impl<B: McpBackend> McpServer<B> {
             }));
             tools.push(json!({
                 "name": "clipboard_create_bundle",
-                "description": "Save a curated Agent Context Bundle combining text or clipboard item excerpts for reuse across agents.",
+                "description": "Save supplied text as a private draft. Only the user can review and share it in Kopipe. The returned draft ID cannot retrieve a share.",
                 "inputSchema": {
                     "type": "object",
                     "required": ["name", "text"],
@@ -535,6 +588,10 @@ impl<B: McpBackend> McpServer<B> {
             .unwrap_or_else(|| json!({}));
 
         let result = match name {
+            GET_BUNDLE => self.tool_clipboard_get_bundle(&args),
+            _ if self.options.bundle_only => Err(anyhow::anyhow!(
+                "Only {GET_BUNDLE} is available in --bundle-only mode"
+            )),
             "clipboard_search" => self.tool_clipboard_search(&args),
             "clipboard_get" => self.tool_clipboard_get(&args),
             "clipboard_write" => self.tool_clipboard_write(&args),
@@ -546,7 +603,6 @@ impl<B: McpBackend> McpServer<B> {
             "secret_list" => self.tool_secret_list(&args),
             "secret_get" => self.tool_secret_get(&args),
             "clipboard_stats" => self.tool_clipboard_stats(),
-            "clipboard_get_bundle" => self.tool_clipboard_get_bundle(),
             "clipboard_create_bundle" => self.tool_clipboard_create_bundle(&args),
             other => Err(anyhow::anyhow!("Unknown tool: {other}")),
         };
@@ -561,6 +617,12 @@ impl<B: McpBackend> McpServer<B> {
                 }),
             ),
         }
+    }
+
+    fn history_config(&self) -> Result<KopipeConfig> {
+        self.backend
+            .history_config()
+            .context("Cannot read history without privacy settings")
     }
 
     fn tool_clipboard_search(&self, args: &Value) -> Result<Vec<Value>> {
@@ -587,17 +649,22 @@ impl<B: McpBackend> McpServer<B> {
             .unwrap_or(20)
             .clamp(1, 100) as usize;
 
-        let items = self.backend.search_history(HistoryQuery {
-            query: query_str,
-            pinned_only,
-            kind,
-            source_app,
-            host_id: None,
-            limit,
-        })?;
+        let cfg = self.history_config()?;
+        let items = self.backend.search_history(
+            HistoryQuery {
+                query: query_str,
+                pinned_only,
+                kind,
+                source_app,
+                host_id: None,
+                limit,
+            },
+            cfg.features.romaji_search,
+        )?;
 
         let summaries: Vec<Value> = items
             .iter()
+            .filter(|item| !sensitive_history_item(item, &cfg.privacy))
             .map(|it| {
                 let preview: String = it
                     .text_content
@@ -639,7 +706,12 @@ impl<B: McpBackend> McpServer<B> {
             .and_then(|v| v.as_bool())
             .unwrap_or(true);
 
-        let Some(item) = self.backend.get_item(id)? else {
+        let cfg = self.history_config()?;
+        let Some(item) = self
+            .backend
+            .get_item(id)?
+            .filter(|item| !sensitive_history_item(item, &cfg.privacy))
+        else {
             anyhow::bail!("clipboard item not found");
         };
 
@@ -663,7 +735,7 @@ impl<B: McpBackend> McpServer<B> {
             "text": serde_json::to_string_pretty(&meta)?
         })];
 
-        let max_image_bytes = KopipeConfig::load_or_default().mcp.max_image_bytes;
+        let max_image_bytes = cfg.mcp.max_image_bytes;
         if include_image
             && max_image_bytes > 0
             && item.kind == ContentKind::Image
@@ -688,7 +760,7 @@ impl<B: McpBackend> McpServer<B> {
     }
 
     fn tool_clipboard_write(&self, args: &Value) -> Result<Vec<Value>> {
-        if self.read_only {
+        if self.options.read_only {
             anyhow::bail!("kopipe mcp is running in --read-only mode");
         }
         let text = args
@@ -755,7 +827,7 @@ impl<B: McpBackend> McpServer<B> {
     }
 
     fn tool_snippet_save(&self, args: &Value) -> Result<Vec<Value>> {
-        if self.read_only {
+        if self.options.read_only {
             anyhow::bail!("kopipe mcp is running in --read-only mode");
         }
         let title = args
@@ -796,21 +868,38 @@ impl<B: McpBackend> McpServer<B> {
         })])
     }
 
-    fn tool_clipboard_get_bundle(&self) -> Result<Vec<Value>> {
-        match self.backend.get_latest_bundle()? {
-            Some(bundle) => Ok(vec![json!({
-                "type": "text",
-                "text": serde_json::to_string_pretty(&bundle)?
-            })]),
-            None => Ok(vec![json!({
-                "type": "text",
-                "text": "{\"bundle\": null, \"message\": \"No active context bundle yet. Multi-select items in Kopipe UI and press Ctrl+B to create one.\"}"
-            })]),
-        }
+    fn tool_clipboard_get_bundle(&self, args: &Value) -> Result<Vec<Value>> {
+        let raw = args
+            .as_object()
+            .filter(|args| args.len() == 1)
+            .and_then(|args| args.get("id"))
+            .and_then(Value::as_str)
+            .context("Expected a single 'id' string containing the bundle share ID")?;
+        let bundle = self.backend.get_shared_bundle(bundle::parse_share_id(raw)?)?;
+        let entry_kinds: Vec<_> = bundle
+            .entries
+            .iter()
+            .map(|entry| match entry {
+                BundleContent::Text { kind, .. } => *kind,
+                BundleContent::Image { .. } => ContentKind::Image,
+            })
+            .collect();
+        let header = json!({
+            "id": bundle.id, "name": bundle.name, "tried": bundle.tried,
+            "next": bundle.next, "entry_kinds": entry_kinds
+        });
+        let mut blocks = vec![json!({ "type": "text", "text": header.to_string() })];
+        blocks.extend(bundle.entries.into_iter().map(|entry| match entry {
+            BundleContent::Text { text, .. } => json!({ "type": "text", "text": text }),
+            BundleContent::Image { png } => json!({
+                "type": "image", "mimeType": "image/png", "data": base64_encode(&png)
+            }),
+        }));
+        Ok(blocks)
     }
 
     fn tool_clipboard_create_bundle(&self, args: &Value) -> Result<Vec<Value>> {
-        if self.read_only {
+        if self.options.read_only {
             anyhow::bail!("kopipe mcp is running in --read-only mode");
         }
         let name = args
@@ -831,7 +920,7 @@ impl<B: McpBackend> McpServer<B> {
     }
 
     fn tool_clipboard_pin(&self, args: &Value) -> Result<Vec<Value>> {
-        if self.read_only {
+        if self.options.read_only {
             anyhow::bail!("kopipe mcp is running in --read-only mode");
         }
         let id_str = args
@@ -850,7 +939,7 @@ impl<B: McpBackend> McpServer<B> {
     }
 
     fn tool_snippet_delete(&self, args: &Value) -> Result<Vec<Value>> {
-        if self.read_only {
+        if self.options.read_only {
             anyhow::bail!("kopipe mcp is running in --read-only mode");
         }
         let id_str = args
@@ -882,9 +971,18 @@ impl<B: McpBackend> McpServer<B> {
             .and_then(|v| v.as_u64())
             .map(|n| n.clamp(1, 200) as usize)
             .unwrap_or(30);
-        let entries = self.backend.search_shell_history(&query, limit)?;
+        let cfg = self.history_config()?;
+        let entries = self.backend.search_shell_history(&query, limit, &cfg)?;
         let rows: Vec<Value> = entries
             .into_iter()
+            .filter(|e| {
+                !contains_secret(&e.command, &cfg.privacy)
+                    && !contains_secret(&e.shell, &cfg.privacy)
+                    && !e
+                        .cwd
+                        .as_deref()
+                        .is_some_and(|dir| contains_secret(dir, &cfg.privacy))
+            })
             .map(|e| {
                 json!({
                     "command": e.command,
@@ -942,126 +1040,113 @@ impl<B: McpBackend> McpServer<B> {
     }
 }
 
-pub fn install_mcp_config(target: &str, read_only: bool) -> Result<()> {
+pub fn install_mcp_config(target: &str, options: McpOptions) -> Result<()> {
     let home_dir = kopipe_core::user_home_dir().unwrap_or_else(std::env::temp_dir);
     let exe = std::env::current_exe()
         .ok()
         .map(|p| p.to_string_lossy().to_string())
         .unwrap_or_else(|| "kopipe".to_string());
-    let mut args = vec!["mcp".to_string()];
-    if read_only {
-        args.push("--read-only".to_string());
-    }
-
-    let targets: Vec<&str> = if target.eq_ignore_ascii_case("all") {
-        vec!["claude", "antigravity", "cursor", "codex"]
+    let targets: &[&str] = if target.eq_ignore_ascii_case("all") {
+        &["claude", "antigravity", "cursor", "codex"]
     } else {
-        vec![target]
+        &[target]
     };
-
+    let mut updates = Vec::new();
     for t in targets {
-        match t.to_ascii_lowercase().as_str() {
-            "claude" => {
-                let path = home_dir.join(".claude.json");
-                upsert_json_mcp_server(&path, &exe, &args)?;
-                println!("Registered kopipe MCP in Claude Code: {}", path.display());
-            }
-            "antigravity" | "agy" => {
-                let path = home_dir.join(".gemini/antigravity/mcp_config.json");
-                upsert_json_mcp_server(&path, &exe, &args)?;
-                println!("Registered kopipe MCP in Antigravity: {}", path.display());
-            }
-            "cursor" => {
-                let path = home_dir.join(".cursor/mcp.json");
-                upsert_json_mcp_server(&path, &exe, &args)?;
-                println!("Registered kopipe MCP in Cursor: {}", path.display());
-            }
-            "codex" => {
-                let path = home_dir.join(".codex/config.toml");
-                upsert_codex_mcp_server(&path, &exe, &args)?;
-                println!("Registered kopipe MCP in Codex: {}", path.display());
-            }
-            other => {
-                anyhow::bail!(
-                    "unknown MCP target '{other}' (supported: claude, antigravity, cursor, codex, all)"
-                );
-            }
+        let (client, rel) = match t.to_ascii_lowercase().as_str() {
+            "claude" => ("Claude Code", ".claude.json"),
+            "antigravity" | "agy" => ("Antigravity", ".gemini/antigravity/mcp_config.json"),
+            "cursor" => ("Cursor", ".cursor/mcp.json"),
+            "codex" => ("Codex", ".codex/config.toml"),
+            other => anyhow::bail!(
+                "unknown MCP target '{other}' (supported: claude, antigravity, cursor, codex, all)"
+            ),
+        };
+        let path = home_dir.join(rel);
+        let raw = match std::fs::read_to_string(&path) {
+            Ok(text) => Some(text),
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => None,
+            Err(err) => return Err(err).with_context(|| format!("Read {}", path.display())),
+        };
+        let updated = if rel.ends_with(".toml") {
+            update_codex_config(raw.as_deref(), &exe, options)
+        } else {
+            update_json_config(raw.as_deref(), &exe, options)
         }
+        .with_context(|| format!("Cannot update {}", path.display()))?;
+        updates.push((client, path, updated));
+    }
+    for (client, path, updated) in updates {
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        std::fs::write(&path, updated)?;
+        println!("Registered kopipe MCP in {client}: {}", path.display());
     }
     Ok(())
 }
 
-fn upsert_json_mcp_server(path: &std::path::Path, exe: &str, args: &[String]) -> Result<()> {
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    let mut doc: Value = if path.exists() {
-        let raw = std::fs::read_to_string(path)?;
-        serde_json::from_str(&raw).unwrap_or_else(|_| json!({}))
-    } else {
-        json!({})
-    };
-    if !doc.is_object() {
-        doc = json!({});
-    }
-    let servers = doc
+fn update_json_config(raw: Option<&str>, exe: &str, options: McpOptions) -> Result<String> {
+    let mut doc: Value = serde_json::from_str(raw.unwrap_or("{}"))?;
+    let entry = doc
         .as_object_mut()
-        .unwrap()
+        .context("Expected a JSON object")?
         .entry("mcpServers")
-        .or_insert_with(|| json!({}));
-    if !servers.is_object() {
-        *servers = json!({});
-    }
-    servers.as_object_mut().unwrap().insert(
-        "kopipe".to_string(),
-        json!({
-            "command": exe,
-            "args": args,
-        }),
+        .or_insert_with(|| json!({}))
+        .as_object_mut()
+        .context("Expected an mcpServers object")?
+        .entry("kopipe")
+        .or_insert_with(|| json!({}))
+        .as_object_mut()
+        .context("Expected an mcpServers.kopipe object")?;
+    anyhow::ensure!(
+        entry.get("command").is_none_or(Value::is_string),
+        "Expected a string for mcpServers.kopipe.command"
     );
-    std::fs::write(path, serde_json::to_string_pretty(&doc)? + "\n")?;
-    Ok(())
+    let args = entry
+        .remove("args")
+        .map(serde_json::from_value)
+        .transpose()
+        .context("Expected a string array for mcpServers.kopipe.args")?
+        .unwrap_or_default();
+    entry.insert("command".to_string(), json!(exe));
+    entry.insert("args".to_string(), json!(options.merge_args(args)));
+    Ok(serde_json::to_string_pretty(&doc)? + "\n")
 }
 
-fn upsert_codex_mcp_server(path: &std::path::Path, exe: &str, args: &[String]) -> Result<()> {
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    let mut table: toml::Table = if path.exists() {
-        let raw = std::fs::read_to_string(path)?;
-        toml::from_str(&raw).unwrap_or_default()
-    } else {
-        toml::Table::new()
-    };
-    let mcp_servers = table
-        .entry("mcp_servers".to_string())
-        .or_insert_with(|| toml::Value::Table(toml::Table::new()));
-    if !mcp_servers.is_table() {
-        *mcp_servers = toml::Value::Table(toml::Table::new());
-    }
-    let mut entry = toml::Table::new();
-    entry.insert("command".to_string(), toml::Value::String(exe.to_string()));
-    entry.insert(
-        "args".to_string(),
-        toml::Value::Array(args.iter().cloned().map(toml::Value::String).collect()),
-    );
-    mcp_servers
+fn update_codex_config(raw: Option<&str>, exe: &str, options: McpOptions) -> Result<String> {
+    let mut doc: toml::Table = toml::from_str(raw.unwrap_or(""))
+        .map_err(|_| anyhow::anyhow!("Invalid Codex configuration TOML"))?;
+    let entry = doc
+        .entry("mcp_servers")
+        .or_insert_with(|| toml::Value::Table(toml::Table::new()))
         .as_table_mut()
-        .unwrap()
-        .insert("kopipe".to_string(), toml::Value::Table(entry));
-    std::fs::write(path, toml::to_string_pretty(&table)?)?;
-    Ok(())
+        .context("Expected an mcp_servers table")?
+        .entry("kopipe")
+        .or_insert_with(|| toml::Value::Table(toml::Table::new()))
+        .as_table_mut()
+        .context("Expected an mcp_servers.kopipe table")?;
+    anyhow::ensure!(
+        entry.get("command").is_none_or(toml::Value::is_str),
+        "Expected a string for mcp_servers.kopipe.command"
+    );
+    let args = entry
+        .remove("args")
+        .map(toml::Value::try_into)
+        .transpose()
+        .context("Expected a string array for mcp_servers.kopipe.args")?
+        .unwrap_or_default();
+    entry.insert("command".to_string(), toml::Value::String(exe.to_string()));
+    entry.insert("args".to_string(), toml::Value::try_from(options.merge_args(args))?);
+    Ok(toml::to_string_pretty(&doc)?)
 }
 
-pub fn print_mcp_config(read_only: bool) -> Result<()> {
+pub fn print_mcp_config(options: McpOptions) -> Result<()> {
     let exe = std::env::current_exe()
         .ok()
         .map(|p| p.to_string_lossy().to_string())
         .unwrap_or_else(|| "kopipe".to_string());
-    let mut args = vec!["mcp"];
-    if read_only {
-        args.push("--read-only");
-    }
+    let args = options.merge_args(Vec::new());
     let config = json!({
         "mcpServers": {
             "kopipe": {
@@ -1093,7 +1178,7 @@ fn json_rpc_error(id: Value, code: i64, message: String) -> Value {
     })
 }
 
-fn base64_encode(input: &[u8]) -> String {
+pub(super) fn base64_encode(input: &[u8]) -> String {
     const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::with_capacity(input.len().div_ceil(3) * 4);
     for chunk in input.chunks(3) {
@@ -1124,6 +1209,7 @@ mod tests {
     use std::sync::Mutex;
 
     struct InMemoryBackend {
+        config: Option<KopipeConfig>,
         store: Mutex<Store>,
         last_written: Mutex<Option<String>>,
     }
@@ -1131,6 +1217,7 @@ mod tests {
     impl InMemoryBackend {
         fn new() -> Self {
             Self {
+                config: Some(KopipeConfig::default()),
                 store: Mutex::new(Store::open_in_memory().expect("in-memory store")),
                 last_written: Mutex::new(None),
             }
@@ -1138,8 +1225,17 @@ mod tests {
     }
 
     impl McpBackend for InMemoryBackend {
-        fn search_history(&self, query: HistoryQuery) -> Result<Vec<HistoryItem>> {
-            self.store.lock().unwrap().search_history(&query)
+        fn history_config(&self) -> Result<KopipeConfig> {
+            self.config
+                .clone()
+                .context("bad setting with sensitive value")
+        }
+
+        fn search_history(&self, query: HistoryQuery, romaji: bool) -> Result<Vec<HistoryItem>> {
+            self.store
+                .lock()
+                .unwrap()
+                .search_history_with_romaji(&query, romaji)
         }
         fn get_item(&self, id: Option<Ulid>) -> Result<Option<HistoryItem>> {
             let store = self.store.lock().unwrap();
@@ -1209,14 +1305,24 @@ mod tests {
             &self,
             _query: &str,
             _limit: usize,
+            _cfg: &KopipeConfig,
         ) -> Result<Vec<ShellHistoryEntry>> {
-            Ok(vec![ShellHistoryEntry {
-                command: "omarchy update".to_string(),
-                shell: "bash".to_string(),
-                cwd: Some("/home/kairi/kopipe".to_string()),
-                frequency: 3,
-                timestamp_ms: Some(1_700_000_000_000),
-            }])
+            Ok(vec![
+                ShellHistoryEntry {
+                    command: "export BUILD_TOKEN=abcdef123456789".to_string(),
+                    shell: "bash".to_string(),
+                    cwd: None,
+                    frequency: 1,
+                    timestamp_ms: None,
+                },
+                ShellHistoryEntry {
+                    command: "omarchy update".to_string(),
+                    shell: "bash".to_string(),
+                    cwd: Some("/home/kairi/kopipe".to_string()),
+                    frequency: 3,
+                    timestamp_ms: Some(1_700_000_000_000),
+                },
+            ])
         }
         fn list_secrets(&self, query: &str) -> Result<Vec<SecretSummary>> {
             self.store.lock().unwrap().list_secrets(query)
@@ -1242,8 +1348,11 @@ mod tests {
         fn stats(&self) -> Result<StatsSummary> {
             self.store.lock().unwrap().stats()
         }
-        fn get_latest_bundle(&self) -> Result<Option<ContextBundle>> {
-            self.store.lock().unwrap().latest_context_bundle()
+        fn get_shared_bundle(&self, id: Ulid) -> Result<SharedBundle> {
+            let shared = self.store.lock().unwrap().get_shared_bundle(id)?
+                .context("Shared bundle not found")?;
+            shared.validate(KopipeConfig::load()?.mcp.max_image_bytes)?;
+            Ok(shared)
         }
         fn create_bundle(
             &self,
@@ -1255,6 +1364,71 @@ mod tests {
                 .lock()
                 .unwrap()
                 .create_context_bundle(name, item_ids, combined_text)
+        }
+    }
+
+    #[test]
+    fn ordinary_history_reads_hide_legacy_secrets_before_preview_or_lookup() {
+        let backend = InMemoryBackend::new();
+        let secret = format!("legacy record {}\nDB_PASS=password123", "x".repeat(160));
+        backend.write_clipboard(secret, true, None).unwrap();
+        let id = backend.get_item(None).unwrap().unwrap().id;
+        let server = McpServer::new(
+            backend,
+            McpOptions {
+                read_only: true,
+                ..Default::default()
+            },
+        );
+
+        let search = server.tool_clipboard_search(&json!({})).unwrap();
+        assert_eq!(search[0]["text"], "[]");
+        for args in [json!({}), json!({"id": id})] {
+            assert!(server.tool_clipboard_get(&args).is_err());
+        }
+
+        let shell = server.tool_shell_history_search(&json!({})).unwrap();
+        let text = shell[0]["text"].as_str().unwrap();
+        assert!(!text.contains("abcdef123456789"));
+        assert!(text.contains("omarchy update"));
+    }
+
+    #[test]
+    fn history_reads_apply_current_patterns_and_fail_closed_on_config_errors() {
+        let mut server = McpServer::new(InMemoryBackend::new(), McpOptions::default());
+        server
+            .backend
+            .write_clipboard("ordinary".into(), true, Some("private-app".into()))
+            .unwrap();
+        let privacy = &mut server.backend.config.as_mut().unwrap().privacy;
+        privacy.secret_patterns = vec!["private-app".into(), "omarchy".into()];
+        for name in ["clipboard_search", "shell_history_search"] {
+            let reply = server.handle_tool_call(json!(1), &json!({"name": name}));
+            assert_eq!(reply["result"]["content"][0]["text"], "[]");
+        }
+        assert!(server.tool_clipboard_get(&json!({})).is_err());
+
+        server
+            .backend
+            .config
+            .as_mut()
+            .unwrap()
+            .privacy
+            .secret_detection = false;
+        assert!(server.tool_clipboard_get(&json!({})).is_ok());
+        let shell = server.tool_shell_history_search(&json!({})).unwrap();
+        assert!(
+            shell[0]["text"]
+                .as_str()
+                .unwrap()
+                .contains("abcdef123456789")
+        );
+
+        server.backend.config = None;
+        for name in ["clipboard_search", "clipboard_get", "shell_history_search"] {
+            let reply = server.handle_tool_call(json!(1), &json!({"name": name}));
+            assert_eq!(reply["result"]["isError"], true);
+            assert!(!reply.to_string().contains("sensitive value"));
         }
     }
 
@@ -1280,7 +1454,7 @@ mod tests {
             })
             .unwrap();
 
-        let server = McpServer::new(backend, false);
+        let server = McpServer::new(backend, McpOptions::default());
 
         // 1. Initialize handshake
         let init = server
@@ -1325,7 +1499,13 @@ mod tests {
         );
 
         // 5. Read-only mode hides and blocks write tools
-        let ro_server = McpServer::new(InMemoryBackend::new(), true);
+        let ro_server = McpServer::new(
+            InMemoryBackend::new(),
+            McpOptions {
+                read_only: true,
+                ..Default::default()
+            },
+        );
         let tools = ro_server
             .handle_line(r#"{"jsonrpc":"2.0","id":5,"method":"tools/list"}"#)
             .unwrap();
@@ -1350,6 +1530,44 @@ mod tests {
             .unwrap();
         assert_eq!(sh["result"]["isError"], false);
         assert!(sh["result"]["content"][0]["text"].as_str().unwrap().contains("omarchy update"));
+    }
+
+    #[test]
+    fn bundle_only_blocks_direct_calls_to_every_other_tool() {
+        let regular = McpServer::new(InMemoryBackend::new(), McpOptions::default());
+        for read_only in [false, true] {
+            let server = McpServer::new(
+                InMemoryBackend::new(),
+                McpOptions {
+                    read_only,
+                    bundle_only: true,
+                },
+            );
+            let listed = server
+                .handle_line(r#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#)
+                .unwrap();
+            let tools = listed["result"]["tools"].as_array().unwrap();
+            assert_eq!(tools.len(), 1);
+            assert_eq!(tools[0]["name"], "clipboard_get_bundle");
+            assert_eq!(tools[0]["inputSchema"]["required"], json!(["id"]));
+            for tool in regular.tool_definitions() {
+                let name = &tool["name"];
+                if name == "clipboard_get_bundle" {
+                    continue;
+                }
+                let request = json!({
+                    "jsonrpc": "2.0", "id": 2, "method": "tools/call",
+                    "params": {
+                        "name": name,
+                        "arguments": {"id": Ulid::new(), "text":"hidden", "name":"private"}
+                    }
+                });
+                let reply = server.handle_line(&request.to_string()).unwrap();
+                assert_eq!(reply["result"]["isError"], true, "{name}");
+                let reason = reply["result"]["content"][0]["text"].as_str().unwrap();
+                assert!(reason.contains("--bundle-only"), "{name}: {reason}");
+            }
+        }
     }
 
     #[test]
