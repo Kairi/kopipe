@@ -1,14 +1,10 @@
 # Configuration Guide
 
-`kopipe` uses a single configuration file at `~/.config/kopipe/config.toml` (or `$XDG_CONFIG_HOME/kopipe/config.toml`).
+Run `kopipe config path` to locate the active file and `kopipe config show` to see the effective settings. An explicit `XDG_CONFIG_HOME` takes priority. Linux and macOS normally use `~/.config/kopipe/config.toml`. Windows also checks that path before using `%APPDATA%\kopipe\config.toml`.
 
-You can edit settings from **three unified paths** — all of them atomically update `config.toml` and hot-reload both `kopipe daemon` and the resident GPUI overlay:
+Use `Ctrl+,` in the popup, `kopipe config set` or a text editor. The daemon watches the configuration file. Changes to installed shortcuts, services and agent connections require separate setup.
 
-1. **GPUI Settings View**: Press `Ctrl+,` (or click `⚙`) inside the `kopipe` overlay.
-2. **CLI**: `kopipe config show | path | get <key> | set <key> <value> | edit | reset | reload`
-3. **Direct file edit**: Edit `~/.config/kopipe/config.toml` in your editor (the daemon watches file mtime and reloads automatically).
-
----
+For reviewed shares use `kopipe mcp --bundle-only` with the source preview. This is a server option. Setting `mcp.default_read_only` alone still allows history searches and secret requests. See the [access guide](mcp.md).
 
 ## CLI Examples
 
@@ -40,17 +36,20 @@ kopipe config reset
 
 ---
 
-## Full `config.toml` Reference
+## Example `config.toml`
 
 ```toml
 [ui]
+language = "auto" # auto, en, ja, zh, ko
+position = "cursor"
+font_size = 16.0
 # Visible tabs and their exact order.
-# Available: all, pinned, snippets, prompts, text, images, links, files, shell, colors, secrets, trash
-tabs = ["all", "pinned", "snippets", "prompts", "text", "images", "links", "files", "shell", "colors", "secrets", "trash"]
+# Available: all, pinned, snippets, prompts, timeline, text, images, links, files, shell, colors, secrets, trash
+tabs = ["all", "pinned", "snippets", "prompts", "timeline", "text", "images", "links", "files", "shell", "colors", "secrets", "trash"]
 default_tab = "all"
 width = 1060.0
 height = 680.0
-# Initial Atuin-style search scope: "global" | "app" | "host"
+# Initial search scope, "global" or "app"
 default_scope = "global"
 compact_mode = false
 
@@ -76,7 +75,7 @@ max_blob_bytes = 26214400 # 25 MiB
 [privacy]
 # Apps excluded from normal clipboard recording
 excluded_apps = ["1password", "bitwarden", "keepassxc", "org.keepassxc.KeePassXC", "gnome-keyring", "seahorse"]
-# "skip" (never read bytes) | "quarantine" (store in isolated Secrets table)
+# "skip" or "quarantine" (separate plaintext table)
 password_manager_policy = "skip"
 # Automatically quarantine API keys, tokens, JWTs, PEM keys, and env secrets
 secret_detection = true
@@ -104,4 +103,11 @@ max_image_bytes = 4194304
 [sources]
 recent_file_dirs = ["~/Downloads", "~/Desktop", "~/Pictures/Screenshots", "~/Pictures"]
 shell_history_limit = 500
+
+[agent_capture]
+enabled = true
+capture_prompts = true
+capture_responses = true
+copy_response_to_clipboard = true
+copy_prompt_to_clipboard = false
 ```

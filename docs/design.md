@@ -1,51 +1,40 @@
-# `kopipe` 設計・実装ドキュメント
+# kopipe の設計
 
-**`kopipe`** は、macOS 向けクリップボードマネージャー **Paco (`paco.tools`)** の操作感・機能群を **Rust + GPUI** で実現し、**Atuin (`atuin.sh`)** ライクなコンテキスト付き履歴管理・将来のマシン間 E2E 同期を見据えた Linux (Wayland / Hyprland / Omarchy) 向けクリップボードツールです。
+[目標](goal.md) は、ふだんのコピーと貼り付けを手早く済ませ、必要なときに作業を再開したり、選んだ資料を AI に渡したりできること。検索と候補の整理には端末内のルールを使う。AI モデルの起動や推論 API の呼び出しは行わない。
 
----
+## コピーしてから貼るまで
 
-## 1. 確定した設計方針
+1. `kopipe daemon` が OS のクリップボードを監視する。除外アプリ、パスワード管理アプリの印、機密検出の設定に従って記録を振り分ける。自分で書き込んだ内容を新しいコピーとして再記録しないよう、監視結果と照合する。
+2. `kopipe toggle` で入力中のアプリからポップアップを開く。最初の一覧とプレビューを表示し、検索語があれば保存中の履歴をバックグラウンドで検索する。検索語を変えたら前の検索結果を捨てる。新しい結果が来たときは項目の ID を使って選択を追う。
+3. `Enter` は選択内容をクリップボードに書き込んで貼り付ける。複数の文は選択した順に改行でつなぐ。`Shift+Enter` はコピーだけ行う。書き込みに失敗した場合は画面を残す。通信が途中で切れ、実行結果が分からない操作を自動でやり直さない。
+4. 通常の履歴から削除した項目はゴミ箱で管理する。ゴミ箱の一覧は必要になった時点で読み込む。貼り付けと復元は別の操作で、完全削除には確認が必要になる。
 
-- **名称**: `kopipe`（バイナリ・クレート・Omarchy プラグイン名）
-- **対象プラットフォーム**: Linux (Wayland / Hyprland・Omarchy) ファースト。OS 依存部は `kopipe-core` の `trait` で抽象化し、将来 macOS 等を追加可能にする。
-- **Omarchy 統合**: Rust + GPUI で本体（常駐デーモン＋ポップアップ UI）を構築。Omarchy 向けにはバー表示・状態切替・起動を担う薄い QML プラグインと Hyprland 設定・`systemd --user` ユニットを同梱。
-- **プロセス構成**: 単一バイナリ `kopipe` による **デーモン＋UI 分離**（`kopipe daemon` が常駐監視・Unix Socket IPC を提供し、`kopipe ui` / `kopipe toggle` / CLI / QML プラグインが接続）。
-- **クリップボード監視**: Wayland ネイティブ（`ext-data-control-v1` / `zwlr-data-control-v1`）で全 MIME を監視し、`x-kde-passwordManagerHint` を検知した場合はペイロードを読み込まず即スキップ。
-- **自動ペースト**: Hyprland IPC で直前のアクティブウィンドウ `class` を判定し、ターミナルは `Ctrl+Shift+V`、通常 GUI アプリは `Ctrl+V` を自動切替して送信（アプリ別設定可）。
-- **テーマ**: `~/.config/omarchy/current/theme/colors.toml` を読み込み＋ライブ追従。非 Omarchy 環境は内蔵ダーク／ライトへフォールバック。
-- **UI**: `gpui-kit`（`gpui 0.3.0` + `gpui-component 1.0.0`）。Wayland `WindowKind::LayerShell`（`Layer::Overlay`）で既存タイルを崩さず中央ホバー表示。表記はシンプルな英語に統一。上部検索＆カテゴリタブ＋左リスト／右プレビューの 2 ペイン構成、キーボード完結の片手操作。
-- **検索**: 通常部分一致に加え、IME オフのままローマ字入力で日本語・漢字・カタカナを検索できる **Romaji / Kanji マッチング**（`ib-matcher` / `ib-romaji`、同形異音語対応）を標準搭載。
-- **データ保存 & Atuin 風 Sync 準備**:
-  - v1 はローカル完結（SQLite `0600` ＋ BLAKE3 BlobStore、保持上限デフォルト 1,000 件 / 30 日、ピン＆スニペット無期限）。
-  - ただし全ミューテーションを `sync_records`（`host_id`, `tag`, `idx`, `timestamp`, `payload`, tombstone）に追記する Atuin 風モデルを最初から採用し、v2 で E2E 暗号化 Sync をそのまま差し込めるようにする。
+## 作業の再開と共有
 
----
+履歴のコピー元、時刻、共通のパスから候補を提案し、理由を表示する。候補は利用者が選んだときだけバンドルに入る。バンドルには作業名、試したこと、次の一手、順序付きの資料を保存する。履歴を完全に削除しても、すでに保存したバンドルには独立したコピーが残る。
 
-## 2. ワークスペース構成
+自分用のバンドルと、確認画面で共有を確定した版を別に保存する。共有 ID を指定して取得できるのは確認済みの版だけ。自分用の編集は既存の共有に反映しない。再共有すると前の ID が無効になる。取り消しは以後の取得を止める。相手が受け取った内容や書き出したファイルは残る。
 
-- `crates/kopipe-core`: ドメインモデル、OS 抽象 trait、スニペット変数エンジン、カラー変換、Atuin 風 Record 型
-- `crates/kopipe-store`: SQLite + FTS5 (`trigram`)、`sync_records` ログ、BLAKE3 BlobStore、保持 GC
-- `crates/kopipe-ipc`: Unix Domain Socket IPC プロトコル
-- `crates/kopipe-platform-linux`: Wayland data-control 監視＆設定、Hyprland IPC、自動ペースト、`hyprpicker` 連携、Omarchy `colors.toml` 監視
-- `crates/kopipe-ui`: GPUI + `gpui-component` による 2 ペイン UI、インラインテキスト編集、Canvas 画像編集（クロップ・リサイズ・矩形ハイライト／ぼかし）
-- `crates/kopipe-cli`: `kopipe` バイナリエントリポイント（`daemon`, `ui`, `toggle`, `pause`, `resume`, `search`, `stats`, `pick-color`）
-- `omarchy/`: Omarchy QML プラグイン、`hyprland.conf` スニペット、`kopipe.service`、`PKGBUILD`
+`kopipe mcp --bundle-only` は共有の取得だけを提供する。通常の MCP や `--read-only` では履歴とシークレットの要求も扱う。接続単位の制限であり、同じ端末上のファイルやシェルにアクセスできるツールの権限は別に確認する。[MCP の手順](mcp.md)
 
----
+## 保存先と権限
 
-## 3. マイルストーン
+`kopipe.db` に履歴、スニペット、シークレット、バンドルなどを保存し、画像ファイルは `blobs/` に置く。シークレットの一覧では値を隠すが、データベース内には平文で保存される。検出には見落としがある。記録の一時停止はクリップボードの監視に適用され、シェル履歴や明示的なフックは別経路である。
 
-- **Milestone 0**: ワークスペース初期化 ＆ `gpui` + `gpui-component` スパイク（Wayland 起動・日本語 IME 入力確認）
-- **Milestone 1**: コアデーモン・Wayland 監視・SQLite/RecordStore・最小 GPUI 履歴検索＆スマート自動ペースト
-- **Milestone 2**: スニペット＆カスタム変数・Atuin 風フィルタ・インラインテキスト編集
-- **Milestone 3**: 最近のファイルタブ・カラーピッカー＆形式変換（HEX/RGB/HSL/OKLCH）
-- **Milestone 4**: インライン画像編集（クロップ・リサイズ・矩形ハイライト／ぼかし）
-- **Milestone 5 (v0.1)**: Omarchy QML バープラグイン（`bar-widget`）・`systemd --user`・Hyprland 設定・配布パッケージ
-- **Milestone 6 (v0.2 — AI / MCP 統合)**: Atuin (`docs.atuin.sh/latest/ai/mcp/`) に倣った組み込み **stdio MCP サーバー**（`kopipe mcp` / `kopipe mcp --read-only` / `kopipe mcp print-config`）
-  - 提供ツール案:
-    - `clipboard_search`: 履歴検索（ローマ字→日本語・漢字検索、種別・アプリ・ピンフィルタ対応）
-    - `clipboard_get`: 指定 ULID または最新アイテムの全文／画像（MCP `image` コンテンツブロック対応）取得
-    - `clipboard_write`: テキストをクリップボードへ書き込み（任意で `source_app = "mcp-agent"` として履歴記録）
-    - `snippet_list` / `snippet_save`: スニペット検索・作成
-    - `clipboard_stats`: Atuin 風統計情報取得
-- **Future (v1+)**: Atuin 風 E2E 暗号化 Sync、ローカル OCR、モディファイア 2 回押し、macOS バックエンド
+初期設定では通常の履歴は最大 1,000 件、最終使用から 30 日。ピン留めした項目を除き、上限を超えた分はゴミ箱に移す。バックアップやほかのアプリのコピーも含めた完全な消去は保証しない。[設定項目](configuration.md)
+
+## 実装の分担
+
+| 場所 | 役割 |
+| --- | --- |
+| `crates/kopipe-core` | モデル、設定、検索、候補の理由、テンプレート、OS 抽象化 |
+| `crates/kopipe-store` | SQLite、画像、履歴検索、削除、非公開のバンドルと共有版 |
+| `crates/kopipe-ipc` | ローカルの要求と応答、常駐プロセスとの通信 |
+| `crates/kopipe-platform` | 実行環境ごとの処理を選択 |
+| `crates/kopipe-platform-linux` | Wayland data control、Hyprland、Omarchy、貼り付け |
+| `crates/kopipe-platform-macos` | macOS のテキスト監視と貼り付け |
+| `crates/kopipe-platform-windows` | Windows のテキスト・画像監視と貼り付け |
+| `crates/kopipe-ui` | GPUI、キーボード操作、プレビュー、編集、確認画面、表示言語 |
+| `crates/kopipe-cli` | バイナリ、常駐処理、導入、CLI、stdio MCP、フック |
+| `omarchy/` | QML プラグインと設定例 |
+| `site/` | 日英トップ、使い方、実画面と動画 |

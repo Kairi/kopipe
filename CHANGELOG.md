@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- Search the full saved clipboard history, keep the selected result stable and paste multiple text clips in numbered order.
+- Save private task bundles with notes and suggestions, review text and images, then share a fixed version by ID. Reopen, update or revoke without altering the source clips.
+- **Compatibility change** — `clipboard_get_bundle` and `kopipe bundle get` require a share ID. Older bundles become private drafts. Recheck MCP client configuration and use `--bundle-only` for reviewed shares.
+- Paste from Trash without restoring, restore separately and confirm permanent deletion. Clean up deleted records during migration.
+- Navigate snippet choices and masked Vault forms by keyboard. Preserve work on clipboard failures and avoid replaying uncertain edits.
+- Improve narrow windows, older results, local URL previews, OS language detection, clipboard monitoring and Windows image handling.
+- Try two copies in the English or Japanese website demo and follow the first paste on your own desktop.
+
 ## [1.1.0] - 2026-12-21
 
 ### Added

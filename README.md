@@ -1,306 +1,138 @@
 # kopipe
 
-[![CI (Linux · macOS · Windows)](https://github.com/Kairi/kopipe/actions/workflows/ci.yml/badge.svg)](https://github.com/Kairi/kopipe/actions/workflows/ci.yml)
-![Platforms: Linux | macOS | Windows](https://img.shields.io/badge/platforms-Linux%20%7C%20macOS%20%7C%20Windows-blue)
-![Tests: 85 across 9 crates + Headless GPUI UI](https://img.shields.io/badge/tests-85%20automated%20(incl.%20headless%20GPUI)-brightgreen)
-![Languages: EN | JA | ZH | KO](https://img.shields.io/badge/UI%20languages-EN%20%7C%20JA%20%7C%20ZH%20%7C%20KO-purple)
-[![License: MIT](https://img.shields.io/badge/license-MIT-informational)](LICENSE)
+[![CI](https://github.com/Kairi/kopipe/actions/workflows/ci.yml/badge.svg)](https://github.com/Kairi/kopipe/actions/workflows/ci.yml)
+[Try the sample](https://kairi.github.io/kopipe/#try) · [日本語で試す](https://kairi.github.io/kopipe/ja.html#try) · [Manual](https://kairi.github.io/kopipe/manual.html) · [日本語ガイド](https://kairi.github.io/kopipe/guide-ja.html)
 
-**The Knowledge & Output Pipe — a Shared Working Memory (Shared Context Bus) & Agentic Clipboard Manager for Humans and AI Coding Agents, built in Rust + GPUI for Linux (Wayland / Hyprland / Omarchy), macOS, & Windows.**
+**Copy the meeting time, then the link. Paste either one without going back to the calendar.**
 
-> **Why "kopipe"?** A double meaning: **KO + pipe** (**K**nowledge & **O**utput **pipe** connecting humans, shells, and AI coding agents) and the Romaji spelling of Japanese **コピペ** (*kopipe*), the everyday shorthand for **copy & paste**.
-
-`kopipe` turns your clipboard, terminal history, snippets, OCR captures, and AI prompts into a fast, keyboard-first working memory shared cleanly between **you** and **your coding agents** — via an Agent-First CLI (`--json` + `SKILL.md`), a built-in **Model Context Protocol (MCP)** server, and an isolated **Secret Vault** with Just-in-Time approval.
+kopipe keeps a searchable clipboard history on your computer. Open it where you’re writing, type a word you remember and press Enter. No account, network connection or AI setup is needed for clipboard search.
 
 <p align="center">
-  <img src="site/assets/kopipe-preview.gif" alt="kopipe GPUI desktop UI live demo — bidirectional CJK ↔ English search" width="880" />
+  <img src="site/assets/home-history-en.png" width="680" alt="The meeting time selected in kopipe just below the link copied last" />
 </p>
 
----
+The name comes from コピペ, Japanese for copy and paste. It also stands for Knowledge &amp; Output Pipe. The desktop app is built with Rust and GPUI. It supports English, Japanese, Chinese and Korean.
 
-## Native Desktop UI (Rust + GPUI)
+## Install a release
 
-`kopipe` ships with a fast, frosted-glass native desktop overlay built with **Rust + GPUI** — not just a CLI tool.
+Choose [your desktop](https://kairi.github.io/kopipe/#install). The [shell installer](install.sh) and [PowerShell installer](install.ps1) fetch the latest release and run `kopipe setup`. Review the installer before running it.
 
-| Main Overlay & Multilingual History | Inline Image Editor (`Ctrl+E`) & Auto-OCR |
-| :---: | :---: |
-| <img src="site/assets/kopipe-main.png" alt="kopipe Main Overlay" width="430" /> | <img src="site/assets/kopipe-image-editor.png" alt="kopipe Inline Image Editor" width="430" /> |
-| **Isolated Secret Vault & JIT Approval** | **Colors & Interactive HSL / OKLCH Adjuster** |
-| <img src="site/assets/kopipe-secrets.png" alt="kopipe Secret Vault" width="430" /> | <img src="site/assets/kopipe-colors.png" alt="kopipe Colors and OKLCH" width="430" /> |
+**Linux and macOS**
 
-<details>
-<summary><strong>More UI Screenshots &amp; Workflow Demo Videos (Snippets, Shell, Settings, Agent Flows)</strong></summary>
-
-| Snippets & Variables | Shell History (`bash`/`zsh`/`fish`/`PS`) |
-| :---: | :---: |
-| <img src="site/assets/kopipe-snippets.png" alt="kopipe Snippets Tab" width="430" /> | <img src="site/assets/kopipe-shell.png" alt="kopipe Shell History Tab" width="430" /> |
-| **Images &amp; One-Click OCR** | **Built-in Settings &amp; 4-Language UI (`Ctrl+,`)** |
-| <img src="site/assets/kopipe-images.png" alt="kopipe Images and OCR" width="430" /> | <img src="site/assets/kopipe-settings.png" alt="kopipe Settings View" width="430" /> |
-
-#### Full Workflow Videos (MP4)
-- [Full UI Showcase (`kopipe-showcase.mp4`)](site/assets/kopipe-showcase.mp4)
-- [Bidirectional CJK ↔ English Search (`kopipe-cjk-search.mp4`)](site/assets/kopipe-cjk-search.mp4)
-- [Agent Context Bundles &amp; Prompt Templates (`fn-context-bundles.mp4`)](site/assets/fn-context-bundles.mp4)
-- [JIT Zero-Knowledge Secret Vault (`fn-jit-vault.mp4`)](site/assets/fn-jit-vault.mp4)
-- [Auto-OCR &amp; Sensitive Blur Guard (`fn-ocr-blur-guard.mp4`)](site/assets/fn-ocr-blur-guard.mp4)
-- [Unified Timeline &amp; Self-Explanatory Guide (`fn-timeline-guide.mp4`)](site/assets/fn-timeline-guide.mp4)
-
-</details>
-
----
-
-## Testing & Quality Assurance
-
-`kopipe` is continuously verified on **all three desktop operating systems** (Linux, macOS, and Windows) on every push and pull request via [`.github/workflows/ci.yml`](.github/workflows/ci.yml):
-
-| Verification Layer | Linux (`ubuntu-latest`) | macOS (`macos-latest`) | Windows (`windows-latest`) |
-| --- | :---: | :---: | :---: |
-| **Workspace Unit & Integration Tests** | ✅ | ✅ | ✅ |
-| **Headless GPUI UI Interaction Tests** (`kopipe-ui`) | ✅ | ✅ | ✅ |
-| **Release Binary Build** (`cargo build --release`) | ✅ | ✅ | ✅ |
-| **Live UI Smoke Test & Screenshot Capture** | ✅ (`xvfb` + software Vulkan) | ✅ (`screencapture`) | ✅ (Win32 screen capture) |
-
-### Automated Test Suite (85 Tests across 9 Crates)
-
-| Crate | Tests | What Is Tested |
-| --- | :---: | --- |
-| `kopipe-core` | **32** | Bidirectional CJK ↔ EN search (Romaji, Pinyin, Korean Romaja, reverse IME-on Kana / 2-Beolsik / Zhuyin), color parsing & HSL adjustment, image crop/highlight/mosaic/arrow/resize/export, secret detection & masking, snippet placeholders & Clipy import, config roundtrip & legacy tab migration, 4-language locale resolution, non-overlapping corner anchoring & adaptive height placement |
-| `kopipe-ui` | **12** | **Headless GPUI UI tests**: main window rendering & all-tab cycling, Romaji search & navigation, bottom-to-top reversed layout & vertical navigation, Settings view across all sections, 4-language UI rendering (`en`/`ja`/`zh`/`ko`), keyboard-only Reader View (`Ctrl+R`) & Command Palette (`Ctrl+Shift+P`), inline editors & multi-line add forms (`Ctrl+A`/`Ctrl+E`), Trash move (`Ctrl+D`), one-hand paste (`Alt+V`), Agent Context Bundle (`Ctrl+B`), Prompt promotion (`Ctrl+T`), JIT Secret Approval modal, Ctrl-hold Keyboard Guide, narrow-display popup clamping |
-| `kopipe-cli` | **11** | Daemon secret quarantine & password-manager MIME policies, Claude Code & Antigravity hook extraction, MCP JSON-RPC (`initialize` / `search` / `write` / image base64 / `--read-only` guard), idempotent config setup & rollback, shell completion generation |
-| `kopipe-platform-linux` | **10** | Hyprland `activewindow` parsing, Wayland MIME priority & text classification, caret & Rex terminal cursor placement, HiDPI/fractional-scale normalization & Hyprland reserved bar work-area clamping, Omarchy `colors.toml` theme sync |
-| `kopipe-platform` | **6** | Shell history parsers (`bash`, `zsh` extended/metafied UTF-8, `fish`, PowerShell backtick continuations), recent file scanning & Japanese URI encoding |
-| `kopipe-platform-windows` | **5** | Win32 PNG ↔ `CF_DIB` roundtrip, `CF_HDROP` file URIs, work-area corner anchoring, `COLORREF` conversion, HWND & exe extraction |
-| `kopipe-store` | **5** | SQLite persistence, deduplication, concurrent connection safety, Romaji search, separate Secret Vault + audit logs, `0600` blob permissions & orphan GC |
-| `kopipe-ipc` | **2** | Unix socket IPC roundtrip with `0600` permissions, UI toggle/open control socket |
-| `kopipe-platform-macos` | **2** | macOS active window parsing & 16-bit color picker parsing |
-
-### Run Tests Locally
-
-```bash
-# Run the full test suite (core, store, IPC, platform adapters, CLI, and headless GPUI UI tests)
-cargo test --workspace
-
-# Run only headless GPUI UI tests
-cargo test -p kopipe-ui
-```
-
----
-
-## Why kopipe?
-
-- **Shared Context Bus for Humans & Coding Agents (CLI + Skill & MCP)**:
-  - **CLI + Agent Skill (Recommended for coding agents)**: Zero token overhead via `--json` output across all commands, full CLI parity (`get`, `write`, `pin`, `shell-history`, `snippet`, `secret`), and official `SKILL.md` (`npx skills add Kairi/kopipe`).
-  - **Built-in MCP Server (`kopipe mcp`)**: Native base64 image inspection, Agent Context Bundles (`Ctrl+B` → `clipboard_get_bundle` / `clipboard_create_bundle`), and one-command registration (`kopipe mcp install`).
-  - **Unified Timeline (`Ctrl+5`) & Prompt → Template (`Ctrl+T`)**: Browse clipboard items and shell commands on one chronological timeline (with AI prompts cleanly isolated in the dedicated `Prompts` tab), and promote reusable AI prompts into parameterized snippets.
-- **Isolated Secret Vault & Zero-Knowledge Execution**: Automatically detects and quarantines API keys, tokens, JWTs, and PEM private keys away from normal history. Agents see only masked metadata (`kopipe secret list --json` / `secret_list`) and must request explicit Just-in-Time user approval (**Allow Once / Allow 15m / Allow Command / Allow Session / Deny**). With `kopipe secret exec --env KEY=<id> -- <cmd>`, secrets are injected straight into the child process without ever entering the LLM context.
-- **Keyboard-First Power UX**:
-  - **Reader View (`Ctrl+R`)**: Full-window, keyboard-only reading mode for long text, logs, code, and prompts with lightweight syntax coloring and search-match highlighting (`j`/`k`, `Space`/`b`, `g`/`G`, `/` in-text search + `n`/`N`, `w` wrap, `l` line numbers, `+`/`-` font size, `y` copy, `Enter` paste, `e` edit, `q`/`Esc` close).
-  - **Command Palette (`Ctrl+Shift+P` / `Ctrl+Space`)**: Search and trigger any action, tab switch, font/window size preset, or UI language change with Romaji/CJK support.
-  - **Self-Documenting UI**: Hold `Ctrl` for 500ms (or click `?`) for a context-aware Keyboard Guide tailored to your current tab or edit mode.
-  - **One-Hand Consecutive Paste (`Alt+V`)**: Hold `Alt`, tap `V` to cycle items, and release `Alt` to paste immediately.
-- **Bidirectional CJK ↔ English Search**:
-  - Type Latin letters with IME off to find CJK text: **Japanese** (`kensaku` → `検索`), **Chinese Pinyin** (`zhongwen` / `zw` → `中文`), **Korean Romaja** (`hangugeo` / `keullipbodeu` → `한국어` / `클립보드`).
-  - Even if you forget to turn IME off, reverse matching still finds English items: **Japanese Kana** (`ふぃね` → `fine`, `へっぉ` → `hello`), **Korean 2-Beolsik** (`ㅗ디ㅣㅐ` → `hello`), and **Chinese Pinyin / Zhuyin** (`ㄏㄜㄌㄌㄛ` → `hello`).
-  - Structured filters with interactive filter guide (`filter` button): `after:today|24h|YYYY-MM-DD`, `before:1d|YYYY-MM-DD`, `app:`, `kind:`, `dir:` (working directory for Shell), `uses:>`, `len:`.
-- **4-Language UI (`Auto` / `English` / `日本語` / `中文` / `한국어`), Live Sizing & Polished Native UX**: Customize UI language, base font size (`12px`–`22px`), window size presets or custom width/height (`640×420`–`1600×1200`), opacity, and theme live from keyboard-navigable Settings (`Ctrl+,`: `Tab`/`Ctrl+1–6`, `↑/↓`, `Enter`, `Ctrl+S`), Command Palette, `~/.config/kopipe/config.toml`, or `kopipe config set`. Features OpenMono Nerd icons, inline image thumbnails, search-match & syntax highlighting, date group separators, hover states, and shortcut tooltips.
-- **Fast & Native Across Desktops**:
-  - **Linux (Hyprland / Omarchy first-class)**: Native Wayland `ext-data-control-v1` / `zwlr-data-control-v1` watcher, caret/cursor corner-anchored LayerShell overlay (auto-flips bottom-to-top near the bottom edge so the search bar and newest items stay next to your cursor), smart auto-paste (`Ctrl+Shift+V` for terminals, `Ctrl+V` for GUI apps), Omarchy live theme sync & bar widget.
-  - **macOS**: Native `pbcopy`/`pbpaste` watcher, floating GPUI overlay, `Cmd+V` auto-paste, color picker, and LaunchAgent auto-start.
-  - **Windows**: Native Win32 clipboard watcher (text, PNG/DIB images, `CF_HDROP` files, and Windows password-manager privacy flags), floating GPUI overlay corner-anchored near caret/cursor (with automatic bottom-to-top flip near the bottom edge), `SendInput` auto-paste (`Ctrl+Shift+V` for Windows Terminal / `Ctrl+V` for GUI apps), PowerShell PSReadLine history tab, Windows Dark/Light theme sync, and Registry login auto-start.
-
----
-
-## Architecture
-
-`kopipe` ships as a **single Rust binary (`kopipe`)** organized into a 9-crate Cargo workspace with a decoupled **background daemon + pre-warmed native GPUI UI** runtime model.
-
-```mermaid
-flowchart TB
-    subgraph Clients["User & Agent Surfaces"]
-        CLI["CLI (--json) & Agent Skill"]
-        MCP["Built-in stdio MCP Server (kopipe mcp)"]
-        Hooks["Agent Hooks (Claude Code / Antigravity)"]
-        Bar["Omarchy QML Bar Widget"]
-    end
-
-    subgraph UI["Pre-warmed GPUI Overlay (kopipe-ui)"]
-        Overlay["GPUI 2-Pane Overlay, Reader, Palette, Image Editor & Settings"]
-        Approval["JIT Secret Approval Modal"]
-    end
-
-    subgraph Daemon["Background Daemon (kopipe daemon)"]
-        Watcher["OS Clipboard Watcher (Wayland / macOS / Win32)"]
-        Guard["Privacy & Secret Quarantine (MIME + Pattern Detectors)"]
-        IpcSrv["IPC Server & Policy Engine (kopipe.sock)"]
-        CfgWatch["Live config.toml Watcher"]
-    end
-
-    subgraph Storage["Local Storage (kopipe-store, 0700 / 0600)"]
-        DB["SQLite WAL (kopipe.db): history, snippets, bundles, sync_records"]
-        Vault["Isolated Secret Vault: secrets & secret_audit_logs"]
-        Blobs["BLAKE3 BlobStore (deduplicated images)"]
-    end
-
-    Watcher --> Guard
-    Guard -->|"Normal items"| DB
-    Guard -->|"Image bytes"| Blobs
-    Guard -->|"Detected secrets"| Vault
-
-    CLI & MCP & Hooks --> IpcSrv
-    Bar -->|"UiCommand (kopipe-ui.sock)"| Overlay
-    Overlay <-->|"IpcRequest / IpcResponse"| IpcSrv
-    IpcSrv -->|"PromptSecretApproval"| Approval
-    Approval -->|"SubmitSecretApproval"| IpcSrv
-    IpcSrv --> DB & Vault & Blobs
-    CfgWatch -.->|"ReloadConfig"| Overlay
-```
-
-### Workspace Crates
-
-| Crate | Layer | Responsibility |
-| --- | --- | --- |
-| `kopipe-core` | Domain & Pure Logic | Data models (`HistoryItem`, `Snippet`, `SecretItem`, `ContextBundle`), OS abstraction traits (`ClipboardBackend`, `WindowContextBackend`, `PasteBackend`, `ColorPickerBackend`), bidirectional CJK ↔ EN search (`ib-matcher` Romaji/Pinyin, Korean Romaja, reverse IME-on matching), secret detection & masking, snippet placeholder engine, color conversion (HEX/RGB/HSL/OKLCH), image editing operations, unified TOML config, and non-overlapping popup placement math |
-| `kopipe-store` | Persistence | SQLite (`rusqlite`, WAL mode, `0600`) with content-hash deduplication, soft-delete Trash, isolated `secrets` & `secret_audit_logs` tables, append-only `sync_records` mutation log (Atuin-inspired schema ready for future E2E sync), and content-addressed BLAKE3 `BlobStore` with atomic writes and orphan GC |
-| `kopipe-ipc` | Local Transport | Line-delimited JSON protocols for daemon RPC (`kopipe.sock`: `IpcRequest`/`IpcResponse`) and UI control (`kopipe-ui.sock`: `UiCommand`/`UiResponse`); uses `0600` Unix Domain Sockets on Linux/macOS and authenticated loopback TCP (`127.0.0.1` + ephemeral ULID token) on Windows |
-| `kopipe-platform` | OS Facade | Compile-time router selecting the active OS backend crate, plus cross-platform shell history parsers (`bash`, `zsh`, `fish`, PowerShell) and recent file scanner |
-| `kopipe-platform-linux` | Linux Adapter | Wayland `ext-data-control-v1` / `zwlr-data-control-v1` watcher, Hyprland IPC window context & caret/Rex cursor placement, smart auto-paste, `hyprpicker` integration, and Omarchy `colors.toml` theme sync |
-| `kopipe-platform-macos` | macOS Adapter | Native `pbcopy`/`pbpaste` watcher, active window inspection, `Cmd+V` auto-paste, color picker, and system theme detection |
-| `kopipe-platform-windows` | Windows Adapter | Native Win32 clipboard listener (`CF_DIB`/PNG, `CF_HDROP`, password-manager privacy flags), `SendInput` auto-paste, caret/work-area corner anchoring, and Dark/Light theme sync |
-| `kopipe-ui` | Desktop UI | Rust + GPUI (`gpui-kit`) frosted-glass overlay with embedded `OpenMono Nerd` + `Noto Sans Mono CJK JP` typography, adaptive top-to-bottom / bottom-to-top layout, Reader View, Command Palette, inline Image Editor, Settings View, 4-language i18n (`en`/`ja`/`zh`/`ko`), JIT Secret Approval modal, and headless GPUI UI test suite |
-| `kopipe-cli` | Entry Point | Single `kopipe` binary wiring together `daemon`, `ui`/`toggle`, Agent-First CLI (`--json`), stdio `mcp` server, coding-agent `hook` handlers, `secret exec` zero-knowledge runner, `setup`, and `doctor` |
-
-### Key Runtime & Security Flows
-
-- **Daemon + Warm UI Server Separation**: `kopipe daemon` owns clipboard observation, SQLite writes, secret quarantine, and policy enforcement. In GUI sessions it also pre-warms the Romaji dictionary and a resident GPUI process listening on `kopipe-ui.sock`, so `kopipe toggle` opens instantaneously without cold-start latency. If the daemon is stopped, the UI and MCP server gracefully fall back to reading the local SQLite store directly.
-- **Clipboard Ingestion & Secret Quarantine**: Every observed copy passes through self-paste loop prevention (`ignore_hash`), password-manager MIME checks (`x-kde-passwordManagerHint`, Windows privacy formats), and secret pattern detectors. Detected credentials are routed straight into the isolated `secrets` table with masked previews and TTL expiry, never entering `history_items` or normal search results.
-- **JIT Secret Approval & Zero-Knowledge Execution**: When an agent requests a secret via MCP (`secret_get`) or CLI (`kopipe secret exec`), the daemon checks active grants (`Allow Once`, `Allow 15m`, `Allow Command`, `Allow Session`, or `config.toml` rules) and, when approval is needed, sends `UiCommand::PromptSecretApproval` to the GPUI overlay. Every decision is recorded in `secret_audit_logs`. With `kopipe secret exec --env KEY=<id> -- <cmd>`, secret values are injected straight into the child process environment without ever entering the LLM context.
-- **Cross-Platform Trait Isolation**: Core logic and UI never call OS APIs directly. All platform behavior is encapsulated behind four traits in `kopipe-core` (`ClipboardBackend`, `WindowContextBackend`, `PasteBackend`, `ColorPickerBackend`) and selected per target OS inside `kopipe-platform`.
-
----
-
-## Quick Installation
-
-### 1. One-liner (Linux & macOS)
-
-```bash
+```sh
 curl -fsSL https://raw.githubusercontent.com/Kairi/kopipe/main/install.sh | bash
 ```
 
-### 1b. One-liner (Windows PowerShell)
+**Windows PowerShell**
 
 ```powershell
 irm https://raw.githubusercontent.com/Kairi/kopipe/main/install.ps1 | iex
 ```
 
-This downloads the pre-built release binary for your platform, installs it to `~/.local/bin/kopipe` (or `%LOCALAPPDATA%\kopipe\bin\kopipe.exe` on Windows), and runs `kopipe setup` (config, shell completions, systemd/LaunchAgent/Windows startup service, and Hyprland bindings).
+**Omarchy**
 
-To connect your AI coding agents, pick either (or both):
-
-```bash
-# Option A (Recommended for coding agents — zero token overhead): install the Agent Skill
-npx skills add Kairi/kopipe
-
-# Option B (For Claude Desktop, image blocks, or sandboxed shells): register MCP
-kopipe mcp install --target all
-
-kopipe doctor
-```
-
-### 2. Omarchy Plugin (One Command)
-
-```bash
+```sh
 omarchy plugin add https://github.com/Kairi/kopipe.git --enable
 ```
 
-If `kopipe` is not installed yet, clicking the bar widget automatically bootstraps it.
+If the binary is missing, click the bar widget to install it.
 
-### 3. Build from Source
+| Desktop | Before your first paste |
+| --- | --- |
+| Linux | Use a Wayland compositor with clipboard data control, such as Hyprland or Sway. Install `wl-clipboard`. Automatic paste depends on the compositor and available input tools. |
+| Hyprland | Try `Super+Ctrl+V`. If the popup doesn’t open, follow the [binding instructions](https://kairi.github.io/kopipe/manual.html#hotkey). |
+| macOS | Assign a shortcut to `~/.local/bin/kopipe toggle` and grant Accessibility access for automatic paste. Clipboard capture currently covers text only. |
+| Windows | Assign a shortcut to `%LOCALAPPDATA%\kopipe\bin\kopipe.exe` with the argument `toggle`. |
 
-```bash
+Run `kopipe doctor` and `kopipe status`. If your shell cannot find the command on Linux or macOS, use `~/.local/bin/kopipe`. If the service is offline, start `kopipe daemon` in a terminal and leave it running. Use `kopipe resume` if recording is paused. Bind `kopipe toggle` using its full path on desktops without a shortcut.
+
+## Try two copies
+
+1. Copy `Friday 8 January, 2:00 pm` and then `meet.example.com/design-review`.
+2. In an email draft, open kopipe and type `fri`. Check the time and press `Enter`.
+3. Open it again, type `design` and paste the link. If automatic paste is unavailable, check your destination and use its usual paste shortcut. `Shift+Enter` copies only.
+
+Search with `kensaku` for 検索, `zhongwen` for 中文 or `annyeong` for 안녕하세요. If a Japanese input method turns “hello” into `へっぉ`, that can still find “hello”. Use `app:firefox after:24h` when the source app is available. A local matcher handles these queries.
+
+## Which build am I using?
+
+**On v1.1.0, Ctrl+B immediately copies a combined bundle and makes the latest bundle available to connected AI tools without review.** Skip this shortcut on that release. Its popup searches up to 500 recent clips.
+
+The source preview below adds search across saved history, numbered paste order, private work bundles and reviewed sharing by ID. Check that `kopipe bundle get --help` requires `<SHARE_ID>`. A version string alone may not distinguish the builds.
+
+### Build the source preview
+
+Install stable Rust and the [native build dependencies](.github/workflows/ci.yml) for your platform. The installer downloads a release by default. To use a checkout, build and run its executable directly.
+
+```sh
 git clone https://github.com/Kairi/kopipe.git
 cd kopipe
-cargo test --workspace
-./install.sh
+cargo build --release --locked --bin kopipe
+./target/release/kopipe bundle get --help
 ```
 
----
+Before switching builds, quit the old daemon and popup and make a private backup of the [data directory](https://kairi.github.io/kopipe/manual.html#privacy). Opening the store migrates older bundles to private drafts and cleans up deleted records. Use the same build for the daemon, popup, CLI and MCP server.
 
-## Keyboard Shortcuts
+Run `./target/release/kopipe daemon` in one terminal, then `./target/release/kopipe status` and `./target/release/kopipe toggle` in another. On Windows use `.\target\release\kopipe.exe`. Bind the absolute path followed by `toggle` to open it while typing in another app.
 
-Hold **`Ctrl` (500ms)** anywhere in the popup (or click **`?`**) to display the context-aware Keyboard Guide.
+### Keyboard shortcuts in the source preview
 
-| Shortcut | Action |
+| Action | Keys |
 | --- | --- |
-| `Enter` / `Shift+Enter` | Paste selected item / Copy only |
-| `Alt+1` .. `Alt+9` | Quick paste item 1–9 |
-| `Alt+V` (hold `Alt`) | One-hand cycle & release `Alt` to paste |
-| `Ctrl+N` / `Ctrl+P` or `↓` / `↑` | Move selection (follows visual order when flipped bottom-to-top) |
-| `Shift+↓` / `Shift+↑` | Multi-select items for batch paste or Agent Bundle |
-| `Tab` / `Shift+Tab` | Switch category tab (order & visibility customizable) |
-| `Ctrl+1` .. `Ctrl+9`, `0`, `-`, `=` | Jump directly to tab 1–12 (`Ctrl+5` = Timeline) |
-| `Ctrl+R` | Open keyboard-only **Reader View** (`j`/`k`, `Space`/`b`, `g`/`G`, `/`, `w`, `l`, `+/-`, `y`, `e`, `q`) or zoom Image Lightbox |
-| `Ctrl+Shift+P` / `Ctrl+Space` | Open **Command Palette** |
-| `Ctrl+B` | Create **Agent Context Bundle** (MCP) |
-| `Ctrl+T` | Promote selected Prompt to parameterized Snippet Template |
-| `Ctrl+A` | Add multi-line record (History / Snippet / Secret) |
-| `Ctrl+E` / `Ctrl+Shift+E` | Inline edit (Text or Image Editor) / Open in external `$EDITOR` |
-| `Ctrl+Shift+S` | Save selected item directly to a file |
-| `Ctrl+Shift+O` | Grab screen text via OCR |
-| `Ctrl+F` | Cycle scope (`Global` ↔ `Current App`) |
-| `Ctrl+S` / `Ctrl+D` / `Ctrl+Z` | Pin/unpin item / Move to Trash / Undo last delete |
-| `Ctrl+O` / `Ctrl+K` | Open selected URL / Pick screen color |
-| `Ctrl+/` / `Ctrl+L` / `Ctrl+,` | Toggle Compact mode / Expanded preview / Settings |
-| `Esc` | Close overlay / exit mode → clear search → close popup |
+| Move, paste, copy only, go back | `↑` / `↓`, `Enter`, `Shift+Enter`, `Esc` |
+| Paste several text clips in numbered order | Extend the selection with `Shift+↑` / `Shift+↓`, then press `Enter`. With the link on top, `↓` then `Shift+↑` puts the time first. |
+| Switch tabs or fields | `Tab` or `Shift+Tab`. Use arrows for a snippet choice. |
+| Paste a numbered row directly | `Alt+1` through `Alt+9` |
+| See available actions | Hold `Ctrl` or open the command palette with `Ctrl+Shift+P` |
+| Pin a clip, move it to Trash, undo | `Ctrl+S`, `Ctrl+D`, `Ctrl+Z` |
+| Paste from Trash or restore without pasting | `Enter` or `Ctrl+Enter` |
+| Delete permanently in Trash, Snippets or Secrets | `Ctrl+D` to review, `Ctrl+Shift+D` to confirm, `Esc` to cancel |
+| Read long text, edit, toggle compact view | `Ctrl+R`, `Ctrl+E`, `Ctrl+/` |
+| Add a clip, snippet or secret in its tab | `Ctrl+Shift+A`, then `Ctrl+Enter` to save |
+| Open settings | `Ctrl+,` |
 
----
+In Snippets, save `Hello {{name}}, see you on {{day|Tuesday|Friday}}.` and press `Enter` on the newly selected template. Type a name, press `Tab`, choose Friday with `→` and press `Enter`. More [examples](https://kairi.github.io/kopipe/examples.html) cover the shell, OCR, screenshots, colors and themes.
 
-## CLI Reference
+### Save work for later
 
-```bash
-# Core (all query/mutation commands support `--json`)
-kopipe daemon                               # Start background clipboard watcher & IPC server
-kopipe toggle                               # Toggle GPUI overlay (bind to Super+Ctrl+V)
-kopipe ui [--tab all|snippets|prompts|timeline|shell|secrets|colors|files|trash]
-kopipe status [--json]                      # Show daemon status & counts
-kopipe pause | resume                       # Toggle incognito mode
-kopipe search <query> [--json]              # Bidirectional CJK ↔ EN search
-kopipe get [id] [--json]                    # Read latest or specific clipboard item
-kopipe export [id] [output] [--json]        # Export text or image item directly to a file
-kopipe write <text> [--no-record] [--json]  # Write text to clipboard
-kopipe pin <id> [--json]                    # Toggle pin state
-kopipe shell-history [query] [--dir <path>] [--json] # Search bash / zsh / fish / PowerShell / Atuin history with cwd
-kopipe shell-init <zsh|bash|fish|powershell>         # Print shell hook to record commands with working directory ($PWD)
-kopipe stats [--json]                       # History statistics
+1. Select a log and press `Ctrl+B`. Enter a task name, what you tried and the next step.
+2. Use `Ctrl+K` to find more material. Suggestions explain a shared path, source or time. Only items you choose enter the draft.
+3. In the item list, use `Alt+↑` / `Alt+↓` to reorder and `Delete` to remove a row. Original clips stay in history.
+4. Save privately with `Ctrl+S`. After a restart, press `Ctrl+Shift+B` and find the bundle by name, notes or text.
 
-# Unified Configuration
-kopipe config show | path | edit | reset | reload [--json]
-kopipe config get <key> [--json]            # e.g. kopipe config get ui.language
-kopipe config set <key> <value>             # e.g. kopipe config set ui.language ja
+### Share only the version you reviewed
 
-# Secrets, Hooks & Agentic MCP
-kopipe secret list | add | delete | get | audit [--json]
-kopipe secret exec --env KEY=<id> -- <cmd>  # Zero-knowledge secret env injection
-kopipe hook install [--target all|claude|antigravity]
-kopipe hook prompt | response [--agent claude|agy]
-kopipe mcp [--read-only]                    # Run stdio MCP server
-kopipe mcp install [--target all|claude|antigravity|cursor|codex]
-kopipe mcp print-config [--read-only]
+Press `Ctrl+Enter` in the draft. Check the notes and ordered items, use `I` to inspect images, or press `Esc` to go back without sharing. Confirm with `Ctrl+Shift+Enter`. The shared version gets its own ID.
 
-# Snippets & Utilities
-kopipe snippet list | add | delete | import
-kopipe pick-color --format oklch
-kopipe ocr [--file image.png] [--json]      # Screen region / image OCR to clipboard
-kopipe setup [--mcp] [--no-service] [--no-bindings]
-kopipe doctor
-kopipe completion bash | zsh | fish
+- `Ctrl+C` copies a CLI command. `Ctrl+Shift+C` copies a request for an MCP client.
+- `kopipe bundle get <SHARE_ID> --json` or `clipboard_get_bundle` with `{"id":"<SHARE_ID>"}` reads that version in one call. Missing or revoked IDs fail.
+- Private edits leave the shared version unchanged. Sharing again replaces the ID. Open the shared version with `Ctrl+G`, press `Ctrl+R` and confirm with `Ctrl+Shift+Enter` to revoke. Recipients keep anything they already read or exported.
+
+For an assistant that needs only reviewed shares, preview the configuration and register just the client you use.
+
+```sh
+kopipe mcp --bundle-only print-config
+kopipe mcp --bundle-only install --target codex
 ```
 
----
+This connection offers one tool. `--read-only` also exposes history and secret requests. A shell, file access or another MCP connection can give the assistant broader access. See the [MCP guide](docs/mcp.md) and [CLI skill](skills/kopipe/SKILL.md).
 
-## Documentation
+## Where your data goes
 
-- [Configuration Guide](docs/configuration.md) — `config.toml` reference, CLI config commands, and GPUI Settings View
-- [Agentic MCP & Secret Vault Guide](docs/mcp.md) — MCP tools, agent registration, permission model, and audit logs
+- The local data folder holds `kopipe.db` and image blobs. By default unpinned history beyond 1,000 items or 30 days since last use moves to Trash. Empty it item by item. Saved bundles keep independent copies.
+- Recognized secrets can go into a separate Vault table. Values are **plain text on disk**. Labels are visible, values are masked in the list and unpinned entries expire after 24 hours by default. Detection can miss secrets.
+- Use `kopipe pause` before copying sensitive information. Replace the clipboard with harmless text before `kopipe resume`, especially on v1.1.0 for macOS and Windows. Shell history and agent hooks are separate sources.
+- Fetching page details contacts the website. An assistant may send the contents it reads to its provider.
+
+## Development and testing
+
+Run `cargo test --workspace --locked`, including [headless GPUI tests](crates/kopipe-ui/src/ui_tests.rs). The [CI workflow](.github/workflows/ci.yml) also builds the release binary and opens the popup on Linux, macOS and Windows.
+
+At `f3af1e2`, all 261 Linux workspace tests passed locally. Isolated Wayland checks covered the first paste, text order, focus, snippet choices, Trash and a reviewed image handoff. A Windows MSVC cross-check compiled the application and test targets. Native desktop behavior still needs a check on each platform.
+
+- [Design and crate responsibilities](docs/design.md)
+- [Configuration](docs/configuration.md)
+- [Goals and acceptance scenarios](docs/goal.md)
 - [Changelog](CHANGELOG.md)
 
 ## License

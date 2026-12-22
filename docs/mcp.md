@@ -1,66 +1,69 @@
-# Agentic MCP Integration (`kopipe mcp`)
+# Connect an assistant to kopipe
 
-`kopipe` ships a built-in stdio **Model Context Protocol (MCP)** server so AI coding agents (Claude Code, Antigravity, Codex, Cursor, etc.) can search your clipboard history (including Romaji → Japanese/Kanji), inspect recent shell commands, manage reusable snippets, and request permissioned access to quarantined secrets.
+You can use clipboard history, snippets and private bundles without an AI client. For a handoff, choose how much access the client needs.
 
----
+| Server command | Tools | Access |
+| --- | ---: | --- |
+| `kopipe mcp --bundle-only` | 1 | Retrieve a reviewed share by ID |
+| `kopipe mcp --read-only` | 8 | Also read history, shell commands, snippets and masked secret metadata, and request secret values |
+| `kopipe mcp` | 13 by default | Also write clipboard text, pin clips, edit snippets and create private text bundles |
 
-## Quick Setup
+These modes apply to a single stdio MCP connection. The server cannot limit other processes, shell access, other connections or an assistant that can read local files. Check the permissions of the client you use. An assistant can send information it reads to its provider.
 
-Register `kopipe` in your AI coding agents with one command:
+## Share one reviewed task
 
-```bash
-# Register in Claude Code, Antigravity, Cursor, and Codex
-kopipe mcp install --target all
+Use the [source preview](../README.md#build-the-source-preview) for the popup, daemon, CLI and MCP client. On v1.1.0, `Ctrl+B` immediately copies the combined text and exposes the latest bundle to connected tools without a review. That release has no bundle-only mode.
 
-# Or register a specific agent
-kopipe mcp install --target claude
-kopipe mcp install --target antigravity
-kopipe mcp install --target cursor
-kopipe mcp install --target codex
+1. Check that `kopipe bundle get --help` requires `<SHARE_ID>`.
+2. Preview the configuration with `kopipe mcp --bundle-only print-config`. To update Codex, run `kopipe mcp --bundle-only install --target codex`. Other targets are `claude`, `antigravity` and `cursor`. Specify one target unless you intend to configure all supported clients.
+3. Restart the client and verify that the kopipe connection lists only `clipboard_get_bundle`. If you edit the configuration manually, point it at the same executable and pass `["mcp", "--bundle-only"]` as arguments.
+4. Select a log in kopipe, press `Ctrl+B` and name the task. Use `Ctrl+K` to find related material. Add the items you need, in the order you want. Fill in what you tried and the next step. `Ctrl+S` saves a private draft.
+5. Reopen it with `Ctrl+Shift+B`. Press `Ctrl+Enter` and inspect the name, notes and every entry. Press `I` to inspect images. `Esc` backs out of review without sharing. Remove sensitive information even if the detector didn’t flag it.
+6. Press `Ctrl+Shift+Enter` to share the reviewed version. `Ctrl+Shift+C` copies the MCP request. Paste it into a client you trust. For a terminal, `Ctrl+C` copies the equivalent CLI command.
 
-# Print raw JSON config instead
-kopipe mcp print-config
-kopipe mcp print-config --read-only
+A private bundle ID cannot retrieve a share. The IDs identify different objects. Private edits leave the reviewed version in place. Sharing again issues a new ID and invalidates the old one. Open the shared version with `Ctrl+G`, use `Ctrl+R` and confirm with `Ctrl+Shift+Enter` to stop further reads. Saved bundles have their own copies of the original clips. Deleting a clip from Trash does not remove it from saved bundles.
+
+## Retrieve by ID
+
+For MCP call `clipboard_get_bundle` with exactly one required parameter.
+
+```json
+{"id":"<SHARE_ID>"}
 ```
 
----
+The first text block contains JSON with `id`, `name`, `tried`, `next` and `entry_kinds`. The remaining blocks are the ordered text or PNG image entries. The server returns an error for an absent, malformed, unknown or revoked share ID. There is no “latest” fallback.
 
-## Available MCP Tools (11)
+For the CLI, replace the placeholder with the share ID.
 
-### Read & Search Tools (available in all modes)
-| Tool | Description |
-| --- | --- |
-| `clipboard_search` | Search clipboard history (supports Romaji → Kanji, `kind`, `pinned_only`, `source_app`, `limit`) |
-| `clipboard_get` | Read full text or base64 PNG image content for a specific item ULID or the latest copy |
-| `clipboard_stats` | Atuin-style clipboard usage statistics (total items, pinned count, top apps) |
-| `snippet_list` | Search saved reusable snippets (supports Romaji queries) |
-| `shell_history_search` | Search recent shell commands (`bash`, `zsh`, `fish`) to inspect or promote into snippets |
-| `secret_list` | List quarantined secrets with **masked previews and metadata only** (never returns raw values) |
-| `secret_get` | Request **permissioned** access to a specific secret by ULID (triggers approval/policy check + audit log) |
-
-### Write Tools (disabled with `--read-only` or `mcp.default_read_only = true`)
-| Tool | Description |
-| --- | --- |
-| `clipboard_write` | Write text to the live system clipboard and optionally record it in history |
-| `clipboard_pin` | Toggle pin state of a clipboard history item |
-| `snippet_save` | Create or update a reusable snippet template (`{{date}}`, `{{clipboard}}`, `{{var:default}}`, `{{env\|a\|b}}`) |
-| `snippet_delete` | Delete a saved snippet by ULID |
-
----
-
-## Secret Vault & Hybrid Permission Model
-
-When `privacy.secret_detection = true` (default), `kopipe` automatically quarantines copied API keys (`sk-`, `ghp_`, `AKIA`, `AIza`, `xoxb-`, JWTs, PEM keys, `export *_API_KEY=...`, etc.) into an isolated `secrets` table (`0600`) separate from normal clipboard history:
-
-- Normal tabs (`All`, `Text`, etc.) and `clipboard_search` **never** expose quarantined secrets.
-- The dedicated **`Secrets`** tab displays masked previews (`sk-proj-••••••9a2f`).
-- When an AI agent calls `secret_get`:
-  1. **`ask` (default)**: `kopipe` displays an interactive approval banner in the GPUI overlay showing the requester, secret label, masked preview, and reason, with **Allow Once**, **Allow Session**, and **Deny** buttons (30s timeout defaults to Deny).
-  2. **`allow_session` / `secret_allow_rules`**: Auto-approves matching requesters/labels according to your `config.toml`.
-  3. **`deny`**: Rejects all MCP secret access requests.
-- Every attempt (approved, denied, or timed out) is recorded in the audit log:
-
-```bash
-kopipe secret list
-kopipe secret audit -n 20
+```sh
+kopipe bundle get <SHARE_ID> --json
+kopipe bundle get <SHARE_ID> --json --out ./review-images
 ```
+
+The JSON has `id`, `name`, `tried`, `next` and `entries`. Text entries include `kind` and `text`. By default an image has `kind`, `mime_type` and base64 `data`. With `--out`, the CLI writes PNG files into a new directory when images are present and returns `path` instead of `data`. Use a destination that doesn’t exist. The configured `mcp.max_image_bytes` limit applies to both paths.
+
+Keep the ID private. A holder with access to the same local store can read the share. Revocation cannot recall messages, assistant context, downloaded images or exported files.
+
+## Other tools
+
+Use these broader connections only when you intend to make the corresponding data available.
+
+| Additional read tool | What it exposes |
+| --- | --- |
+| `clipboard_search` | Saved history matching a query or filters |
+| `clipboard_get` | The latest clip or a clip by ID, including image content |
+| `clipboard_stats` | Counts and source apps |
+| `snippet_list` | Saved snippet templates |
+| `shell_history_search` | Available command history |
+| `secret_list` | Visible labels, masked previews and metadata |
+| `secret_get` | A secret value if policy permits |
+
+Full mode adds `clipboard_write`, `clipboard_pin`, `snippet_save`, `snippet_delete` and `clipboard_create_bundle`. The last one takes supplied `text` and an optional `name` and saves a private draft. It cannot publish that draft or add arbitrary history IDs. Set `mcp.default_read_only = true` to disable write tools by default. Installing over a restricted kopipe entry preserves its restrictions. Review the final client configuration for duplicate connections.
+
+## Vault and approval
+
+The Vault is a separate table in the local SQLite database. **Values are stored in plain text.** Labels are visible. Recognized tokens can be routed there during capture. Detection can miss secrets in text or images. Check material before sharing. Unpinned entries expire after 24 hours by default.
+
+With `mcp.secret_access_policy = "ask"`, a request without an applicable grant or allow rule needs approval. Check the requester, secret label, reason and requested scope. A missing approval UI or timeout does not grant access. Use `"deny"` to reject requests. The `"allow_session"` policy grants requests automatically. Allow rules can match substrings of requester, label or detector. Requester text is supplied by the caller, so it does not establish identity.
+
+`kopipe secret list --json` shows masked entries. `kopipe secret audit -n 20` shows recorded decisions. An approved `secret_get` returns the raw value. `kopipe secret exec` can instead pass an approved value through a child process environment. The child can still read, print or transmit the value.
