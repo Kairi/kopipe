@@ -114,22 +114,46 @@ impl UiLanguage {
     }
 
     pub fn detect_system() -> Self {
+        // The UI resolves "auto" repeatedly during rendering.
+        static LANGUAGE: std::sync::LazyLock<UiLanguage> = std::sync::LazyLock::new(|| {
+            #[cfg(any(target_os = "macos", windows))]
+            let native = sys_locale::get_locales;
+            #[cfg(not(any(target_os = "macos", windows)))]
+            let native = std::iter::empty;
+
+            UiLanguage::detect_with(|var| std::env::var(var).ok(), native)
+        });
+        *LANGUAGE
+    }
+
+    fn detect_with<I: IntoIterator<Item = String>>(
+        env: impl Fn(&str) -> Option<String>,
+        native: impl FnOnce() -> I,
+    ) -> Self {
         for var in ["LC_ALL", "LC_MESSAGES", "LANG", "LANGUAGE"] {
-            if let Ok(val) = std::env::var(var)
+            if let Some(val) = env(var)
                 && let Some(lang) = Self::from_code(&val)
             {
                 return lang;
             }
         }
-        Self::En
+        native()
+            .into_iter()
+            .find_map(|tag| {
+                let code = tag.split('-').next()?;
+                [Self::En, Self::Ja, Self::Zh, Self::Ko]
+                    .into_iter()
+                    .find(|lang| lang.code().eq_ignore_ascii_case(code))
+            })
+            .unwrap_or(Self::En)
     }
 
     pub fn resolve(setting: &str) -> Self {
-        let low = setting.trim().to_ascii_lowercase();
-        if low.is_empty() || low == "auto" {
+        let setting = setting.trim();
+        if setting.is_empty() || setting.eq_ignore_ascii_case("auto") {
             Self::detect_system()
         } else {
-            Self::from_code(&low).unwrap_or(Self::En)
+            Self::from_code(setting).unwrap_or(Self::En)
         }
     }
 
@@ -983,6 +1007,38 @@ tabs = ["all", "pinned", "snippets", "prompts", "text", "images", "links", "file
         let loaded = KopipeConfig::load_from(&tmp).unwrap();
         assert!(loaded.ui.tabs.iter().any(|t| t == "trash"));
         let _ = fs::remove_file(&tmp);
+    }
+
+    #[test]
+    fn auto_language_uses_supported_native_preferences_without_locale_env() {
+        let lang =
+            UiLanguage::detect_with(|_| None, || ["fr-FR", "ja-JP", "en-US"].map(String::from));
+        assert_eq!(lang, UiLanguage::Ja);
+    }
+
+    #[test]
+    fn auto_language_matches_the_whole_native_language_subtag() {
+        let lang = UiLanguage::detect_with(|_| None, || ["kok-IN", "zh-Hant-TW"].map(String::from));
+        assert_eq!(lang, UiLanguage::Zh);
+    }
+
+    #[test]
+    fn auto_language_prefers_locale_env_and_skips_native_lookup() {
+        let lang = UiLanguage::detect_with(
+            |var| match var {
+                "LC_MESSAGES" => Some("ko_KR.UTF-8".into()),
+                "LANG" => Some("en_US.UTF-8".into()),
+                _ => None,
+            },
+            || -> Vec<String> { panic!("unnecessary native locale lookup") },
+        );
+        assert_eq!(lang, UiLanguage::Ko);
+    }
+
+    #[test]
+    fn auto_language_defaults_to_english_without_a_supported_locale() {
+        let lang = UiLanguage::detect_with(|_| None, || ["fr-FR".to_string()]);
+        assert_eq!(lang, UiLanguage::En);
     }
 
     #[test]
