@@ -3,10 +3,10 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Kopipe — いつものコピペを、AI への引き継ぎに。</title>
-    <meta name="description" content="コピーしたログやコードを履歴から選んで、いつもの AI エージェントにまとめて貼り付け。開発版では、資料とメモを確認してから MCP や CLI で渡せます。Linux、macOS、Windows 対応。" />
-    <meta property="og:title" content="Kopipe — いつものコピペを、AI への引き継ぎに。" />
-    <meta property="og:description" content="コピーしたログやコードを履歴から選んで、いつもの AI エージェントにまとめて貼り付け。開発版では、資料とメモを確認してから MCP や CLI で渡せます。Linux、macOS、Windows 対応。" />
+    <title>Kopipe: いつものコピペを、AI への引き継ぎに。</title>
+    <meta name="description" content="コピーしたログやコードを履歴から選んで、いつもの AI エージェントにまとめて貼り付け。開発版では資料とメモを確認してから MCP や CLI で渡せます。Linux、macOS、Windows 対応。" />
+    <meta property="og:title" content="Kopipe: いつものコピペを、AI への引き継ぎに。" />
+    <meta property="og:description" content="コピーしたログやコードを履歴から選んで、いつもの AI エージェントにまとめて貼り付け。開発版では資料とメモを確認してから MCP や CLI で渡せます。Linux、macOS、Windows 対応。" />
     <meta property="og:url" content="https://kairi.github.io/kopipe/ja.html" />
     <link rel="canonical" href="https://kairi.github.io/kopipe/ja.html" />
     <link rel="icon" href="assets/kopipe.svg" type="image/svg+xml" />
@@ -128,7 +128,7 @@ const total = subtotal;</pre></noscript>
                 <img src="assets/agent-review-ja.png" width="720" height="600" loading="lazy"
                   alt="送料の計算。店頭受取では正しい。次の一手は配送時に 300 円を加える。テスト結果とコードの 2 件を確認してから保存して共有する画面。" />
               </a>
-              <figcaption>開発版の確認画面。選ぶと拡大できます。</figcaption>
+              <figcaption>開発版の確認画面。画像を開くと拡大できます。</figcaption>
             </figure>
           </div>
           <p class="release-note">確認してから共有できるのは<a href="guide-ja.html#build-source">ソースからビルドする開発版</a>です。配布版 v1.1.0 の <kbd>Ctrl</kbd> <kbd>B</kbd> は、確認なしで資料をコピーし、接続中の AI ツールからも読める状態にします。</p>
@@ -207,7 +207,7 @@ const total = subtotal;</pre></noscript>
           <div>
             <h2>ローマ字のままでも、日本語が見つかる</h2>
             <p class="lead">
-              文の一部や、コピー元のアプリ名で探せます。日本語入力に切り替え忘れても、打ち直す必要はありません。
+              文の一部やコピー元のアプリ名で探せます。日本語入力に切り替え忘れても、打ち直す必要はありません。
             </p>
             <p class="note">v1.1.0 は最近の 500 件を、<a href="guide-ja.html#build-source">開発版</a>は保存中の履歴全体を検索します。</p>
             <dl class="finds">
@@ -311,7 +311,7 @@ const total = subtotal;</pre></noscript>
             </div>
             <p class="note">v1.1.0 の最後に表示される <code>kopipe mcp install --target all</code> は、貼り付けには不要です。実行すると、対応する AI ツールから履歴を検索できるようになります。</p>
             <div class="example" id="chat-paste">
-              <h3>AI の入力欄に、2 件まとめて貼る</h3>
+              <h3>AI の入力欄に 2 件まとめて貼る</h3>
               <p>チャットかメモに「合計に送料 300 円が入らないのはなぜ？」と下書きし、次の行を空けておきます。</p>
               <ol class="steps">
                 <li><strong>上から 1 行ずつコピーする</strong>
@@ -321,7 +321,7 @@ const total = subtotal;</pre></noscript>
                 <li><strong>下書きの空行に戻り、kopipe を開く</strong>
                   FAIL の行が選ばれ、すぐ下にコードがある状態で <kbd>Shift+↓</kbd> を 1 回押します。移動には矢印キーを使います。選択中の行をクリックすると、その場で貼り付けられます。</li>
                 <li><strong>2 件を確認し、kopipe で <kbd>Enter</kbd> を押す</strong>
-                  送信前に下書きを確認しましょう。何も入らなければ下書きに戻り、いつもの貼り付けキーを押します。</li>
+                  送信前に下書きを確認します。何も入らなければ下書きに戻り、いつもの貼り付けキーを押します。</li>
               </ol>
               <p class="note">1 件しか残らなければ、1 秒ほど間を空けてコピーし直してください。コピーだけなら kopipe で <kbd>Shift+Enter</kbd> を使います。</p>
             </div>
@@ -336,7 +336,7 @@ const total = subtotal;</pre></noscript>
                 <kbd>Shift</kbd> <kbd>Enter</kbd> を使うと、コピーだけできます。</p>
             </div>
             <p class="note">
-              開発版は、コピーを記録できないときに「記録エラー」と表示します。<code>kopipe doctor</code> で状態を確認するか、<a href="guide-ja.html#trouble">困ったときの対処法</a>をご覧ください。実行前に、<a href="https://github.com/Kairi/kopipe/blob/main/install.sh">Linux と macOS 用</a>、<a href="https://github.com/Kairi/kopipe/blob/main/install.ps1">Windows 用</a>のスクリプトの中身も確認できます。
+              開発版はコピーを記録できないときに「記録エラー」と表示します。<code>kopipe doctor</code> で状態を確認するか、<a href="guide-ja.html#trouble">困ったときの対処法</a>をご覧ください。実行前に、<a href="https://github.com/Kairi/kopipe/blob/main/install.sh">Linux と macOS 用</a>、<a href="https://github.com/Kairi/kopipe/blob/main/install.ps1">Windows 用</a>のスクリプトの中身も確認できます。
             </p>
             <p class="note">
               Linux と macOS で「kopipe が見つからない」と表示されたら、<code>kopipe</code> の代わりに <code>~/.local/bin/kopipe</code> と入力します。画面が英語で表示されたら、kopipe を開いて <kbd>Ctrl</kbd> <kbd>,</kbd> を押し、設定で日本語を選びます。
@@ -379,7 +379,7 @@ const total = subtotal;</pre></noscript>
           <h2>よくある質問</h2>
           <details>
             <summary>記録を止めても、前にコピーした文を使えますか？</summary>
-            <p>はい。開発版では、常駐プログラムが止まっていても<a href="guide-ja.html#standalone">履歴を一度だけ開いて貼り付ける</a>ことができます。新しいコピーを残すには、記録を再開してください。</p>
+            <p>はい。開発版では、常駐プログラムが止まっていても<a href="guide-ja.html#standalone">履歴を一度だけ開いて貼り付けられます</a>。新しいコピーを残すには、記録を再開してください。</p>
           </details>
           <details>
             <summary>コピーした内容が外部に送られることはありますか？</summary>
@@ -393,7 +393,7 @@ const total = subtotal;</pre></noscript>
               初期設定では最大 1,000 件で、最後に使ってから 30 日間です。ピン留めしたものは残ります。期限や件数を超えたものはゴミ箱に移り、自分で削除するまで残ります。件数と日数は設定で変えられます。v1.1.0 では、削除した文の一部が kopipe のデータベースのファイルに残ることがあります。
             </p>
             <p>
-              開発中の版のバンドルには、履歴とは別に中身のコピーが保存されます。履歴やゴミ箱から削除しても、バンドルの中身は残ります。
+              開発版のバンドルには、履歴とは別に中身のコピーが保存されます。履歴やゴミ箱から削除しても、バンドルの中身は残ります。
             </p>
           </details>
           <details>
@@ -405,7 +405,7 @@ const total = subtotal;</pre></noscript>
             </p>
             <p>
               すべてのパスワードやキーを見分けられるわけではありません。残したくないものをコピーする前に
-              <code>kopipe pause</code> を実行し、終わったら <code>kopipe resume</code> で再開してください。kopipe の右上にある状態表示を押しても、切り替えられます。macOS と Windows の v1.1.0 では、再開したときにクリップボードに残っている内容が記録されることがあります。再開する前に、残っても困らない文をコピーしてください。現在のソース版では修正済みです。
+              <code>kopipe pause</code> を実行し、終わったら <code>kopipe resume</code> で再開してください。kopipe の右上にある状態表示を押しても切り替えられます。macOS と Windows の v1.1.0 では、再開したときにクリップボードに残っている内容が記録されることがあります。再開する前に、残っても困らない文をコピーしてください。現在のソース版では修正済みです。
             </p>
           </details>
           <details>
@@ -416,7 +416,7 @@ const total = subtotal;</pre></noscript>
           </details>
           <details>
             <summary>名前の由来は？</summary>
-            <p>コピー＆ペーストを略した「コピペ」をローマ字で書くと <strong>KOPIPE</strong>。<strong>KO pipe</strong> と区切れば、もう一つの意味は <strong lang="en">Knowledge Output PIPE</strong>。仕事の途中で集めた知識を、次の作業や AI エージェントへつなぐ、という思いを込めました。</p>
+            <p>コピー＆ペーストを略した「コピペ」をローマ字で書くと <strong>KOPIPE</strong>。<strong>KO pipe</strong> と区切れば、もう一つの意味は <strong lang="en">Knowledge Output PIPE</strong>。仕事の途中で集めた知識を、次の作業や AI エージェントへつなぐという思いを込めました。</p>
           </details>
           <div class="actions" style="margin-top: 32px">
             <a class="btn primary" href="#install">インストールする</a>
