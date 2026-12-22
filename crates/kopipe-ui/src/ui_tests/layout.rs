@@ -99,7 +99,7 @@ fn narrow_popup_keeps_the_query_selection_and_preview_readable(cx: &mut TestAppC
             preview.size.height >= px(66.),
             "preview too short: {preview:?}"
         );
-        let list = document.history_list.viewport_bounds();
+        let list = document.virtual_list.viewport_bounds();
         for index in 0..2usize {
             let row = w.find(("history-row-body", index)).bounds();
             assert!(

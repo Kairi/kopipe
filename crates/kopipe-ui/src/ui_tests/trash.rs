@@ -13,11 +13,11 @@ fn trash_reaches_old_clips_by_keyboard_and_search(cx: &mut TestAppContext) {
     let (handle, view) = open_test_kopipe_window(cx, CategoryTab::Trash);
     interact(cx, handle, |window, cx| {
         assert_eq!(view.read(cx).visible_len(), 701);
-        assert_eq!(view.read(cx).history_list.item_count(), 701);
+        assert_eq!(view.read(cx).virtual_list.item_count(), 701);
         window.press("up", cx);
         window.render_frame(cx);
         assert_eq!(view.read(cx).selected_idx, 700);
-        let list = &view.read(cx).history_list;
+        let list = &view.read(cx).virtual_list;
         let row = list.bounds_for_item(700).expect("row 701 rendered");
         assert!(list.viewport_bounds().contains(&row.center()));
         window.input("archived-needle", cx);

@@ -1464,8 +1464,8 @@ fn bottom_to_top_layout_renders_and_reverses_vertical_navigation(cx: &mut TestAp
         assert!(len >= 5);
         assert_eq!(view.read(cx).selected_idx, 0);
         // Logical index 0 sits at the bottom child (after child 0 spacer); last item sits at child 1.
-        assert_eq!(view.read(cx).list_scroll_child_index(0), Some(len));
-        assert_eq!(view.read(cx).list_scroll_child_index(len - 1), Some(1));
+        assert_eq!(view.read(cx).list_scroll_child_index(0, len), Some(len));
+        assert_eq!(view.read(cx).list_scroll_child_index(len - 1, len), Some(1));
 
         // Rendered layout bounds confirm bottom-to-top reversal on screen:
         // category tabs sit below the main list pane, and item 0 sits below the oldest item.
@@ -1557,7 +1557,8 @@ fn bottom_to_top_layout_renders_and_reverses_vertical_navigation(cx: &mut TestAp
             this.query = "no-such-item-xyz-99999".to_string();
             cx.notify();
         });
-        assert_eq!(view.read(cx).list_scroll_child_index(0), None);
+        let len = view.read(cx).visible_len();
+        assert_eq!(view.read(cx).list_scroll_child_index(0, len), None);
         window.render_frame(cx);
     })
     .expect("bottom-to-top layout test succeeded");
@@ -1983,7 +1984,7 @@ fn renders_the_keyboard_selection_beyond_120_in_both_directions(cx: &mut TestApp
             );
             window.render_frame(cx);
             assert_eq!(view.read(cx).selected_idx, 149);
-            let list = &view.read(cx).history_list;
+            let list = &view.read(cx).virtual_list;
             let idx = if direction.is_reversed() { 0 } else { 149 };
             let row = list.bounds_for_item(idx).unwrap_or_else(|| {
                 panic!(
@@ -2009,12 +2010,72 @@ fn renders_the_keyboard_selection_beyond_120_in_both_directions(cx: &mut TestApp
             );
             window.render_frame(cx);
             assert_eq!(view.read(cx).selected_idx, 120);
-            let list = &view.read(cx).history_list;
+            let list = &view.read(cx).virtual_list;
             let idx = if direction.is_reversed() { 29 } else { 120 };
             let row = list.bounds_for_item(idx).expect("row 121 rendered");
             assert!(list.viewport_bounds().contains(&row.center()));
         })
         .unwrap();
+    }
+}
+
+#[gpui_kit::test]
+fn secondary_lists_reveal_rows_beyond_120_in_both_directions(cx: &mut TestAppContext) {
+    let env = TempKopipeEnv::new("long-tabs");
+    env.seed_sample_store();
+    for direction in [
+        PopupLayoutDirection::TopToBottom,
+        PopupLayoutDirection::BottomToTop,
+    ] {
+        let (win, view) = open_test_kopipe_window_with_layout(cx, CategoryTab::Shell, direction);
+        interact(cx, win, |window, cx| {
+            view.update(cx, |state, _| {
+                state.items.clear();
+                state.shell_loaded = true;
+                state.shell_history = (0..260).map(|i| kopipe_platform::ShellHistoryEntry {
+                    command: if i % 2 == 0 { format!("command-{i}") } else { format!("skip-{i}") },
+                    shell: "bash".into(), timestamp_ms: Some(260 - i), cwd: None, frequency: 1,
+                }).collect();
+                state.snippets.snippets = vec![state.snippets.snippets[0].clone(); 130];
+                state.secrets = vec![state.secrets[0].clone(); 130];
+                state.recent_files = (0..130).map(|i| kopipe_platform::RecentFile {
+                    path: env.root.join(format!("file-{i}")), file_name: format!("file-{i}"),
+                    folder_label: "test".into(), byte_size: 10, modified_ms: 1,
+                    is_image: false, file_uri: format!("file:///file-{i}"),
+                }).collect();
+            });
+            for (tab, row_id) in [
+                (CategoryTab::Shell, "shell-row"),
+                (CategoryTab::Timeline, "timeline-row-body"),
+                (CategoryTab::Snippets, "snip-row"),
+                (CategoryTab::Secrets, "secret-row"),
+                (CategoryTab::Files, "file-row"),
+            ] {
+                view.update(cx, |state, cx| {
+                    state.category = tab;
+                    let query = match tab {
+                        CategoryTab::Shell | CategoryTab::Timeline => "command",
+                        _ => "",
+                    };
+                    state.set_search_query_text(query.into(), window, cx);
+                });
+                window.render_frame(cx);
+                assert_eq!(view.read(cx).visible_len(), 130, "{tab:?}");
+                window.press(if direction.is_reversed() { "down" } else { "up" }, cx);
+                window.render_frame(cx);
+                assert_eq!(view.read(cx).selected_idx, 129, "{tab:?}");
+                let row = window.find((row_id, 129usize)).bounds();
+                assert!(view.read(cx).virtual_list.viewport_bounds().contains(&row.center()));
+                assert!(window.try_find((row_id, 0usize)).is_none());
+                window.click((row_id, 128usize), cx);
+                assert_eq!(view.read(cx).selected_idx, 128, "{tab:?}");
+                if matches!(tab, CategoryTab::Shell | CategoryTab::Timeline) {
+                    window.press("ctrl-r", cx);
+                    assert_eq!(view.read(cx).reader_view.as_ref().unwrap().text, "command-256");
+                    window.press("escape", cx);
+                }
+            }
+        });
     }
 }
 
@@ -2109,7 +2170,7 @@ fn shell_and_timeline_navigation_never_select_unrendered_commands(cx: &mut TestA
                 state.category = tab;
                 state.selected_idx = 0;
                 state.select_prev(&super::SelectPrev, window, cx);
-                assert_eq!(state.selected_idx + 1, state.rendered_list_len());
+                assert_eq!(state.selected_idx + 1, state.visible_len());
                 state.extend_select_next(&super::ExtendSelectNext, window, cx);
                 assert!(state.multi_selected.is_empty());
                 state.one_hand_cycle(&super::OneHandCycle, window, cx);

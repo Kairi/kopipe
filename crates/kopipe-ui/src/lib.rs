@@ -42,7 +42,7 @@ use kopipe_ipc::{
 };
 use kopipe_platform::{PlatformWindowBackend, RecentFile, ShellHistoryEntry, shorten_display_dir};
 use kopipe_store::now_ms;
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 use std::sync::mpsc;
 use std::thread;
@@ -321,6 +321,32 @@ struct TimelineEntry {
     history_idx: Option<usize>,
 }
 
+// A virtual list owns its row mapping across frames, without copying snippets or commands.
+enum ListRows {
+    History(Vec<usize>),
+    Snippets(Vec<usize>),
+    Files(Vec<usize>),
+    Shell(Vec<usize>),
+    Secrets(Vec<usize>),
+    Timeline(Vec<TimelineEntry>),
+}
+
+impl ListRows {
+    fn len(&self) -> usize {
+        match self {
+            Self::History(rows) | Self::Snippets(rows) | Self::Files(rows)
+            | Self::Shell(rows) | Self::Secrets(rows) => rows.len(),
+            Self::Timeline(rows) => rows.len(),
+        }
+    }
+}
+
+fn row_indices<T>(source: &[T], rows: Vec<&T>) -> Vec<usize> {
+    rows.into_iter()
+        .map(|row| source.element_offset(row).expect("filtered row belongs to source"))
+        .collect()
+}
+
 enum PlaceholderField {
     Text(Entity<InputState>),
     Choice {
@@ -402,7 +428,7 @@ pub struct KopipeWindow {
     history_selection_lost: bool,
     history_search: Option<history::HistorySearch>,
     text_preview: Option<history_preview::TextPreview>,
-    history_list: ListState,
+    virtual_list: ListState,
     trash_load: trash::Load,
     trashed_items: Vec<HistoryItem>,
     snippets: SnippetBundle,
@@ -634,7 +660,7 @@ impl KopipeWindow {
             history_selection_lost: false,
             history_search: None,
             text_preview: None,
-            history_list: ListState::new(
+            virtual_list: ListState::new(
                 0,
                 if layout_direction.is_reversed() {
                     ListAlignment::Bottom
@@ -1279,28 +1305,30 @@ impl KopipeWindow {
         entries
     }
 
-    fn visible_len(&self) -> usize {
+    fn visible_rows(&self) -> ListRows {
         match self.category {
-            CategoryTab::Snippets => self.visible_snippets().len(),
-            CategoryTab::Files => self.visible_recent_files().len(),
-            CategoryTab::Shell => self.visible_shell_history().len(),
-            CategoryTab::Secrets => self.visible_secrets().len(),
-            CategoryTab::Timeline => self.visible_timeline().len(),
-            _ => self.visible_history_indices().len(),
+            CategoryTab::Snippets => ListRows::Snippets(row_indices(
+                &self.snippets.snippets, self.visible_snippets(),
+            )),
+            CategoryTab::Files => ListRows::Files(row_indices(
+                &self.recent_files, self.visible_recent_files(),
+            )),
+            CategoryTab::Shell => ListRows::Shell(row_indices(
+                &self.shell_history, self.visible_shell_history(),
+            )),
+            CategoryTab::Secrets => ListRows::Secrets(row_indices(
+                &self.secrets, self.visible_secrets(),
+            )),
+            CategoryTab::Timeline => ListRows::Timeline(self.visible_timeline()),
+            _ => ListRows::History(self.visible_history_indices()),
         }
     }
 
-    fn rendered_list_len(&self) -> usize {
-        let len = self.visible_len();
-        if self.category.is_history_list() {
-            len
-        } else {
-            len.min(120)
-        }
+    fn visible_len(&self) -> usize {
+        self.visible_rows().len()
     }
 
-    pub(crate) fn list_scroll_child_index(&self, logical_idx: usize) -> Option<usize> {
-        let len = self.rendered_list_len();
+    fn list_scroll_child_index(&self, logical_idx: usize, len: usize) -> Option<usize> {
         if len == 0 {
             return None;
         }
@@ -1314,10 +1342,13 @@ impl KopipeWindow {
     }
 
     pub(crate) fn scroll_list_to_selected(&self) {
-        let len = self.rendered_list_len();
-        if self.category.is_history_list() && len > history::STATIC_ROWS {
-            self.sync_history_list(len);
-        } else if let Some(child_idx) = self.list_scroll_child_index(self.selected_idx) {
+        self.scroll_selection(self.visible_len());
+    }
+
+    fn scroll_selection(&self, len: usize) {
+        if len > history::STATIC_ROWS {
+            self.sync_virtual_list(len);
+        } else if let Some(child_idx) = self.list_scroll_child_index(self.selected_idx, len) {
             self.list_scroll.scroll_to_item(child_idx);
         }
     }
@@ -2250,7 +2281,7 @@ impl KopipeWindow {
             return;
         }
         self.pending_paste = None;
-        let len = self.rendered_list_len();
+        let len = self.visible_len();
         if self.waiting_for_best_match() || (len == 0 && self.history_pending()) {
             self.pending_paste = Some(selection::PendingPaste::new(self, strategy));
             return;
@@ -2302,7 +2333,7 @@ impl KopipeWindow {
         if !matches!(self.right_mode, RightPaneMode::Preview) {
             return;
         }
-        let len = self.rendered_list_len();
+        let len = self.visible_len();
         if len > 0 {
             self.anchor_history_cursor();
             self.multi_selected.clear();
@@ -2312,7 +2343,7 @@ impl KopipeWindow {
             } else {
                 (self.selected_idx + 1) % len
             };
-            self.scroll_list_to_selected();
+            self.scroll_selection(len);
             cx.notify();
         }
     }
@@ -2334,7 +2365,7 @@ impl KopipeWindow {
         if !matches!(self.right_mode, RightPaneMode::Preview) {
             return;
         }
-        let len = self.rendered_list_len();
+        let len = self.visible_len();
         if len > 0 {
             self.anchor_history_cursor();
             self.multi_selected.clear();
@@ -2344,7 +2375,7 @@ impl KopipeWindow {
             } else {
                 (self.selected_idx + len - 1) % len
             };
-            self.scroll_list_to_selected();
+            self.scroll_selection(len);
             cx.notify();
         }
     }
@@ -2544,8 +2575,9 @@ impl KopipeWindow {
     }
 
     fn clamp_after_removal(&mut self, cx: &mut Context<Self>) {
-        self.selected_idx = self.selected_idx.min(self.rendered_list_len().saturating_sub(1));
-        self.scroll_list_to_selected();
+        let len = self.visible_len();
+        self.selected_idx = self.selected_idx.min(len.saturating_sub(1));
+        self.scroll_selection(len);
         cx.notify();
     }
 
@@ -2618,7 +2650,7 @@ impl KopipeWindow {
         if self.settings_open || !matches!(self.right_mode, RightPaneMode::Preview) {
             return;
         }
-        let len = self.rendered_list_len();
+        let len = self.visible_len();
         if len == 0 {
             return;
         }
@@ -2632,7 +2664,7 @@ impl KopipeWindow {
             self.selected_idx = (self.selected_idx + 1) % len;
         }
         self.multi_selected.clear();
-        self.scroll_list_to_selected();
+        self.scroll_selection(len);
         cx.notify();
     }
 
@@ -6044,17 +6076,8 @@ impl Render for KopipeWindow {
             cx.defer_in(window, Self::finish_pending_paste);
         }
         self.history_selection_lost = false;
-        let is_history_tab = self.category.is_history_list();
-        let history_indices = if is_history_tab {
-            self.visible_history_indices()
-        } else {
-            Vec::new()
-        };
-        let visible_len = if is_history_tab {
-            history_indices.len()
-        } else {
-            self.visible_len()
-        };
+        let rows = self.visible_rows();
+        let visible_len = rows.len();
         let selected_idx = self.selected_idx.min(visible_len.saturating_sub(1));
         let palette = self.palette.clone();
         let now = now_ms();
@@ -6080,35 +6103,39 @@ impl Render for KopipeWindow {
             .map(|w| w.app_class.as_str())
             .filter(|s| !s.is_empty());
         let scope_label = self.scope.label_l10n(target_app, t, compact_toolbar);
-        self.prepare_text_preview(history_indices.get(selected_idx).copied());
-        let selected_history_item = if is_history_tab {
-            let source = self.active_history_slice();
-            history_indices.get(selected_idx).map(|&i| &source[i])
-        } else {
-            None
+        let history_idx = match &rows {
+            ListRows::History(indices) => indices.get(selected_idx).copied(),
+            _ => None,
         };
+        self.prepare_text_preview(history_idx);
+        let selected_history_item = history_idx.map(|i| &self.active_history_slice()[i]);
         let right_pane_content = self.render_right_pane(now, selected_history_item, compact_preview, cx);
 
         let is_reversed = self.layout_direction.is_reversed();
-        let use_history_list = is_history_tab && visible_len > history::STATIC_ROWS;
-        let mut left_rows: Vec<AnyElement> = if self.category == CategoryTab::Snippets {
-            self.visible_snippets()
-                .iter()
-                .take(120)
-                .enumerate()
-                .map(|(idx, snip)| {
-                    let is_selected = idx == selected_idx || self.multi_selected.contains(&idx);
-                    let row_bg = if is_selected {
-                        self.selection_alpha()
-                    } else {
-                        self.row_idle_alpha()
+        let use_virtual_list = visible_len > history::STATIC_ROWS;
+        let show_dates = visible_len > 1 && match &rows {
+            ListRows::History(indices) => {
+                let source = self.active_history_slice();
+                let first = date_bucket(now, source[indices[0]].last_used_at_ms);
+                indices.iter().skip(1).any(|&i| date_bucket(now, source[i].last_used_at_ms) != first)
+            }
+            ListRows::Timeline(entries) => {
+                let first = date_bucket(now, entries[0].timestamp_ms);
+                entries.iter().skip(1).any(|e| date_bucket(now, e.timestamp_ms) != first)
+            }
+            _ => false,
+        };
+        let render_row = move |this: &Self, idx: usize, cx: &Context<Self>| {
+            let palette = &this.palette;
+            let is_selected = idx == selected_idx || this.multi_selected.contains(&idx);
+            let row_bg = if is_selected { this.selection_alpha() } else { this.row_idle_alpha() };
+            let row_fg = rgb(if is_selected { palette.selection_fg } else { palette.foreground });
+            match &rows {
+                ListRows::Snippets(indices) => {
+                    let Some(snip) = this.snippets.snippets.get(indices[idx]) else {
+                        return div().into_any_element();
                     };
-                    let row_fg = if is_selected {
-                        rgb(palette.selection_fg)
-                    } else {
-                        rgb(palette.foreground)
-                    };
-                    let folder = self.folder_name_for(snip.folder_id).to_string();
+                    let folder = this.folder_name_for(snip.folder_id).to_string();
                     let num_prefix = if idx < 9 {
                         format!("{}. ", idx + 1)
                     } else {
@@ -6120,17 +6147,18 @@ impl Render for KopipeWindow {
                         .chars()
                         .take(36)
                         .collect();
-                    let snip_title_el = if !is_selected && !self.query.trim().is_empty() {
+                    let snip_title_el = if !is_selected && !this.query.trim().is_empty() {
                         highlight::highlighted_text_element(
                             format!("{num_prefix}{}", snip.title),
-                            &self.query,
-                            &palette,
+                            &this.query,
+                            palette,
                         )
                     } else {
                         format!("{num_prefix}{}", snip.title).into_any_element()
                     };
                     div()
                         .id(("snip-row", idx))
+                        .test_support()
                         .v_flex()
                         .px_2()
                         .py_1p5()
@@ -6188,24 +6216,10 @@ impl Render for KopipeWindow {
                                 .child(body_preview),
                         )
                         .into_any_element()
-                })
-                .collect()
-        } else if self.category == CategoryTab::Files {
-            self.visible_recent_files()
-                .iter()
-                .take(120)
-                .enumerate()
-                .map(|(idx, file)| {
-                    let is_selected = idx == selected_idx || self.multi_selected.contains(&idx);
-                    let row_bg = if is_selected {
-                        self.selection_alpha()
-                    } else {
-                        self.row_idle_alpha()
-                    };
-                    let row_fg = if is_selected {
-                        rgb(palette.selection_fg)
-                    } else {
-                        rgb(palette.foreground)
+                }
+                ListRows::Files(indices) => {
+                    let Some(file) = this.recent_files.get(indices[idx]) else {
+                        return div().into_any_element();
                     };
                     let num_prefix = if idx < 9 {
                         format!("{}. ", idx + 1)
@@ -6217,7 +6231,7 @@ impl Render for KopipeWindow {
                         "{} · {} · {}",
                         file.folder_label,
                         format_bytes(file.byte_size),
-                        self.l10n().relative_time(now, file.modified_ms),
+                        this.l10n().relative_time(now, file.modified_ms),
                     );
                     let (f_icon, f_icon_color) = icons::file_icon(&file.file_name, file.is_image);
                     let file_thumb = (file.is_image && file.path.exists()).then(|| file.path.clone());
@@ -6228,17 +6242,18 @@ impl Render for KopipeWindow {
                         .filter(|e| *e != file.file_name && e.len() <= 5)
                         .map(|e| e.to_ascii_uppercase())
                         .unwrap_or_else(|| if file.is_image { "IMG" } else { "FILE" }.to_string());
-                    let file_name_el = if !is_selected && !self.query.trim().is_empty() {
+                    let file_name_el = if !is_selected && !this.query.trim().is_empty() {
                         highlight::highlighted_text_element(
                             format!("{num_prefix}{short_name}"),
-                            &self.query,
-                            &palette,
+                            &this.query,
+                            palette,
                         )
                     } else {
                         format!("{num_prefix}{short_name}").into_any_element()
                     };
                     div()
                         .id(("file-row", idx))
+                        .test_support()
                         .v_flex()
                         .px_2()
                         .py_1p5()
@@ -6301,37 +6316,13 @@ impl Render for KopipeWindow {
                         )
                         .child(div().text_xs().text_color(rgb(palette.muted)).child(meta))
                         .into_any_element()
-                })
-                .collect()
-        } else if self.category == CategoryTab::Timeline {
-            let timeline = self.visible_timeline();
-            let shown_len = timeline.len().min(120);
-            let show_dates = shown_len > 1
-                && (0..shown_len)
-                    .map(|i| date_bucket(now, timeline[i].timestamp_ms))
-                    .collect::<BTreeSet<_>>()
-                    .len()
-                    > 1;
-            timeline
-                .iter()
-                .take(120)
-                .enumerate()
-                .map(|(idx, entry)| {
-                    let is_selected = idx == selected_idx || self.multi_selected.contains(&idx);
-                    let row_bg = if is_selected {
-                        self.selection_alpha()
-                    } else {
-                        self.row_idle_alpha()
-                    };
-                    let row_fg = if is_selected {
-                        rgb(palette.selection_fg)
-                    } else {
-                        rgb(palette.foreground)
-                    };
+                }
+                ListRows::Timeline(timeline) => {
+                    let entry = &timeline[idx];
                     let bucket = date_bucket(now, entry.timestamp_ms);
                     let sep_label = if show_dates {
                         let neighbor_bucket = if is_reversed {
-                            (idx + 1 < shown_len)
+                            (idx + 1 < visible_len)
                                 .then(|| date_bucket(now, timeline[idx + 1].timestamp_ms))
                         } else {
                             (idx > 0).then(|| date_bucket(now, timeline[idx - 1].timestamp_ms))
@@ -6352,15 +6343,15 @@ impl Render for KopipeWindow {
                         }
                         s
                     };
-                    let preview_el = if !is_selected && !self.query.trim().is_empty() {
-                        highlight::highlighted_text_element(preview, &self.query, &palette)
+                    let preview_el = if !is_selected && !this.query.trim().is_empty() {
+                        highlight::highlighted_text_element(preview, &this.query, palette)
                     } else {
                         preview.into_any_element()
                     };
                     let meta = format!(
                         "{} · {}",
                         entry.origin,
-                        self.l10n().relative_time(now, entry.timestamp_ms)
+                        this.l10n().relative_time(now, entry.timestamp_ms)
                     );
                     div()
                         .id(("timeline-row", idx))
@@ -6368,11 +6359,12 @@ impl Render for KopipeWindow {
                         .v_flex()
                         .gap_1()
                         .when_some(sep_label, |el, label| {
-                            el.child(render_date_separator(label, &palette))
+                            el.child(render_date_separator(label, palette))
                         })
                         .child(
                             div()
                                 .id(("timeline-row-body", idx))
+                                .test_support()
                                 .v_flex()
                                 .gap_1()
                                 .px_2p5()
@@ -6421,24 +6413,10 @@ impl Render for KopipeWindow {
                                 .child(div().text_xs().text_color(rgb(palette.muted)).child(meta)),
                         )
                         .into_any_element()
-                })
-                .collect()
-        } else if self.category == CategoryTab::Secrets {
-            self.visible_secrets()
-                .iter()
-                .take(120)
-                .enumerate()
-                .map(|(idx, sec)| {
-                    let is_selected = idx == selected_idx || self.multi_selected.contains(&idx);
-                    let row_bg = if is_selected {
-                        self.selection_alpha()
-                    } else {
-                        self.row_idle_alpha()
-                    };
-                    let row_fg = if is_selected {
-                        rgb(palette.selection_fg)
-                    } else {
-                        rgb(palette.foreground)
+                }
+                ListRows::Secrets(indices) => {
+                    let Some(sec) = this.secrets.get(indices[idx]) else {
+                        return div().into_any_element();
                     };
                     let num_prefix = if idx < 9 {
                         format!("{}. ", idx + 1)
@@ -6451,17 +6429,18 @@ impl Render for KopipeWindow {
                         &sec.detector
                     };
                     let meta = format!("{detector} · {}", sec.masked_preview);
-                    let sec_label_el = if !is_selected && !self.query.trim().is_empty() {
+                    let sec_label_el = if !is_selected && !this.query.trim().is_empty() {
                         highlight::highlighted_text_element(
                             format!("{num_prefix}{}", sec.label),
-                            &self.query,
-                            &palette,
+                            &this.query,
+                            palette,
                         )
                     } else {
                         format!("{num_prefix}{}", sec.label).into_any_element()
                     };
                     div()
                         .id(("secret-row", idx))
+                        .test_support()
                         .flex_shrink_0()
                         .v_flex()
                         .px_2()
@@ -6506,24 +6485,10 @@ impl Render for KopipeWindow {
                         )
                         .child(div().text_xs().text_color(rgb(palette.muted)).child(meta))
                         .into_any_element()
-                })
-                .collect()
-        } else if self.category == CategoryTab::Shell {
-            self.visible_shell_history()
-                .iter()
-                .take(120)
-                .enumerate()
-                .map(|(idx, entry)| {
-                    let is_selected = idx == selected_idx || self.multi_selected.contains(&idx);
-                    let row_bg = if is_selected {
-                        self.selection_alpha()
-                    } else {
-                        self.row_idle_alpha()
-                    };
-                    let row_fg = if is_selected {
-                        rgb(palette.selection_fg)
-                    } else {
-                        rgb(palette.foreground)
+                }
+                ListRows::Shell(indices) => {
+                    let Some(entry) = this.shell_history.get(indices[idx]) else {
+                        return div().into_any_element();
                     };
                     let num_prefix = if idx < 9 {
                         format!("{}. ", idx + 1)
@@ -6538,7 +6503,7 @@ impl Render for KopipeWindow {
                     }
                     let when = entry
                         .timestamp_ms
-                        .map(|ts| self.l10n().relative_time(now, ts))
+                        .map(|ts| this.l10n().relative_time(now, ts))
                         .unwrap_or_else(|| "-".to_string());
                     let meta = match entry.cwd.as_deref() {
                         Some(cwd) => format!(
@@ -6550,17 +6515,18 @@ impl Render for KopipeWindow {
                         ),
                         None => format!("{} · {}x · {}", entry.shell, entry.frequency, when),
                     };
-                    let cmd_el = if !is_selected && !self.query.trim().is_empty() {
+                    let cmd_el = if !is_selected && !this.query.trim().is_empty() {
                         highlight::highlighted_text_element(
                             format!("{num_prefix}{short_cmd}"),
-                            &self.query,
-                            &palette,
+                            &this.query,
+                            palette,
                         )
                     } else {
                         format!("{num_prefix}{short_cmd}").into_any_element()
                     };
                     div()
                         .id(("shell-row", idx))
+                        .test_support()
                         .flex_shrink_0()
                         .v_flex()
                         .px_2()
@@ -6607,37 +6573,16 @@ impl Render for KopipeWindow {
                         )
                         .child(div().text_xs().text_color(rgb(palette.muted)).child(meta))
                         .into_any_element()
-                })
-                .collect()
-        } else {
-            let source = self.active_history_slice();
-            let shown_len = visible_len;
-            let show_dates = shown_len > 1 && {
-                let first = date_bucket(now, source[history_indices[0]].last_used_at_ms);
-                history_indices.iter().take(shown_len).skip(1)
-                    .any(|&i| date_bucket(now, source[i].last_used_at_ms) != first)
-            };
-            let palette = palette.clone();
-            let render_row = move |this: &Self, idx: usize, cx: &Context<Self>| {
+                }
+                ListRows::History(history_indices) => {
                     let source = this.active_history_slice();
                     let Some(item) = source.get(history_indices[idx]) else {
                         return div().into_any_element();
                     };
-                    let is_selected = idx == selected_idx || this.multi_selected.contains(&idx);
-                    let row_bg = if is_selected {
-                        this.selection_alpha()
-                    } else {
-                        this.row_idle_alpha()
-                    };
-                    let row_fg = if is_selected {
-                        rgb(palette.selection_fg)
-                    } else {
-                        rgb(palette.foreground)
-                    };
                     let bucket = date_bucket(now, item.last_used_at_ms);
                     let sep_label = if show_dates {
                         let neighbor_bucket = if is_reversed {
-                            (idx + 1 < shown_len).then(|| {
+                            (idx + 1 < visible_len).then(|| {
                                 date_bucket(now, source[history_indices[idx + 1]].last_used_at_ms)
                             })
                         } else {
@@ -6652,7 +6597,7 @@ impl Render for KopipeWindow {
                     let title = this.history_row_title(item);
                     let title_el = if !this.query.trim().is_empty() {
                         highlight::styled_text_with_romaji(
-                            title, false, &this.query, &palette, this.config.features.romaji_search,
+                            title, false, &this.query, palette, this.config.features.romaji_search,
                         )
                     } else {
                         title.into_any_element()
@@ -6680,7 +6625,7 @@ impl Render for KopipeWindow {
                     } else {
                         (
                             icons::content_kind_icon(item.kind),
-                            icons::content_kind_color(item.kind, &palette),
+                            icons::content_kind_color(item.kind, palette),
                         )
                     };
                     let item_id = item.id;
@@ -6693,7 +6638,7 @@ impl Render for KopipeWindow {
                         .v_flex()
                         .gap_1()
                         .when_some(sep_label, |el, label| {
-                            el.child(render_date_separator(label, &palette))
+                            el.child(render_date_separator(label, palette))
                         })
                         .child(
                             div()
@@ -6830,23 +6775,21 @@ impl Render for KopipeWindow {
                                 .child(div().text_xs().truncate().text_color(rgb(palette.muted)).child(meta)),
                         )
                         .into_any_element()
-            };
-            if use_history_list {
-                if self.history_list.item_count() != shown_len {
-                    self.sync_history_list(shown_len);
                 }
-                let render = cx.processor(move |this, visual: usize, _, cx| {
-                    let idx = if is_reversed { shown_len - 1 - visual } else { visual };
-                    render_row(this, idx, cx)
-                });
-                vec![gpui_kit::list(self.history_list.clone(), render).size_full().into_any_element()]
-            } else {
-                (0..shown_len).map(|idx| render_row(self, idx, cx)).collect()
             }
         };
-        if is_reversed {
-            left_rows.reverse();
-        }
+        let logical_index = move |visual| if is_reversed { visible_len - 1 - visual } else { visual };
+        let left_rows: Vec<AnyElement> = if use_virtual_list {
+            if self.virtual_list.item_count() != visible_len {
+                self.sync_virtual_list(visible_len);
+            }
+            let render = cx.processor(move |this, visual: usize, _, cx| {
+                render_row(this, logical_index(visual), cx)
+            });
+            vec![gpui_kit::list(self.virtual_list.clone(), render).size_full().into_any_element()]
+        } else {
+            (0..visible_len).map(|i| render_row(self, logical_index(i), cx)).collect()
+        };
 
         let search_bar: AnyElement = div()
             .flex_shrink_0()
@@ -7708,7 +7651,7 @@ impl Render for KopipeWindow {
                             .border_color(rgb(palette.border))
                             .p_1p5()
                             .gap_1()
-                            .when(!use_history_list, |el| el.overflow_y_scroll())
+                            .when(!use_virtual_list, |el| el.overflow_y_scroll())
                             .when(visible_len == 0, |el| {
                                 let (icon, msg, loading) = match self.category {
                                     CategoryTab::Trash if matches!(self.trash_load, trash::Load::Failed) => {
@@ -7751,7 +7694,7 @@ impl Render for KopipeWindow {
                                     render_empty_state(icon, msg, loading, &palette),
                                 )
                             })
-                            .when(visible_len > 0 && is_reversed && !use_history_list, |el| {
+                            .when(visible_len > 0 && is_reversed && !use_virtual_list, |el| {
                                 el.child(div().flex_1().min_h_0())
                             })
                             .children(left_rows),

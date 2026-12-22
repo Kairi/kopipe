@@ -264,10 +264,6 @@ impl KopipeWindow {
 }
 
 impl CategoryTab {
-    pub(super) fn is_history_list(self) -> bool {
-        self.is_active_history() || self == Self::Trash
-    }
-
     pub(super) fn is_active_history(self) -> bool {
         matches!(
             self,
@@ -285,9 +281,9 @@ impl CategoryTab {
 pub(super) const STATIC_ROWS: usize = 24;
 
 impl KopipeWindow {
-    pub(super) fn sync_history_list(&self, len: usize) {
-        if self.history_list.item_count() != len {
-            self.history_list.reset_with_uniform_height(len, px(56.));
+    pub(super) fn sync_virtual_list(&self, len: usize) {
+        if self.virtual_list.item_count() != len {
+            self.virtual_list.reset_with_uniform_height(len, px(56.));
         }
         let idx = self.selected_idx.min(len - 1);
         let visual = if self.layout_direction.is_reversed() {
@@ -296,15 +292,15 @@ impl KopipeWindow {
             idx
         };
         if visual + 1 == len {
-            self.history_list.scroll_to_end();
-        } else if self.history_list.bounds_for_item(visual).is_none() {
+            self.virtual_list.scroll_to_end();
+        } else if self.virtual_list.bounds_for_item(visual).is_none() {
             // Unmeasured rows have no reliable height for scroll_to_reveal_item.
-            self.history_list.scroll_to(ListOffset {
+            self.virtual_list.scroll_to(ListOffset {
                 item_ix: visual,
                 offset_in_item: px(0.),
             });
         } else {
-            self.history_list.scroll_to_reveal_item(visual);
+            self.virtual_list.scroll_to_reveal_item(visual);
         }
     }
 }

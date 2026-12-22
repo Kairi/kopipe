@@ -76,7 +76,7 @@ impl KopipeWindow {
         {
             return;
         }
-        let len = self.rendered_list_len();
+        let len = self.visible_len();
         let current = self.selected_idx;
         let next = if down == self.layout_direction.is_reversed() {
             current.saturating_sub(1)
@@ -102,7 +102,7 @@ impl KopipeWindow {
         self.one_hand_paste_armed = false;
         self.selected_idx = next;
         self.color_adjust = (0.0, 0.0, 0.0);
-        self.scroll_list_to_selected();
+        self.scroll_selection(len);
         cx.notify();
     }
 
