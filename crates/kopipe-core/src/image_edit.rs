@@ -43,7 +43,6 @@ impl NormalizedRect {
 pub enum ImageEditOp {
     Crop(NormalizedRect),
     ResizePercent(u8),
-    ResizeWidth(u32),
     Highlight {
         rect: NormalizedRect,
         color_rgb: u32,
@@ -86,10 +85,6 @@ impl ImageExportFormat {
             Self::Webp => "WebP",
         }
     }
-}
-
-pub fn export_image_format(png_bytes: &[u8], fmt: ImageExportFormat) -> Result<Vec<u8>> {
-    export_image_format_with_quality(png_bytes, fmt, 85)
 }
 
 pub fn export_image_format_with_quality(
@@ -143,14 +138,6 @@ pub fn apply_image_edits(original_bytes: &[u8], ops: &[ImageEditOp]) -> Result<E
                     let nw = ((w as f32 * pct as f32 / 100.0).round() as u32).max(1);
                     let nh = ((h as f32 * pct as f32 / 100.0).round() as u32).max(1);
                     img = img.resize_exact(nw, nh, FilterType::Lanczos3);
-                }
-            }
-            ImageEditOp::ResizeWidth(target_w) => {
-                let (w, h) = img.dimensions();
-                if target_w > 0 && w > target_w {
-                    let ratio = target_w as f32 / w as f32;
-                    let nh = ((h as f32 * ratio).round() as u32).max(1);
-                    img = img.resize_exact(target_w, nh, FilterType::Lanczos3);
                 }
             }
             ImageEditOp::Highlight {
@@ -431,7 +418,7 @@ mod tests {
     }
 
     #[test]
-    fn draws_arrow_resizes_width_and_exports_formats() {
+    fn draws_arrow_and_exports_formats() {
         let src = sample_png(120, 60);
         let edited = apply_image_edits(
             &src,
@@ -444,16 +431,16 @@ mod tests {
                     color_rgb: 0xFF2222,
                     stroke_px: 4,
                 },
-                ImageEditOp::ResizeWidth(60),
+                ImageEditOp::ResizePercent(50),
             ],
         )
-        .expect("arrow and resize width");
+        .expect("arrow and resize");
         assert_eq!(edited.width, 60);
         assert_eq!(edited.height, 30);
 
-        let jpg = export_image_format(&edited.png_bytes, ImageExportFormat::Jpeg).expect("jpeg");
+        let jpg = export_image_format_with_quality(&edited.png_bytes, ImageExportFormat::Jpeg, 85).expect("jpeg");
         assert!(jpg.starts_with(&[0xFF, 0xD8]));
-        let webp = export_image_format(&edited.png_bytes, ImageExportFormat::Webp).expect("webp");
+        let webp = export_image_format_with_quality(&edited.png_bytes, ImageExportFormat::Webp, 85).expect("webp");
         assert!(webp.starts_with(b"RIFF"));
     }
 }

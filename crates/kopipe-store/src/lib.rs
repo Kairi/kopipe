@@ -10,10 +10,9 @@ use anyhow::{Context, Result};
 use kopipe_core::{
     ContentKind, HistoryItem, HistoryQuery, KopipeMatcher, NewHistoryEntry, SecretAuditRecord,
     SecretItem, SecretSummary, Snippet, SnippetBundle, SnippetFolder, SnippetImportItem,
-    StatsSummary, SyncTag, classify_text, mask_secret, matches_snippet,
+    StatsSummary, classify_text, mask_secret, matches_snippet,
 };
 use rusqlite::{Connection, OptionalExtension, params};
-use serde::{Deserialize, Serialize};
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, HashSet};
 use std::fs;
@@ -25,24 +24,12 @@ use ulid::Ulid;
 use std::os::unix::fs::PermissionsExt;
 
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
-const SYNC_SCHEMA_VERSION: &str = "v1";
 
-#[derive(Debug, Serialize, Deserialize)]
-#[serde(tag = "op", rename_all = "snake_case")]
-enum HistoryMutationRecord {
-    Upsert { item: HistoryItem },
-    SetPinned { id: Ulid, pinned: bool, updated_at_ms: i64 },
-    MarkUsed { id: Ulid, use_count: u64, last_used_at_ms: i64 },
-    Delete { id: Ulid, deleted_at_ms: i64 },
-}
-
-#[derive(Debug, Serialize, Deserialize)]
-#[serde(tag = "op", rename_all = "snake_case")]
-enum SnippetMutationRecord {
-    UpsertFolder { folder: SnippetFolder },
-    UpsertSnippet { snippet: Snippet },
-    DeleteSnippet { id: Ulid, deleted_at_ms: i64 },
-}
+/// The columns `row_to_history_item` reads by position.
+const HISTORY_COLUMNS: &str = "id, host_id, hostname, source_app, source_title, kind, mime_types,
+    text_content, blob_hash, byte_size, image_width, image_height,
+    content_hash, pinned, use_count, created_at_ms, last_used_at_ms,
+    updated_at_ms, deleted_at_ms";
 
 pub struct Store {
     conn: Connection,
@@ -283,13 +270,6 @@ impl Store {
                         existing.id.to_string(),
                     ],
                 )?;
-                self.append_sync_record(
-                    SyncTag::History,
-                    now,
-                    &HistoryMutationRecord::Upsert {
-                        item: existing.clone(),
-                    },
-                )?;
                 return Ok(existing);
             }
 
@@ -352,11 +332,6 @@ impl Store {
                 ],
             )?;
 
-            self.append_sync_record(
-                SyncTag::History,
-                now,
-                &HistoryMutationRecord::Upsert { item: item.clone() },
-            )?;
 
             Ok(item)
         })
@@ -369,14 +344,11 @@ impl Store {
     pub fn get_item_for_paste(&self, id: Ulid, from_trash: bool) -> Result<Option<HistoryItem>> {
         self.conn
             .query_row(
-                r#"
-                SELECT id, host_id, hostname, source_app, source_title, kind, mime_types,
-                       text_content, blob_hash, byte_size, image_width, image_height,
-                       content_hash, pinned, use_count, created_at_ms, last_used_at_ms,
-                       updated_at_ms, deleted_at_ms
+                &format!(r#"
+                SELECT {HISTORY_COLUMNS}
                 FROM history_items
                 WHERE id = ?1 AND (deleted_at_ms IS NOT NULL) = ?2
-                "#,
+                "#),
                 params![id.to_string(), from_trash],
                 row_to_history_item,
             )
@@ -396,12 +368,9 @@ impl Store {
         let matcher = KopipeMatcher::with_romaji(&query.query, romaji_search);
         let limit = if query.limit == 0 { 200 } else { query.limit };
 
-        let mut sql = String::from(
+        let mut sql = format!(
             r#"
-            SELECT id, host_id, hostname, source_app, source_title, kind, mime_types,
-                   text_content, blob_hash, byte_size, image_width, image_height,
-                   content_hash, pinned, use_count, created_at_ms, last_used_at_ms,
-                   updated_at_ms, deleted_at_ms
+            SELECT {HISTORY_COLUMNS}
             FROM history_items
             WHERE deleted_at_ms IS NULL
             "#,
@@ -467,15 +436,6 @@ impl Store {
                 "UPDATE history_items SET pinned = ?1, updated_at_ms = ?2 WHERE id = ?3",
                 params![if new_pinned { 1i64 } else { 0i64 }, now, id.to_string()],
             )?;
-            self.append_sync_record(
-                SyncTag::History,
-                now,
-                &HistoryMutationRecord::SetPinned {
-                    id,
-                    pinned: new_pinned,
-                    updated_at_ms: now,
-                },
-            )?;
             Ok(Some(new_pinned))
         })
     }
@@ -492,15 +452,6 @@ impl Store {
             self.conn.execute(
                 "UPDATE history_items SET use_count = ?1, last_used_at_ms = ?2, updated_at_ms = ?3 WHERE id = ?4",
                 params![item.use_count as i64, now, now, id.to_string()],
-            )?;
-            self.append_sync_record(
-                SyncTag::History,
-                now,
-                &HistoryMutationRecord::MarkUsed {
-                    id,
-                    use_count: item.use_count,
-                    last_used_at_ms: now,
-                },
             )?;
             Ok(Some(item))
         })
@@ -533,22 +484,7 @@ impl Store {
                 return Ok(false);
             }
 
-            // V1 stores each revision as a JSON BLOB. Replace upserts in place
-            // so old readers can replay the same contiguous per-host indices.
-            let tombstone = serde_json::to_vec(&HistoryMutationRecord::Delete {
-                id,
-                deleted_at_ms: now_ms(),
-            })?;
-            self.conn.execute(
-                "UPDATE sync_records SET payload = ?2
-                 WHERE tag = 'history' AND version = 'v1'
-                   AND instr(payload, CAST(?1 AS BLOB)) > 0
-                   AND CASE WHEN json_valid(CAST(payload AS TEXT))
-                       THEN json_extract(CAST(payload AS TEXT), '$.op') = 'upsert'
-                        AND json_extract(CAST(payload AS TEXT), '$.item.id') = ?1
-                   END",
-                params![id.to_string(), tombstone],
-            )?;
+            self.clear_sync_records()?;
             Ok(true)
         })?;
         if removed {
@@ -566,14 +502,6 @@ impl Store {
                 params![now, id.to_string()],
             )?;
             if affected > 0 {
-                self.append_sync_record(
-                    SyncTag::History,
-                    now,
-                    &HistoryMutationRecord::Delete {
-                        id,
-                        deleted_at_ms: now,
-                    },
-                )?;
                 Ok(true)
             } else {
                 Ok(false)
@@ -612,20 +540,11 @@ impl Store {
                     id.to_string(),
                 ],
             )?;
-            self.append_sync_record(
-                SyncTag::History,
-                now,
-                &HistoryMutationRecord::Upsert { item: item.clone() },
-            )?;
             Ok(Some(item))
         })
     }
 
-    pub fn ensure_snippet_folder(&self, name: &str) -> Result<SnippetFolder> {
-        self.with_immediate_tx(|| self.ensure_snippet_folder_inner(name))
-    }
-
-    fn ensure_snippet_folder_inner(&self, name: &str) -> Result<SnippetFolder> {
+    fn ensure_snippet_folder(&self, name: &str) -> Result<SnippetFolder> {
         let trimmed = name.trim();
         let target_name = if trimmed.is_empty() { "General" } else { trimmed };
         if let Some(existing) = self
@@ -670,13 +589,6 @@ impl Store {
                 folder.updated_at_ms,
             ],
         )?;
-        self.append_sync_record(
-            SyncTag::Folder,
-            now,
-            &SnippetMutationRecord::UpsertFolder {
-                folder: folder.clone(),
-            },
-        )?;
         Ok(folder)
     }
 
@@ -708,7 +620,7 @@ impl Store {
         self.with_immediate_tx(|| {
             let folder_id = match folder_name {
                 Some(name) if !name.trim().is_empty() => {
-                    Some(self.ensure_snippet_folder_inner(name)?.id)
+                    Some(self.ensure_snippet_folder(name)?.id)
                 }
                 _ => None,
             };
@@ -758,13 +670,6 @@ impl Store {
                     snippet.updated_at_ms,
                 ],
             )?;
-            self.append_sync_record(
-                SyncTag::Snippet,
-                now,
-                &SnippetMutationRecord::UpsertSnippet {
-                    snippet: snippet.clone(),
-                },
-            )?;
             Ok(snippet)
         })
     }
@@ -809,23 +714,14 @@ impl Store {
 
     pub fn delete_snippet(&self, id: Ulid) -> Result<bool> {
         let removed = self.with_immediate_tx(|| {
-            let now = now_ms();
             let affected = self.conn.execute(
-                "UPDATE snippets SET deleted_at_ms = ?1 WHERE id = ?2 AND deleted_at_ms IS NULL",
-                params![now, id.to_string()],
+                "DELETE FROM snippets WHERE id = ?1 AND deleted_at_ms IS NULL",
+                [id.to_string()],
             )?;
             if affected == 0 {
                 return Ok(false);
             }
-            self.remove_deleted_snippets(Some(id))?;
-            self.append_sync_record(
-                SyncTag::Snippet,
-                now,
-                &SnippetMutationRecord::DeleteSnippet {
-                    id,
-                    deleted_at_ms: now,
-                },
-            )?;
+            self.clear_sync_records()?;
             Ok(true)
         })?;
         if removed {
@@ -859,72 +755,29 @@ impl Store {
     }
 
     pub fn clear_unpinned(&self) -> Result<usize> {
-        let mut stmt = self.conn.prepare(
-            "SELECT id FROM history_items WHERE deleted_at_ms IS NULL AND pinned = 0",
-        )?;
-        let ids: Vec<String> = stmt
-            .query_map([], |row| row.get(0))?
-            .collect::<std::result::Result<_, _>>()?;
-        let mut count = 0usize;
-        for id_str in ids {
-            if let Ok(id) = Ulid::from_string(&id_str)
-                && self.soft_delete(id)?
-            {
-                count += 1;
-            }
-        }
-        self.gc_blobs()?;
-        Ok(count)
+        Ok(self.conn.execute(
+            "UPDATE history_items SET deleted_at_ms = ?1, updated_at_ms = ?1
+             WHERE deleted_at_ms IS NULL AND pinned = 0",
+            [now_ms()],
+        )?)
     }
 
     pub fn enforce_retention(&self, max_items: usize, retention_days: u64) -> Result<usize> {
         let now = now_ms();
         let cutoff = now - (retention_days as i64) * 24 * 60 * 60 * 1000;
-        let mut removed = 0usize;
-
-        // 1) Delete unpinned items older than retention cutoff.
-        {
-            let mut stmt = self.conn.prepare(
-                "SELECT id FROM history_items WHERE deleted_at_ms IS NULL AND pinned = 0 AND last_used_at_ms < ?1",
-            )?;
-            let old_ids: Vec<String> = stmt
-                .query_map(params![cutoff], |row| row.get(0))?
-                .collect::<std::result::Result<_, _>>()?;
-            for id_str in old_ids {
-                if let Ok(id) = Ulid::from_string(&id_str)
-                    && self.soft_delete(id)?
-                {
-                    removed += 1;
-                }
-            }
-        }
-
-        // 2) Delete oldest unpinned items beyond max_items.
-        {
-            let mut stmt = self.conn.prepare(
-                r#"
-                SELECT id FROM history_items
-                WHERE deleted_at_ms IS NULL AND pinned = 0
-                ORDER BY last_used_at_ms DESC
-                LIMIT -1 OFFSET ?1
-                "#,
-            )?;
-            let overflow_ids: Vec<String> = stmt
-                .query_map(params![max_items as i64], |row| row.get(0))?
-                .collect::<std::result::Result<_, _>>()?;
-            for id_str in overflow_ids {
-                if let Ok(id) = Ulid::from_string(&id_str)
-                    && self.soft_delete(id)?
-                {
-                    removed += 1;
-                }
-            }
-        }
-
-        if removed > 0 {
-            self.gc_blobs()?;
-        }
-        Ok(removed)
+        let expired = self.conn.execute(
+            "UPDATE history_items SET deleted_at_ms = ?1, updated_at_ms = ?1
+             WHERE deleted_at_ms IS NULL AND pinned = 0 AND last_used_at_ms < ?2",
+            [now, cutoff],
+        )?;
+        let overflow = self.conn.execute(
+            "UPDATE history_items SET deleted_at_ms = ?1, updated_at_ms = ?1
+             WHERE id IN (SELECT id FROM history_items
+                          WHERE deleted_at_ms IS NULL AND pinned = 0
+                          ORDER BY last_used_at_ms DESC LIMIT -1 OFFSET ?2)",
+            [now, max_items as i64],
+        )?;
+        Ok(expired + overflow)
     }
 
     pub fn gc_blobs(&self) -> Result<usize> {
@@ -1110,7 +963,6 @@ impl Store {
             FROM secrets
             WHERE deleted_at_ms IS NULL
             ORDER BY pinned DESC, created_at_ms DESC
-            LIMIT 200
             "#,
         )?;
         let rows: Vec<SecretSummary> = stmt
@@ -1260,59 +1112,32 @@ impl Store {
     fn find_active_by_content_hash(&self, hash: &str) -> Result<Option<HistoryItem>> {
         self.conn
             .query_row(
-                r#"
-                SELECT id, host_id, hostname, source_app, source_title, kind, mime_types,
-                       text_content, blob_hash, byte_size, image_width, image_height,
-                       content_hash, pinned, use_count, created_at_ms, last_used_at_ms,
-                       updated_at_ms, deleted_at_ms
+                &format!(r#"
+                SELECT {HISTORY_COLUMNS}
                 FROM history_items
                 WHERE content_hash = ?1 AND deleted_at_ms IS NULL
                 LIMIT 1
-                "#,
+                "#),
                 params![hash],
                 row_to_history_item,
             )
             .optional()
             .map_err(Into::into)
     }
+}
 
-    fn append_sync_record<T: Serialize>(
-        &self,
-        tag: SyncTag,
-        timestamp_ms: i64,
-        record: &T,
-    ) -> Result<()> {
-        let tag_str = serde_json::to_string(&tag)?.trim_matches('"').to_string();
-        let next_idx: i64 = self.conn.query_row(
-            "SELECT COALESCE(MAX(idx) + 1, 0) FROM sync_records WHERE host_id = ?1 AND tag = ?2",
-            params![self.host_id, tag_str],
-            |row| row.get(0),
-        )?;
-        let payload = serde_json::to_vec(record)?;
-        self.conn.execute(
-            r#"
-            INSERT INTO sync_records (id, host_id, tag, idx, version, timestamp_ms, payload, synced_at_ms)
-            VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, NULL)
-            "#,
-            params![
-                Ulid::new().to_string(),
-                self.host_id,
-                tag_str,
-                next_idx,
-                SYNC_SCHEMA_VERSION,
-                timestamp_ms,
-                payload,
-            ],
-        )?;
-        Ok(())
-    }
+fn ulid_at(row: &rusqlite::Row<'_>, idx: usize) -> rusqlite::Result<Ulid> {
+    row.get::<_, String>(idx)?.parse().map_err(|err| {
+        rusqlite::Error::FromSqlConversionFailure(
+            idx,
+            rusqlite::types::Type::Text,
+            Box::new(err),
+        )
+    })
 }
 
 fn row_to_history_item(row: &rusqlite::Row<'_>) -> rusqlite::Result<HistoryItem> {
-    let id_str: String = row.get(0)?;
-    let id = Ulid::from_string(&id_str).map_err(|err| {
-        rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, Box::new(err))
-    })?;
+    let id = ulid_at(row, 0)?;
     let kind_str: String = row.get(5)?;
     let mime_json: String = row.get(6)?;
     let mime_types: Vec<String> = serde_json::from_str(&mime_json).unwrap_or_default();
@@ -1341,10 +1166,7 @@ fn row_to_history_item(row: &rusqlite::Row<'_>) -> rusqlite::Result<HistoryItem>
 }
 
 fn row_to_snippet_folder(row: &rusqlite::Row<'_>) -> rusqlite::Result<SnippetFolder> {
-    let id_str: String = row.get(0)?;
-    let id = Ulid::from_string(&id_str).map_err(|err| {
-        rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, Box::new(err))
-    })?;
+    let id = ulid_at(row, 0)?;
     Ok(SnippetFolder {
         id,
         name: row.get(1)?,
@@ -1355,21 +1177,11 @@ fn row_to_snippet_folder(row: &rusqlite::Row<'_>) -> rusqlite::Result<SnippetFol
 }
 
 fn row_to_snippet(row: &rusqlite::Row<'_>) -> rusqlite::Result<Snippet> {
-    let id_str: String = row.get(0)?;
-    let id = Ulid::from_string(&id_str).map_err(|err| {
-        rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, Box::new(err))
-    })?;
-    let folder_id_str: Option<String> = row.get(1)?;
-    let folder_id = match folder_id_str {
-        Some(raw) => Some(Ulid::from_string(&raw).map_err(|err| {
-            rusqlite::Error::FromSqlConversionFailure(
-                1,
-                rusqlite::types::Type::Text,
-                Box::new(err),
-            )
-        })?),
-        None => None,
-    };
+    let id = ulid_at(row, 0)?;
+    let folder_id = row
+        .get::<_, Option<String>>(1)?
+        .map(|_| ulid_at(row, 1))
+        .transpose()?;
     Ok(Snippet {
         id,
         folder_id,
@@ -1383,10 +1195,7 @@ fn row_to_snippet(row: &rusqlite::Row<'_>) -> rusqlite::Result<Snippet> {
 }
 
 fn row_to_secret_summary(row: &rusqlite::Row<'_>) -> rusqlite::Result<SecretSummary> {
-    let id_str: String = row.get(0)?;
-    let id = Ulid::from_string(&id_str).map_err(|err| {
-        rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, Box::new(err))
-    })?;
+    let id = ulid_at(row, 0)?;
     Ok(SecretSummary {
         id,
         label: row.get(1)?,
@@ -1400,10 +1209,7 @@ fn row_to_secret_summary(row: &rusqlite::Row<'_>) -> rusqlite::Result<SecretSumm
 }
 
 fn row_to_secret_item(row: &rusqlite::Row<'_>) -> rusqlite::Result<SecretItem> {
-    let id_str: String = row.get(0)?;
-    let id = Ulid::from_string(&id_str).map_err(|err| {
-        rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, Box::new(err))
-    })?;
+    let id = ulid_at(row, 0)?;
     Ok(SecretItem {
         id,
         label: row.get(1)?,
@@ -1485,147 +1291,7 @@ mod tests {
     }
 
     #[test]
-    fn purge_scrubs_all_saved_versions_without_rewriting_other_entries() -> Result<()> {
-        use kopipe_core::{BundleContent, BundleDraft, BundleEntry};
-
-        let dir = std::env::temp_dir().join(format!("kopipe-purge-{}", Ulid::new()));
-        let store = Store::open_in_dir(&dir)?;
-        let original = "最初の本文";
-        let edited = "edited version";
-        let id = store
-            .record_history(make_text_entry(original, "editor"))?
-            .id;
-        assert_eq!(
-            store
-                .record_history(make_text_entry(original, "browser"))?
-                .id,
-            id
-        );
-        store.update_history_text(id, edited.into())?;
-        store.toggle_pin(id)?;
-        store.mark_used(id)?;
-        let other =
-            store.record_history(make_text_entry(&format!("reference to {id}"), "editor"))?;
-        store.upsert_snippet(None, None, "note".into(), format!("clip {id}"), None)?;
-        let mut draft = BundleDraft::new("saved independently".into());
-        draft.entries.push(BundleEntry {
-            history_id: Some(id),
-            content: BundleContent::Text {
-                kind: ContentKind::Text,
-                text: edited.into(),
-            },
-        });
-        let saved = store.publish_bundle(&draft, 0)?;
-        let share = saved.share_id.unwrap();
-        let snapshot = store.get_shared_bundle(share)?.unwrap();
-
-        assert!(!store.purge_history_item(id)?);
-        assert!(store.soft_delete(id)?);
-        drop(store);
-        let store = Store::open_in_dir(&dir)?;
-        type Record = (String, String, i64, Vec<u8>);
-        let records = || -> Result<Vec<Record>> {
-            let mut stmt = store
-                .conn
-                .prepare("SELECT id, tag, idx, payload FROM sync_records ORDER BY tag, idx")?;
-            let rows = stmt.query_map([], |row| {
-                Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
-            })?;
-            Ok(rows.collect::<rusqlite::Result<_>>()?)
-        };
-        let before = records()?;
-        assert!(store.purge_history_item(id)?);
-        assert!(!store.purge_history_item(id)?);
-        let after = records()?;
-        assert_eq!(before.len(), after.len());
-        let mut scrubbed = 0;
-        for ((rid, tag, idx, payload), (new_rid, new_tag, new_idx, replacement)) in
-            before.iter().zip(&after)
-        {
-            assert_eq!((rid, tag, idx), (new_rid, new_tag, new_idx));
-            if tag == "history"
-                && matches!(
-                    serde_json::from_slice::<HistoryMutationRecord>(payload)?,
-                    HistoryMutationRecord::Upsert { item } if item.id == id
-                )
-            {
-                scrubbed += 1;
-                assert!(matches!(
-                    serde_json::from_slice::<HistoryMutationRecord>(replacement)?,
-                    HistoryMutationRecord::Delete { id: deleted, .. } if deleted == id
-                ));
-            } else {
-                assert_eq!(payload, replacement);
-            }
-        }
-        assert_eq!(scrubbed, 3);
-        assert!(store.list_trashed_history(10)?.is_empty());
-        assert_eq!(store.get_history_item(other.id)?, Some(other));
-        assert_eq!(store.open_bundle(saved.id)?, Some(saved));
-        assert_eq!(store.get_shared_bundle(share)?, Some(snapshot));
-        store.record_history(make_text_entry("next", "editor"))?;
-        let indices = records()?
-            .into_iter()
-            .filter(|r| r.1 == "history")
-            .map(|r| r.2)
-            .collect::<Vec<_>>();
-        assert_eq!(indices, (0..indices.len() as i64).collect::<Vec<_>>());
-        drop(store);
-        std::fs::remove_dir_all(dir)?;
-        Ok(())
-    }
-
-    #[test]
-    fn purge_accepts_old_v1_payloads_and_leaves_unrelated_invalid_records_alone() -> Result<()> {
-        let store = Store::open_in_memory()?;
-        let id = store
-            .record_history(make_text_entry("old copy", "editor"))?
-            .id;
-        let old = format!(r#"{{"item":{{"text_content":"old body","id":"{id}"}},"op":"upsert"}}"#);
-        let invalid = format!("damaged entry referencing {id}");
-        for (idx, body) in [old, invalid.clone()].iter().enumerate() {
-            store.conn.execute(
-                "INSERT INTO sync_records(id, host_id, tag, idx, version, timestamp_ms, payload)
-                 VALUES (?, 'legacy', 'history', ?, 'v1', 1000, ?)",
-                params![Ulid::new().to_string(), idx, body.as_bytes()],
-            )?;
-        }
-        store.soft_delete(id)?;
-        assert!(store.purge_history_item(id)?);
-        let mut stmt = store
-            .conn
-            .prepare("SELECT payload FROM sync_records WHERE host_id = 'legacy' ORDER BY idx")?;
-        let rows: Vec<Vec<u8>> = stmt
-            .query_map([], |r| r.get(0))?
-            .collect::<rusqlite::Result<_>>()?;
-        assert!(matches!(
-            serde_json::from_slice::<HistoryMutationRecord>(&rows[0])?,
-            HistoryMutationRecord::Delete { id: deleted, .. } if deleted == id
-        ));
-        assert_eq!(rows[1], invalid.as_bytes());
-        Ok(())
-    }
-
-    #[test]
-    fn purge_rolls_back_when_a_sync_record_cannot_be_scrubbed() -> Result<()> {
-        let store = Store::open_in_memory()?;
-        let item = store.record_history(make_text_entry("restorable", "editor"))?;
-        store.soft_delete(item.id)?;
-        store.conn.execute_batch(
-            "CREATE TEMP TRIGGER fail_scrub BEFORE UPDATE OF payload ON sync_records
-             BEGIN SELECT RAISE(ABORT, 'simulated write failure'); END;",
-        )?;
-        assert!(store.purge_history_item(item.id).is_err());
-        assert!(store.restore_history_item(item.id)?);
-        assert_eq!(
-            store.get_history_item(item.id)?.unwrap().text_content,
-            item.text_content
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn records_deduplicates_searches_with_romaji_and_logs_sync_records() {
+    fn records_deduplicates_and_searches_with_romaji() {
         let store = Store::open_in_memory().expect("open store");
 
         let item1 = store
@@ -1641,7 +1307,6 @@ mod tests {
 
         assert_eq!(item1.id, item1_dup.id);
         assert_eq!(store.history_count().unwrap(), 2);
-        assert_eq!(store.sync_record_count().unwrap(), 3);
 
         // Romaji query "kensaku" matches Kanji "検索"
         let hits = store
@@ -1670,6 +1335,36 @@ mod tests {
         assert_eq!(store.history_count().unwrap(), 1);
         assert!(store.get_history_item(item2.id).unwrap().is_some());
         assert!(store.get_history_item(item1.id).unwrap().is_none());
+    }
+
+    #[test]
+    fn retention_and_clear_trash_the_oldest_clips_but_never_pins() -> Result<()> {
+        let store = Store::open_in_memory()?;
+        let mut ids = Vec::new();
+        for i in 1..=6 {
+            let id = store.record_history(make_text_entry(&format!("clip {i}"), "app"))?.id;
+            // Clips 1 and 2 are past the age limit, the rest differ by a few ms.
+            let used = if i <= 2 { i } else { now_ms() + i };
+            store.conn.execute(
+                "UPDATE history_items SET last_used_at_ms = ?1 WHERE id = ?2",
+                params![used, id.to_string()],
+            )?;
+            ids.push(id);
+        }
+        store.toggle_pin(ids[0])?;
+        store.toggle_pin(ids[2])?;
+        let active = || -> Result<Vec<Ulid>> {
+            let items = store.search_history(&HistoryQuery::default())?;
+            Ok(items.into_iter().map(|item| item.id).collect())
+        };
+        // Clip 2 is too old and clip 4 exceeds the count.
+        assert_eq!(store.enforce_retention(2, 30)?, 2);
+        assert_eq!(active()?, [ids[2], ids[0], ids[5], ids[4]]);
+        assert_eq!(store.enforce_retention(2, 30)?, 0);
+        assert_eq!(store.clear_unpinned()?, 2);
+        assert_eq!(active()?, [ids[2], ids[0]]);
+        assert_eq!(store.list_trashed_history(10)?.len(), 4);
+        Ok(())
     }
 
     #[test]
@@ -1776,7 +1471,19 @@ mod tests {
     }
 
     #[test]
-    fn concurrent_connections_do_not_race_on_sync_records() {
+    fn secret_search_reaches_values_older_than_the_newest_two_hundred() -> Result<()> {
+        let store = Store::open_in_memory()?;
+        let oldest = store.record_secret("oldest".into(), "manual".into(), "v".into(), None, 0)?;
+        store.conn.execute("UPDATE secrets SET created_at_ms = 1", [])?;
+        for i in 0..200 {
+            store.record_secret("newer".into(), "manual".into(), format!("v{i}"), None, 0)?;
+        }
+        assert_eq!(store.list_secrets("oldest")?, [SecretSummary { created_at_ms: 1, ..oldest }]);
+        Ok(())
+    }
+
+    #[test]
+    fn concurrent_connections_record_every_copy() {
         let tmp_dir = std::env::temp_dir().join(format!("kopipe-conc-test-{}", Ulid::new()));
         let _init = Store::open_in_dir(&tmp_dir).expect("init store");
 
@@ -1803,7 +1510,6 @@ mod tests {
 
         let verify = Store::open_in_dir(&tmp_dir).expect("verify");
         assert_eq!(verify.history_count().unwrap(), 40);
-        assert_eq!(verify.sync_record_count().unwrap(), 40);
         let _ = fs::remove_dir_all(&tmp_dir);
     }
 }
