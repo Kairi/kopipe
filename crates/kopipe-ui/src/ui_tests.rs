@@ -2154,7 +2154,9 @@ fn snippets_with_user_fields_never_paste_blanks_in_a_batch(cx: &mut TestAppConte
     let (win, view) = open_test_kopipe_window(cx, CategoryTab::Snippets);
     interact(cx, win, |w, cx| {
         w.press("shift-down", cx);
+        w.render_frame(cx);
         assert_eq!(view.read(cx).multi_selected.len(), 2);
+        assert!(w.try_find("batch-unsupported").is_some());
         assert!(view.read(cx).selected_text().is_none());
         w.press("enter", cx);
         assert_eq!(view.read(cx).multi_selected.len(), 2);
@@ -2301,8 +2303,16 @@ fn timeline_pastes_all_selected_text_and_never_substitutes_ocr(cx: &mut TestAppC
         });
         w.render_frame(cx);
         w.press("shift-down", cx);
+        w.render_frame(cx);
+        assert!(w.try_find("batch-text").is_some());
         assert_eq!(view.read(cx).selected_text().as_deref(), Some("schedule\ndate -u"));
-        view.update(cx, |state, _| state.items[0].kind = ContentKind::Image);
+        view.update(cx, |state, cx| {
+            state.items[0].kind = ContentKind::Image;
+            cx.notify();
+        });
+        w.render_frame(cx);
+        assert!(w.try_find("batch-text").is_none());
+        assert!(w.try_find("batch-unsupported").is_some());
         assert!(view.read(cx).selected_text().is_none());
         w.press("enter", cx);
         assert!(view.read(cx).toast.is_some());
@@ -2328,6 +2338,8 @@ fn selection_follows_the_order_of_the_meeting_invitation(cx: &mut TestAppContext
         w.press("shift-up", cx);
         w.press("shift-up", cx);
         w.press("shift-down", cx);
+        w.render_frame(cx);
+        assert!(w.try_find("batch-text").is_some());
         assert_eq!(view.read(cx).multi_selected, [2, 1]);
         assert_eq!(view.read(cx).selected_text().unwrap(), "Thursday at 2\nhttps://example.org/room/34");
         w.press("ctrl-b", cx);

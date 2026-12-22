@@ -2340,20 +2340,8 @@ impl KopipeWindow {
             if let Some(text) = self.selected_text() {
                 let write = backend::paste_text(text, strategy, self.target_window.clone());
                 self.finish_paste(write, window, cx);
-            } else if self.category == CategoryTab::Snippets {
-                self.show_toast(self.l10n().pick(
-                    "Paste snippets with input fields one at a time.",
-                    "入力欄のある定型文は、1件ずつ貼り付けてください",
-                    "含输入字段的片段请逐个粘贴。",
-                    "입력란이 있는 스니펫은 하나씩 붙여넣어 주세요.",
-                ), cx);
             } else {
-                self.show_toast(self.l10n().pick(
-                    "Batch paste needs text. Use Ctrl+B to include images.",
-                    "まとめて貼れるのはテキストです。画像を含めるには Ctrl+B を押してください",
-                    "批量粘贴仅支持文本。按 Ctrl+B 可加入图片。",
-                    "텍스트만 함께 붙여넣을 수 있습니다. 이미지는 Ctrl+B로 묶으세요.",
-                ), cx);
+                self.show_toast(self.batch_paste_hint(), cx);
             }
             return;
         }
@@ -6147,9 +6135,16 @@ impl Render for KopipeWindow {
             ListRows::History(indices) => indices.get(selected_idx).copied(),
             _ => None,
         };
-        self.prepare_text_preview(history_idx);
-        let selected_history_item = history_idx.map(|i| &self.active_history_slice()[i]);
-        let right_pane_content = self.render_right_pane(now, selected_history_item, compact_preview, cx);
+        let batch_active = self.multi_selected.len() > 1 && matches!(self.right_mode, RightPaneMode::Preview);
+        let batch = batch_active.then(|| self.batch_preview(&rows));
+        let can_paste_batch = matches!(batch, Some(selection::BatchPreview::Text { .. }));
+        let right_pane_content = if let Some(preview) = batch {
+            self.render_batch_preview(preview)
+        } else {
+            self.prepare_text_preview(history_idx);
+            let selected = history_idx.map(|i| &self.active_history_slice()[i]);
+            self.render_right_pane(now, selected, compact_preview, cx)
+        };
 
         let is_reversed = self.layout_direction.is_reversed();
         let use_virtual_list = visible_len > history::STATIC_ROWS;
@@ -7612,8 +7607,23 @@ impl Render for KopipeWindow {
                 )
                 .into_any_element();
 
-            let multi_select_banner: Option<AnyElement> = (self.multi_selected.len() > 1).then(|| {
+            let multi_select_banner = batch_active.then(|| {
                 let n = self.multi_selected.len();
+                let keys = if can_paste_batch {
+                    t.pick(
+                        "selected   Enter  Paste in order   ·   Esc  Clear",
+                        "件を選択中   Enter  番号順に貼る   ·   Esc  解除",
+                        "项已选   Enter  按编号粘贴   ·   Esc  取消选择",
+                        "개 선택   Enter  번호순 붙여넣기   ·   Esc  선택 해제",
+                    )
+                } else {
+                    t.pick(
+                        "selected   Esc  Clear",
+                        "件を選択中   Esc  解除",
+                        "项已选   Esc  取消选择",
+                        "개 선택   Esc  선택 해제",
+                    )
+                };
                 div()
                     .h_flex()
                     .items_center()
@@ -7636,12 +7646,7 @@ impl Render for KopipeWindow {
                                 icons::MULTI_SELECT,
                                 rgb(palette.accent),
                             ))
-                            .child(format!("{n} {}", t.pick(
-                                "selected   Enter  Paste   ·   Esc  Clear",
-                                "件を選択中   Enter  まとめて貼る   ·   Esc  解除",
-                                "项已选   Enter  批量粘贴   ·   Esc  取消选择",
-                                "개 선택   Enter  함께 붙여넣기   ·   Esc  선택 해제",
-                            ))),
+                            .child(format!("{n} {keys}")),
                     )
                     .when(self.category.can_bundle(), |el| el.child(
                         action_button_with_icon(icons::PACKAGE, t.bundle_btn(), false, &palette, "selection-bundle")

@@ -78,14 +78,17 @@ fn narrow_popup_keeps_the_query_selection_and_preview_readable(cx: &mut TestAppC
             cx.notify();
         });
         w.render_frame(cx);
+        let single = view.read(cx).text_preview.as_ref().unwrap().scroll_id.clone();
+        let single_preview = w.find(single.clone()).bounds();
+        assert!(single_preview.size.width >= px(240.));
+        assert!(single_preview.size.height >= px(66.));
         w.press("shift-down", cx);
         w.render_frame(cx);
         let document = view.read(cx);
         let search = w.find("kopipe-search-input").bounds();
         let status = w.find("daemon-status-pill").bounds();
-        let preview = w
-            .find(document.text_preview.as_ref().unwrap().scroll_id.clone())
-            .bounds();
+        assert!(w.try_find(single.clone()).is_none());
+        let preview = w.find("batch-text").bounds();
         assert!(
             search.size.width >= px(170.),
             "No room to type a query: {search:?}, status={status:?}"
@@ -108,5 +111,11 @@ fn narrow_popup_keeps_the_query_selection_and_preview_readable(cx: &mut TestAppC
             );
             assert!(row.right() < preview.left());
         }
+        w.press("escape", cx);
+        w.render_frame(cx);
+        assert!(w.try_find("batch-text").is_none());
+        let focused = view.read(cx).text_preview.as_ref().unwrap().scroll_id.clone();
+        assert_ne!(single, focused);
+        assert!(w.try_find(focused).is_some());
     });
 }

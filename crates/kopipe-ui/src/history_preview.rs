@@ -35,7 +35,7 @@ pub(super) fn search_hits(
     hits
 }
 
-fn display_text(item: &HistoryItem) -> Cow<'_, str> {
+pub(super) fn display_text(item: &HistoryItem) -> Cow<'_, str> {
     let raw = item.text_content.as_deref().unwrap_or_default();
     if kopipe_core::is_agent_prompt_or_response(item.source_app.as_deref()) {
         Cow::Owned(kopipe_core::clean_agent_prompt_text(raw))
