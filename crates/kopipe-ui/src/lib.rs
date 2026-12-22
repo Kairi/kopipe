@@ -536,28 +536,15 @@ impl KopipeWindow {
         let sub = cx.subscribe_in(
             &search_input,
             window,
-            |this, state, event: &InputEvent, window, cx| match event {
-                InputEvent::Change => {
-                    this.query = state.read(cx).value().to_string();
-                    this.reset_search_selection();
-                    this.refresh_history_search(cx);
-                    this.scroll_list_to_selected();
-                    cx.notify();
-                }
-                InputEvent::PressEnter { shift, .. } => {
-                    if this.settings_open {
-                        this.settings_activate_focused_item(window, cx);
-                        return;
-                    }
-                    if !matches!(this.right_mode, RightPaneMode::Preview) {
-                        return;
-                    }
-                    let strategy = if *shift {
-                        PasteStrategy::CopyOnly
-                    } else {
-                        PasteStrategy::Auto
-                    };
-                    this.activate_selected(strategy, window, cx);
+            |this, _, event: &InputEvent, window, cx| match event {
+                InputEvent::Change => this.sync_search_input(cx),
+                // Enter and Shift+Enter propagate to the popup's paste and copy
+                // bindings. Ctrl+Enter also has a dedicated restore action in Trash.
+                InputEvent::PressEnter { secondary: true, .. }
+                    if (this.category != CategoryTab::Trash || cx.platform_info().is_mac())
+                        && matches!(this.right_mode, RightPaneMode::Preview) =>
+                {
+                    this.paste_selected(&PasteSelected, window, cx);
                 }
                 _ => {}
             },
@@ -1440,6 +1427,19 @@ impl KopipeWindow {
         self.finish_paste(write, window, cx);
     }
 
+    // A popup shortcut can arrive before the input's Change notification.
+    // Apply the edit once so that notification won't cancel the queued paste.
+    fn sync_search_input(&mut self, cx: &mut Context<Self>) {
+        let text = self.search_input.read(cx).value();
+        if self.query != text.as_ref() {
+            self.query = text.to_string();
+            self.reset_search_selection();
+            self.refresh_history_search(cx);
+            self.scroll_list_to_selected();
+            cx.notify();
+        }
+    }
+
     fn set_search_query_text(
         &mut self,
         new_query: String,
@@ -1578,7 +1578,10 @@ impl KopipeWindow {
                         window,
                         |this, _, event: &InputEvent, window, cx| match event {
                             InputEvent::Change => cx.notify(),
-                            InputEvent::PressEnter { .. } => {
+                            // Ctrl+Enter already submits through ConfirmEditPaste.
+                            InputEvent::PressEnter { secondary, .. }
+                                if !*secondary || cx.platform_info().is_mac() =>
+                            {
                                 this.submit_snippet_form(window, cx);
                             }
                             _ => {}
@@ -2802,6 +2805,7 @@ impl KopipeWindow {
             return;
         }
         if matches!(self.right_mode, RightPaneMode::Preview) {
+            self.sync_search_input(cx);
             self.activate_selected(PasteStrategy::Auto, window, cx);
         }
     }
@@ -2823,6 +2827,7 @@ impl KopipeWindow {
             return;
         }
         if !self.settings_open && matches!(self.right_mode, RightPaneMode::Preview) {
+            self.sync_search_input(cx);
             self.activate_selected(PasteStrategy::CopyOnly, window, cx);
         }
     }

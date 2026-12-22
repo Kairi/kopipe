@@ -2114,6 +2114,64 @@ fn search_follows_the_best_match_until_the_user_moves_the_cursor(cx: &mut TestAp
 }
 
 #[gpui_kit::test]
+fn search_enter_does_not_retry_a_failed_clipboard_write(cx: &mut TestAppContext) {
+    use super::backend::CLIPBOARD_WRITES;
+
+    let _env = TempKopipeEnv::new("failed-write");
+    record_test_clip(&Store::open_default().unwrap(), "needle");
+    let (win, view) = open_test_kopipe_window(cx, CategoryTab::All);
+    interact(cx, win, |w, cx| w.input("needle", cx));
+
+    for key in ["enter", "shift-enter", "secondary-enter"] {
+        CLIPBOARD_WRITES.set(0);
+        interact(cx, win, |w, cx| w.press(key, cx));
+        assert_eq!(CLIPBOARD_WRITES.get(), 1, "{key}");
+        view.read_with(cx, |state, _| {
+            let error = state.l10n().clipboard_error(kopipe_ipc::ClipboardWriteError::Failed);
+            assert_eq!(state.toast.as_deref(), Some(error));
+            assert!(state.pending_paste.is_none());
+        });
+    }
+}
+
+#[gpui_kit::test]
+fn snippet_enter_does_not_retry_a_failed_clipboard_write(cx: &mut TestAppContext) {
+    use super::backend::CLIPBOARD_WRITES;
+
+    let env = TempKopipeEnv::new("snippet-write");
+    env.seed_sample_store();
+    let (win, view) = open_test_kopipe_window(cx, CategoryTab::Snippets);
+    interact(cx, win, |w, cx| w.press("enter", cx));
+    interact(cx, win, |w, cx| w.input("Alice", cx));
+    for key in ["enter", "ctrl-enter"] {
+        CLIPBOARD_WRITES.set(0);
+        interact(cx, win, |w, cx| w.press(key, cx));
+        assert_eq!(CLIPBOARD_WRITES.get(), 1, "{key}");
+        view.read_with(cx, |state, cx| {
+            assert_eq!(state.collect_snippet_form_values(cx)["name"], "Alice");
+        });
+    }
+}
+
+#[gpui_kit::test]
+fn ctrl_enter_restores_only_one_clip_without_pasting_the_next(cx: &mut TestAppContext) {
+    use super::backend::CLIPBOARD_WRITES;
+
+    let _env = TempKopipeEnv::new("trash-restore");
+    let store = Store::open_default().unwrap();
+    for text in ["first", "second"] {
+        assert!(store.soft_delete(record_test_clip(&store, text).id).unwrap());
+    }
+    let (win, view) = open_test_kopipe_window(cx, CategoryTab::Trash);
+    let selected = view.read_with(cx, |state, _| state.visible_history()[0].id);
+    CLIPBOARD_WRITES.set(0);
+    interact(cx, win, |w, cx| w.press("ctrl-enter", cx));
+    assert!(store.get_history_item(selected).unwrap().is_some());
+    assert_eq!(store.list_trashed_history(10).unwrap().len(), 1);
+    assert_eq!(CLIPBOARD_WRITES.get(), 0);
+}
+
+#[gpui_kit::test]
 fn typing_and_enter_in_one_frame_wait_for_the_typed_query(cx: &mut TestAppContext) {
     let _env = TempKopipeEnv::new("startup-enter-query");
     let (win, view) = open_test_kopipe_window(cx, CategoryTab::All);

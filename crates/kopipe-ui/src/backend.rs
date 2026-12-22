@@ -22,8 +22,14 @@ use ulid::Ulid;
 struct PlatformClipboardBackend;
 
 #[cfg(test)]
+thread_local! {
+    pub(super) static CLIPBOARD_WRITES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
 impl ClipboardBackend for PlatformClipboardBackend {
     fn set_content(&self, _: &ClipboardPayload) -> anyhow::Result<()> {
+        CLIPBOARD_WRITES.set(CLIPBOARD_WRITES.get() + 1);
         anyhow::bail!("test clipboard locked")
     }
 }
