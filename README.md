@@ -88,7 +88,7 @@ On Hyprland, `kopipe setup` checks for conflicting shortcuts, uses the executabl
 | --- | --- |
 | Replace a history or bundle search | `Ctrl+A` selects the current query. Type the new one. |
 | Move, paste, copy only, go back | `↑` / `↓`, `Enter`, `Shift+Enter`, `Esc` |
-| Paste several text clips in numbered order | Extend the selection with `Shift+↑` / `Shift+↓`, then press `Enter`. With the link on top, `↓` then `Shift+↑` puts the time first. |
+| Paste several text clips in numbered order | With the link on top, press `↓` then `Shift+↑`. [Check the preview](https://kairi.github.io/kopipe/functions.html#paste-in-order) for the time followed by the link. `Enter` pastes both. `Esc` clears the selection. |
 | Switch tabs or fields | `Tab` or `Shift+Tab`. Use arrows for a snippet choice. |
 | Paste a numbered row directly | `Alt+1` through `Alt+9` |
 | See available actions | Hold `Ctrl` or open the command palette with `Ctrl+Shift+P` |
@@ -137,7 +137,7 @@ This connection offers one tool. `--read-only` also exposes history and secret r
 
 Run `cargo test --workspace --locked`, including [headless GPUI tests](crates/kopipe-ui/src/ui_tests.rs). The [CI workflow](.github/workflows/ci.yml) also builds the release binary and opens the popup on Linux, macOS and Windows.
 
-At `6c442fd`, all 300 Linux workspace tests passed locally, including 96 headless GPUI tests. Isolated Wayland checks covered the first paste, text order, focus, saving while filtered, snippet choices, Trash and a reviewed image handoff. A Windows MSVC cross-check compiled the application and test targets. Native desktop behavior still needs a check on each platform.
+At `1e6bea1`, all 306 Linux workspace tests passed locally, including 100 headless GPUI tests. Isolated Wayland checks covered the first paste, text order, focus, saving while filtered, snippet choices, Trash and a reviewed image handoff. A Windows MSVC cross-check compiled the application and test targets. Native desktop behavior still needs a check on each platform.
 
 - [Design and crate responsibilities](docs/design.md)
 - [Configuration](docs/configuration.md)

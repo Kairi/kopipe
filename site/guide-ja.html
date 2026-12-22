@@ -140,13 +140,22 @@ kopipe doctor</pre></div>
               <tr><td><kbd>Enter</kbd></td><td>選んだ文を貼る</td></tr>
               <tr><td><kbd>Shift</kbd> <kbd>Enter</kbd></td><td>貼らずに、コピーだけする</td></tr>
               <tr><td><kbd>Alt</kbd> <kbd>1</kbd>〜<kbd>9</kbd></td><td>番号の文をすぐに貼る</td></tr>
-              <tr><td><kbd>Shift</kbd> <kbd>↓</kbd></td><td>続けて複数を選ぶ。<kbd>Enter</kbd> で、番号の順に 1 行ずつ貼る</td></tr>
+              <tr><td><kbd>Shift</kbd> <kbd>↓</kbd> / <kbd>Shift</kbd> <kbd>↑</kbd></td><td>選ぶ範囲を広げる、または縮める。右側で順番を確認し、<kbd>Enter</kbd> でまとめて貼る</td></tr>
               <tr><td><kbd>Tab</kbd></td><td>画像、リンクなどのタブを切り替える</td></tr>
               <tr><td><kbd>Ctrl</kbd> <kbd>S</kbd></td><td>ピン留めする。保存期限が過ぎても履歴に残る</td></tr>
               <tr><td><kbd>Ctrl</kbd> <kbd>D</kbd></td><td>ゴミ箱に移す。直後なら <kbd>Ctrl</kbd> <kbd>Z</kbd> で戻せる</td></tr>
               <tr><td><kbd>Esc</kbd></td><td>検索や選択を取り消す。何もなければ閉じる</td></tr>
             </tbody>
           </table>
+
+          <h3 id="paste-in-order">日時とリンクをまとめて貼る <span class="tag">開発版</span></h3>
+          <p>日時、リンクの順でコピーすると、一覧の一番上はリンクです。<kbd>↓</kbd> で日時に移り、<kbd>Shift</kbd> <kbd>↑</kbd> でリンクも選びます。右側に日時、リンクの順で並んだら <kbd>Enter</kbd> を押します。<kbd>Esc</kbd> で複数選択を解除できます。</p>
+          <figure>
+            <img src="assets/meeting-order-ja.png" width="840" height="452" loading="lazy"
+              alt="右のプレビューの 1 行目が 1 月 8 日 14 時の会議、2 行目がリンク。左の一覧には貼り付ける順に番号が付いている。" />
+            <figcaption>v1.1.0 は一覧の上から順に貼るため、この例ではリンクが先になります。</figcaption>
+          </figure>
+          <p>長い文は先頭だけを表示し、貼るときは全文を使います。入力欄のある定型文は 1 件ずつ貼ります。画像も含めて資料をまとめるときは、<a href="#build-source">開発版のバンドル</a>を使えます。</p>
 
           <h3>定型文とシークレットを登録する <span class="tag">開発版</span></h3>
           <p>「スニペット」または「シークレット」で <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>A</kbd> を押し、<kbd>Tab</kbd> で欄を移り、<kbd>Ctrl</kbd> <kbd>Enter</kbd> で保存します。シークレットの値は入力中も隠れますが、ラベルは一覧に表示されます。</p>

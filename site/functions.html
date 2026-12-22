@@ -60,14 +60,15 @@
           <p>On the source preview, <code>kopipe setup</code> checks the Hyprland shortcut in an active session.
             If new copies don’t appear, check the popup and run <code>kopipe doctor</code>.
             A recording failure needs a <a href="manual.html#install">working clipboard watcher</a>.</p>
-          <h3>Paste both in one go <span class="tag">Source preview</span></h3>
+          <h3 id="paste-in-order">Paste both in one go <span class="tag">Source preview</span></h3>
           <p>With the newest copy at the top, press <kbd>↓</kbd> for the time, then
-            <kbd>Shift+↑</kbd> to include the link. Check the numbers before pressing <kbd>Enter</kbd>.
-            Each text clip goes on a new line.</p>
+            <kbd>Shift+↑</kbd> to include the link. The right pane shows the time first, then the link,
+            just as they’ll appear in your invitation. Press <kbd>Enter</kbd> to paste both or
+            <kbd>Esc</kbd> to clear the selection.</p>
           <figure>
-            <img src="assets/meeting-order.png" width="680" height="420"
-              alt="The time is numbered 1 and the link above it is numbered 2." />
-            <figcaption>The numbers show paste order. The link was copied last.</figcaption>
+            <img src="assets/meeting-order.png" width="840" height="452" loading="lazy"
+              alt="The preview shows Friday 8 January at 2 pm on the first line and the meeting link on the second." />
+            <figcaption>The numbers on the left show paste order. In v1.1.0, clips paste from the top down.</figcaption>
           </figure>
         </section>
 
