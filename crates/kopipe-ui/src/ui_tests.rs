@@ -26,7 +26,10 @@ pub(crate) struct TempKopipeEnv {
 impl TempKopipeEnv {
     pub(crate) fn new(name: &str) -> Self {
         let guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        let root = std::env::temp_dir().join(format!("k-{name}-{}", Ulid::new()));
+        // macOS temp paths leave little space for a Unix socket. A descriptive
+        // test name can make connect() fail before the local clipboard is tried.
+        let root = std::env::temp_dir().join(format!("k-{}", Ulid::new()));
+        std::fs::create_dir(&root).unwrap_or_else(|err| panic!("create test directory for {name}: {err}"));
         let data_home = root.join("data");
         let config_home = root.join("config");
         let runtime_dir = root.join("r");
