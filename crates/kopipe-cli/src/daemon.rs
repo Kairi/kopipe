@@ -9,12 +9,11 @@ use kopipe_ipc::{
     default_ui_socket_path, handle_connection, send_ui_command,
 };
 use kopipe_platform::{
-    PlatformClipboardBackend, PlatformWindowBackend, is_gui_session_available,
+    ClipboardRecording, PlatformClipboardBackend, PlatformWindowBackend, is_gui_session_available,
     run_clipboard_watcher,
 };
 use kopipe_store::Store;
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, RwLock, mpsc};
 use std::time::{Duration, Instant, SystemTime};
 use std::thread;
@@ -22,7 +21,7 @@ use std::thread;
 struct DaemonState {
     store: Mutex<Store>,
     config: Arc<RwLock<KopipeConfig>>,
-    paused: Arc<AtomicBool>,
+    recording: ClipboardRecording,
     ignore_hash: Mutex<Option<String>>,
     pending_approvals: Mutex<HashMap<String, mpsc::Sender<String>>>,
     session_secret_grants: Mutex<HashSet<String>>,
@@ -62,11 +61,11 @@ pub fn run_daemon() -> Result<()> {
         thread::spawn(spawn_warm_ui_server);
     }
 
-    let paused = Arc::new(AtomicBool::new(false));
+    let recording = ClipboardRecording::default();
     let state = Arc::new(DaemonState {
         store: Mutex::new(store),
         config: config.clone(),
-        paused: paused.clone(),
+        recording: recording.clone(),
         ignore_hash: Mutex::new(None),
         pending_approvals: Mutex::new(HashMap::new()),
         session_secret_grants: Mutex::new(HashSet::new()),
@@ -98,12 +97,11 @@ pub fn run_daemon() -> Result<()> {
         }
     });
 
-    // Spawn native Wayland clipboard watcher thread.
+    // Spawn native clipboard watcher thread.
     let (tx, rx) = mpsc::channel();
     let watcher_config = config.clone();
-    let watcher_paused = paused.clone();
     thread::spawn(move || {
-        if let Err(err) = run_clipboard_watcher(watcher_config, watcher_paused, tx) {
+        if let Err(err) = run_clipboard_watcher(watcher_config, recording, tx) {
             tracing::error!("clipboard watcher exited: {err:#}");
         }
     });
@@ -229,13 +227,15 @@ fn dispatch_request(state: &DaemonState, req: IpcRequest) -> IpcResponse {
     match req {
         IpcRequest::Ping => IpcResponse::Pong,
         IpcRequest::Pause => {
-            state.paused.store(true, Ordering::Relaxed);
+            state.recording.pause();
             IpcResponse::Ok
         }
-        IpcRequest::Resume => {
-            state.paused.store(false, Ordering::Relaxed);
-            IpcResponse::Ok
-        }
+        IpcRequest::Resume => match state.recording.resume() {
+            Ok(()) => IpcResponse::Ok,
+            Err(err) => IpcResponse::Error {
+                message: err.to_string(),
+            },
+        },
         IpcRequest::Status => {
             let Ok(store) = state.store.lock() else {
                 return IpcResponse::Error {
@@ -244,7 +244,7 @@ fn dispatch_request(state: &DaemonState, req: IpcRequest) -> IpcResponse {
             };
             match store.stats() {
                 Ok(stats) => IpcResponse::Status {
-                    paused: state.paused.load(Ordering::Relaxed),
+                    paused: state.recording.is_paused(),
                     history_count: stats.total_items,
                     pinned_count: stats.pinned_items,
                     sync_record_count: stats.sync_record_count,
@@ -284,7 +284,7 @@ fn dispatch_request(state: &DaemonState, req: IpcRequest) -> IpcResponse {
                 }
             };
             IpcResponse::Bootstrap {
-                paused: state.paused.load(Ordering::Relaxed),
+                paused: state.recording.is_paused(),
                 host_id: store.host_id().to_string(),
                 hostname: store.hostname().to_string(),
                 items,

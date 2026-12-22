@@ -1,4 +1,5 @@
 pub mod bundle;
+pub mod clipboard_poll;
 pub mod color;
 pub mod config;
 pub mod image_edit;
@@ -11,6 +12,7 @@ pub mod sync;
 pub mod theme;
 
 pub use bundle::*;
+pub use clipboard_poll::*;
 pub use color::*;
 pub use config::*;
 pub use image_edit::*;

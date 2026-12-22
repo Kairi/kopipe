@@ -1,12 +1,11 @@
 use anyhow::{Context, Result};
 use kopipe_core::{
-    ClipboardBackend, ClipboardPayload, ColorPickerBackend, ColorValue, KopipeConfig,
+    ClipboardBackend, ClipboardPayload, ClipboardPoller, ColorPickerBackend, ColorValue, KopipeConfig,
     NewHistoryEntry, PasteBackend, PasteStrategy, ThemePalette,
     WindowContext, WindowContextBackend,
 };
 use std::io::Write;
 use std::process::{Command, Stdio};
-use std::sync::atomic::AtomicBool;
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, RwLock};
 use std::thread;
@@ -185,12 +184,12 @@ impl ColorPickerBackend for MacosColorPickerBackend {
 mod watcher;
 
 #[cfg(target_os = "macos")]
-pub use watcher::run_macos_clipboard_watcher;
+pub use watcher::{clipboard_sequence, run_macos_clipboard_watcher};
 
 #[cfg(not(target_os = "macos"))]
 pub fn run_macos_clipboard_watcher(
     _config: Arc<RwLock<KopipeConfig>>,
-    _paused: Arc<AtomicBool>,
+    _poller: Arc<ClipboardPoller<isize>>,
     _tx: Sender<NewHistoryEntry>,
 ) -> Result<()> {
     anyhow::bail!("The macOS pasteboard is only available on macOS")

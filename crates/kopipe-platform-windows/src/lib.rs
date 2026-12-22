@@ -2,12 +2,11 @@ use anyhow::Result;
 use image::{DynamicImage, ImageFormat, RgbaImage};
 pub use kopipe_core::PopupPlacement;
 use kopipe_core::{
-    ClipboardBackend, ClipboardPayload, ColorPickerBackend, ColorValue, KopipeConfig,
+    ClipboardBackend, ClipboardPayload, ClipboardPoller, ColorPickerBackend, ColorValue, KopipeConfig,
     NewHistoryEntry, PasteBackend, PasteStrategy, ThemePalette, WindowContext,
     WindowContextBackend, WorkAreaRect, compute_popup_placement,
 };
 use std::io::Cursor;
-use std::sync::atomic::AtomicBool;
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, RwLock};
 
@@ -315,6 +314,14 @@ pub fn windows_light_palette() -> ThemePalette {
     }
 }
 
+#[cfg(any(target_os = "windows", test))]
+fn valid_sequence(sequence: u32) -> Option<u32> {
+    (sequence != 0).then_some(sequence)
+}
+
+#[cfg(target_os = "windows")]
+pub use win32::clipboard_sequence;
+
 #[cfg(target_os = "windows")]
 mod win32 {
     use super::*;
@@ -322,7 +329,6 @@ mod win32 {
     use std::ffi::OsStr;
     use std::os::windows::ffi::OsStrExt;
     use std::ptr::null_mut;
-    use std::sync::atomic::Ordering;
     use std::thread;
     use std::time::{Duration, Instant};
     use windows_sys::Win32::Foundation::{CloseHandle, GlobalFree, HANDLE, HGLOBAL, HWND, POINT};
@@ -742,9 +748,13 @@ mod win32 {
         Ok(None)
     }
 
+    pub fn clipboard_sequence() -> Option<u32> {
+        valid_sequence(unsafe { GetClipboardSequenceNumber() })
+    }
+
     pub fn run_watcher(
         config: Arc<RwLock<KopipeConfig>>,
-        paused: Arc<AtomicBool>,
+        poller: Arc<ClipboardPoller<u32>>,
         tx: Sender<NewHistoryEntry>,
     ) -> Result<()> {
         let fmt_png = register_format("PNG");
@@ -755,19 +765,12 @@ mod win32 {
             "could not register Windows clipboard privacy formats"
         );
 
-        let mut last_seq = unsafe { GetClipboardSequenceNumber() };
-        let mut last_hash: Option<String> = None;
-
         loop {
             thread::sleep(Duration::from_millis(200));
-            if paused.load(Ordering::Relaxed) {
+            let Some(change) = poller.begin(clipboard_sequence) else {
                 continue;
-            }
-            let seq = unsafe { GetClipboardSequenceNumber() };
-            if seq == 0 || seq == last_seq {
-                continue;
-            }
-            last_seq = seq;
+            };
+            let seq = change.sequence;
 
             let Ok(current_cfg) = config.read().map(|g| g.clone()) else {
                 continue;
@@ -780,7 +783,7 @@ mod win32 {
 
             // The clipboard may have changed while we looked up the source
             // or waited to acquire it. Poll the new sequence on the next pass.
-            if unsafe { GetClipboardSequenceNumber() } != seq {
+            if !change.is_current() || clipboard_sequence() != Some(seq) {
                 continue;
             }
             let Some(sensitive_hint) = is_windows_sensitive_clipboard(fmt_exclude, fmt_history) else {
@@ -800,9 +803,12 @@ mod win32 {
                 continue;
             }
 
+            if !change.is_current() {
+                continue;
+            }
             let max_bytes = current_cfg.history.max_blob_bytes;
             let entry = read_current_entry(fmt_png, sensitive_hint, max_bytes, source);
-            if unsafe { GetClipboardSequenceNumber() } != seq {
+            if clipboard_sequence() != Some(seq) {
                 continue;
             }
             drop(_guard);
@@ -810,11 +816,10 @@ mod win32 {
             let Some(entry) = entry else {
                 continue;
             };
-            if last_hash.as_deref() == Some(entry.content_hash.as_str()) {
+            if !change.accept_content(&entry.content_hash) {
                 continue;
             }
-            last_hash = Some(entry.content_hash.clone());
-            if tx.send(entry).is_err() {
+            if change.publish(entry, &tx).is_err() {
                 break;
             }
         }
@@ -1085,16 +1090,16 @@ impl ColorPickerBackend for WindowsColorPickerBackend {
 
 pub fn run_windows_clipboard_watcher(
     config: Arc<RwLock<KopipeConfig>>,
-    paused: Arc<AtomicBool>,
+    poller: Arc<ClipboardPoller<u32>>,
     tx: Sender<NewHistoryEntry>,
 ) -> Result<()> {
     #[cfg(target_os = "windows")]
     {
-        win32::run_watcher(config, paused, tx)
+        win32::run_watcher(config, poller, tx)
     }
     #[cfg(not(target_os = "windows"))]
     {
-        let _ = (config, paused, tx);
+        let _ = (config, poller, tx);
         anyhow::bail!("run_windows_clipboard_watcher is only available on Windows")
     }
 }
@@ -1125,6 +1130,19 @@ pub fn resolve_popup_position(mode: &str, win_w: f32, win_h: f32) -> Option<Popu
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn resume_skips_paused_sequence_and_accepts_a_wrapped_counter() {
+        let poller = ClipboardPoller::default();
+        assert!(poller.begin(|| valid_sequence(1)).is_some());
+        poller.pause();
+        assert!(poller.resume(|| valid_sequence(0)).is_err());
+        assert!(poller.is_paused());
+        poller.resume(|| valid_sequence(u32::MAX)).unwrap();
+        assert!(poller.begin(|| valid_sequence(u32::MAX)).is_none());
+        assert!(poller.begin(|| valid_sequence(0)).is_none());
+        assert_eq!(poller.begin(|| valid_sequence(1)).unwrap().sequence, 1);
+    }
 
     #[test]
     fn windows_history_hint_must_be_a_readable_boolean() {

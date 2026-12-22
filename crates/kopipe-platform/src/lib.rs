@@ -8,9 +8,10 @@ pub use shell_history::{
 };
 
 use anyhow::Result;
-pub use kopipe_core::{PopupAnchorCorner, PopupLayoutDirection, PopupPlacement, WorkAreaRect};
 use kopipe_core::{KopipeConfig, NewHistoryEntry, ThemePalette};
-use std::sync::atomic::AtomicBool;
+pub use kopipe_core::{PopupAnchorCorner, PopupLayoutDirection, PopupPlacement, WorkAreaRect};
+#[cfg(target_os = "linux")]
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, RwLock};
 
@@ -34,22 +35,73 @@ pub use kopipe_platform_windows::{
     WindowsWindowBackend as PlatformWindowBackend,
 };
 
+#[cfg(target_os = "linux")]
+type WatcherState = AtomicBool;
+#[cfg(target_os = "macos")]
+type WatcherState = kopipe_core::ClipboardPoller<isize>;
+#[cfg(target_os = "windows")]
+type WatcherState = kopipe_core::ClipboardPoller<u32>;
+
+#[derive(Clone)]
+pub struct ClipboardRecording(Arc<WatcherState>);
+
+impl Default for ClipboardRecording {
+    fn default() -> Self {
+        let state = WatcherState::default();
+        // Windows ignores the startup clipboard. Sample before the daemon
+        // accepts commands so a delayed watcher cannot overwrite a resume.
+        #[cfg(target_os = "windows")]
+        let _ = state.begin(kopipe_platform_windows::clipboard_sequence);
+        Self(Arc::new(state))
+    }
+}
+
+impl ClipboardRecording {
+    pub fn is_paused(&self) -> bool {
+        #[cfg(target_os = "linux")]
+        return self.0.load(Ordering::Relaxed);
+        #[cfg(not(target_os = "linux"))]
+        self.0.is_paused()
+    }
+
+    pub fn pause(&self) {
+        #[cfg(target_os = "linux")]
+        self.0.store(true, Ordering::Relaxed);
+        #[cfg(not(target_os = "linux"))]
+        self.0.pause();
+    }
+
+    pub fn resume(&self) -> Result<()> {
+        #[cfg(target_os = "linux")]
+        {
+            self.0.store(false, Ordering::Relaxed);
+            Ok(())
+        }
+        #[cfg(target_os = "macos")]
+        {
+            self.0.resume(kopipe_platform_macos::clipboard_sequence)
+        }
+        #[cfg(target_os = "windows")]
+        self.0.resume(kopipe_platform_windows::clipboard_sequence)
+    }
+}
+
 pub fn run_clipboard_watcher(
     config: Arc<RwLock<KopipeConfig>>,
-    paused: Arc<AtomicBool>,
+    recording: ClipboardRecording,
     tx: Sender<NewHistoryEntry>,
 ) -> Result<()> {
     #[cfg(target_os = "linux")]
     {
-        kopipe_platform_linux::run_wayland_clipboard_watcher(config, paused, tx)
+        kopipe_platform_linux::run_wayland_clipboard_watcher(config, recording.0, tx)
     }
     #[cfg(target_os = "macos")]
     {
-        kopipe_platform_macos::run_macos_clipboard_watcher(config, paused, tx)
+        kopipe_platform_macos::run_macos_clipboard_watcher(config, recording.0, tx)
     }
     #[cfg(target_os = "windows")]
     {
-        kopipe_platform_windows::run_windows_clipboard_watcher(config, paused, tx)
+        kopipe_platform_windows::run_windows_clipboard_watcher(config, recording.0, tx)
     }
 }
 

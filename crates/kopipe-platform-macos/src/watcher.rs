@@ -1,6 +1,6 @@
 use super::*;
 
-use kopipe_core::{PasswordManagerPolicy, classify_text, has_sensitive_mime_hint};
+use kopipe_core::{ClipboardChange, PasswordManagerPolicy, classify_text, has_sensitive_mime_hint};
 
 #[cfg(target_os = "macos")]
 use objc2_app_kit::{NSPasteboard, NSPasteboardTypeString};
@@ -30,16 +30,22 @@ fn native_types(board: &NSPasteboard) -> Option<Vec<String>> {
 }
 
 #[cfg(target_os = "macos")]
+pub fn clipboard_sequence() -> Option<isize> {
+    objc2::rc::autoreleasepool(|_| {
+        let count = NSPasteboard::generalPasteboard().changeCount();
+        (count >= 0).then_some(count)
+    })
+}
+
+#[cfg(target_os = "macos")]
 pub fn run_macos_clipboard_watcher(
     config: Arc<RwLock<KopipeConfig>>,
-    paused: Arc<AtomicBool>,
+    poller: Arc<ClipboardPoller<isize>>,
     tx: Sender<NewHistoryEntry>,
 ) -> Result<()> {
-    let mut last_change = None;
-    let mut last_hash: Option<String> = None;
     loop {
         thread::sleep(Duration::from_millis(250));
-        if paused.load(std::sync::atomic::Ordering::Relaxed) {
+        if poller.is_paused() {
             continue;
         }
         let Ok(cfg) = config.read().map(|guard| guard.clone()) else {
@@ -48,7 +54,7 @@ pub fn run_macos_clipboard_watcher(
         let offer = objc2::rc::autoreleasepool(|_| {
             let board = NSPasteboard::generalPasteboard();
             read_snapshot(
-                &mut last_change,
+                &poller,
                 &cfg,
                 || board.changeCount(),
                 || native_types(&board),
@@ -60,13 +66,12 @@ pub fn run_macos_clipboard_watcher(
                 },
             )
         });
-        let Some(mut entry) = offer else {
+        let Some((change, mut entry)) = offer else {
             continue;
         };
-        if last_hash.as_ref() == Some(&entry.content_hash) {
+        if !change.accept_content(&entry.content_hash) {
             continue;
         }
-        last_hash = Some(entry.content_hash.clone());
         entry.source = MacosWindowBackend::new(cfg.clone())
             .active_window()
             .ok()
@@ -79,27 +84,29 @@ pub fn run_macos_clipboard_watcher(
         {
             continue;
         }
-        if tx.send(entry).is_err() {
+        if change.publish(entry, &tx).is_err() {
             return Ok(());
         }
     }
 }
 
-fn read_snapshot(
-    last_change: &mut Option<isize>,
+fn read_snapshot<'a>(
+    poller: &'a ClipboardPoller<isize>,
     cfg: &KopipeConfig,
     change_count: impl Fn() -> isize,
     read_types: impl Fn() -> Option<Vec<String>>,
     read_text: impl FnOnce() -> Option<String>,
-) -> Option<NewHistoryEntry> {
-    let count = change_count();
-    if count < 0 || last_change.replace(count) == Some(count) {
-        return None;
-    }
+) -> Option<(ClipboardChange<'a, isize>, NewHistoryEntry)> {
+    let change = poller.begin(|| {
+        let count = change_count();
+        (count >= 0).then_some(count)
+    })?;
+    let count = change.sequence;
     let types = read_types()?;
     let sensitive = has_sensitive_mime_hint(&types);
     if types.is_empty()
         || (sensitive && cfg.privacy.password_manager_policy == PasswordManagerPolicy::Skip)
+        || !change.is_current()
         || change_count() != count
     {
         return None;
@@ -111,6 +118,7 @@ fn read_snapshot(
     if text.len() > cfg.history.max_blob_bytes
         || text.trim().is_empty()
         || read_types()? != types
+        || !change.is_current()
         || change_count() != count
     {
         return None;
@@ -119,17 +127,20 @@ fn read_snapshot(
     if sensitive {
         mime_types.push("application/x-password-manager-hint".into());
     }
-    Some(NewHistoryEntry {
-        source: None,
-        kind: classify_text(&text),
-        mime_types,
-        byte_size: text.len() as u64,
-        content_hash: blake3::hash(text.as_bytes()).to_hex().to_string(),
-        text_content: Some(text),
-        blob_bytes: None,
-        image_width: None,
-        image_height: None,
-    })
+    Some((
+        change,
+        NewHistoryEntry {
+            source: None,
+            kind: classify_text(&text),
+            mime_types,
+            byte_size: text.len() as u64,
+            content_hash: blake3::hash(text.as_bytes()).to_hex().to_string(),
+            text_content: Some(text),
+            blob_bytes: None,
+            image_width: None,
+            image_height: None,
+        },
+    ))
 }
 
 #[cfg(test)]
@@ -142,6 +153,46 @@ mod tests {
     }
 
     #[test]
+    fn copy_during_a_pause_between_two_polls_never_reads_the_body() {
+        let cfg = KopipeConfig::default();
+        let poller = ClipboardPoller::default();
+        let count = Cell::new(7);
+        let sequence = || Some(count.get());
+        assert!(poller.begin(sequence).is_some());
+        poller.pause();
+        count.set(8);
+        poller.resume(sequence).unwrap();
+        assert!(
+            read_snapshot(
+                &poller,
+                &cfg,
+                || count.get(),
+                || panic!("read types copied during pause"),
+                || panic!("read text copied during pause")
+            )
+            .is_none()
+        );
+    }
+
+    #[test]
+    fn pause_during_type_lookup_stops_before_the_body() {
+        let poller = ClipboardPoller::default();
+        assert!(
+            read_snapshot(
+                &poller,
+                &KopipeConfig::default(),
+                || 1,
+                || {
+                    poller.pause();
+                    plain_types()
+                },
+                || panic!("read text after pause")
+            )
+            .is_none()
+        );
+    }
+
+    #[test]
     fn skip_never_reads_marked_text_and_quarantine_keeps_the_hint() {
         for hint in [
             "org.nspasteboard.ConcealedType",
@@ -150,12 +201,24 @@ mod tests {
             let types = || Some(vec!["public.utf8-plain-text".into(), hint.into()]);
             let mut cfg = KopipeConfig::default();
             assert!(
-                read_snapshot(&mut None, &cfg, || 1, types, || panic!("read marked text"))
-                    .is_none()
+                read_snapshot(
+                    &ClipboardPoller::default(),
+                    &cfg,
+                    || 1,
+                    types,
+                    || panic!("read marked text")
+                )
+                .is_none()
             );
             cfg.privacy.password_manager_policy = PasswordManagerPolicy::Quarantine;
-            let entry =
-                read_snapshot(&mut None, &cfg, || 1, types, || Some("test".into())).unwrap();
+            let (_, entry) = read_snapshot(
+                &ClipboardPoller::default(),
+                &cfg,
+                || 1,
+                types,
+                || Some("test".into()),
+            )
+            .unwrap();
             assert!(kopipe_core::has_sensitive_mime_hint(&entry.mime_types));
         }
     }
@@ -166,7 +229,7 @@ mod tests {
         for types in [None, Some(vec![])] {
             assert!(
                 read_snapshot(
-                    &mut None,
+                    &ClipboardPoller::default(),
                     &cfg,
                     || 2,
                     || types.clone(),
@@ -178,7 +241,7 @@ mod tests {
         let count = Cell::new(2);
         assert!(
             read_snapshot(
-                &mut None,
+                &ClipboardPoller::default(),
                 &cfg,
                 || count.get(),
                 plain_types,
@@ -192,7 +255,7 @@ mod tests {
         let done = Cell::new(false);
         assert!(
             read_snapshot(
-                &mut None,
+                &ClipboardPoller::default(),
                 &cfg,
                 || 4,
                 || { if done.get() { None } else { plain_types() } },
@@ -203,7 +266,16 @@ mod tests {
             )
             .is_none()
         );
-        assert!(read_snapshot(&mut None, &cfg, || 5, plain_types, || None).is_none());
+        assert!(
+            read_snapshot(
+                &ClipboardPoller::default(),
+                &cfg,
+                || 5,
+                plain_types,
+                || None
+            )
+            .is_none()
+        );
 
         // A provider may declare a concealed type after supplying the text
         // without changing the owner.
@@ -216,28 +288,29 @@ mod tests {
             }
         };
         assert!(
-            read_snapshot(&mut None, &cfg, || 6, late_hint, || Some("changed".into())).is_none()
+            read_snapshot(
+                &ClipboardPoller::default(),
+                &cfg,
+                || 6,
+                late_hint,
+                || Some("changed".into())
+            )
+            .is_none()
         );
     }
 
     #[test]
     fn only_changed_plain_text_is_read_and_emitted() {
         let cfg = KopipeConfig::default();
-        let mut last = None;
-        let entry = read_snapshot(
-            &mut last,
-            &cfg,
-            || 7,
-            plain_types,
-            || Some("日本語\n".into()),
-        )
-        .unwrap();
+        let poller = ClipboardPoller::default();
+        let (_, entry) =
+            read_snapshot(&poller, &cfg, || 7, plain_types, || Some("日本語\n".into())).unwrap();
         assert_eq!(entry.text_content.as_deref(), Some("日本語\n"));
         assert_eq!(entry.mime_types, ["text/plain;charset=utf-8"]);
         assert_eq!(entry.byte_size, 10);
         assert!(
             read_snapshot(
-                &mut last,
+                &poller,
                 &cfg,
                 || 7,
                 || panic!("idle poll"),
