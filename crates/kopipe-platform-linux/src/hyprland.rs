@@ -1,3 +1,4 @@
+use crate::sway;
 use anyhow::{Context, Result};
 use kopipe_core::{KopipeConfig, PasteBackend, PasteStrategy, WindowContext, WindowContextBackend};
 use serde::Deserialize;
@@ -79,8 +80,49 @@ pub fn parse_hyprctl_activewindow_json(raw: &str) -> Result<Option<WindowContext
     }))
 }
 
+#[derive(Debug, PartialEq, Eq)]
+enum Compositor {
+    Hyprland,
+    Sway(PathBuf),
+    Other,
+}
+
+impl Compositor {
+    fn current() -> Self {
+        let hyprland = std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE")
+            .is_some_and(|sig| !sig.is_empty());
+        let socket = std::env::var_os("SWAYSOCK").filter(|s| !s.is_empty()).map(PathBuf::from);
+        let desktop = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
+        Self::select(hyprland, socket, &desktop)
+    }
+
+    fn select(hyprland: bool, socket: Option<PathBuf>, desktop: &str) -> Self {
+        // A nested compositor can inherit the outer session's socket.
+        if let Some(path) = socket
+            && (!hyprland || desktop.split(':').any(|d| d.eq_ignore_ascii_case("sway")))
+        {
+            Self::Sway(path)
+        } else if hyprland {
+            Self::Hyprland
+        } else {
+            Self::Other
+        }
+    }
+
+    fn hyprland_address<'a>(&self, target: Option<&'a WindowContext>) -> Option<&'a str> {
+        let address = target?.address.as_deref()?;
+        (!matches!(self, Self::Sway(_))
+            && !address.is_empty()
+            && !address.starts_with(sway::ADDRESS_PREFIX))
+            .then_some(address)
+    }
+}
+
 impl WindowContextBackend for HyprlandBackend {
     fn active_window(&self) -> Result<Option<WindowContext>> {
+        if let Compositor::Sway(socket) = Compositor::current() {
+            return sway::active_window(&socket);
+        }
         if let Ok(raw) = hyprland_ipc_request("j/activewindow") {
             return parse_hyprctl_activewindow_json(&raw);
         }
@@ -102,14 +144,14 @@ impl WindowContextBackend for HyprlandBackend {
 fn can_use_wtype(
     target: Option<&WindowContext>,
     active: Option<&WindowContext>,
-    hyprland: bool,
+    compositor: &Compositor,
 ) -> bool {
     match target {
         Some(original) => original.address.as_deref().is_some_and(|addr| {
             !addr.is_empty() && Some(addr) == active.and_then(|win| win.address.as_deref())
         }),
-        // Other Wayland compositors do not provide Hyprland window addresses.
-        None => !hyprland,
+        // If focus lookup failed on Sway or Hyprland, leave the item copied.
+        None => matches!(compositor, Compositor::Other),
     }
 }
 
@@ -136,9 +178,8 @@ impl PasteBackend for HyprlandBackend {
             PasteStrategy::CopyOnly => return Ok(()),
         };
 
-        let hyprland = std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE")
-            .is_some_and(|sig| !sig.is_empty());
-        if let Some(address) = target.and_then(|t| t.address.as_deref()).filter(|s| !s.is_empty()) {
+        let compositor = Compositor::current();
+        if let Some(address) = compositor.hyprland_address(target) {
             let dispatch_arg = format!("{shortcut_mods}, V, address:{address}");
             if let Ok(resp) = hyprland_ipc_request(&format!("dispatch sendshortcut {dispatch_arg}"))
                 && resp.trim() == "ok"
@@ -158,7 +199,7 @@ impl PasteBackend for HyprlandBackend {
         // another app, even one with the same class and title.
         let active = if target.is_some() { self.active_window()? } else { None };
         anyhow::ensure!(
-            can_use_wtype(target, active.as_ref(), hyprland),
+            can_use_wtype(target, active.as_ref(), &compositor),
             "original paste window is not focused"
         );
         let mut cmd = Command::new("wtype");
@@ -191,11 +232,41 @@ mod tests {
         };
         let target = window("0x123");
         let other = window("0x456");
-        assert!(can_use_wtype(Some(&target), Some(&target), true));
-        assert!(!can_use_wtype(Some(&target), Some(&other), true));
-        assert!(!can_use_wtype(Some(&target), None, true));
-        assert!(!can_use_wtype(None, None, true));
-        assert!(can_use_wtype(None, None, false));
+        assert!(can_use_wtype(Some(&target), Some(&target), &Compositor::Hyprland));
+        assert!(!can_use_wtype(Some(&target), Some(&other), &Compositor::Hyprland));
+        assert!(!can_use_wtype(Some(&target), None, &Compositor::Hyprland));
+        assert!(!can_use_wtype(None, None, &Compositor::Hyprland));
+        assert!(can_use_wtype(None, None, &Compositor::Other));
+    }
+
+    #[test]
+    fn nested_sessions_choose_one_compositor() {
+        let socket = Some(PathBuf::from("/sway.sock"));
+        let sway = Compositor::Sway("/sway.sock".into());
+        assert_eq!(Compositor::select(false, socket.clone(), ""), sway);
+        assert_eq!(Compositor::select(true, socket.clone(), "Sway:wlroots"), sway);
+        assert_eq!(Compositor::select(true, socket, "Hyprland"), Compositor::Hyprland);
+        assert_eq!(Compositor::select(false, None, ""), Compositor::Other);
+    }
+
+    #[test]
+    fn sway_never_dispatches_through_hyprland_or_pastes_to_a_different_window() {
+        let sway = Compositor::Sway("/sway.sock".into());
+        let window = |addr: &str| WindowContext {
+            address: Some(addr.into()),
+            app_class: "foot".into(),
+            title: "Terminal".into(),
+        };
+        let target = window("sway:a:7");
+        assert!(can_use_wtype(Some(&target), Some(&target), &sway));
+        for addr in ["sway:b:7", "sway:a:8", "0x123"] {
+            let other = window(addr);
+            assert!(!can_use_wtype(Some(&target), Some(&other), &sway));
+            assert_eq!(sway.hyprland_address(Some(&other)), None);
+        }
+        assert!(!can_use_wtype(Some(&target), None, &sway));
+        assert!(!can_use_wtype(None, None, &sway));
+        assert_eq!(Compositor::Hyprland.hyprland_address(Some(&target)), None);
     }
 
     #[test]

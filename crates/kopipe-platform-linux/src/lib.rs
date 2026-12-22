@@ -3,6 +3,7 @@ pub mod clipboard;
 pub mod color_picker;
 pub mod hyprland;
 pub mod omarchy_theme;
+mod sway;
 
 pub use caret::{PopupPlacement, resolve_popup_position};
 pub use clipboard::{WaylandClipboardBackend, run_wayland_clipboard_watcher};
