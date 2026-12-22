@@ -40,6 +40,8 @@ struct DaemonState {
     config: Arc<RwLock<KopipeConfig>>,
     recording: ClipboardRecording,
     recorder_error: OnceLock<RecorderError>,
+    /// Set while no valid config has loaded. True resumes recording once one does.
+    config_pause: Mutex<Option<bool>>,
     pending_echoes: Mutex<VecDeque<ClipboardEcho>>,
     pending_approvals: Mutex<HashMap<String, mpsc::Sender<String>>>,
     session_secret_grants: Mutex<HashSet<String>>,
@@ -91,18 +93,40 @@ impl DaemonState {
     }
 
     fn reload_config(&self) -> Result<()> {
-        let fresh = KopipeConfig::load()?;
-        if let Ok(mut guard) = self.config.write() {
-            *guard = fresh;
-        }
+        self.apply_config(KopipeConfig::load()?)?;
         let ui_sock = default_ui_socket_path();
         let _ = send_ui_command(&ui_sock, &UiCommand::ReloadConfig);
         Ok(())
     }
+
+    fn apply_config(&self, fresh: KopipeConfig) -> Result<()> {
+        if let Ok(mut guard) = self.config.write() {
+            *guard = fresh;
+        }
+        if let Ok(mut pause) = self.config_pause.lock() {
+            if *pause == Some(true) {
+                self.recording.resume()?;
+            }
+            *pause = None;
+        }
+        Ok(())
+    }
+
+    fn config_invalid(&self) -> bool {
+        self.config_pause.lock().map_or(true, |pause| pause.is_some())
+    }
 }
 
 pub fn run_daemon() -> Result<()> {
-    let config = Arc::new(RwLock::new(KopipeConfig::load_or_default()));
+    let recording = ClipboardRecording::default();
+    let loaded = KopipeConfig::load();
+    // Defaults would record apps and patterns that the user excluded.
+    let config_pause = loaded.is_err().then_some(true);
+    if let Err(err) = &loaded {
+        tracing::error!("recording paused until config.toml is fixed: {err:#}");
+        recording.pause();
+    }
+    let config = Arc::new(RwLock::new(loaded.unwrap_or_default()));
     let store = Store::open_default().context("open kopipe store")?;
     let socket_path = default_socket_path();
     let listener = bind_listener(&socket_path)?;
@@ -116,12 +140,12 @@ pub fn run_daemon() -> Result<()> {
         thread::spawn(spawn_warm_ui_server);
     }
 
-    let recording = ClipboardRecording::default();
     let state = Arc::new(DaemonState {
         store: Mutex::new(store),
         config: config.clone(),
         recording: recording.clone(),
         recorder_error: OnceLock::new(),
+        config_pause: Mutex::new(config_pause),
         pending_echoes: Default::default(),
         pending_approvals: Mutex::new(HashMap::new()),
         session_secret_grants: Mutex::new(HashSet::new()),
@@ -271,12 +295,24 @@ fn dispatch_request(state: &DaemonState, req: IpcRequest) -> IpcResponse {
         IpcRequest::Ping => IpcResponse::Pong,
         IpcRequest::Pause => {
             state.recording.pause();
+            if let Ok(mut pause) = state.config_pause.lock()
+                && pause.is_some()
+            {
+                *pause = Some(false);
+            }
             if let Ok(mut pending) = state.pending_echoes.lock() {
                 pending.retain(ClipboardEcho::is_vault);
             }
             IpcResponse::Ok
         }
         IpcRequest::Resume => {
+            if state.config_invalid()
+                && let Err(err) = state.reload_config()
+            {
+                return IpcResponse::Error {
+                    message: format!("fix config.toml before recording: {err:#}"),
+                };
+            }
             if let Some(&failure) = state.recorder_error.get() {
                 return IpcResponse::Error {
                     message: crate::setup::recorder_hint(failure).into(),
@@ -815,7 +851,7 @@ fn handle_write_clipboard(
     let payload = ClipboardPayload::text(&text);
     let text_hash = kopipe_core::history_text_hash(&text);
 
-    if record {
+    if record && !state.config_invalid() {
         let cfg = state.current_config();
         let app = source_app.unwrap_or_else(|| "mcp-agent".to_string());
         let entry = NewHistoryEntry {
@@ -1349,6 +1385,7 @@ mod tests {
             config: Default::default(),
             recording: Default::default(),
             recorder_error: OnceLock::new(),
+            config_pause: Default::default(),
             pending_echoes: Default::default(),
             pending_approvals: Default::default(),
             session_secret_grants: Default::default(),
@@ -1396,6 +1433,25 @@ mod tests {
             dispatch_request(&state, IpcRequest::Bootstrap { history_limit: 10 }),
             IpcResponse::Bootstrap { paused: true, recorder_error: Some(RecorderError::Stopped), .. }
         ));
+    }
+
+    #[test]
+    fn an_invalid_config_blocks_recording_until_a_valid_one_loads() {
+        for user_paused in [false, true] {
+            let state = test_state(Store::open_in_memory().unwrap());
+            state.recording.pause();
+            *state.config_pause.lock().unwrap() = Some(true);
+            handle_write_clipboard(&state, "excluded".into(), true, None);
+            assert_eq!(state.store.lock().unwrap().history_count().unwrap(), 0);
+            if user_paused {
+                dispatch_request(&state, IpcRequest::Pause);
+            }
+
+            state.apply_config(KopipeConfig::default()).unwrap();
+            assert_eq!(state.recording.is_paused(), user_paused);
+            handle_write_clipboard(&state, "allowed".into(), true, None);
+            assert_eq!(state.store.lock().unwrap().history_count().unwrap(), 1);
+        }
     }
 
     #[test]

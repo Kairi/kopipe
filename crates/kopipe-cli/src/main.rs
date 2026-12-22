@@ -1249,6 +1249,7 @@ fn handle_config_cli(sock: &std::path::Path, action: ConfigAction, as_json: bool
             println!("Reset configuration to defaults at {}", path.display());
         }
         ConfigAction::Reload => {
+            KopipeConfig::load()?;
             notify_config_reload(sock);
             println!("Reloaded configuration from {}", path.display());
         }
