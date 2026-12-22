@@ -6,68 +6,138 @@
     <title>Manual — kopipe</title>
     <meta
       name="description"
-      content="Complete manual for kopipe: installation, keyboard shortcuts, CLI reference, config.toml schema, Theme & opacity settings, Secret Vault, and MCP tools."
+      content="Learn to paste your first clip, reopen a task, check local storage and set up an MCP connection limited to reviewed bundles."
     />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap"
-      rel="stylesheet"
-    />
+    <link rel="alternate" hreflang="ja" href="guide-ja.html" />
     <link rel="stylesheet" href="styles.css" />
   </head>
-  <body>
+  <body class="guide">
     <div class="glow" aria-hidden="true"></div>
     <div class="wrap">
+      <a class="skip" href="#main">Skip to content</a>
       <header>
         <a class="brand" href="index.html">
           <span>kopipe</span>
-          <span class="brand-badge">v1.0</span>
+          <span class="brand-badge">Manual</span>
         </a>
-        <nav>
+        <nav aria-label="Main">
           <a href="index.html">Home</a>
           <a href="functions.html">Functions</a>
           <a href="examples.html">Examples</a>
-          <a href="manual.html" class="active">Manual</a>
-          <a href="https://github.com/Kairi/kopipe" target="_blank" rel="noreferrer">GitHub</a>
+          <a href="manual.html" class="active" aria-current="page">Manual</a>
+          <a href="guide-ja.html" hreflang="ja" lang="ja">日本語</a>
         </nav>
       </header>
 
-      <main>
+      <main id="main">
         <div class="page-head">
-          <h1>kopipe Manual</h1>
-          <p>
-            Complete reference for installing, configuring, and operating <code>kopipe</code>
-            (<strong>Knowledge &amp; Output Pipe</strong>) via the GPUI overlay, CLI, Agent Skill,
-            Hooks, and MCP server.
-          </p>
+          <h1>kopipe manual</h1>
+          <p>Get a previous copy back, save a task for later, or pass a reviewed copy to an AI assistant.</p>
         </div>
+        <nav class="fn-toc" aria-label="On this page">
+          <a href="#install">First paste</a>
+          <a href="#build-source">Source build</a>
+          <a href="#shortcuts">Shortcuts</a>
+          <a href="#bundles">Bundles</a>
+          <a href="#privacy">Local data</a>
+          <a href="#cli">Commands</a>
+          <a href="#config">Settings</a>
+        </nav>
 
         <section id="install">
-          <h2>Installation &amp; Setup</h2>
+          <h2>Get your first paste working</h2>
+          <p>Start with the <a href="index.html#install">installer for your desktop</a> or the
+            <a href="ja.html#install" lang="ja">日本語の導入手順</a>. You can use history and search
+            without an AI account, an agent hook or an MCP server.</p>
+          <p>If the terminal can’t find <code>kopipe</code> on Linux or macOS, use
+            <code>~/.local/bin/kopipe</code> for the commands below. On Windows, reopen PowerShell after setup.</p>
+          <ol>
+            <li>Run <code>kopipe doctor</code> and <code>kopipe status</code>. If recording is paused,
+              run <code>kopipe resume</code>. If the daemon is offline, run <code>kopipe daemon</code>
+              and keep its terminal open while you test. On v1.1.0, RUNNING only tells you the daemon
+              is up. Check that a new, ordinary copy actually appears in the list.</li>
+            <li>Copy <code>Friday 8 January, 2:00 pm</code> and then
+              <code>meet.example.com/design-review</code>. Put your cursor in a blank message.</li>
+            <li>Open kopipe, type <code>fri</code>, check the preview and press
+              <kbd>Enter</kbd>. Continue typing in your message. If automatic paste is unavailable,
+              use your app’s usual paste shortcut. <kbd>Shift+Enter</kbd> copies only.</li>
+          </ol>
+          <h3 id="hotkey">Choose how to open kopipe</h3>
+          <p>On Hyprland, setup can bind <kbd>Super+Ctrl+V</kbd>. Other desktops need a shortcut
+            for <code>kopipe toggle</code>. Use the full executable path if your shortcut launcher
+            cannot find it. On macOS, capture currently covers text. On Linux, use a Wayland
+            compositor with clipboard data control and install <code>wl-clipboard</code>.
+            Automatic paste also depends on the compositor or OS permissions.</p>
+          <table>
+            <thead><tr><th>System</th><th>Command for the shortcut</th></tr></thead>
+            <tbody>
+              <tr><td>Linux or macOS</td><td><code>~/.local/bin/kopipe toggle</code></td></tr>
+              <tr><td>Windows</td><td><code>%LOCALAPPDATA%\kopipe\bin\kopipe.exe toggle</code></td></tr>
+            </tbody>
+          </table>
+          <p>If the launcher cannot expand <code>~</code> or <code>%LOCALAPPDATA%</code>,
+            replace it with the full folder path. On macOS allow Accessibility access for automatic paste.</p>
+          <p><strong>Hyprland.</strong> Try <kbd>Super+Ctrl+V</kbd>. If it opens nothing,
+            check that the shortcut is free. With a stock <code>~/.config/hypr/hyprland.lua</code>,
+            add this line once and reload the configuration.</p>
+          <div class="code-box"><pre>hl.bind("SUPER + CTRL + V", hl.dsp.exec_cmd("~/.local/bin/kopipe toggle"))</pre></div>
+          <p><strong>macOS.</strong> Create a shortcut in Shortcuts. Add Run Shell Script with the
+            command above for macOS. In Details, <a href="https://support.apple.com/guide/shortcuts-mac/run-a-shortcut-from-another-app-apd163eb9f95/mac">add a keyboard shortcut</a>.
+            Avoid combinations used by your editor.</p>
+          <p><strong>Windows.</strong> One option is <a href="https://learn.microsoft.com/en-us/windows/powertoys/keyboard-manager">PowerToys Keyboard Manager</a>.
+            Remap an unused shortcut to open an app. Choose the installed <code>kopipe.exe</code>
+            as the program and enter <code>toggle</code> in Arguments. Choose Start another
+            if it’s already running and keep PowerToys running.</p>
+          <p>For automatic startup, <code>kopipe setup</code> installs a user service or login entry,
+            shell completions and, on supported Linux systems, bindings.
+            <code>--no-service</code> and <code>--no-bindings</code> skip those steps.</p>
+          <aside class="notice">
+            <strong>Using v1.1.0 from the installer?</strong>
+            Its <kbd>Ctrl+B</kbd> copies a combined bundle and makes the latest bundle available
+            to connected AI tools without a review step. Skip that shortcut on this version.
+            Full-history search, private drafts and ID-based sharing below require the source preview.
+          </aside>
+        </section>
+
+        <section id="build-source">
+          <h2>Try the source preview</h2>
+          <p>Use a checkout that includes these changes. The package version alone doesn’t identify
+            the preview. Check that <code>bundle get --help</code> lists a required share ID.
+            Use the same build for the daemon, popup, CLI and any MCP client.</p>
+          <p>Install stable Rust and the native build tools for your platform. On Linux, install
+            pkg-config and development headers for Wayland, XCB, xkbcommon, xkbcommon-x11,
+            Fontconfig and Vulkan. On macOS use the Xcode command line tools. On Windows use
+            the MSVC toolchain with the Windows SDK. The
+            <a href="https://github.com/Kairi/kopipe/blob/main/.github/workflows/ci.yml">CI workflow</a>
+            lists the build steps for each platform.</p>
           <div class="code-box">
-            <div class="code-box-head">Install, verify, and connect AI agents</div>
-            <pre><span class="c-dim"># 1. One-liner installer (Linux x86_64/aarch64 &amp; macOS Apple Silicon/Intel)</span>
-curl -fsSL https://raw.githubusercontent.com/Kairi/kopipe/main/install.sh | bash
-
-<span class="c-dim"># 1b. One-liner installer (Windows PowerShell)</span>
-irm https://raw.githubusercontent.com/Kairi/kopipe/main/install.ps1 | iex
-
-<span class="c-dim"># 2. Or on Omarchy Linux (installs bar widget + bootstraps binary)</span>
-omarchy plugin add https://github.com/Kairi/kopipe.git --enable
-
-<span class="c-dim"># 3. Verify environment, daemon, UI server, and optional tools</span>
-kopipe doctor
-
-<span class="c-dim"># 4. Connect AI coding agents</span>
-npx skills add Kairi/kopipe               <span class="c-dim"># Agent Skill (zero token overhead)</span>
-kopipe hook install --target all          <span class="c-dim"># Auto-capture prompts &amp; responses</span>
-kopipe mcp install --target all           <span class="c-dim"># MCP server (Claude / Antigravity / Cursor / Codex)</span></pre>
+            <div class="code-box-head">From the repository root</div>
+            <pre>cargo build --release --locked --bin kopipe
+./target/release/kopipe bundle get --help</pre>
           </div>
+          <p>On Windows, use <code>.\target\release\kopipe.exe</code> for the executable.
+            Before switching versions, save open work and quit the old daemon and resident UI.
+            Keep a private backup of the <a href="#privacy">data directory</a> with those processes
+            stopped. The preview migrates older bundles to private drafts and cleans up previously
+            deleted records when it opens the local store.</p>
+          <div class="code-box">
+            <div class="code-box-head">Start recording in one terminal and leave it open</div>
+            <pre>./target/release/kopipe daemon</pre>
+          </div>
+          <div class="code-box">
+            <div class="code-box-head">Check the new daemon from a second terminal</div>
+            <pre>./target/release/kopipe status
+./target/release/kopipe toggle</pre>
+          </div>
+          <p>Bind the full path to that build followed by <code>toggle</code> to open it
+            while writing in another app. The rest of the examples use <code>kopipe</code>
+            as shorthand for that same executable.</p>
         </section>
 
         <section id="shortcuts">
-          <h2>Keyboard Shortcuts</h2>
+          <h2>Popup shortcuts</h2>
+          <p class="section-sub">These shortcuts describe the source preview. Commands change with the
+            active pane. On a narrow display the command palette also contains actions hidden from the toolbar.</p>
           <table>
             <thead>
               <tr>
@@ -78,11 +148,11 @@ kopipe mcp install --target all           <span class="c-dim"># MCP server (Clau
             <tbody>
               <tr>
                 <td><code>Super+Ctrl+V</code></td>
-                <td>Toggle <code>kopipe</code> overlay anchored at your active caret/cursor (auto-flips bottom-to-top near the bottom edge; Hyprland default binding)</td>
+                <td>Toggle the popup after setting up the <a href="#hotkey">Hyprland binding</a>.</td>
               </tr>
               <tr>
                 <td><code>Enter</code></td>
-                <td>Smart auto-paste selected item (or batch-paste all multi-selected items)</td>
+                <td>Paste the selection. On a write failure, the popup stays open. If the result is uncertain, check the destination before retrying.</td>
               </tr>
               <tr>
                 <td><code>Shift+Enter</code></td>
@@ -94,7 +164,7 @@ kopipe mcp install --target all           <span class="c-dim"># MCP server (Clau
               </tr>
               <tr>
                 <td><code>Alt+V</code> (hold <code>Alt</code>)</td>
-                <td>One-handed cycle through items; release <code>Alt</code> to paste immediately</td>
+                <td>Cycle through items with one hand and release <code>Alt</code> to paste</td>
               </tr>
               <tr>
                 <td><code>Hold Ctrl</code> (500ms)</td>
@@ -102,19 +172,19 @@ kopipe mcp install --target all           <span class="c-dim"># MCP server (Clau
               </tr>
               <tr>
                 <td><code>↓</code> / <code>↑</code> or <code>Ctrl+N</code> / <code>Ctrl+P</code></td>
-                <td>Move selection (auto-scrolls smoothly; follows visual order when flipped bottom-to-top)</td>
+                <td>Move the selection in the direction shown on screen</td>
               </tr>
               <tr>
                 <td><code>Shift+↓</code> / <code>Shift+↑</code></td>
-                <td>Multi-select items for batch paste</td>
+                <td>Extend or shrink the selection. Paste text in the numbered order, one entry per line. Fill snippets with input fields individually. Use a bundle to include images.</td>
               </tr>
               <tr>
                 <td><code>Tab</code> / <code>Shift+Tab</code></td>
-                <td>Switch category tab (order &amp; visibility customizable)</td>
+                <td>Switch categories in the list. Move between fields in snippet and Vault forms. Use arrows to change a focused snippet choice.</td>
               </tr>
               <tr>
                 <td><code>Ctrl+1</code> .. <code>Ctrl+9</code>, <code>0</code>, <code>-</code>, <code>=</code></td>
-                <td>Jump directly to tab 1–12 (<code>Ctrl+5</code> = Timeline)</td>
+                <td>Jump to the first 12 visible tabs. <code>Ctrl+5</code> opens Timeline in the default order.</td>
               </tr>
               <tr>
                 <td><code>Ctrl+F</code></td>
@@ -122,7 +192,7 @@ kopipe mcp install --target all           <span class="c-dim"># MCP server (Clau
               </tr>
               <tr>
                 <td><code>Ctrl+B</code></td>
-                <td>Bundle selected item(s) into an Agent Context Bundle (copied &amp; exposed via MCP <code>clipboard_get_bundle</code>)</td>
+                <td>Start a <a href="#bundles">private bundle</a> from the selection. <code>Ctrl+Shift+B</code> opens saved bundles.</td>
               </tr>
               <tr>
                 <td><code>Ctrl+T</code></td>
@@ -134,7 +204,7 @@ kopipe mcp install --target all           <span class="c-dim"># MCP server (Clau
               </tr>
               <tr>
                 <td><code>Ctrl+S</code></td>
-                <td>Pin / unpin item or secret (Save &amp; Paste in edit mode)</td>
+                <td>Pin or unpin a clip or secret. Save changes in a form. Save and paste in the inline editor.</td>
               </tr>
               <tr>
                 <td><code>Ctrl+E</code></td>
@@ -142,7 +212,7 @@ kopipe mcp install --target all           <span class="c-dim"># MCP server (Clau
               </tr>
               <tr>
                 <td><code>Ctrl+A</code></td>
-                <td>Add a new record (History record on history tabs, Snippet on Snippets tab, Secret on Secrets tab)</td>
+                <td>Select a nonempty search query. With an empty query, add a record. <code>Ctrl+Shift+A</code> starts a new history item, snippet or secret while searching.</td>
               </tr>
               <tr>
                 <td><code>Ctrl+K</code></td>
@@ -174,7 +244,11 @@ kopipe mcp install --target all           <span class="c-dim"># MCP server (Clau
               </tr>
               <tr>
                 <td><code>Ctrl+D</code></td>
-                <td>Move selected history item to Trash (permanently delete inside Trash, or delete snippet/secret)</td>
+                <td>Move a clip to Trash. In Trash, Snippets and Secrets, review the item and press <code>Ctrl+Shift+D</code> to delete permanently or <code>Esc</code> to cancel. Snippets and secrets skip Trash.</td>
+              </tr>
+              <tr>
+                <td><code>Ctrl+Enter</code> in Trash</td>
+                <td>Restore the selected clip. Use <code>Enter</code> to paste or <code>Shift+Enter</code> to copy without restoring it.</td>
               </tr>
               <tr>
                 <td><code>Ctrl+Z</code></td>
@@ -182,17 +256,97 @@ kopipe mcp install --target all           <span class="c-dim"># MCP server (Clau
               </tr>
               <tr>
                 <td><code>Esc</code></td>
-                <td>Close lightbox/overlay/settings → clear search query → close popup</td>
+                <td>Back out of the current pane, selection or search. In a discard prompt, <code>Esc</code> returns to the draft. <code>Ctrl+Shift+D</code> confirms discarding.</td>
               </tr>
             </tbody>
           </table>
         </section>
 
+        <section id="bundles">
+          <h2>Save a task and choose what to share</h2>
+          <p class="section-sub">Source preview. A bundle holds its own copies. Removing a line from
+            the bundle leaves the original in history. Sharing never selects extra material for you.</p>
+          <ol>
+            <li><strong>Collect.</strong> In history, Timeline or Shell, select a row or a range
+              and press <kbd>Ctrl+B</kbd>. Press <kbd>Ctrl+K</kbd> for suggestions and full-history
+              search. Check the reason beside each suggestion. A shared path is a clue, and a nearby
+              timestamp can still belong to a different task. <kbd>Enter</kbd> adds the chosen row.
+              <kbd>Shift+Enter</kbd> keeps the picker open for another.</li>
+            <li><strong>Leave yourself a starting point.</strong> Use <kbd>Tab</kbd> or
+              <kbd>Shift+Tab</kbd> for the name, what you tried, the next step and the item list.
+              In the list, move with the arrows, reorder with <kbd>Alt+↑</kbd> or <kbd>Alt+↓</kbd>
+              and remove with <kbd>Delete</kbd>. <kbd>Ctrl+S</kbd> saves privately.</li>
+            <li><strong>Resume.</strong> Open saved bundles with <kbd>Ctrl+Shift+B</kbd>.
+              Search the name, notes or text, then press <kbd>Enter</kbd> to edit.
+              To delete the saved bundle and its share, select it in the library,
+              press <kbd>Ctrl+Shift+D</kbd> and confirm the prompt.</li>
+            <li><strong>Review.</strong> Press <kbd>Ctrl+Enter</kbd>. Read the name, both notes and
+              the items in order. Scroll with the arrows or <kbd>Page Down</kbd>. Use <kbd>I</kbd>
+              to inspect images, <kbd>Space</kbd> to zoom, arrows to pan and <kbd>Tab</kbd> to switch
+              images. <kbd>Esc</kbd> backs out of the image or exits review without publishing.</li>
+            <li><strong>Share this version.</strong> <kbd>Ctrl+Shift+Enter</kbd> confirms the reviewed
+              copy. If you see a sensitive-text warning, go back and remove the material.
+              <kbd>Ctrl+Alt+Enter</kbd> explicitly overrides the warning. Check images yourself.
+              Detection cannot tell you that everything is safe to share.</li>
+            <li><strong>Hand off.</strong> On the shared copy, <kbd>Ctrl+C</kbd> copies a CLI command
+              and <kbd>Ctrl+Shift+C</kbd> copies an MCP request. Paste one into the assistant you trust.
+              Editing your private copy leaves the reviewed version unchanged.
+              Sharing again replaces the old ID.</li>
+            <li><strong>End access.</strong> Open the shared version with <kbd>Ctrl+G</kbd>.
+              Use <kbd>Ctrl+R</kbd>, then <kbd>Ctrl+Shift+Enter</kbd> to revoke.
+              Your private draft remains. Revocation stops future reads through that ID.
+              It cannot recall files or messages a recipient already has.</li>
+          </ol>
+          <div class="code-box">
+            <div class="code-box-head">Allow one MCP tool for reviewed shares</div>
+            <pre>kopipe mcp --bundle-only install --target codex
+kopipe mcp --bundle-only print-config</pre>
+          </div>
+          <p>Choose <code>claude</code>, <code>antigravity</code>, <code>cursor</code> or
+            <code>codex</code> for your client. Restart the client and check that only
+            <code>clipboard_get_bundle</code> is offered. Give it the exact
+            <code>{"id":"&lt;SHARE_ID&gt;"}</code>. One call returns the task, notes and ordered
+            text and PNGs. A missing, private or revoked ID fails. There is no fallback to the latest copy.</p>
+          <p>This limits that MCP connection. A client with separate shell or filesystem access may
+            still read other local data. <code>--read-only</code> permits history and Vault tools.
+            The unrestricted server can also make changes. Avoid <code>setup --mcp</code> if the
+            client should only read reviewed shares.</p>
+        </section>
+
+        <section id="privacy">
+          <h2>Where your copies go</h2>
+          <p>The local data folder holds <code>kopipe.db</code> and image files in
+            <code>blobs/</code>. A saved bundle keeps independent copies of its text and images.
+            Neither moving a clip to Trash nor deleting it from Trash removes those copies.</p>
+          <table>
+            <thead><tr><th>System</th><th>Default data folder</th></tr></thead>
+            <tbody>
+              <tr><td>Linux</td><td><code>~/.local/share/kopipe</code></td></tr>
+              <tr><td>macOS</td><td><code>~/Library/Application Support/kopipe</code></td></tr>
+              <tr><td>Windows</td><td><code>%LOCALAPPDATA%\kopipe</code></td></tr>
+            </tbody>
+          </table>
+          <p>When set, <code>XDG_DATA_HOME</code> takes precedence. Use <code>kopipe config path</code>
+            to find your settings. Use <code>kopipe pause</code> to pause clipboard recording and
+            <code>kopipe resume</code> to start it again. Agent hooks and shell history are separate
+            data sources. Only enable them if you want them.</p>
+          <p>By default, unpinned clips beyond the history limits move to Trash. Open Trash to
+            search all recoverable rows. They stay there until permanently deleted. Other readers,
+            old database pages and backups can retain traces even after permanent deletion.</p>
+          <p>Use a descriptive label in the Secrets tab. Anyone who can see your list can read that label.
+            The value is hidden as you type. Use the eye button to check it before saving.
+            <kbd>Enter</kbd> on a saved entry pastes the full value. <kbd>Shift+Enter</kbd> puts it on the system clipboard.</p>
+          <p>The Vault is a separate table in the local database. Its values are stored in plain text.
+            Automatic detection can miss secrets. Unpinned entries expire after 24 hours by default
+            and are cleaned up when the store or Vault is accessed. Full and read-only MCP
+            connections can request access under your configured policy. Review the requester,
+            reason and access duration before you approve.</p>
+        </section>
+
         <section id="cli">
           <h2>CLI Reference</h2>
           <p class="section-sub">
-            All query and mutation commands accept global <code>--json</code> for structured stdout
-            output (with errors routed cleanly to stderr).
+            Try <code>kopipe --help</code> for all commands. Add <code>--json</code> for structured results where supported.
           </p>
           <table>
             <thead>
@@ -204,11 +358,19 @@ kopipe mcp install --target all           <span class="c-dim"># MCP server (Clau
             <tbody>
               <tr>
                 <td><code>kopipe daemon</code></td>
-                <td>Run background clipboard watcher &amp; Unix IPC server</td>
+                <td>Run the native clipboard watcher and local IPC server. Leave the terminal open.</td>
               </tr>
               <tr>
                 <td><code>kopipe toggle</code> / <code>kopipe ui [--tab ...]</code></td>
                 <td>Toggle or open GPUI overlay on a specific tab</td>
+              </tr>
+              <tr>
+                <td><code>kopipe status / pause / resume</code></td>
+                <td>Check the recorder, pause or start recording again</td>
+              </tr>
+              <tr>
+                <td><code>kopipe clear</code></td>
+                <td>Move unpinned clipboard items to Trash</td>
               </tr>
               <tr>
                 <td><code>kopipe search &lt;query&gt; [--pinned] [-n N] [--json]</code></td>
@@ -248,19 +410,24 @@ kopipe mcp install --target all           <span class="c-dim"># MCP server (Clau
               </tr>
               <tr>
                 <td><code>kopipe secret exec --env KEY=&lt;ULID&gt; -- &lt;cmd&gt;</code></td>
-                <td>Zero-knowledge secret env injection after permission approval</td>
+                <td>Give the approved value to a child process as an environment variable. The child can read or print it.</td>
               </tr>
               <tr>
                 <td><code>kopipe hook prompt|response|install</code></td>
                 <td>Auto-capture agent prompts &amp; responses (Claude Code, Antigravity, generic)</td>
               </tr>
               <tr>
-                <td><code>kopipe mcp [--read-only] | install | print-config</code></td>
-                <td>Run or register the built-in stdio MCP server (13 tools including <code>clipboard_get_bundle</code>)</td>
+                <td><code>kopipe bundle get &lt;SHARE_ID&gt; --json [--out &lt;NEW_DIR&gt;]</code></td>
+                <td>Read one reviewed version. JSON embeds base64 PNGs. With <code>--out</code>,
+                  images go into a new directory and the JSON reports paths. Exports persist after revocation.</td>
+              </tr>
+              <tr>
+                <td><code>kopipe mcp [--bundle-only | --read-only] [install | print-config]</code></td>
+                <td>Run, configure or preview the stdio server. Bundle-only offers 1 tool, read-only offers 8 and full mode offers 13.</td>
               </tr>
               <tr>
                 <td><code>kopipe config show|path|get|set|edit|reset|reload</code></td>
-                <td>Inspect or edit <code>~/.config/kopipe/config.toml</code> with live hot-reload</td>
+                <td>Locate, inspect or edit <code>config.toml</code> and reload the settings</td>
               </tr>
               <tr>
                 <td><code>kopipe ocr [--file path] [--json]</code></td>
@@ -279,14 +446,15 @@ kopipe mcp install --target all           <span class="c-dim"># MCP server (Clau
         </section>
 
         <section id="config">
-          <h2>Configuration (<code>~/.config/kopipe/config.toml</code>)</h2>
+          <h2>Settings</h2>
           <p class="section-sub">
-            Edit from keyboard-navigable GPUI Settings (<code>Ctrl+,</code> — <code>Tab</code>/<code>Ctrl+1–6</code>
-            sections, <code>↑/↓</code> item, <code>Enter</code> toggle, <code>Ctrl+S</code> save),
-            CLI (<code>kopipe config set</code>), or your text editor — daemon and UI hot-reload automatically.
+            Press <code>Ctrl+,</code> and use <code>Tab</code> to switch sections. Choose a setting
+            with <code>↑/↓</code>, press <code>Enter</code> to change it and <code>Ctrl+S</code> to save.
+            Run <code>kopipe config path</code> to locate the file or <code>kopipe config show</code>
+            to see the effective settings.
           </p>
           <div class="code-box">
-            <div class="code-box-head">~/.config/kopipe/config.toml</div>
+            <div class="code-box-head">Example settings in config.toml</div>
             <pre><span class="c-accent">[ui]</span>
 language = <span class="c-amber">"auto"</span>     <span class="c-dim"># auto | en | ja | zh | ko</span>
 tabs = [<span class="c-amber">"all"</span>, <span class="c-amber">"pinned"</span>, <span class="c-amber">"snippets"</span>, <span class="c-amber">"prompts"</span>, <span class="c-amber">"timeline"</span>, <span class="c-amber">"text"</span>, <span class="c-amber">"images"</span>, <span class="c-amber">"links"</span>, <span class="c-amber">"files"</span>, <span class="c-amber">"shell"</span>, <span class="c-amber">"colors"</span>, <span class="c-amber">"secrets"</span>, <span class="c-amber">"trash"</span>]

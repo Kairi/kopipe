@@ -3,250 +3,175 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Examples &amp; Live Demos — kopipe</title>
+    <title>Examples — kopipe</title>
     <meta
       name="description"
-      content="Watch real UI and Coding Agent + MCP demos of kopipe: 4-language Romaji search, pre-paste text/image editing & OCR, Agent MCP + Hooks, zero-knowledge Secret Vault, and parameterized snippets."
-    />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap"
-      rel="stylesheet"
+      content="Examples of searching across languages, filling a message, adapting a shell command and handing a reviewed task to an AI assistant with kopipe."
     />
     <link rel="stylesheet" href="styles.css" />
   </head>
-  <body>
+  <body class="guide">
     <div class="glow" aria-hidden="true"></div>
     <div class="wrap">
+      <a class="skip" href="#main">Skip to content</a>
       <header>
         <a class="brand" href="index.html">
           <span>kopipe</span>
-          <span class="brand-badge">v1.0</span>
+          <span class="brand-badge">Examples</span>
         </a>
-        <nav>
+        <nav aria-label="Main">
           <a href="index.html">Home</a>
           <a href="functions.html">Functions</a>
-          <a href="examples.html" class="active">Examples</a>
+          <a href="examples.html" class="active" aria-current="page">Examples</a>
           <a href="manual.html">Manual</a>
-          <a href="https://github.com/Kairi/kopipe" target="_blank" rel="noreferrer">GitHub</a>
+          <a href="guide-ja.html" hreflang="ja" lang="ja">日本語</a>
         </nav>
       </header>
 
-      <main>
+      <main id="main">
         <div class="page-head">
-          <h1>Examples &amp; Live Demos</h1>
-          <p>
-            Every flagship feature in action — real UI captures and Coding Agent + MCP workflows,
-            followed by the exact shortcuts and commands.
-          </p>
+          <h1>Try it in your own work</h1>
+          <p>Use these examples with a blank message and sample data. The short, silent videos play on demand. Earlier builds may show a different tab order or layout.</p>
         </div>
+        <nav class="fn-toc" aria-label="On this page">
+          <a href="#cjk-search">Search</a>
+          <a href="#snippets-shell">Templates</a>
+          <a href="#edit-ocr">Text and images</a>
+          <a href="#colors-batch">Colors</a>
+          <a href="#themes-glass">Appearance</a>
+          <a href="#agent-mcp">AI handoff</a>
+          <a href="#cli-secrets">Secrets</a>
+        </nav>
 
-        <!-- 1. Bidirectional CJK <-> English Search -->
         <section id="cjk-search">
-          <h2>1. Bidirectional CJK ↔ English Search (IME-Off &amp; IME-On)</h2>
-          <div class="media-frame">
-            <div class="media-bar">
-              <span>Live Demo — Forward Romaji/Pinyin/Romaja &amp; Reverse JA Kana · KO 2-Beolsik · ZH Pinyin/Zhuyin</span>
-              <span>gijiroku · へっぉ · ㅗ디ㅣㅐ · git胡b</span>
-            </div>
-            <video autoplay loop muted playsinline controls>
+          <h2>Find a message without switching keyboards</h2>
+          <p>Copy <code lang="ja">検索テスト</code> and then <code>hello</code>.
+            Open kopipe and type <code>kensaku</code> to find the first line.
+            Clear the search and try <code lang="ja">へっぉ</code> for the second.
+            Enable romaji search in Settings if these readings give no matches.</p>
+          <figure class="walkthrough">
+            <video controls muted playsinline preload="none" width="1280" height="800"
+              aria-label="Illustration of Latin-letter searches in Japanese, Chinese and Korean." poster="assets/kopipe-cjk-search-poster.webp">
               <source src="assets/kopipe-cjk-search.mp4" type="video/mp4" />
+              <a href="assets/kopipe-cjk-search.mp4">Download the video</a>
             </video>
-          </div>
-          <p class="section-sub">
-            Search effortlessly whether your IME is <strong>OFF</strong> or <strong>ON</strong>:
-            type Latin Romaji/Pinyin/Romaja (<code>gijiroku</code> → 議事録,
-            <code>beijing</code> → 北京, <code>seoul</code> → 서울), or type with Japanese,
-            Korean 2-Beolsik, or Chinese Pinyin/Zhuyin IME still ON (<code>へっぉ</code> /
-            <code>ㅗ디ㅣㅐ</code> / <code>和llo</code> / <code>ㄘㄍㄠㄠㄟ</code> →
-            <code>hello</code>, <code>ふぃね</code> / <code>랴ㅜㄷ</code> → <code>fine</code>).
-            Combine with structured filters (<code>app:</code>, <code>uses:&gt;2</code>,
-            <code>after:24h</code>, <code>len:&gt;100</code>).
-          </p>
-          <div class="code-box">
-            <div class="code-box-head">Same bidirectional engine works in UI, CLI &amp; Agent MCP queries</div>
-            <pre><span class="c-green">$</span> kopipe search "gijiroku" --json      <span class="c-dim"># Japanese Romaji -> 議事録</span>
-<span class="c-green">$</span> kopipe search "へっぉ" --json         <span class="c-dim"># Japanese IME-on -> hello</span>
-<span class="c-green">$</span> kopipe search "ㅗ디ㅣㅐ" --json       <span class="c-dim"># Korean 2-Beolsik -> hello</span>
-<span class="c-green">$</span> kopipe search "git胡b" --json        <span class="c-dim"># Chinese Hanzi/Pinyin -> github</span>
-<span class="c-green">$</span> kopipe search "app:firefox after:24h" --json</pre>
-          </div>
+            <figcaption>Illustration of Latin-letter searches in Japanese, Chinese and Korean.</figcaption>
+          </figure>
+          <p>In a terminal, try a short query for the original text or a filter for a recent source.</p>
+          <div class="code-box"><pre>kopipe search kensaku --json
+kopipe search "app:firefox after:24h" -n 5</pre></div>
         </section>
 
-        <!-- 2. Edit Text & Images Before Pasting + OCR -->
-        <section id="edit-ocr">
-          <h2>2. Edit Text &amp; Images Before Pasting + OCR</h2>
-          <div class="media-frame">
-            <div class="media-bar">
-              <span>Live UI Demo — Inline Text Edit (Ctrl+E) · Image Editor · OCR Text Extraction</span>
-              <span>Crop · Highlight · Mosaic · Arrow · JPG/WebP</span>
-            </div>
-            <video autoplay loop muted playsinline controls poster="assets/kopipe-image-editor.png">
-              <source src="assets/demo-edit-image-ocr.mp4" type="video/mp4" />
-            </video>
-          </div>
-          <p class="section-sub">
-            Press <code>Ctrl+E</code> on any text entry to tweak wording right before pasting — or
-            on any copied screenshot to open the built-in <strong>Image Editor</strong> (Crop,
-            Highlight, Mosaic redaction, Arrow annotations, 1280px/800px resize, JPG/WebP export).
-            Need text out of an image? Click <strong>OCR Extract Text</strong> or run
-            <code>kopipe ocr</code>.
-          </p>
-          <div class="code-box">
-            <div class="code-box-head">UI Shortcuts &amp; Screen/File OCR CLI</div>
-            <pre><span class="c-dim"># In kopipe UI:</span>
-<span class="c-accent">Ctrl+E</span>  Open inline Text Editor or Image Editor (Arrow / Mosaic / Highlight / Crop)
-<span class="c-accent">Ctrl+L</span>  Expand full preview pane  ·  <span class="c-accent">Ctrl+/</span>  Compact single-pane mode
-
-<span class="c-dim"># From terminal or keybinding:</span>
-<span class="c-green">$</span> kopipe ocr --json                        <span class="c-dim"># Select screen region -> OCR -> clipboard</span>
-<span class="c-green">$</span> kopipe ocr --file deploy-dashboard.png   <span class="c-dim"># Extract text from an existing image</span></pre>
-          </div>
-        </section>
-
-        <!-- 3. Coding Agent + MCP & Auto-Capture Hooks -->
-        <section id="agent-mcp">
-          <h2>3. Coding Agent + MCP &amp; Auto-Capture Hooks</h2>
-          <div class="media-frame">
-            <div class="media-bar">
-              <span>Agent + MCP Demo — Claude Code / Antigravity calling kopipe MCP &amp; Auto-Capture Hook</span>
-              <span>clipboard_search · secret_list · kopipe hook</span>
-            </div>
-            <video autoplay loop muted playsinline controls poster="assets/kopipe-main.png">
-              <source src="assets/demo-agent-mcp.mp4" type="video/mp4" />
-            </video>
-          </div>
-          <p class="section-sub">
-            Give Claude Code, Antigravity, Codex, or Cursor direct access to your clipboard,
-            snippets, shell history, and masked secrets via <strong>MCP</strong> or the zero-token
-            <strong>Agent Skill</strong>. Enable <strong>Auto-Capture Hooks</strong> so every prompt
-            you send is archived and every agent reply is automatically copied to your clipboard.
-          </p>
-          <div class="code-box">
-            <div class="code-box-head">One-command setup for Claude Code, Antigravity, Codex &amp; Cursor</div>
-            <pre><span class="c-dim"># 1. Register built-in MCP server (clipboard, snippets, shell history, secrets)</span>
-<span class="c-green">$</span> kopipe mcp install --target all
-
-<span class="c-dim"># 2. Install auto-capture hooks (~/.claude/settings.json &amp; ~/.gemini/config/hooks.json)</span>
-<span class="c-green">$</span> kopipe hook install --target all
-
-<span class="c-dim"># 3. Or install the zero-token Agent CLI Skill</span>
-<span class="c-green">$</span> npx skills add Kairi/kopipe</pre>
-          </div>
-        </section>
-
-        <!-- 4. Agent-First CLI & Zero-Knowledge Secret Vault -->
-        <section id="cli-secrets">
-          <h2>4. Agent-First CLI &amp; Zero-Knowledge Secret Vault</h2>
-          <div class="media-frame">
-            <div class="media-bar">
-              <span>CLI + Vault Demo — Structured --json CLI, OCR, &amp; Zero-Knowledge secret exec</span>
-              <span>Plaintext never enters LLM context</span>
-            </div>
-            <video autoplay loop muted playsinline controls poster="assets/kopipe-secrets.png">
-              <source src="assets/demo-cli-secrets.mp4" type="video/mp4" />
-            </video>
-          </div>
-          <p class="section-sub">
-            Copied API keys, JWTs, and PEM tokens are automatically quarantined into the isolated
-            <strong>Secrets Vault</strong> (masked by default). Agents discover only masked metadata
-            via <code>--json</code> and inject approved secrets directly into child processes with
-            <code>kopipe secret exec</code> — triggering a Just-in-Time GPUI approval banner without
-            ever printing plaintext to stdout or LLM context.
-          </p>
-          <div class="code-box">
-            <div class="code-box-head">Zero-knowledge secret execution &amp; audit trail</div>
-            <pre><span class="c-green">$</span> kopipe secret list --json
-<span class="c-green">$</span> kopipe secret exec \
-    --env OPENAI_API_KEY=01MA7BNWAGA3A7VF2WHZJYF8MG \
-    --requester "claude-code" --reason "Run integration tests" \
-    -- pytest tests/integration
-<span class="c-green">$</span> kopipe secret audit -n 10 --json</pre>
-          </div>
-        </section>
-
-        <!-- 5. Parameterized Snippets & Shell History -->
         <section id="snippets-shell">
-          <h2>5. Parameterized Snippets &amp; Shell History</h2>
-          <div class="media-frame">
-            <div class="media-bar">
-              <span>Live UI Demo — Snippets with {{var:default}} live preview &amp; Shell History search</span>
-              <span>bash · zsh · fish -> 1-click Snippet</span>
-            </div>
-            <video autoplay loop muted playsinline controls poster="assets/kopipe-snippets.png">
+          <h2>Reuse a command with a different argument</h2>
+          <p>Use the Shell tab to find a command. Save a template for the part that changes.
+            These commands search your available shell history and add a snippet to the Shell folder.</p>
+          <div class="code-box"><pre>kopipe shell-history "cargo test" -n 5
+kopipe snippet add --folder Shell --title "Test one crate" --body "cargo test -p {{crate|kopipe-core|kopipe-ui}}"</pre></div>
+          <p>Open Snippets, choose “Test one crate” and press <kbd>Enter</kbd>. In the
+            <a href="manual.html#build-source">source preview</a>, press <kbd>→</kbd> to select
+            <code>kopipe-ui</code>. Read the result and use <kbd>Enter</kbd> to paste it
+            into your draft. The same shortcut works for a
+            <a href="functions.html#snippets">message with a name and a day</a>.</p>
+          <figure class="walkthrough">
+            <video controls muted playsinline preload="none" width="1710" height="1140"
+              aria-label="A saved snippet and previous commands in the Shell tab." poster="assets/demo-snippets-shell-poster.webp">
               <source src="assets/demo-snippets-shell.mp4" type="video/mp4" />
+              <a href="assets/demo-snippets-shell.mp4">Download the video</a>
             </video>
-          </div>
-          <p class="section-sub">
-            Browse your recent <code>bash</code>, <code>zsh</code>, and <code>fish</code> commands
-            directly inside kopipe and promote any command to a reusable parameterized snippet in
-            one click — or ask your coding agent to curate yesterday's commands for you.
-          </p>
-          <div class="code-box">
-            <div class="code-box-head">Turn shell history into interactive templates</div>
-            <pre><span class="c-green">$</span> kopipe shell-history "omarchy" --json -n 15
-<span class="c-green">$</span> kopipe snippet add \
-    --folder Shell --title "Switch Omarchy Agent" --keyword omagent \
-    --body "omarchy default agent {{agent|claude|codex|agy}}" --json</pre>
-          </div>
+            <figcaption>A saved snippet and previous commands in the Shell tab.</figcaption>
+          </figure>
         </section>
 
-        <!-- 6. Live Themes, Frosted Glass & Caret Positioning -->
-        <section id="themes-glass">
-          <h2>6. Live Themes, Frosted Glass Blur &amp; Caret Positioning</h2>
-          <div class="media-frame">
-            <div class="media-bar">
-              <span>Live UI Demo — Opacity (100% -> 60% Glass) &amp; Theme Presets (Tokyo Night · Catppuccin · Nord · Gruvbox · Rose Pine)</span>
-              <span>AT-SPI2 Caret Anchor + Hyprland Blur</span>
-            </div>
-            <video autoplay loop muted playsinline controls poster="assets/kopipe-main.png">
-              <source src="assets/demo-themes-glass.mp4" type="video/mp4" />
+        <section id="edit-ocr">
+          <h2>Quote one line or part of a screenshot</h2>
+          <p>Select a long clip, press <kbd>Ctrl+R</kbd> and use <kbd>/</kbd> to find a word.
+            Press <kbd>Esc</kbd> to return. <kbd>Ctrl+E</kbd> opens the editor.
+            Use <kbd>Ctrl+Enter</kbd> to paste your edit.</p>
+          <figure class="walkthrough">
+            <video controls muted playsinline preload="none" width="1710" height="1140"
+              aria-label="A text edit, a screenshot and the available image tools." poster="assets/demo-edit-image-ocr-poster.webp">
+              <source src="assets/demo-edit-image-ocr.mp4" type="video/mp4" />
+              <a href="assets/demo-edit-image-ocr.mp4">Download the video</a>
             </video>
-          </div>
-          <p class="section-sub">
-            Switch theme presets and frosted-glass window opacity live from
-            <code>Ctrl+,</code> Settings or the CLI. On Wayland/Hyprland and Windows, kopipe
-            anchors the closest window corner right next to your active typing caret via
-            <code>AT-SPI2</code> / Win32 caret tracking (with mouse fallback) and automatically
-            reverses the UI bottom-to-top near the bottom edge so the search bar and newest items
-            always sit closest to your cursor.
-          </p>
-          <div class="code-box">
-            <div class="code-box-head">Theme, translucency &amp; caret positioning via CLI or config.toml</div>
-            <pre><span class="c-green">$</span> kopipe config set theme.preset nord        <span class="c-dim"># tokyo-night | catppuccin | nord | gruvbox | rose-pine | omarchy</span>
-<span class="c-green">$</span> kopipe config set theme.opacity 0.78       <span class="c-dim"># 0.45 (Clear) .. 1.0 (Solid)</span>
-<span class="c-green">$</span> kopipe config set ui.position cursor       <span class="c-dim"># cursor (AT-SPI2 caret) | mouse | center</span></pre>
-          </div>
+            <figcaption>A text edit, a screenshot and the available image tools.</figcaption>
+          </figure>
+          <p>For a local image file, install Tesseract and try the following command.
+            It can put recognized text on the clipboard. Check the output before using it.</p>
+          <div class="code-box"><pre>kopipe ocr --file screenshot.png --json</pre></div>
         </section>
 
-        <!-- 7. HSL/OKLCH Color Adjuster & Multi-Select Batch Paste -->
         <section id="colors-batch">
-          <h2>7. HSL/OKLCH Color Adjuster &amp; Multi-Select Batch Paste</h2>
-          <div class="media-frame">
-            <div class="media-bar">
-              <span>Live UI Demo — Interactive Color Swatches (HEX · RGB · HSL · OKLCH) &amp; Shift+Down Batch Paste</span>
-              <span>+ Pick Color · Expanded Preview · Batch Paste</span>
-            </div>
-            <video autoplay loop muted playsinline controls poster="assets/kopipe-colors.png">
+          <h2>Bring a color back to a stylesheet</h2>
+          <p>With the color picker enabled, press <kbd>Ctrl+K</kbd> from history to sample
+            a color on a supported desktop. In the Colors tab, choose a representation for your stylesheet.
+            From the CLI, try <code>kopipe pick-color --format oklch</code>.</p>
+          <figure class="walkthrough">
+            <video controls muted playsinline preload="none" width="1710" height="1140"
+              aria-label="A color preview and its alternative CSS representations." poster="assets/demo-colors-batch-poster.webp">
               <source src="assets/demo-colors-batch.mp4" type="video/mp4" />
+              <a href="assets/demo-colors-batch.mp4">Download the video</a>
             </video>
-          </div>
-          <p class="section-sub">
-            Any copied HEX, RGB, HSL, or OKLCH color gets a live swatch preview with one-click
-            Hue/Saturation/Lightness adjustment and format conversion. Need to paste several items
-            at once? Hold <code>Shift+↓</code> to select multiple entries and press
-            <code>Enter</code> to batch paste them in order.
-          </p>
-          <div class="code-box">
-            <div class="code-box-head">Screen color picker &amp; keyboard power shortcuts</div>
-            <pre><span class="c-green">$</span> kopipe pick-color --format oklch --reopen-ui
-
-<span class="c-dim"># Keyboard shortcuts inside kopipe:</span>
-<span class="c-accent">Shift+↓ / Shift+↑</span>  Multi-select items -> Enter to batch paste
-<span class="c-accent">Ctrl+/</span>             Toggle Compact mode  ·  <span class="c-accent">Ctrl+L</span>  Expand preview</pre>
-          </div>
+            <figcaption>A color preview and its alternative CSS representations.</figcaption>
+          </figure>
+          <p>For several lines of text, try the <a href="functions.html#meeting">numbered selection</a>
+            in the source preview to control paste order.</p>
         </section>
+
+        <section id="themes-glass">
+          <h2>Make the popup easier to read</h2>
+          <p>Press <kbd>Ctrl+,</kbd> and open Appearance. Try a larger font and a solid background
+            if the app behind kopipe shows through. Save with <kbd>Ctrl+S</kbd>.</p>
+          <figure class="walkthrough">
+            <video controls muted playsinline preload="none" width="1710" height="1140"
+              aria-label="Changing the theme and opacity. Background effects depend on the desktop." poster="assets/demo-themes-glass-poster.webp">
+              <source src="assets/demo-themes-glass.mp4" type="video/mp4" />
+              <a href="assets/demo-themes-glass.mp4">Download the video</a>
+            </video>
+            <figcaption>Changing the theme and opacity. Background effects depend on the desktop.</figcaption>
+          </figure>
+        </section>
+
+        <section id="agent-mcp">
+          <h2>Hand off an investigation with a single ID</h2>
+          <p>First <a href="functions.html#context-bundles">save a task with the source preview</a>
+            and <a href="functions.html#agent-mcp">review the version to share</a>. Avoid the old
+            Ctrl+B action on v1.1.0, which makes the latest bundle available without review.</p>
+          <div class="code-box">
+            <div class="code-box-head">Read the reviewed version in a terminal</div>
+            <pre>kopipe bundle get &lt;SHARE_ID&gt; --json</pre>
+          </div>
+          <p>Replace the placeholder with the exact share ID, or use <kbd>Ctrl+C</kbd> on the shared
+            version to copy the complete command. The response contains the name, the two notes and
+            the ordered entries. A missing or revoked ID returns an error.</p>
+          <div class="code-box">
+            <div class="code-box-head">Ask a bundle-only MCP client</div>
+            <pre>Call clipboard_get_bundle with {"id":"&lt;SHARE_ID&gt;"}.
+Using only these materials, suggest the next test.
+If the share is unavailable, stop and ask me for the ID.</pre>
+          </div>
+          <p>For a ready-made request, use <kbd>Ctrl+Shift+C</kbd> on the shared version.
+            See <a href="manual.html#bundles">MCP setup and revocation</a>.
+            If you give an assistant a terminal, its access can extend beyond this connection.</p>
+        </section>
+
+        <section id="cli-secrets">
+          <h2>Check access to a saved key</h2>
+          <p>Use <code>kopipe secret list --json</code> to see the labels and masked entries.
+            <code>kopipe secret audit</code> shows recorded access decisions.
+            Keep values out of labels. The Vault stores unencrypted values locally.</p>
+          <p>When a trusted tool needs a value, <code>kopipe secret exec</code> can pass it in the
+            child process environment. That process can still read, print or transmit it.
+            Review the configured policy and who is asking before approving a request.</p>
+          <p>To share a reviewed bundle without offering any Secret Vault tools to that MCP connection,
+            use <code>kopipe mcp --bundle-only</code> in the source preview.
+            Read-only mode still exposes secret requests.</p>
+        </section>
+        <div class="cta-row">
+          <a class="btn primary" href="index.html#try">Try the sample</a>
+          <a class="btn" href="index.html#install">Install kopipe</a>
+          <a class="btn" href="manual.html#shortcuts">See shortcuts</a>
+        </div>
       </main>
 
       <footer>

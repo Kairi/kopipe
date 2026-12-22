@@ -3,326 +3,200 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Functions &amp; Agent Workflows — kopipe</title>
+    <title>Functions — kopipe</title>
     <meta
       name="description"
-      content="Explore every Agent-era function of kopipe with live workflow videos and step-by-step flows: Context Bundles, JIT Zero-Knowledge Secret Vault, Auto-OCR Blur Guard, Unified Timeline, Hold-Ctrl Shortcuts, and 4-Language Romaji Search."
-    />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap"
-      rel="stylesheet"
+      content="Use kopipe to paste a meeting invitation in order, reuse a snippet and reopen a task. Follow the steps to review exactly what you share with an AI assistant."
     />
     <link rel="stylesheet" href="styles.css" />
   </head>
-  <body>
+  <body class="guide">
     <div class="glow" aria-hidden="true"></div>
     <div class="wrap">
+      <a class="skip" href="#main">Skip to content</a>
       <header>
         <a class="brand" href="index.html">
           <span>kopipe</span>
-          <span class="brand-badge">v1.0</span>
+          <span class="brand-badge">Functions</span>
         </a>
-        <nav>
+        <nav aria-label="Main">
           <a href="index.html">Home</a>
-          <a href="functions.html" class="active">Functions</a>
+          <a href="functions.html" class="active" aria-current="page">Functions</a>
           <a href="examples.html">Examples</a>
           <a href="manual.html">Manual</a>
-          <a href="https://github.com/Kairi/kopipe" target="_blank" rel="noreferrer">GitHub</a>
+          <a href="guide-ja.html" hreflang="ja" lang="ja">日本語</a>
         </nav>
       </header>
 
-      <main>
+      <main id="main">
         <div class="page-head">
-          <h1>Functions &amp; Agent-Era Workflows</h1>
-          <p>
-            kopipe — the <strong>Knowledge &amp; Output Pipe</strong> — is a local shared working
-            memory between you, your shell, and your coding agents (Claude Code, Antigravity,
-            Cursor, Codex). Watch each workflow video and follow the exact step-by-step flow below.
-          </p>
+          <h1>From two copies to one email</h1>
+          <p>Start in the app where you’re writing. You can search, paste and save work on your computer without connecting an AI assistant.</p>
         </div>
-
-        <nav class="fn-toc" aria-label="Jump to function">
-          <a href="#context-bundles">01. Context Bundles &amp; Templates</a>
-          <a href="#jit-vault">02. JIT Secret Vault</a>
-          <a href="#image-ocr-guard">03. Auto-OCR &amp; Blur Guard</a>
-          <a href="#timeline-guide">04. Timeline, Hold Ctrl &amp; Alt+V</a>
-          <a href="#romaji-search">05. 4-Lang Romaji + Filters</a>
-          <a href="#agent-mcp">06. 13-Tool MCP &amp; CLI Skill</a>
+        <nav class="fn-toc" aria-label="On this page">
+          <a href="#meeting">First paste</a>
+          <a href="#romaji-search">Search</a>
+          <a href="#snippets">Snippets</a>
+          <a href="#context-bundles">Save a task</a>
+          <a href="#agent-mcp">Share with AI</a>
+          <a href="#timeline-guide">Timeline</a>
+          <a href="#image-ocr-guard">Images</a>
+          <a href="#jit-vault">Secrets</a>
+          <a href="#trash">Trash</a>
         </nav>
 
-        <!-- 01. Agent Context Bundles & Prompt Templates -->
-        <section id="context-bundles">
-          <h2>01. Agent Context Bundles &amp; Prompt Templates</h2>
-          <p class="section-sub">
-            Stop copy-pasting stack traces, file paths, and PR links one by one into your AI chat.
-            Bundle multiple clipboard items into a single curated context block that any MCP-enabled
-            agent reads in one call — and turn winning prompts into reusable templates with one key.
-          </p>
-          <div class="media-frame">
-            <div class="media-bar">
-              <span>Workflow Video — Shift+↓ Multi-Select → Ctrl+B Bundle → MCP clipboard_get_bundle → Ctrl+T Template</span>
-              <span>CTRL+B · CTRL+T · MCP</span>
-            </div>
-            <video autoplay loop muted playsinline controls>
-              <source src="assets/fn-context-bundles.mp4" type="video/mp4" />
-            </video>
-          </div>
-          <div class="flow-steps">
-            <div class="flow-step">
-              <span class="flow-num">STEP 01</span>
-              <strong>Multi-select context</strong>
-              <p>Highlight an error log, source file path, and PR link with <code>Shift+↓</code>.</p>
-            </div>
-            <div class="flow-step">
-              <span class="flow-num">STEP 02</span>
-              <strong>Press <code>Ctrl+B</code></strong>
-              <p>Saves a formatted Markdown bundle to SQLite and copies it to your clipboard.</p>
-            </div>
-            <div class="flow-step">
-              <span class="flow-num">STEP 03</span>
-              <strong>Agent reads 1 tool</strong>
-              <p>Claude Code / Antigravity calls <code>clipboard_get_bundle</code> and gets all context at once.</p>
-            </div>
-            <div class="flow-step">
-              <span class="flow-num">STEP 04</span>
-              <strong>Promote with <code>Ctrl+T</code></strong>
-              <p>Auto-extracts URLs &amp; file paths into <code>{{url}}</code> / <code>{{file}}</code> snippet templates.</p>
-            </div>
-          </div>
-          <div class="code-box">
-            <div class="code-box-head">Shortcuts &amp; MCP Tools</div>
-            <pre><span class="c-accent">Shift+↓</span>  Multi-select items   ·   <span class="c-accent">Ctrl+B</span>  Create Agent Context Bundle
-<span class="c-accent">Ctrl+T</span>   Promote prompt/text to reusable Snippet with auto-extracted {{file}} / {{url}}
-
-<span class="c-dim"># MCP tool called automatically by Claude Code / Antigravity / Cursor / Codex:</span>
-<span class="c-green">kopipe.clipboard_get_bundle()</span>        <span class="c-dim"># Fetches the latest curated bundle</span>
-<span class="c-green">kopipe.clipboard_create_bundle(...)</span>  <span class="c-dim"># Saves a new bundle from an agent workflow</span></pre>
-          </div>
+        <section id="meeting">
+          <h2>Paste the time before the link</h2>
+          <p>Try the <a href="index.html#try">interactive invitation</a> in your browser,
+            or use the same two lines with <a href="index.html#install">kopipe on your desktop</a>.</p>
+          <ol>
+            <li>Copy <code>Friday 8 January, 2:00 pm</code>, then <code>meet.example.com/design-review</code>.</li>
+            <li>Put your cursor in an email and <a href="manual.html#hotkey">open kopipe</a>.
+              Type <code>fri</code>. Check the date and press <kbd>Enter</kbd>.</li>
+            <li>Open kopipe again and type <code>design</code> to find the link.
+              Press <kbd>Enter</kbd> and keep writing. If you need to paste manually,
+              <kbd>Shift+Enter</kbd> puts the selected text on your clipboard.</li>
+          </ol>
+          <h3>Paste both in one go <span class="tag">Source preview</span></h3>
+          <p>With the newest copy at the top, press <kbd>↓</kbd> for the time, then
+            <kbd>Shift+↑</kbd> to include the link. Check the numbers before pressing <kbd>Enter</kbd>.
+            Each text clip goes on a new line.</p>
+          <figure>
+            <img src="assets/meeting-order.png" width="680" height="420"
+              alt="The time is numbered 1 and the link above it is numbered 2." />
+            <figcaption>The numbers show paste order. The link was copied last.</figcaption>
+          </figure>
         </section>
 
-        <!-- 02. JIT Zero-Knowledge Secret Vault -->
-        <section id="jit-vault">
-          <h2>02. JIT Zero-Knowledge Secret Vault</h2>
-          <p class="section-sub">
-            Never leak an API key into LLM prompt history again. kopipe automatically quarantines
-            detected secrets out of normal clipboard history and lets coding agents run commands with
-            scoped Just-in-Time approval — without ever seeing the plaintext secret.
-          </p>
-          <div class="media-frame">
-            <div class="media-bar">
-              <span>Workflow Video — Auto-Quarantine → secret exec → Allow Once / 15m / Command → Audit Log</span>
-              <span>ZERO-KNOWLEDGE · JIT</span>
-            </div>
-            <video autoplay loop muted playsinline controls>
-              <source src="assets/fn-jit-vault.mp4" type="video/mp4" />
-            </video>
-          </div>
-          <div class="flow-steps">
-            <div class="flow-step">
-              <span class="flow-num">STEP 01</span>
-              <strong>Auto-quarantine</strong>
-              <p>Copied API keys, JWTs, and PEM keys are routed straight into the isolated Secrets Vault.</p>
-            </div>
-            <div class="flow-step">
-              <span class="flow-num">STEP 02</span>
-              <strong>Agent requests exec</strong>
-              <p>Agent runs <code>kopipe secret exec --env KEY=&lt;ULID&gt; -- &lt;cmd&gt;</code> using only the masked ULID.</p>
-            </div>
-            <div class="flow-step">
-              <span class="flow-num">STEP 03</span>
-              <strong>Scoped JIT approval</strong>
-              <p>Approve via overlay: <strong>Allow Once</strong>, <strong>Allow 15m</strong>, <strong>Allow Command</strong>, or <strong>Deny</strong>.</p>
-            </div>
-            <div class="flow-step">
-              <span class="flow-num">STEP 04</span>
-              <strong>Inject &amp; audit</strong>
-              <p>Secret is injected directly into the child process env; every grant is logged in <code>secret audit</code>.</p>
-            </div>
-          </div>
-          <div class="code-box">
-            <div class="code-box-head">Zero-Knowledge Execution &amp; Audit CLI</div>
-            <pre><span class="c-green">$</span> kopipe secret list --json
-<span class="c-green">$</span> kopipe secret exec --env OPENAI_API_KEY=&lt;ULID&gt; --requester claude --reason "smoke test" -- curl ...
-<span class="c-green">$</span> kopipe secret audit -n 10 --json   <span class="c-dim"># Shows approved_once / approved_15m / approved_command / denied</span></pre>
-          </div>
-        </section>
-
-        <!-- 03. Auto-OCR, Sensitive Blur Guard & Image Export -->
-        <section id="image-ocr-guard">
-          <h2>03. Auto-OCR, Sensitive Blur Guard &amp; Image Export</h2>
-          <p class="section-sub">
-            Screenshots are indexed in the background with Tesseract OCR so you can search text
-            inside images in English or Japanese Romaji. If an API key or email appears in a
-            screenshot, kopipe warns you and opens the Mosaic blur editor in one click — then lets
-            you resize and compress to PNG, JPEG, or WebP with live output size estimation.
-          </p>
-          <div class="media-frame">
-            <div class="media-bar">
-              <span>Workflow Video — Background OCR → Sensitive Blur Warning → Resize 50% / JPEG Q75 → Ctrl+Shift+O Grab</span>
-              <span>OCR · BLUR · RESIZE</span>
-            </div>
-            <video autoplay loop muted playsinline controls>
-              <source src="assets/fn-ocr-blur-guard.mp4" type="video/mp4" />
-            </video>
-          </div>
-          <div class="flow-steps">
-            <div class="flow-step">
-              <span class="flow-num">STEP 01</span>
-              <strong>Auto-OCR &amp; Copy/Paste</strong>
-              <p>Daemon runs background OCR on new screenshots so image text is searchable and ready for 1-click <strong>Copy OCR</strong> / <strong>Paste OCR</strong>.</p>
-            </div>
-            <div class="flow-step">
-              <span class="flow-num">STEP 02</span>
-              <strong>1-click Blur Guard</strong>
-              <p>Detects API keys or emails in OCR text and jumps straight into the <strong>Mosaic</strong> redaction tool.</p>
-            </div>
-            <div class="flow-step">
-              <span class="flow-num">STEP 03</span>
-              <strong>Resize &amp; convert</strong>
-              <p>Pick <code>25%–100%</code> (or <code>±10%</code>), <code>PNG / JPEG (Q60–Q95) / WebP</code> with live KB estimate.</p>
-            </div>
-            <div class="flow-step">
-              <span class="flow-num">STEP 04</span>
-              <strong>Grab screen text</strong>
-              <p>Press <code>Ctrl+Shift+O</code> (or <strong>OCR</strong> button) to copy unselectable text from any window.</p>
-            </div>
-          </div>
-          <div class="code-box">
-            <div class="code-box-head">Image Editor &amp; Screen Text Grabber Shortcuts</div>
-            <pre><span class="c-accent">Ctrl+E</span>        Open Inline Image Editor (1:Crop · 2:Highlight · 3:Mosaic · 4:Arrow · Resize · PNG/JPG/WebP)
-<span class="c-accent">Ctrl+Shift+O</span>  Drag-select any screen region -> OCR -> copy unselectable text to clipboard
-<span class="c-green">$</span> kopipe ocr --file screenshot.png --json</pre>
-          </div>
-        </section>
-
-        <!-- 04. Self-Explanatory UI, Unified Timeline, One-Hand Paste & Ctrl+A -->
-        <section id="timeline-guide">
-          <h2>04. Self-Explanatory UI, Timeline, One-Hand Paste &amp; Trash</h2>
-          <p class="section-sub">
-            Zero memorization required. kopipe anchors the closest window corner right to your
-            active typing caret or pointer (automatically flipping bottom-to-top near the bottom
-            edge so the search bar and newest items stay closest to your cursor). Hold
-            <code>Ctrl</code> for 500ms anywhere to reveal the live keybinding overlay (smartly
-            suppressed when pressing combos like <code>Ctrl+N</code>), correlate Clipboard ×
-            Shell (with working directory filtering) in the unified <strong>Timeline</strong> tab, paste one-handed with
-            <code>Alt+V</code>, and add records directly with <code>Ctrl+A</code>.
-          </p>
-          <div class="media-frame">
-            <div class="media-bar">
-              <span>Workflow Video — Hold Ctrl (500ms) Guide → Ctrl+5 Timeline → Alt+V One-Hand Paste → Ctrl+A / Trash</span>
-              <span>HOLD CTRL · TIMELINE · ALT+V</span>
-            </div>
-            <video autoplay loop muted playsinline controls>
-              <source src="assets/fn-timeline-guide.mp4" type="video/mp4" />
-            </video>
-          </div>
-          <div class="flow-steps">
-            <div class="flow-step">
-              <span class="flow-num">STEP 01</span>
-              <strong>Hold <code>Ctrl</code> (500ms)</strong>
-              <p>Shows categorized shortcuts on demand; auto-suppressed on <code>Ctrl+N/P</code> combos.</p>
-            </div>
-            <div class="flow-step">
-              <span class="flow-num">STEP 02</span>
-              <strong>Unified <code>Timeline</code></strong>
-              <p><code>Ctrl+5</code> merges <code>CLIP</code> and <code>SHELL</code> on one chronological stream while keeping AI prompts in their own tab.</p>
-            </div>
-            <div class="flow-step">
-              <span class="flow-num">STEP 03</span>
-              <strong>One-hand <code>Alt+V</code></strong>
-              <p>Hold <code>Alt</code>, tap <code>V</code> to cycle history, and release <code>Alt</code> to paste immediately.</p>
-            </div>
-            <div class="flow-step">
-              <span class="flow-num">STEP 04</span>
-              <strong><code>Ctrl+A</code>, <code>Trash</code> &amp; Live Sizing</strong>
-              <p>Add records with <code>Ctrl+A</code>, restore from <code>Trash</code>, and tune UI window &amp; font size live in Settings (<code>Ctrl+,</code>).</p>
-            </div>
-          </div>
-        </section>
-
-        <!-- 05. Bidirectional CJK <-> English + Structured Search & Inspector -->
         <section id="romaji-search">
-          <h2>05. Bidirectional CJK ↔ English + Structured Search</h2>
-          <p class="section-sub">
-            Whether your IME is <strong>OFF</strong> or accidentally <strong>ON</strong>, kopipe
-            finds what you meant across English, Japanese, Chinese, and Korean — combined with
-            Atuin-inspired structured filters and a live <code>filtered/total</code> counter.
-          </p>
-          <div class="media-frame">
-            <div class="media-bar">
-              <span>Workflow Video — IME-Off (Romaji/Pinyin/Romaja) &amp; IME-On Reverse (JA Kana · KO 2-Beolsik · ZH Pinyin/Zhuyin)</span>
-              <span>BIDIRECTIONAL CJK ↔ EN</span>
-            </div>
-            <video autoplay loop muted playsinline controls>
-              <source src="assets/kopipe-cjk-search.mp4" type="video/mp4" />
-            </video>
-          </div>
-          <div class="flow-steps">
-            <div class="flow-step">
-              <span class="flow-num">STEP 01</span>
-              <strong>IME-Off → CJK</strong>
-              <p>Type <code>gijiroku</code> → 議事録, <code>beijing</code> → 北京, or <code>seoul</code> → 서울 without switching IME.</p>
-            </div>
-            <div class="flow-step">
-              <span class="flow-num">STEP 02</span>
-              <strong>IME-On (JA/KO/ZH) → EN</strong>
-              <p>Accidentally typed <code>へっぉ</code>, <code>ふぃね</code>, <code>ㅗ디ㅣㅐ</code>, <code>和llo</code>, or <code>ㄘㄍㄠㄠㄟ</code>? Still matches <code>hello</code> / <code>fine</code>!</p>
-            </div>
-            <div class="flow-step">
-              <span class="flow-num">STEP 03</span>
-              <strong>Structured filters &amp; guide</strong>
-              <p>Click the filter icon or type <code>after:24h</code>, <code>after:2026-12-01</code>, <code>before:1d</code>, <code>dir:kopipe</code>, <code>app:firefox</code>, <code>kind:url</code>, <code>uses:&gt;2</code>, or <code>len:&gt;100</code>.</p>
-            </div>
-            <div class="flow-step">
-              <span class="flow-num">STEP 04</span>
-              <strong>Live <code>filtered/total</code></strong>
-              <p>Shows instant hit counts (e.g. <code>2/48</code>) and full App/Window/MIME/Uses metadata.</p>
-            </div>
-          </div>
+          <h2>Find a clip with the keyboard you’re using</h2>
+          <p>Try <code>kensaku</code> for <span lang="ja">検索</span>, <code>zhongwen</code> for
+            <span lang="zh">中文</span> or <code>annyeong</code> for <span lang="ko">안녕하세요</span>.
+            If a Japanese input method turns “hello” into <code lang="ja">へっぉ</code>,
+            kopipe can still find “hello”. These matches use local rules.</p>
+          <p>Have several similar links? Try <code>app:firefox after:24h</code> when the source app
+            is available. Compare the path and the end of each URL. Use <kbd>Ctrl+R</kbd> for a
+            larger view of long text. Press <kbd>Esc</kbd> to go back.</p>
+          <p>In the <a href="manual.html#build-source">source preview</a>, search includes saved history
+            beyond the first page. On v1.1.0 the popup searches up to 500 recent clips.</p>
         </section>
 
-        <!-- 06. Agent-First CLI + Skill & 13-Tool MCP -->
-        <section id="agent-mcp">
-          <h2>06. Agent-First CLI + Skill &amp; 13-Tool MCP</h2>
-          <p class="section-sub">
-            Connect kopipe to Claude Code, Antigravity, Codex, Cursor, or Claude Desktop in one
-            command. Use the zero-token Agent Skill (<code>--json</code> CLI) or the built-in
-            13-tool stdio MCP server with native image blocks and Auto-Capture Hooks.
-          </p>
-          <div class="media-frame">
-            <div class="media-bar">
-              <span>Agent + MCP Demo — Claude Code / Antigravity calling kopipe MCP &amp; Auto-Capture Hooks</span>
-              <span>13 MCP TOOLS · HOOKS</span>
-            </div>
-            <video autoplay loop muted playsinline controls poster="assets/kopipe-main.png">
-              <source src="assets/demo-agent-mcp.mp4" type="video/mp4" />
-            </video>
-          </div>
-          <div class="flow-steps">
-            <div class="flow-step">
-              <span class="flow-num">STEP 01</span>
-              <strong>1-command install</strong>
-              <p>Run <code>kopipe setup --mcp</code> and <code>kopipe hook install --target all</code>.</p>
-            </div>
-            <div class="flow-step">
-              <span class="flow-num">STEP 02</span>
-              <strong>Zero-token Skill</strong>
-              <p>Install <code>npx skills add Kairi/kopipe</code> so agents call <code>kopipe --json</code> directly.</p>
-            </div>
-            <div class="flow-step">
-              <span class="flow-num">STEP 03</span>
-              <strong>Auto-capture hooks</strong>
-              <p>Every prompt you send is archived and every agent reply is auto-copied to your clipboard.</p>
-            </div>
-            <div class="flow-step">
-              <span class="flow-num">STEP 04</span>
-              <strong>Cross-platform</strong>
-              <p>Native GPUI + SQLite + IPC tested across Linux, macOS, and Windows in CI.</p>
-            </div>
-          </div>
+        <section id="snippets">
+          <h2>Fill in a message you send often</h2>
+          <p>In the source preview, open Snippets, press <kbd>Ctrl+Shift+A</kbd> and give the
+            snippet a title. Press <kbd>Tab</kbd> and type this in the body.</p>
+          <div class="code-box"><pre>Hello {{name}}, see you on {{day|Tuesday|Friday}}.</pre></div>
+          <p>Save with <kbd>Ctrl+Enter</kbd>. Press <kbd>Enter</kbd> on the newly selected snippet.
+            Type <code>Mina</code>, press <kbd>Tab</kbd>, then <kbd>→</kbd> to choose Friday.
+            Read the preview and press <kbd>Enter</kbd> to paste.</p>
+          <figure>
+            <img src="assets/snippet-choice.png" width="860" height="510" loading="lazy"
+              alt="Friday is selected. The preview reads Hello Mina, see you on Friday." />
+            <figcaption>Use <kbd>Shift+Tab</kbd> to go back and change a field.</figcaption>
+          </figure>
         </section>
+
+        <section id="context-bundles">
+          <h2>Save a task for tomorrow</h2>
+          <p>A bundle keeps a working set of clips with a name, what you tried and what to do next.
+            You can find it again after closing the app.</p>
+          <aside class="notice">
+            <strong>Check your build before using Ctrl+B.</strong>
+            The private workflow below requires the <a href="manual.html#build-source">source preview</a>.
+            On v1.1.0, Ctrl+B immediately copies a combined bundle and makes it available to connected
+            AI tools without a review.
+          </aside>
+          <ol>
+            <li>Find the failing log with <code>kensaku</code>. Press <kbd>Ctrl+B</kbd> to start
+              a draft. Give it a name such as “Japanese search test”.</li>
+            <li>Press <kbd>Ctrl+K</kbd> to look for the command that reproduces it. Check why
+              kopipe suggests it. A matching file path can help. A link copied at the same time
+              might be unrelated. Press <kbd>Enter</kbd> to add just the selected item.</li>
+            <li>Use <kbd>Tab</kbd> to reach the item list. Use <kbd>Delete</kbd> to remove the
+              unrelated link from the draft and <kbd>Alt+↑</kbd> or <kbd>Alt+↓</kbd> to reorder it.
+              Your original clips stay in history.</li>
+            <li>Write “English passes” and “Reproduce in Japanese” in the notes.
+              Save privately with <kbd>Ctrl+S</kbd>.</li>
+            <li>After switching tasks or restarting kopipe, press <kbd>Ctrl+Shift+B</kbd>.
+              Search for the name or a note and press <kbd>Enter</kbd> to continue.</li>
+          </ol>
+          <figure class="walkthrough">
+            <video controls playsinline muted preload="none" poster="assets/home-bundle-small.webp"
+              width="1060" height="752" aria-label="Reopen a private bundle, review, share and revoke">
+              <source src="assets/fn-context-bundles.mp4" type="video/mp4" />
+              <a href="assets/fn-context-bundles.mp4">Download the walkthrough</a>
+            </video>
+            <figcaption>51 seconds, silent. The steps here and below follow the app using sample data.</figcaption>
+          </figure>
+        </section>
+
+        <section id="agent-mcp">
+          <h2>Give an assistant the version you checked</h2>
+          <ol>
+            <li>In a source preview draft press <kbd>Ctrl+Enter</kbd>. Read both notes and each
+              item in order. Use <kbd>I</kbd> to inspect images and <kbd>Space</kbd> to zoom.
+              Back out of review with <kbd>Esc</kbd> to change your selection without sharing.</li>
+            <li>When ready, press <kbd>Ctrl+Shift+Enter</kbd>. If a warning appears, return
+              and remove anything sensitive. Check the images yourself.</li>
+            <li>On the shared version, <kbd>Ctrl+C</kbd> copies a command for the terminal.
+              <kbd>Ctrl+Shift+C</kbd> copies a request for a connected MCP client.
+              Both identify this version by its share ID. Paste the one you need into your assistant.</li>
+          </ol>
+          <div class="code-box">
+            <div class="code-box-head">Preview an MCP configuration that offers only clipboard_get_bundle</div>
+            <pre>kopipe mcp --bundle-only print-config</pre>
+          </div>
+          <p>The <a href="manual.html#bundles">bundle-only connection</a> can retrieve a reviewed
+            version by ID. It cannot list history or request a secret. A separate terminal or other
+            MCP connections may give the same assistant more access. An assistant may send the content
+            it receives to its provider.</p>
+          <p>Saving changes privately leaves the shared version intact. Sharing again replaces the old ID.
+            To stop future reads, open the shared version with <kbd>Ctrl+G</kbd>, press <kbd>Ctrl+R</kbd>
+            and confirm with <kbd>Ctrl+Shift+Enter</kbd>. Files or messages already received remain.</p>
+        </section>
+
+        <section id="timeline-guide">
+          <h2>Find the command next to a log</h2>
+          <p>With shell history enabled, open Timeline to see available shell commands and clips together.
+            Check the time and source, then use <kbd>Shift+Enter</kbd> to copy the command for inspection
+            before running it. Hold <kbd>Ctrl</kbd> for shortcuts in the active view.</p>
+          <p>You can change the order of tabs in Settings. Use <kbd>Ctrl+Shift+P</kbd> to find a tab by name.</p>
+        </section>
+
+        <section id="image-ocr-guard">
+          <h2>Check a screenshot before pasting</h2>
+          <p>On a desktop with image capture, open Images and press <kbd>Ctrl+R</kbd> to inspect
+            a screenshot. Return with <kbd>Esc</kbd> and press <kbd>Ctrl+E</kbd> to crop or mark it up.
+            <kbd>Ctrl+Enter</kbd> pastes the edit.</p>
+          <p>Text recognition requires Tesseract and can miss sensitive information.
+            Inspect the final image and remove private material before sharing.
+            macOS clipboard capture currently covers text only.</p>
+        </section>
+
+        <section id="jit-vault">
+          <h2>Check what was saved as a secret</h2>
+          <p>Recognized keys and tokens can go to the Secret Vault. It stores values in plain text
+            in a separate table in the local database. The list shows labels, so keep private values out of them.
+            The default expiry for an unpinned entry is 24 hours.</p>
+          <p>Detection can miss a password. Pause recording before a sensitive copy and replace it
+            with harmless text before resuming. See the <a href="manual.html#privacy">storage and access guide</a>
+            for the effects of hooks, backups and agent access.</p>
+        </section>
+
+        <section id="trash">
+          <h2>Use a deleted clip once</h2>
+          <p>In the source preview, <kbd>Ctrl+D</kbd> moves a clip to Trash. Use <kbd>Ctrl+Z</kbd>
+            to undo. In Trash, <kbd>Enter</kbd> pastes a clip without restoring it.
+            <kbd>Ctrl+Enter</kbd> puts it back in history without pasting.</p>
+          <p>In Trash, Snippets or Secrets, <kbd>Ctrl+D</kbd> opens a permanent deletion prompt.
+            Confirm with <kbd>Ctrl+Shift+D</kbd> or cancel with <kbd>Esc</kbd>.
+            Snippets and secrets skip Trash. A separate copy saved in a bundle remains there.</p>
+        </section>
+        <div class="cta-row">
+          <a class="btn primary" href="index.html#try">Try the sample</a>
+          <a class="btn" href="index.html#install">Install kopipe</a>
+          <a class="btn" href="manual.html#shortcuts">See shortcuts</a>
+        </div>
       </main>
 
       <footer>

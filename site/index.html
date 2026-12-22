@@ -3,404 +3,437 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>kopipe — The Knowledge &amp; Output Pipe for Humans and Coding Agents</title>
+    <title>kopipe: clipboard history you can search by what you remember</title>
     <meta
       name="description"
-      content="kopipe (Knowledge &amp; Output Pipe) is a local Shared Context Bus for humans and AI coding agents (Claude Code, Antigravity, Cursor, Codex): Context Bundles via MCP, JIT Zero-Knowledge Secret Vault, Unified Timeline, Auto-OCR Blur Guard, and Bidirectional CJK search."
+      content="Find anything still in your clipboard history and paste it without leaving the keyboard. Free and open source for Linux, macOS and Windows. Works without AI, and you choose what an AI assistant can read."
     />
-    <meta property="og:title" content="kopipe — The Knowledge &amp; Output Pipe for Humans &amp; Coding Agents" />
+    <meta property="og:title" content="kopipe: find what you copied, and paste it" />
     <meta
       property="og:description"
-      content="Knowledge &amp; Output Pipe (from Japanese kopipe / copy-paste): a local Shared Context Bus with MCP Context Bundles, JIT Zero-Knowledge Secret Vault, Unified Timeline, Auto-OCR Blur Guard, and Bidirectional CJK search."
+      content="Searchable clipboard history for Linux, macOS and Windows. Free, open source, and useful without any AI."
     />
+    <meta property="og:locale" content="en_US" />
     <meta property="og:type" content="website" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap"
-      rel="stylesheet"
-    />
+    <link rel="alternate" hreflang="ja" href="ja.html" />
     <link rel="stylesheet" href="styles.css" />
+    <link rel="stylesheet" href="home.css" />
   </head>
-  <body>
+  <body class="home">
     <div class="glow" aria-hidden="true"></div>
     <div class="wrap">
+      <a class="skip" href="#main">Skip to content</a>
       <header>
         <a class="brand" href="index.html">
           <span>kopipe</span>
-          <span class="brand-badge">v1.0</span>
+          <span class="brand-badge">Open source</span>
         </a>
-        <nav>
-          <a href="index.html" class="active">Home</a>
+        <nav aria-label="Main">
           <a href="functions.html">Functions</a>
           <a href="examples.html">Examples</a>
           <a href="manual.html">Manual</a>
           <a href="https://github.com/Kairi/kopipe" target="_blank" rel="noreferrer">GitHub</a>
+          <a class="get" href="#install">Install</a>
         </nav>
+        <a class="lang" href="ja.html" hreflang="ja" lang="ja">日本語</a>
       </header>
 
-      <main>
+      <main id="main">
         <section class="hero">
-          <div class="pill">
-            <strong>Knowledge &amp; Output Pipe · Rust + GPUI</strong>
-            <span>Linux · macOS · Windows · Claude Code · Antigravity · Cursor · Codex</span>
+          <div>
+            <h1>Copy twice.<span>Paste either one.</span></h1>
+            <p class="sub">
+              Open kopipe where you’re typing. Search your clipboard history with a word you remember and press <kbd>Enter</kbd> to paste.
+            </p>
+            <div class="actions">
+              <a class="btn primary" href="#install">Install kopipe</a>
+              <a class="btn" href="#try">Try it here</a>
+            </div>
+            <p class="facts">Free for Linux, macOS and Windows. <span>No account or AI needed.</span></p>
           </div>
-          <h1>The <span class="grad">Knowledge &amp; Output Pipe</span> for Humans &amp; Coding Agents.</h1>
-          <p class="sub">
-            More than a clipboard manager — <strong>kopipe</strong> is a local
-            <strong>Shared Context Bus</strong> connecting your desktop, shell, and AI coding
-            agents. Bundle multi-item context via MCP (<code>Ctrl+B</code>), run secrets
-            zero-knowledge with Just-in-Time approval, correlate clipboard × shell on one timeline,
-            and search bidirectionally across CJK &amp; English.
-          </p>
-          <p class="etymology">
-            <strong>KO + pipe</strong> (<strong>K</strong>nowledge &amp; <strong>O</strong>utput
-            <strong>pipe</strong>) × Japanese <code>コピペ</code> (<em>kopipe</em> —
-            <strong>copy &amp; paste</strong>).
-          </p>
-
-          <div class="install-card">
-            <div class="install-tabs" role="tablist">
-              <button
-                class="install-tab active"
-                data-cmd="curl -fsSL https://raw.githubusercontent.com/Kairi/kopipe/main/install.sh | bash"
-              >
-                Linux / macOS
-              </button>
-              <button
-                class="install-tab"
-                data-cmd="irm https://raw.githubusercontent.com/Kairi/kopipe/main/install.ps1 | iex"
-              >
-                Windows
-              </button>
-              <button
-                class="install-tab"
-                data-cmd="omarchy plugin add https://github.com/Kairi/kopipe.git --enable"
-              >
-                Omarchy Plugin
-              </button>
-              <button class="install-tab" data-cmd="npx skills add Kairi/kopipe">
-                Agent Skill
-              </button>
-              <button class="install-tab" data-cmd="kopipe hook install --target all">
-                Agent Hooks
-              </button>
-              <button class="install-tab" data-cmd="kopipe mcp install --target all">
-                MCP Server
-              </button>
-            </div>
-            <div class="install-cmd-row">
-              <div class="install-cmd">
-                <span class="prompt">$</span
-                ><span id="install-cmd-text"
-                  >curl -fsSL https://raw.githubusercontent.com/Kairi/kopipe/main/install.sh | bash</span
-                >
-              </div>
-              <button class="copy-btn" id="copy-btn">Copy</button>
-            </div>
-          </div>
-
-          <!-- Full Flagship Feature Showcase Video -->
-          <div class="media-frame">
-            <div class="media-bar">
-              <span>Full Feature Showcase — 4-Lang Romaji Search · Text/Image Editor &amp; OCR · CLI &amp; Secret Vault · MCP &amp; Hooks</span>
-              <span>Rust + GPUI · Wayland LayerShell</span>
-            </div>
-            <video
-              id="hero-video"
-              autoplay
-              loop
-              muted
-              playsinline
-              controls
-              poster="assets/kopipe-main.png"
-            >
-              <source src="assets/kopipe-showcase.mp4" type="video/mp4" />
-              <img src="assets/kopipe-main.png" alt="kopipe live translucent overlay screenshot" />
-            </video>
-            <div class="lang-strip" aria-label="Jump to feature chapter in showcase video">
-              <button class="lang-chip" data-seek="0">
-                <span class="lang-chip-head">
-                  <span class="lang-tag">01</span>
-                  <span class="lang-query">Romaji Search</span>
-                </span>
-                <span class="lang-match">EN · 日本語 · 中文 · 한국어 (IME off)</span>
-              </button>
-              <button class="lang-chip" data-seek="8.5">
-                <span class="lang-chip-head">
-                  <span class="lang-tag">02</span>
-                  <span class="lang-query">Edit &amp; OCR</span>
-                </span>
-                <span class="lang-match">Text Ctrl+E · Image Editor · OCR</span>
-              </button>
-              <button class="lang-chip" data-seek="15.5">
-                <span class="lang-chip-head">
-                  <span class="lang-tag">03</span>
-                  <span class="lang-query">CLI &amp; Secrets</span>
-                </span>
-                <span class="lang-match">--json CLI · Zero-knowledge exec</span>
-              </button>
-              <button class="lang-chip" data-seek="22.0">
-                <span class="lang-chip-head">
-                  <span class="lang-tag">04</span>
-                  <span class="lang-query">MCP &amp; Hooks</span>
-                </span>
-                <span class="lang-match">Claude Code · Antigravity auto-copy</span>
-              </button>
-            </div>
-          </div>
-
-          <div class="highlights-row">
-            <div class="highlight-pill">
-              <strong>Shared Context Bus</strong>
-              <span><code>Ctrl+B</code> Bundle → MCP <code>clipboard_get_bundle</code></span>
-            </div>
-            <div class="highlight-pill">
-              <strong>JIT Zero-Knowledge Vault</strong>
-              <span>Allow Once / 15m / Command via <code>secret exec</code></span>
-            </div>
-            <div class="highlight-pill">
-              <strong>Bidirectional CJK ↔ EN</strong>
-              <span>IME-Off Romaji &amp; IME-On Reverse (JA/ZH/KO)</span>
-            </div>
-            <div class="highlight-pill">
-              <strong>Unified Timeline</strong>
-              <span>Clipboard × Shell (cwd) + Auto-OCR Guard</span>
-            </div>
-          </div>
-
-          <div class="cta-row">
-            <a class="btn primary" href="functions.html">Explore Functions &amp; Flows →</a>
-            <a class="btn" href="examples.html">Watch UI Demos</a>
-            <a class="btn" href="manual.html">Read the Manual</a>
-          </div>
+          <figure class="hero-shot">
+            <img src="assets/home-history-en.png" width="680" height="420" fetchpriority="high"
+              alt="The kopipe history with Friday’s meeting time selected just below the link copied last." />
+            <figcaption><kbd>↓</kbd> <kbd>Enter</kbd> Paste the time you copied before the link.</figcaption>
+          </figure>
         </section>
 
-        <!-- Real Screenshot Gallery -->
-        <section id="screenshots">
-          <h2>Explore every view</h2>
-          <p class="section-sub">
-            Switch tabs below to inspect real captures of kopipe's frosted-glass GPUI overlay.
+        <section id="try">
+          <h2>Write a meeting invitation</h2>
+          <p class="lead">
+            Copy the time, then the link. Paste the time into an email without going back to your calendar.
           </p>
-          <div class="media-frame">
-            <div class="media-bar">
-              <div class="shot-tabs" role="tablist">
-                <button
-                  class="shot-tab active"
-                  data-src="assets/kopipe-main.png"
-                  data-cap="Main Overlay — Multilingual history, pinned commands, agent captures, color swatches, and Alt+1..9 instant paste."
-                >
-                  All History
-                </button>
-                <button
-                  class="shot-tab"
-                  data-src="assets/kopipe-image-editor.png"
-                  data-cap="Inline Image Editor (Ctrl+E) — Crop, Highlight, Mosaic redaction, Arrow annotations, Resize, and JPG/WebP export before pasting."
-                >
-                  Image Editor
-                </button>
-                <button
-                  class="shot-tab"
-                  data-src="assets/kopipe-images.png"
-                  data-cap="Images & OCR — Instant image preview with one-click OCR Extract Text and Edit Image (Ctrl+E)."
-                >
-                  Images &amp; OCR
-                </button>
-                <button
-                  class="shot-tab"
-                  data-src="assets/kopipe-colors.png"
-                  data-cap="Colors & HSL/OKLCH Adjuster — Live swatch preview, interactive Hue/Saturation/Lightness controls, and 1-click HEX/RGB/HSL/OKLCH paste."
-                >
-                  Colors &amp; OKLCH
-                </button>
-                <button
-                  class="shot-tab"
-                  data-src="assets/kopipe-snippets.png"
-                  data-cap="Snippets Tab — Reusable templates with {{var:default}} and {{env|a|b}} variables and live expanded preview."
-                >
-                  Snippets
-                </button>
-                <button
-                  class="shot-tab"
-                  data-src="assets/kopipe-shell.png"
-                  data-cap="Shell History Tab — Search bash/zsh/fish commands and save any command as a snippet in one click."
-                >
-                  Shell History
-                </button>
-                <button
-                  class="shot-tab"
-                  data-src="assets/kopipe-secrets.png"
-                  data-cap="Secrets Vault — Quarantined API keys & tokens, masked by default, with permissioned agent access."
-                >
-                  Secrets Vault
-                </button>
+          <noscript>
+            <ol class="steps row">
+              <li><strong>Copy both</strong> The time from your calendar, then the link from your browser.</li>
+              <li><strong>Open kopipe in your email</strong> Both are in the list. Type <code>fri</code> to find the time.</li>
+              <li><strong>Press <kbd>Enter</kbd></strong> The time goes into your email, although you copied the link last.</li>
+            </ol>
+          </noscript>
+          <div class="demo" hidden>
+            <div class="sources">
+              <div class="source">
+                <span class="from">Calendar</span>
+                <p id="demo-when">Friday 8 January, 2:00 pm</p>
+                <button class="btn" type="button" aria-describedby="demo-when">Copy the time</button>
+              </div>
+              <div class="source">
+                <span class="from">Browser</span>
+                <p id="demo-link">meet.example.com/design-review</p>
+                <button class="btn" type="button" aria-describedby="demo-link">Copy the link</button>
               </div>
             </div>
+            <div class="mail">
+              <span class="from">Email to Mina</span>
+              <p class="draft">Hi Mina, here are the details for the design review:</p>
+              <div class="pasted"></div>
+              <p class="say" role="status"></p>
+              <button class="btn primary open" type="button">Open kopipe</button>
+              <button class="btn again" type="button" hidden>Start again</button>
+              <a class="btn primary finish" href="#install" hidden>Install kopipe</a>
+              <div class="pop" role="group" tabindex="-1" aria-label="kopipe, sample history" hidden>
+                <input type="text" role="combobox" aria-label="Search the sample history" aria-expanded="true"
+                  aria-controls="demo-list" aria-autocomplete="list" placeholder="Search, for example fri"
+                  autocomplete="off" autocapitalize="off" spellcheck="false" />
+                <div id="demo-list" role="listbox" aria-label="Copied items"></div>
+                <p class="keys">Tap an item, or choose with <kbd>↓</kbd> and press <kbd>Enter</kbd>.</p>
+              </div>
+            </div>
+          </div>
+          <p class="facts">
+            This is a small imitation with made-up text. It doesn't read or change your clipboard,
+            and nothing you type leaves the page.
+          </p>
+        </section>
+
+        <section id="work">
+          <h2>Where it helps in an ordinary day</h2>
+          <ul class="scenes">
+            <li><strong>Replying to email</strong> Paste the date, the link and the reference number without switching windows for each one.</li>
+            <li><strong>Filling in a form</strong> Copy the name, the address and the phone number once, then paste each into its field.</li>
+            <li><strong>Finding it again</strong> Get back the text you copied before lunch, even after copying ten other things.</li>
+          </ul>
+        </section>
+
+        <section id="search" class="split">
+          <div>
+            <h2>Search the way you remember it</h2>
+            <p class="lead">
+              Type part of the text or the app it came from. If you work in Japanese, Chinese or
+              Korean, you don't have to switch input methods first.
+            </p>
+            <dl class="finds">
+              <div><dt><code>gijiroku</code></dt><dd>finds 議事録 (minutes)</dd></div>
+              <div><dt><code>へっぉ</code></dt><dd>finds hello, typed with the wrong input mode</dd></div>
+              <div><dt><code>app:firefox</code></dt><dd>finds items copied from Firefox</dd></div>
+              <div><dt><code>after:24h</code></dt><dd>finds items from the past day</dd></div>
+            </dl>
+          </div>
+          <figure>
             <img
-              id="gallery-img"
-              src="assets/kopipe-main.png"
-              alt="kopipe screenshot"
-            />
-            <div class="media-bar" style="border-bottom: none; border-top: 1px solid var(--border)">
-              <span id="gallery-cap"
-                >Main Overlay — Multilingual history, pinned commands, agent captures, color swatches, and Alt+1..9 instant paste.</span
-              >
-            </div>
-          </div>
+                src="assets/home-romaji-small.webp"
+                width="860"
+                height="340"
+                loading="lazy"
+                alt="Typing gijiroku in Latin letters finds a Japanese note that begins with 議事録."
+              />
+          </figure>
         </section>
 
-        <!-- Coding Agent Shared Context Bus Section -->
-        <section id="agent-bus">
-          <h2>Not just a clipboard — a Shared Context Bus for Coding Agents</h2>
-          <p class="section-sub">
-            When you work alongside Claude Code, Antigravity, Cursor, or Codex, your clipboard is
-            the bridge between browser, terminal, screenshots, and the agent. kopipe turns that
-            bridge into a structured, safe, searchable working memory.
+        <section id="install">
+          <h2>Install it and make your first paste</h2>
+          <p class="lead">
+            The installer downloads the latest release and sets kopipe to start at login.
+            <a href="manual.html#privacy">See where copies are stored and who can read them.</a>
+            <span class="phone-hint">Open this page on your computer to install kopipe.</span>
           </p>
-          <div class="flow-steps">
-            <div class="flow-step">
-              <span class="flow-num">01 · BUNDLE</span>
-              <strong>Curate once, feed any agent</strong>
-              <p>Multi-select error logs, file paths, and PR URLs → <code>Ctrl+B</code>. Your agent pulls the full bundle in 1 MCP call (<code>clipboard_get_bundle</code>).</p>
+          <div class="setup">
+            <div class="os" role="tablist" aria-label="Your system" hidden></div>
+
+            <div class="platform" id="linux" data-name="Linux">
+              <h3>Linux</h3>
+              <p>Use a Wayland desktop that supports clipboard data control, such as Hyprland or Sway.
+                Install <code>wl-clipboard</code> for copying and pasting.</p>
+              <ol class="steps">
+                <li>
+                  <strong>Run this in a terminal</strong>
+                  <div class="cmd">
+                    <code>curl -fsSL https://raw.githubusercontent.com/Kairi/kopipe/main/install.sh | bash</code>
+                    <button class="copy-btn" type="button" hidden>Select command</button>
+                  </div>
+                </li>
+                <li>
+                  <strong>Open kopipe</strong>
+                  Assign a shortcut to <code>~/.local/bin/kopipe toggle</code>.
+                  On Hyprland, try <kbd>Super</kbd> <kbd>Ctrl</kbd> <kbd>V</kbd> first.
+                  If nothing opens, see <a href="manual.html#hotkey">the Hyprland binding</a>.
+                </li>
+              </ol>
             </div>
-            <div class="flow-step">
-              <span class="flow-num">02 · VAULT</span>
-              <strong>Run secrets without leaking</strong>
-              <p>API keys stay quarantined. Agents call <code>kopipe secret exec</code>; you grant <strong>Once / 15m / Command</strong> while plaintext never touches LLM context.</p>
+
+            <div class="platform" id="omarchy" data-name="Omarchy">
+              <h3>Omarchy</h3>
+              <ol class="steps">
+                <li>
+                  <strong>Add the plugin</strong>
+                  <div class="cmd">
+                    <code>omarchy plugin add https://github.com/Kairi/kopipe.git --enable</code>
+                    <button class="copy-btn" type="button" hidden>Select command</button>
+                  </div>
+                  It adds kopipe to your bar. If kopipe isn't installed yet, click it there to install.
+                </li>
+                <li>
+                  <strong>Open kopipe</strong>
+                  Press <kbd>Super</kbd> <kbd>Ctrl</kbd> <kbd>V</kbd>.
+                </li>
+              </ol>
             </div>
-            <div class="flow-step">
-              <span class="flow-num">03 · TIMELINE</span>
-              <strong>One chronological memory</strong>
-              <p>Hooks archive prompts &amp; auto-copy replies. Press <code>Ctrl+5</code> to inspect <strong>Clipboard × Prompts × Shell</strong> together.</p>
+
+            <div class="platform" id="macos" data-name="macOS">
+              <h3>macOS</h3>
+              <p><a href="manual.html#hotkey">You’ll set up your own keyboard shortcut.</a> Automatic paste requires Accessibility permission in System Settings.</p>
+              <ol class="steps">
+                <li>
+                  <strong>Run this in Terminal</strong>
+                  <div class="cmd">
+                    <code>curl -fsSL https://raw.githubusercontent.com/Kairi/kopipe/main/install.sh | bash</code>
+                    <button class="copy-btn" type="button" hidden>Select command</button>
+                  </div>
+                  Works on Apple silicon and Intel Macs. On macOS, kopipe records text you copy, but not images yet.
+                </li>
+                <li>
+                  <strong>Choose a shortcut</strong>
+                  kopipe doesn't set one on macOS. In an app that can run a command
+                  from a shortcut, assign a key to
+                  <code>~/.local/bin/kopipe toggle</code>.
+                </li>
+              </ol>
             </div>
-            <div class="flow-step">
-              <span class="flow-num">04 · GUARD</span>
-              <strong>Auto-OCR &amp; redaction before share</strong>
-              <p>Screenshots are OCR-indexed automatically and warn if keys/emails appear — blur in 1 click before handing to a Vision agent.</p>
+
+            <div class="platform" id="windows" data-name="Windows">
+              <h3>Windows</h3>
+              <p><a href="manual.html#hotkey">You’ll set up your own keyboard shortcut.</a></p>
+              <ol class="steps">
+                <li>
+                  <strong>Run this in PowerShell</strong>
+                  <div class="cmd">
+                    <code>irm https://raw.githubusercontent.com/Kairi/kopipe/main/install.ps1 | iex</code>
+                    <button class="copy-btn" type="button" hidden>Select command</button>
+                  </div>
+                </li>
+                <li>
+                  <strong>Choose a shortcut</strong>
+                  kopipe doesn't set one on Windows. In an app that can run a
+                  command from a shortcut, assign a key to
+                  <code>%LOCALAPPDATA%\kopipe\bin\kopipe.exe toggle</code>.
+                </li>
+              </ol>
             </div>
+            <div class="example">
+              <h3>Copy these two lines, one at a time</h3>
+              <p><code>Friday 8 January, 2:00 pm</code></p>
+              <p><code>meet.example.com/design-review</code></p>
+              <p>Place your cursor in a draft email, open kopipe and type <code>fri</code>.
+                Check the time and press <kbd>Enter</kbd> to paste it.</p>
+              <p>If nothing appears in the email, use your usual paste shortcut.
+                <kbd>Shift</kbd> <kbd>Enter</kbd> in kopipe copies only.</p>
+            </div>
+            <p class="note">
+              Something not working? Run <code>kopipe doctor</code>, or see the
+              <a href="manual.html#install">setup guide</a>. You can also read the
+              <a href="https://github.com/Kairi/kopipe/blob/main/install.sh">shell</a> and
+              <a href="https://github.com/Kairi/kopipe/blob/main/install.ps1">PowerShell</a>
+              installers before running them.
+            </p>
+            <p class="note">
+              If the terminal on Linux or macOS can't find <code>kopipe</code>, type
+              <code>~/.local/bin/kopipe</code> instead.
+            </p>
           </div>
         </section>
 
-        <!-- Feature Pillars -->
+        <section id="preview">
+          <p class="tag">Preview · not in v1.1.0</p>
+          <h2>Pick up tomorrow where you stopped today</h2>
+          <p class="lead">
+Bring the log, the command that failed and the link to your fix together.
+            Add a note about where to start next time. This collection is called a bundle.
+          </p>
+          <div class="access">
+            <h3>Don't try this flow in v1.1.0</h3>
+            <p>
+              In v1.1.0, <kbd>Ctrl</kbd> <kbd>B</kbd> is an older
+              feature. It copies the bundle and makes it available to connected AI tools straight
+              away, with no private draft and no review. Everything in this section needs a
+              <a href="manual.html#build-source">build from source</a>, which also searches your
+              whole saved history. v1.1.0 searches up to your 500 most recent items.
+            </p>
+          </div>
+          <div class="split">
+            <ul class="steps">
+              <li>
+                <strong>Choose what belongs</strong>
+                In the source preview, select a clip and press <kbd>Ctrl</kbd> <kbd>B</kbd>.
+                Remove or reorder items without changing history. kopipe suggests related items
+                and says why, but adds only the ones you choose.
+              </li>
+              <li>
+                <strong>Leave yourself a note</strong>
+                Name the task, then write down what you tried and what comes next.
+              </li>
+              <li>
+                <strong>Save it for yourself</strong>
+                <kbd>Ctrl</kbd> <kbd>S</kbd> keeps the bundle private. Find it again later with
+                <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>B</kbd>, even after a restart.
+              </li>
+            </ul>
+            <figure>
+              <img src="assets/home-bundle-small.webp" width="1085" height="670" loading="lazy"
+                alt="A bundle named Kana search fix. Its notes say that English queries pass, kana returns no match, and the next step is to check the normaliser." />
+            </figure>
+          </div>
+
+          <h3 class="second">If you use an AI assistant, you choose what to share</h3>
+          <p class="lead">
+            This is optional. A bundle stays private until you review it and confirm.
+          </p>
+          <div class="split">
+            <ol class="steps">
+              <li>
+                <strong>Review</strong>
+                <kbd>Ctrl</kbd> <kbd>Enter</kbd> shows everything that would be shared.
+                <kbd>Esc</kbd> takes you back without sharing it.
+              </li>
+              <li>
+                <strong>Confirm</strong>
+                <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>Enter</kbd> shares that version and gives you
+                its ID. Later edits stay private until you review and share again.
+              </li>
+              <li>
+                <strong>Hand it over</strong>
+                Copy a ready-made request for your AI chat, or a terminal command. Both contain the
+                exact ID. A missing or revoked ID returns an error.
+              </li>
+            </ol>
+            <figure>
+              <img src="assets/home-review-small.webp" width="1130" height="1060" loading="lazy"
+                alt="The review screen showing the bundle's name, its notes and all three items before anything is shared." />
+            </figure>
+          </div>
+          <details>
+            <summary>Limit an AI connection to shared bundles</summary>
+            <p>
+              Started with <code>kopipe mcp --bundle-only</code>, the connection can only read a
+              bundle whose share ID it is given. It can't search your history or open the Secret
+              Vault. v1.1.0 doesn't have this option. Without it, the kopipe MCP server also offers
+              tools for your history, snippets and vault.
+            </p>
+            <p>
+              The limit applies to that MCP connection. An assistant that can run commands on your
+              computer can still run other kopipe commands. You can revoke a share ID at any time,
+              but not copies that were already read.
+            </p>
+          </details>
+        </section>
+
         <section id="features">
-          <h2>Every function, built for humans and coding agents</h2>
-          <p class="section-sub">
-            Click any card below to watch its step-by-step workflow video and exact shortcuts on the
-            <a href="functions.html">Functions</a> page.
-          </p>
-          <div class="grid">
-            <a class="card card-link" href="functions.html#context-bundles">
-              <div>
-                <h3>Agent Context Bundles &amp; Prompt Templates</h3>
-                <p>
-                  Multi-select logs, code, and URLs and press <code>Ctrl+B</code> to create a
-                  shared <strong>Context Bundle</strong> readable by Claude Code, Antigravity,
-                  Cursor, and Codex via MCP (<code>clipboard_get_bundle</code>). Promote any prompt
-                  to a reusable <code>{{placeholder}}</code> template with <code>Ctrl+T</code>.
-                </p>
-              </div>
-              <span class="card-cta">Watch workflow video &amp; flow →</span>
-            </a>
-            <a class="card card-link" href="functions.html#jit-vault">
-              <div>
-                <h3>JIT Zero-Knowledge Secret Vault</h3>
-                <p>
-                  API keys, JWTs, and PEM keys are auto-quarantined away from normal history. Grant
-                  scoped Just-in-Time approvals (<strong>Once</strong>, <strong>15m</strong>,
-                  <strong>Command</strong>, or <strong>Session</strong>) and inject via
-                  <code>kopipe secret exec</code> without exposing plaintext to LLM context.
-                </p>
-              </div>
-              <span class="card-cta">Watch workflow video &amp; flow →</span>
-            </a>
-            <a class="card card-link" href="functions.html#image-ocr-guard">
-              <div>
-                <h3>Image Editor, Auto-OCR &amp; Blur Guard</h3>
-                <p>
-                  Screenshots are auto-OCR indexed in the background and warn if API keys or emails
-                  appear—jump straight into <strong>Mosaic Blur</strong>, resize (25%–100%), convert
-                  <code>PNG / JPEG (Q60–Q95) / WebP</code> with live size preview, or grab
-                  unselectable screen text (<code>Ctrl+Shift+O</code>).
-                </p>
-              </div>
-              <span class="card-cta">Watch workflow video &amp; flow →</span>
-            </a>
-            <a class="card card-link" href="functions.html#timeline-guide">
-              <div>
-                <h3>Self-Explanatory Glass UI &amp; Timeline</h3>
-                <p>
-                  Opens anchored to the corner closest to your typing caret or pointer (flipping
-                  bottom-to-top near the bottom edge so the search bar and newest items stay right
-                  by your cursor). Hold <code>Ctrl</code> (500ms) for the live shortcut guide, use
-                  <code>Ctrl+5</code> for the unified <strong>Timeline</strong>, <code>Alt+V</code>
-                  for one-hand paste, and <code>Trash</code> for recovery.
-                </p>
-              </div>
-              <span class="card-cta">Watch workflow video &amp; flow →</span>
-            </a>
-            <a class="card card-link" href="functions.html#romaji-search">
-              <div>
-                <h3>Bidirectional CJK ↔ English Search</h3>
-                <p>
-                  Never fight your IME again — works <strong>both ways</strong>: IME-Off Latin to
-                  CJK (<code>gijiroku</code> → 議事録, <code>beijing</code> → 北京,
-                  <code>seoul</code> → 서울) <strong>and</strong> IME-On CJK to English
-                  (<code>へっぉ</code> / <code>ㅗ디ㅣㅐ</code> / <code>和llo</code> /
-                  <code>ㄘㄍㄠㄠㄟ</code> → <code>hello</code>), plus structured filters
-                  (<code>after:24h</code>, <code>before:YYYY-MM-DD</code>, <code>app:</code>, <code>dir:</code>, <code>uses:&gt;2</code>) with an interactive filter guide.
-                </p>
-              </div>
-              <span class="card-cta">Watch workflow video &amp; flow →</span>
-            </a>
-            <a class="card card-link" href="functions.html#agent-mcp">
-              <div>
-                <h3>Agent-First CLI + Skill &amp; 13-Tool MCP</h3>
-                <p>
-                  Pass <code>--json</code> to any command with zero token overhead via
-                  <code>npx skills add Kairi/kopipe</code>, or run <code>kopipe mcp</code> for
-                  Claude Desktop, native image blocks, and shared agent context bundles.
-                </p>
-              </div>
-              <span class="card-cta">Watch workflow video &amp; flow →</span>
-            </a>
-            <a class="card card-link" href="manual.html#shortcuts">
-              <div>
-                <h3>Reader View (<code>Ctrl+R</code>) &amp; Command Palette</h3>
-                <p>
-                  Read long prompts, logs, or code completely keyboard-only in
-                  <strong>Reader View</strong> (<code>j</code>/<code>k</code>, <code>Space</code>/<code>b</code>,
-                  <code>g</code>/<code>G</code>, <code>/</code> search, <code>w</code> wrap,
-                  <code>l</code> line#, <code>+/-</code> font size, <code>y</code>/<code>Enter</code>/<code>e</code>/<code>q</code>).
-                  Hit <code>Ctrl+Shift+P</code> anytime for the Romaji/CJK-searchable
-                  <strong>Command Palette</strong>.
-                </p>
-              </div>
-              <span class="card-cta">See keyboard reference →</span>
-            </a>
-            <a class="card card-link" href="https://github.com/Kairi/kopipe/actions/workflows/ci.yml" target="_blank" rel="noreferrer">
-              <div>
-                <h3>4-Language UI, Live Sizing &amp; 3-OS Verified Quality</h3>
-                <p>
-                  Switch UI language (<strong>English, 日本語, 中文, 한국어</strong>, or OS <code>Auto</code>),
-                  scale <strong>font size (12px–22px)</strong>, and resize the <strong>UI window</strong>
-                  live from Settings (<code>Ctrl+,</code>) or Command Palette. Verified on <strong>Linux,
-                  macOS, &amp; Windows</strong> CI with automated tests across 9 crates,
-                  including headless GPUI UI interaction tests and live 3-OS smoke screenshots.
-                </p>
-              </div>
-              <span class="card-cta">Inspect 3-OS CI &amp; test suite →</span>
-            </a>
-          </div>
-          <div class="cta-row" style="margin-top: 28px">
-            <a class="btn primary" href="functions.html">View All Functions &amp; Step-by-Step Flows →</a>
+          <h2>More than text</h2>
+          <p class="lead">There's more when you need it. You can ignore all of it on day one.</p>
+          <ul class="more">
+            <li>
+              <a href="functions.html#image-ocr-guard">Images</a>
+              Crop, blur or resize a screenshot before you paste it, or pull the text out of it.
+            </li>
+            <li>
+              <a href="examples.html#snippets-shell">Snippets and shell commands</a>
+              Reuse text with blanks to fill in, and search the commands you ran.
+            </li>
+            <li>
+              <a href="examples.html#colors-batch">Colors</a>
+              Pick a color from the screen and paste it as HEX, RGB, HSL or OKLCH.
+            </li>
+            <li>
+              <a href="functions.html#jit-vault">Secret Vault</a>
+              API keys and tokens that kopipe recognizes are kept out of your normal history.
+            </li>
+            <li>
+              <a href="functions.html#agent-mcp">Command line and agent tools</a>
+              Use kopipe from scripts, or connect a coding agent.
+            </li>
+            <li>
+              <a href="manual.html#shortcuts">Keyboard shortcuts</a>
+              Hold <kbd>Ctrl</kbd> in kopipe. In the preview, navigate snippet choices with arrows and confirm permanent deletions separately.
+            </li>
+          </ul>
+        </section>
+
+        <section id="questions">
+          <h2>Before you install</h2>
+          <details>
+            <summary>Where does my clipboard history go?</summary>
+            <p>
+              kopipe stores and searches <a href="manual.html#privacy">a local database and image files</a> on your computer without an AI service. It contacts a website if you ask it to fetch a copied link's page
+              details. An AI assistant you connect may send what it reads to its own provider.
+            </p>
+          </details>
+          <details>
+            <summary>How long does it keep what I copy?</summary>
+            <p>
+              By default, your history holds up to 1,000 items, each for 30 days after you last used
+              it. Pinned items stay. Older items move to Trash, and they stay there until you delete
+              them. In v1.1.0, traces of deleted text can remain in kopipe's database file. You can change both limits in Settings.
+            </p>
+            <p>
+              In the preview, a saved bundle has its own copy of every item. Deleting something from
+              your history or Trash doesn't remove it from a bundle.
+            </p>
+          </details>
+          <details>
+            <summary>What if I copy a password?</summary>
+            <p>
+              kopipe skips copies from a list of password apps, which you can edit, and moves text
+              that looks like a common key or token to the Secret Vault. The local database stores these
+              values in plain text. Labels are visible in the list. Unpinned entries expire after 24 hours by default.
+            </p>
+            <p>
+              On Linux and Windows, kopipe also
+              looks for the privacy marks that password managers can add. On macOS, v1.1.0 doesn't
+              check those marks. The current source code does.
+            </p>
+            <p>
+              It can't recognize every password or key. Run <code>kopipe pause</code> before copying
+              something you don't want saved, and <code>kopipe resume</code> afterwards.
+              Clicking the status at the top right of kopipe does the same.
+              In v1.1.0 on macOS and Windows, copy something harmless before you resume, because kopipe
+              may record what is still on the clipboard. The current source code fixes this.
+            </p>
+          </details>
+          <details>
+            <summary>Does it work the same on macOS?</summary>
+            <p>
+              Not yet. On macOS, kopipe records text only, not images, and you choose your own
+              shortcut to open it.
+            </p>
+          </details>
+          <details>
+            <summary>Why is it called kopipe?</summary>
+            <p>
+              <span lang="ja">コピペ</span> (<em>kopipe</em>) is everyday Japanese for copy and
+              paste. It also stands for Knowledge &amp; Output Pipe.
+            </p>
+          </details>
+          <div class="actions" style="margin-top: 32px">
+            <a class="btn primary" href="#install">Install kopipe</a>
+            <a class="btn" href="examples.html">Watch the demos</a>
           </div>
         </section>
       </main>
 
       <footer>
-        <div><strong>kopipe</strong> — MIT Licensed · Built with Rust + GPUI</div>
+        <div><strong>kopipe</strong> · MIT Licensed · Built with Rust + GPUI</div>
         <div>
           <a href="index.html">Home</a> &nbsp;·&nbsp;
+          <a href="ja.html" hreflang="ja" lang="ja">日本語</a> &nbsp;·&nbsp;
           <a href="functions.html">Functions</a> &nbsp;·&nbsp;
           <a href="examples.html">Examples</a> &nbsp;·&nbsp;
           <a href="manual.html">Manual</a> &nbsp;·&nbsp;
@@ -409,51 +442,35 @@
       </footer>
     </div>
 
-    <script>
-      const tabs = document.querySelectorAll(".install-tab");
-      const cmdText = document.getElementById("install-cmd-text");
-      const copyBtn = document.getElementById("copy-btn");
-
-      tabs.forEach((tab) => {
-        tab.addEventListener("click", () => {
-          tabs.forEach((t) => t.classList.remove("active"));
-          tab.classList.add("active");
-          cmdText.textContent = tab.dataset.cmd;
-          copyBtn.textContent = "Copy";
-        });
-      });
-
-      copyBtn.addEventListener("click", async () => {
-        try {
-          await navigator.clipboard.writeText(cmdText.textContent);
-          copyBtn.textContent = "Copied!";
-          setTimeout(() => (copyBtn.textContent = "Copy"), 1600);
-        } catch {
-          copyBtn.textContent = "Select & Copy";
+    <script id="home-text" type="application/json">
+      {
+        "copyTime": "Copy the time",
+        "copyLink": "Copy the link",
+        "copied": "Copied",
+        "open": "Open kopipe",
+        "openAgain": "Open kopipe again",
+        "copiedTime": "The time is copied. Now copy the link.",
+        "copiedLink": "Link copied. Open kopipe to find the time you copied first.",
+        "pastedTime": "You got the time back. Open kopipe again for the link.",
+        "pastedLink": "Now open kopipe again and paste the time you copied first.",
+        "done": "Both are in the email, and you didn't go back to copy the time again.",
+        "already": "That line is already in the email. The other one is selected now.",
+        "none": "Nothing matches. Try fri, or clear the search.",
+        "last": " · copied last",
+        "first": " · copied first",
+        "selected": "Selected. Now copy it",
+        "samples": {
+          "time": {
+            "text": "Friday 8 January, 2:00 pm",
+            "app": "Calendar"
+          },
+          "link": {
+            "text": "meet.example.com/design-review",
+            "app": "Browser"
+          }
         }
-      });
-
-      const heroVideo = document.getElementById("hero-video");
-      document.querySelectorAll(".lang-chip").forEach((chip) => {
-        chip.addEventListener("click", () => {
-          if (!heroVideo) return;
-          const t = parseFloat(chip.dataset.seek || "0");
-          heroVideo.currentTime = t;
-          heroVideo.play().catch(() => {});
-        });
-      });
-
-      const shotTabs = document.querySelectorAll(".shot-tab");
-      const galleryImg = document.getElementById("gallery-img");
-      const galleryCap = document.getElementById("gallery-cap");
-      shotTabs.forEach((btn) => {
-        btn.addEventListener("click", () => {
-          shotTabs.forEach((b) => b.classList.remove("active"));
-          btn.classList.add("active");
-          galleryImg.src = btn.dataset.src;
-          galleryCap.textContent = btn.dataset.cap;
-        });
-      });
+      }
     </script>
+    <script src="home.js"></script>
   </body>
 </html>

@@ -1,0 +1,422 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>kopipe: 前にコピーした文を、探してすぐ貼れるクリップボード履歴</title>
+    <meta
+      name="description"
+      content="コピーした文を履歴に残し、覚えている言葉で探して、使っているアプリに貼り付けます。ローマ字のままでも日本語を探せます。Linux、macOS、Windows で使える無料のオープンソースです。"
+    />
+    <meta property="og:title" content="kopipe: さっきのコピー、まだ貼れます" />
+    <meta property="og:description" content="前にコピーした文を探して、すぐ貼れるクリップボード履歴。無料、登録不要。AI を使わなくても役立ちます。" />
+    <meta property="og:locale" content="ja_JP" />
+    <meta property="og:type" content="website" />
+    <link rel="alternate" hreflang="en" href="index.html" />
+    <link rel="stylesheet" href="styles.css" />
+    <link rel="stylesheet" href="home.css" />
+  </head>
+  <body class="home">
+    <div class="glow" aria-hidden="true"></div>
+    <div class="wrap">
+      <a class="skip" href="#main">本文へ移動</a>
+      <header>
+        <a class="brand" href="ja.html">
+          <span>kopipe</span>
+          <span class="brand-badge">オープンソース</span>
+        </a>
+        <nav aria-label="メイン">
+          <a href="guide-ja.html">使い方</a>
+          <a href="#questions">よくある質問</a>
+          <a href="https://github.com/Kairi/kopipe" target="_blank" rel="noreferrer">GitHub</a>
+          <a class="get" href="#install">インストール</a>
+        </nav>
+        <a class="lang" href="index.html" hreflang="en" lang="en">English</a>
+      </header>
+
+      <main id="main">
+        <section class="hero">
+          <div>
+            <h1>さっきのコピー、<span>まだ貼れます。</span></h1>
+            <p class="sub">
+              コピーした文を、覚えている言葉で検索。<kbd>Enter</kbd> を押すと、入力していた場所にそのまま貼り付けられます。
+            </p>
+            <div class="actions">
+              <a class="btn primary" href="#install">インストール</a>
+              <a class="btn" href="#try">ここで試す</a>
+            </div>
+            <p class="facts">Linux、macOS、Windows 対応。<span>無料で、登録も AI も不要です。</span></p>
+          </div>
+          <figure class="hero-shot">
+            <img src="assets/home-history-ja.png" width="680" height="420" fetchpriority="high"
+              alt="kopipe の履歴。最後にコピーしたリンクの下で、一つ前のデザイン会議の日時が選択されている。" />
+            <figcaption><kbd>↓</kbd> <kbd>Enter</kbd> リンクの前にコピーした日時を貼り付けます。</figcaption>
+          </figure>
+        </section>
+
+        <section id="try">
+          <h2>会議の案内を書いてみる</h2>
+          <p class="lead">
+            日時とリンクを順番にコピー。カレンダーに戻らずに、日時からメールに貼ってみましょう。
+          </p>
+          <noscript>
+            <ol class="steps row">
+              <li><strong>両方をコピーする</strong> カレンダーの日時、ブラウザのリンクの順にコピーします。</li>
+              <li><strong>メールで kopipe を開く</strong> 一覧に両方が残っています。<code>kaigi</code> と入力すると、日時が見つかります。</li>
+              <li><strong><kbd>Enter</kbd> を押す</strong> 後からリンクをコピーしていても、日時をメールに貼り付けられます。</li>
+            </ol>
+          </noscript>
+          <div class="demo" hidden>
+            <div class="sources">
+              <div class="source">
+                <span class="from">カレンダー</span>
+                <p id="demo-when">デザイン会議: 1月8日(金) 14:00</p>
+                <button class="btn" type="button" aria-describedby="demo-when">日時をコピー</button>
+              </div>
+              <div class="source">
+                <span class="from">ブラウザ</span>
+                <p id="demo-link">meet.example.com/design-review</p>
+                <button class="btn" type="button" aria-describedby="demo-link">リンクをコピー</button>
+              </div>
+            </div>
+            <div class="mail">
+              <span class="from">田中さんへのメール</span>
+              <p class="draft">田中さん、会議のご案内です。</p>
+              <div class="pasted"></div>
+              <p class="say" role="status"></p>
+              <button class="btn primary open" type="button">kopipe を開く</button>
+              <button class="btn again" type="button" hidden>もう一度試す</button>
+              <a class="btn primary finish" href="#install" hidden>PC で使ってみる</a>
+              <div class="pop" role="group" tabindex="-1" aria-label="kopipe の履歴の見本" hidden>
+                <input type="text" role="combobox" aria-label="履歴の見本を検索" aria-expanded="true"
+                  aria-controls="demo-list" aria-autocomplete="list" placeholder="検索(例: kaigi)"
+                  autocomplete="off" autocapitalize="off" spellcheck="false" />
+                <div id="demo-list" role="listbox" aria-label="コピーしたもの"></div>
+                <p class="keys">タップするか、<kbd>↓</kbd> で選んで <kbd>Enter</kbd> を押します。</p>
+              </div>
+            </div>
+          </div>
+          <p class="facts">
+            架空の文を使った簡単な見本です。お使いのクリップボードは読み書きせず、入力した文字もこのページの外へ送りません。
+          </p>
+        </section>
+
+        <section id="work">
+          <h2>いつもの仕事の、こんなときに</h2>
+          <ul class="scenes">
+            <li><strong>メールに返信するとき</strong> 日時、リンク、問い合わせ番号を貼るたびに、元の画面へ戻らずに済みます。</li>
+            <li><strong>申請フォームに入力するとき</strong> 会社名、住所、電話番号を続けてコピーしておけば、欄ごとに選んで貼れます。</li>
+            <li><strong>前の文をもう一度使うとき</strong> 午前中にコピーした文を、その後に何度コピーしていても探せます。</li>
+          </ul>
+        </section>
+
+        <section id="search" class="split">
+          <div>
+            <h2>ローマ字のままでも、日本語が見つかる</h2>
+            <p class="lead">
+              文の一部や、コピー元のアプリ名で探せます。日本語入力に切り替え忘れても、打ち直す必要はありません。
+            </p>
+            <dl class="finds">
+              <div><dt><code>mitsumori</code></dt><dd>「見積」を探す</dd></div>
+              <div><dt><code>へっぉ</code></dt><dd>日本語入力のまま打った hello を探す</dd></div>
+              <div><dt><code>app:firefox</code></dt><dd>Firefox でコピーしたものを探す</dd></div>
+              <div><dt><code>after:24h</code></dt><dd>24 時間以内にコピーしたものを探す</dd></div>
+            </dl>
+          </div>
+          <figure>
+            <img src="assets/home-search-ja.webp" width="860" height="545" loading="lazy"
+              alt="mitsumori と入力した kopipe の画面。見積書の修正内容、見積の提出期限、見積フォルダのリンクが並んでいる。" />
+            <figcaption>架空のデータを使った実際の画面です。日本語の表示に対応しています。</figcaption>
+          </figure>
+        </section>
+
+        <section id="install">
+          <h2>インストールして、最初の貼り付けまで</h2>
+          <p class="lead">
+            インストーラーは最新のリリース版を取得し、ログイン時の自動起動を設定します。
+            <a href="guide-ja.html#privacy">履歴の保存先と共有範囲を確認する</a>
+            <span class="phone-hint">インストールはお使いのパソコンでこのページを開いて行ってください。</span>
+          </p>
+          <div class="setup">
+            <div class="os" role="tablist" aria-label="お使いのパソコン" hidden></div>
+
+            <div class="platform" id="linux" data-name="Linux">
+              <h3>Linux</h3>
+              <p>Hyprland や Sway など、履歴の記録に必要な data control に対応した Wayland 環境を使います。貼り付け用の <code>wl-clipboard</code> も入れてください。</p>
+              <ol class="steps">
+                <li>
+                  <strong>「ターミナル」を開き、次の 1 行を貼り付けて Enter を押す</strong>
+                  <div class="cmd">
+                    <code>curl -fsSL https://raw.githubusercontent.com/Kairi/kopipe/main/install.sh | bash</code>
+                    <button class="copy-btn" type="button" hidden>コマンドを選択</button>
+                  </div>
+                </li>
+                <li>
+                  <strong>kopipe を開く</strong>
+                  <code>~/.local/bin/kopipe toggle</code> にキーを割り当てます。Hyprland ではまず <kbd>Super</kbd> <kbd>Ctrl</kbd> <kbd>V</kbd> を試し、開かなければ<a href="guide-ja.html#hotkey">キーを登録します</a>。
+                </li>
+              </ol>
+            </div>
+
+            <div class="platform" id="omarchy" data-name="Omarchy">
+              <h3>Omarchy</h3>
+              <ol class="steps">
+                <li>
+                  <strong>プラグインを追加する</strong>
+                  <div class="cmd">
+                    <code>omarchy plugin add https://github.com/Kairi/kopipe.git --enable</code>
+                    <button class="copy-btn" type="button" hidden>コマンドを選択</button>
+                  </div>
+                  バーに kopipe が表示されます。本体が未導入なら、そこをクリックしてインストールします。
+                </li>
+                <li>
+                  <strong>kopipe を開く</strong>
+                  <kbd>Super</kbd> <kbd>Ctrl</kbd> <kbd>V</kbd> を押します。
+                </li>
+              </ol>
+            </div>
+
+            <div class="platform" id="macos" data-name="macOS">
+              <h3>macOS</h3>
+              <p><a href="guide-ja.html#hotkey">開くキーは自分で設定します。</a>自動で貼り付けるには「システム設定」でアクセシビリティの許可が必要です。</p>
+              <ol class="steps">
+                <li>
+                  <strong>「ターミナル」を開き、次の 1 行を貼り付けて Enter を押す</strong>
+                  <div class="cmd">
+                    <code>curl -fsSL https://raw.githubusercontent.com/Kairi/kopipe/main/install.sh | bash</code>
+                    <button class="copy-btn" type="button" hidden>コマンドを選択</button>
+                  </div>
+                  Apple シリコンと Intel の Mac に対応しています。macOS で記録できるのは、今のところ文字だけです。画像は記録しません。
+                </li>
+                <li>
+                  <strong>開くキーを決める</strong>
+                  macOS では、開くキーは自動で設定されません。キー操作でコマンドを実行できるアプリを使い、<code>~/.local/bin/kopipe toggle</code> にキーを割り当てます。
+                </li>
+              </ol>
+            </div>
+
+            <div class="platform" id="windows" data-name="Windows">
+              <h3>Windows</h3>
+              <p><a href="guide-ja.html#hotkey">開くキーは自分で設定します。</a></p>
+              <ol class="steps">
+                <li>
+                  <strong>スタートメニューから PowerShell を開き、次の 1 行を貼り付けて Enter を押す</strong>
+                  <div class="cmd">
+                    <code>irm https://raw.githubusercontent.com/Kairi/kopipe/main/install.ps1 | iex</code>
+                    <button class="copy-btn" type="button" hidden>コマンドを選択</button>
+                  </div>
+                </li>
+                <li>
+                  <strong>開くキーを決める</strong>
+                  Windows では、開くキーは自動で設定されません。キー操作でコマンドを実行できるアプリを使い、<code>%LOCALAPPDATA%\kopipe\bin\kopipe.exe toggle</code> にキーを割り当てます。
+                </li>
+              </ol>
+            </div>
+            <div class="example">
+              <h3>次の 2 行を、1 行ずつコピーしてみましょう</h3>
+              <p><code>デザイン会議: 1月8日(金) 14:00</code></p>
+              <p><code>meet.example.com/design-review</code></p>
+              <p>メールの本文にカーソルを置いて kopipe を開き、<code>kaigi</code> と入力。
+                日時が出たら <kbd>Enter</kbd> で貼り付けます。</p>
+              <p>自動で貼れないときは、いつもの貼り付けキーを押します。
+                <kbd>Shift</kbd> <kbd>Enter</kbd> を使うと、コピーだけできます。</p>
+            </div>
+            <p class="note">
+              うまく動かないときは <code>kopipe doctor</code> で状態を確認するか、<a href="guide-ja.html#trouble">困ったときの対処法</a>をご覧ください。実行前に、<a href="https://github.com/Kairi/kopipe/blob/main/install.sh">Linux と macOS 用</a>、<a href="https://github.com/Kairi/kopipe/blob/main/install.ps1">Windows 用</a>のスクリプトの中身も確認できます。
+            </p>
+            <p class="note">
+              Linux と macOS で「kopipe が見つからない」と表示されたら、<code>kopipe</code> の代わりに <code>~/.local/bin/kopipe</code> と入力します。画面が英語で表示されたら、kopipe を開いて <kbd>Ctrl</kbd> <kbd>,</kbd> を押し、設定で日本語を選びます。
+            </p>
+          </div>
+        </section>
+
+        <section id="preview">
+          <p class="tag">開発中 · v1.1.0 にはありません</p>
+          <h2>今日の続きを、明日すぐ始める</h2>
+          <p class="lead">
+            見積書の修正を中断するとき、資料を次に直す箇所のメモと一緒に残せます。このまとまりを「バンドル」と呼びます。
+          </p>
+          <div class="access">
+            <h3>v1.1.0 では、この手順は使えません</h3>
+            <p>
+              v1.1.0 の <kbd>Ctrl</kbd> <kbd>B</kbd>
+              は古い機能で、確認画面を出さずに、選んだ内容をコピーし、接続中の AI ツールからも読めるようにします。ここで紹介する機能を使うには、<a href="guide-ja.html#build-source">ソースからのビルド</a>が必要です。保存した履歴全体を検索できるのもソース版です。v1.1.0 の検索対象は、新しいものから最大 500 件です。
+            </p>
+          </div>
+          <div class="split">
+            <ul class="steps">
+              <li>
+                <strong>必要なものを選ぶ</strong>
+                開発版で項目を選び、<kbd>Ctrl</kbd> <kbd>B</kbd> を押します。外したり並べ替えたりしても、元の履歴は変わりません。関連しそうなものを理由と一緒に提案しますが、追加されるのは自分で選んだものだけです。
+              </li>
+              <li>
+                <strong>メモを残す</strong>
+                作業名、試したこと、次にすることを書いておけます。
+              </li>
+              <li>
+                <strong>自分用に保存する</strong>
+                <kbd>Ctrl</kbd> <kbd>S</kbd> で保存しても、共有はされません。再起動した後も、<kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>B</kbd> で開けます。
+              </li>
+            </ul>
+            <figure>
+              <img src="assets/home-bundle-ja.webp" width="1085" height="670" loading="lazy"
+                alt="「見積書の修正」というバンドル。試したことに「送料の計算は確認済み。」、次の一手に「合計を直して、鈴木さんに送る。」と書かれている。" />
+            </figure>
+          </div>
+
+          <h3 class="second">AI に渡す内容も、自分で決める</h3>
+          <p class="lead">
+            AI を使う人向けの機能です。バンドルは、内容を確認して共有するまで非公開のままです。
+          </p>
+          <div class="split">
+            <ol class="steps">
+              <li>
+                <strong>内容を確認する</strong>
+                <kbd>Ctrl</kbd> <kbd>Enter</kbd> で、共有される内容をすべて表示します。<kbd>Esc</kbd> で戻れば、共有されません。
+              </li>
+              <li>
+                <strong>共有する</strong>
+                <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>Enter</kbd> で、確認した内容を共有し、専用の ID を発行します。その後の変更は、もう一度確認して共有するまで、相手には見えません。
+              </li>
+              <li>
+                <strong>AI に渡す</strong>
+                AI チャット用の依頼文か、ターミナル用のコマンドをコピーします。どちらにも ID が入っています。見つからない ID や無効な ID にはエラーが返ります。
+              </li>
+            </ol>
+            <figure>
+              <img src="assets/home-review-ja.webp" width="1130" height="1060" loading="lazy"
+                alt="共有する内容を確認する画面。作業名、メモ、3 件の資料がすべて表示されている。" />
+            </figure>
+          </div>
+          <details>
+            <summary>AI の接続を、共有したバンドルだけに制限する</summary>
+            <p>
+              <code>kopipe mcp --bundle-only</code> で起動した接続からは、共有 ID を渡したバンドルだけを読めます。履歴の検索や、機密を保管する Secret Vault の利用はできません。v1.1.0 にこのオプションはありません。付けずに起動すると、履歴、スニペット、Secret Vault 用のツールも使えます。
+            </p>
+            <p>
+              制限されるのは、その MCP 接続だけです。パソコン上でコマンドを実行できる AI は、kopipe のほかのコマンドも実行できます。共有 ID はいつでも無効にできますが、すでに読み取られた内容は取り消せません。
+            </p>
+          </details>
+        </section>
+
+        <section id="features">
+          <h2>慣れてきたら使える機能</h2>
+          <p class="lead">最初から覚える必要はありません。一部のリンク先は英語です。</p>
+          <ul class="more">
+            <li>
+              <a href="functions.html#image-ocr-guard" hreflang="en">画像</a>
+              スクリーンショットの切り抜き、ぼかし、サイズ変更や、画像内の文字の読み取りができます。
+            </li>
+            <li>
+              <a href="examples.html#snippets-shell" hreflang="en">定型文とコマンド</a>
+              宛名などを空欄にした定型文を登録できます。実行したコマンドも探せます。
+            </li>
+            <li>
+              <a href="examples.html#colors-batch" hreflang="en">色</a>
+              画面の色を拾って、HEX、RGB、HSL、OKLCH の形式で貼れます。
+            </li>
+            <li>
+              <a href="functions.html#jit-vault" hreflang="en">Secret Vault</a>
+              kopipe が見分けた API キーやトークンを、通常の履歴とは別に保管します。
+            </li>
+            <li>
+              <a href="functions.html#agent-mcp" hreflang="en">コマンドと AI との連携</a>
+              スクリプトから使ったり、コーディング用の AI とつないだりできます。
+            </li>
+            <li>
+              <a href="guide-ja.html#shortcuts">キーボード操作</a>
+              <kbd>Ctrl</kbd> 長押しで一覧を表示。開発版は定型文の選択肢を矢印で操作でき、完全削除の前には確認画面が開きます。
+            </li>
+          </ul>
+        </section>
+
+        <section id="questions">
+          <h2>よくある質問</h2>
+          <details>
+            <summary>コピーした内容が外部に送られることはありますか？</summary>
+            <p>
+              履歴の保存と検索はパソコンの中で行い、AI サービスは使いません。コピーしたリンクのページ情報を取得する操作をしたときは、そのサイトに接続します。AI ツールをつないだ場合、AI が読み取った内容は、その提供元に送られることがあります。
+            </p>
+          </details>
+          <details>
+            <summary>コピーした内容は、いつまで残りますか？</summary>
+            <p>
+              初期設定では最大 1,000 件で、最後に使ってから 30 日間です。ピン留めしたものは残ります。期限や件数を超えたものはゴミ箱に移り、自分で削除するまで残ります。件数と日数は設定で変えられます。v1.1.0 では、削除した文の一部が kopipe のデータベースのファイルに残ることがあります。
+            </p>
+            <p>
+              開発中の版のバンドルには、履歴とは別に中身のコピーが保存されます。履歴やゴミ箱から削除しても、バンドルの中身は残ります。
+            </p>
+          </details>
+          <details>
+            <summary>パスワードをコピーしたら、どうなりますか？</summary>
+            <p>
+              除外リストにあるパスワード管理アプリからのコピーは記録しません。リストは自分で編集できます。検出したトークンは通常の履歴から分けて Secret Vault に保存します。値は端末内のデータベースに平文で残り、ラベルは一覧に表示されます。ピン留めしていない項目は初期設定で 24 時間後に期限切れになります。</p>
+            <p>Linux と Windows では、パスワード管理アプリが付ける「記録しない」という印も確認します。macOS の v1.1.0 はこの印を確認しませんが、現在のソース版は確認します。
+            </p>
+            <p>
+              すべてのパスワードやキーを見分けられるわけではありません。残したくないものをコピーする前に
+              <code>kopipe pause</code> を実行し、終わったら <code>kopipe resume</code> で再開してください。kopipe の右上にある状態表示を押しても、切り替えられます。macOS と Windows の v1.1.0 では、再開したときにクリップボードに残っている内容が記録されることがあります。再開する前に、残っても困らない文をコピーしてください。現在のソース版では修正済みです。
+            </p>
+          </details>
+          <details>
+            <summary>macOS でも同じように使えますか？</summary>
+            <p>
+              一部に違いがあります。macOS で記録できるのは文字だけで、画像は記録しません。開くためのキーも自分で設定します。
+            </p>
+          </details>
+          <details>
+            <summary>名前の由来は？</summary>
+            <p>「コピペ」です。Knowledge &amp; Output Pipe(知識と成果をつなぐパイプ)の略でもあります。</p>
+          </details>
+          <div class="actions" style="margin-top: 32px">
+            <a class="btn primary" href="#install">インストールする</a>
+            <a class="btn" href="examples.html" hreflang="en">使用例の動画を見る(英語)</a>
+          </div>
+        </section>
+      </main>
+
+      <footer>
+        <div><strong>kopipe</strong> · MIT ライセンス · Rust + GPUI 製</div>
+        <div>
+          <a href="index.html" hreflang="en" lang="en">English</a> &nbsp;·&nbsp;
+          <a href="functions.html" hreflang="en">機能(英語)</a> &nbsp;·&nbsp;
+          <a href="examples.html" hreflang="en">使用例(英語)</a> &nbsp;·&nbsp;
+          <a href="guide-ja.html">使い方</a> &nbsp;·&nbsp;
+          <a href="https://github.com/Kairi/kopipe" target="_blank" rel="noreferrer">GitHub</a>
+        </div>
+      </footer>
+    </div>
+
+    <script id="home-text" type="application/json">
+      {
+        "copyTime": "日時をコピー",
+        "copyLink": "リンクをコピー",
+        "copied": "コピー済み",
+        "open": "kopipe を開く",
+        "openAgain": "もう一度 kopipe を開く",
+        "copiedTime": "日時をコピーしました。次はリンクをコピーします。",
+        "copiedLink": "リンクもコピーできました。kopipe を開いて、先にコピーした日時を探しましょう。",
+        "pastedTime": "後からリンクをコピーしても、日時は残っていました。もう一度 kopipe を開いて、リンクも貼りましょう。",
+        "pastedLink": "もう一度 kopipe を開いて、先にコピーした日時も貼りましょう。",
+        "done": "両方をメールに貼れました。日時をコピーし直す必要はありませんでした。",
+        "already": "その行は貼り付け済みです。もう一方を選びました。",
+        "none": "見つかりません。kaigi と入力するか、検索欄を空にしてください。",
+        "last": " · 後にコピー",
+        "first": " · 先にコピー",
+        "selected": "選択しました。コピーしてください",
+        "samples": {
+          "time": {
+            "text": "デザイン会議: 1月8日(金) 14:00",
+            "app": "カレンダー",
+            "find": "dezain kaigi でざいん かいぎ"
+          },
+          "link": {
+            "text": "meet.example.com/design-review",
+            "app": "ブラウザ"
+          }
+        }
+      }
+    </script>
+    <script src="home.js"></script>
+  </body>
+</html>
