@@ -169,6 +169,10 @@ This connection offers one tool. `--read-only` also exposes history and secret r
 
 Run `cargo test --workspace --locked`, including [headless GPUI tests](crates/kopipe-ui/src/ui_tests.rs). The [CI workflow](.github/workflows/ci.yml) also builds the release binary and opens the popup on Linux, macOS and Windows.
 
+For repeated local builds, use `cargo build --profile fast --locked --bin kopipe`. The `fast` profile keeps incremental compilation and debug assertions but omits debug symbols. It caches builds in `target/fast`. Use the default profile when you need source lines in a debugger.
+
+Run `python3 scripts/test-fast.py` with Python 3.9 or later to test the workspace with the same profile. The [script](scripts/test-fast.py) splits UI tests across up to eight processes because they share environment variables within each process. Cargo runs the documentation tests separately. If you pass a filter or other arguments, the script forwards them to Cargo without splitting the tests.
+
 The source preview passed all 359 Linux workspace tests locally, including 161 tests in the UI crate. The [history workflow tests](crates/kopipe-ui/src/ui_tests/history_workflows.rs) cover picking across searches, rapid input, mixed image and text selections, reader navigation, 500 pinned clips and clearing a snippet search. Isolated Wayland checks in English and Japanese verified the two selected clips reached the clipboard in order, without the note between them.
 
 Other tests cover sample drafts, expanded previews, launcher creation, searching tabs through More, Vault migration, tamper detection and missing keys. The [keyboard guide tests](crates/kopipe-ui/src/ui_tests/keybind_help.rs) cover all 13 tabs, the 500 ms hold, custom tab order, empty results, selections, editors and confirmation screens. Isolated Wayland checks exercised the guide in all four UI languages. A Windows MSVC cross-check at `f146763` predates the launcher and Vault changes. Native desktop behavior still needs a check on each platform.

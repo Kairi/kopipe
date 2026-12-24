@@ -38,6 +38,10 @@ wayland-client = "0.31"
 wayland-protocols = { version = "0.32", features = ["client", "staging"] }
 wayland-protocols-wlr = { version = "0.3", features = ["client"] }
 
+[profile.fast]
+inherits = "dev"
+debug = 0
+
 [profile.release]
 lto = "thin"
 codegen-units = 1
