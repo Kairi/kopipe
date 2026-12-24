@@ -47,6 +47,9 @@
 
         <section id="install">
           <h2>Get your first paste working</h2>
+          <p>In the source preview, <code>kopipe setup</code> checks recording and adds a Kopipe launcher to your Linux app menu, macOS ~/Applications or Windows Start menu.</p>
+          <p>With an empty history, choose <strong>Try a sample</strong>. Edit the meeting time, press <kbd>Ctrl+Enter</kbd> to save and <kbd>Shift+Enter</kbd> to copy. Press <kbd>Esc</kbd> before editing to leave without saving.</p>
+          <p>Choose <strong>More</strong> to search tabs beyond the first four. <kbd>Tab</kbd> and <kbd>Shift+Tab</kbd> cycle through all enabled tabs in your configured order. The last-used time stays on the right of each row. On larger windows, press <kbd>Ctrl+L</kbd> to see the file type, size, usage count and hash prefix. Press it again to return to the list.</p>
           <p>Start with the <a href="index.html#install">installer for your desktop</a> or the
             <a href="ja.html#install" lang="ja">日本語の導入手順</a>. You can use history and search
             without an AI account, an agent hook or an MCP server.</p>
@@ -404,7 +407,12 @@ cargo build --release --locked --bin kopipe
             Existing clips and shell history stay on disk. Use the masked form or pass the value from a file
             or another program with <code>--stdin</code>. A literal in the command line can appear in shell
             history and process listings.</p>
-          <p>The Vault is a separate table in the local database. Its values are stored in plain text.
+          <p>The Vault is a separate table in the local database. v1.1.0 stores values in plain text.
+            The source preview automatically encrypts existing Vault values on opening the database and new values on save with AES-256-GCM.
+            Stop older builds before upgrading. They cannot read encrypted values.
+            Keep <code>vault.key</code> next to <code>config.toml</code> private and back it up separately from the database.
+            Losing the key makes values unrecoverable. Anyone with both files can read them.
+            Labels, masked previews, hashes, ordinary history and older backups are outside this protection.
             Automatic detection can miss secrets. Unpinned entries expire after 24 hours by default
             and are cleaned up when the store or Vault is accessed. Full and read-only MCP
             connections can request access under your configured policy. Review the requester,

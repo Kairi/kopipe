@@ -59,13 +59,23 @@ impl Store {
         // Borrow one value at a time from SQLite. Keep only IDs and safe
         // previews until the read cursor closes, then update the changed rows.
         let mut read = self.conn.prepare(
-            "SELECT rowid, secret_value FROM secrets
+            "SELECT rowid, secret_value, id FROM secrets
              WHERE deleted_at_ms IS NULL AND masked_preview <> '••••••••'
                AND (pinned = 1 OR expires_at_ms IS NULL OR expires_at_ms > ?)",
         )?;
         let previews = read
             .query_map([now], |row| {
-                let value = row.get_ref(1)?.as_str().unwrap_or_default();
+                let decrypted;
+                let value = match row.get_ref(1)? {
+                    rusqlite::types::ValueRef::Blob(bytes) => {
+                        decrypted = self
+                            .vault()
+                            .and_then(|key| key.open(&row.get::<_, String>(2)?, bytes.to_vec()))
+                            .map_err(|_| rusqlite::Error::InvalidQuery)?;
+                        &decrypted
+                    }
+                    other => other.as_str().unwrap_or_default(),
+                };
                 Ok((row.get::<_, i64>(0)?, mask_secret(value)))
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;

@@ -41,7 +41,7 @@ fn opening_a_late_tab_keeps_the_current_category_visible(cx: &mut TestAppContext
             .iter()
             .position(|t| *t == state.category)
             .unwrap();
-        let selected = tabs.bounds_for_item(index).unwrap();
+        let selected = tabs.bounds_for_item(index.min(4)).unwrap();
         let center = selected.center() + tabs.offset();
         assert!(
             tabs.bounds().contains(&center),
@@ -117,5 +117,47 @@ fn narrow_popup_keeps_the_query_selection_and_preview_readable(cx: &mut TestAppC
         let focused = view.read(cx).text_preview.as_ref().unwrap().scroll_id.clone();
         assert_ne!(single, focused);
         assert!(w.try_find(focused).is_some());
+    });
+}
+
+#[gpui_kit::test]
+fn more_filters_tabs_and_opens_a_hidden_category(cx: &mut TestAppContext) {
+    let env = TempKopipeEnv::new("more-tabs");
+    env.seed_sample_store();
+    let (handle, view) = open_test_kopipe_window(cx, CategoryTab::All);
+    interact(cx, handle, |window, cx| {
+        window.render_frame(cx);
+        window.click("tabs-more", cx);
+        window.render_frame(cx);
+        let state = view.read(cx);
+        let choices = state.filtered_palette_commands();
+        assert_eq!(choices.len(), state.visible_tabs().len());
+        assert!(choices.iter().all(|cmd| cmd.category == "Tab"));
+        window.input("secrets", cx);
+    });
+    interact(cx, handle, |window, cx| {
+        window.press("enter", cx);
+        assert_eq!(view.read(cx).category, CategoryTab::Secrets);
+        assert!(view.read(cx).command_palette.is_none());
+    });
+}
+
+#[gpui_kit::test]
+fn expanded_preview_reveals_clip_details(cx: &mut TestAppContext) {
+    let _env = TempKopipeEnv::new("preview-details");
+    let store = Store::open_default().unwrap();
+    record_test_clip(&store, "Meeting at 14:00");
+    let (handle, _) = open_window_at_size(
+        cx, CategoryTab::All, PopupLayoutDirection::TopToBottom, 1060., 680.,
+    );
+    cx.run_until_parked();
+    interact(cx, handle, |window, cx| {
+        for (step, expanded) in [false, true, false].into_iter().enumerate() {
+            window.render_frame(cx);
+            assert_eq!(window.try_find("history-preview-details").is_some(), expanded);
+            if step < 2 {
+                window.press("ctrl-l", cx);
+            }
+        }
     });
 }

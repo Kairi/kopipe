@@ -58,7 +58,7 @@ kopipe snippet delete <ULID> --json
 ```
 
 ### Secret access
-Recognized secrets can be stored separately in a local, unencrypted table. Only use a specific secret when explicitly requested. Prefer passing approved values to a trusted child process. Confirm that its output will not reveal them. Do not repeat secret values in your response.
+Recognized secrets can be stored separately in a local Vault table (plaintext in v1.1.0, encrypted values with a local key file in the source preview). Only use a specific secret when explicitly requested. Prefer passing approved values to a trusted child process. Confirm that its output will not reveal them. Do not repeat secret values in your response.
 
 ```bash
 # 1. List quarantined secrets (masked previews & metadata ONLY — never raw values)

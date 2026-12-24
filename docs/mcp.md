@@ -62,7 +62,7 @@ Full mode adds `clipboard_write`, `clipboard_pin`, `snippet_save`, `snippet_dele
 
 ## Vault and approval
 
-The Vault is a separate table in the local SQLite database. **Values are stored in plain text.** Labels are visible. Recognized tokens can be routed there during capture. Detection can miss secrets in text or images. Check material before sharing. Unpinned entries expire after 24 hours by default.
+The Vault is a separate table in the local SQLite database. The source preview encrypts values with a local key file beside config.toml. v1.1.0 stores them in plain text. Labels are visible. Recognized tokens can be routed there during capture. Detection can miss secrets in text or images. Check material before sharing. Unpinned entries expire after 24 hours by default.
 
 With `mcp.secret_access_policy = "ask"`, a request without an applicable grant or allow rule needs approval. Check the requester, secret label, reason and requested scope. A missing approval UI or timeout does not grant access. Use `"deny"` to reject requests. The `"allow_session"` policy grants requests automatically. Allow rules can match substrings of requester, label or detector. Requester text is supplied by the caller, so it does not establish identity.
 

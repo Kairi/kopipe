@@ -4322,8 +4322,10 @@ dependencies = [
  "anyhow",
  "blake3",
  "kopipe-core",
+ "ring",
  "rusqlite",
  "serde_json",
+ "tempfile",
  "ulid",
 ]
 

@@ -233,6 +233,7 @@ const total = subtotal;</pre></noscript>
 
         <section id="install">
           <h2>Install it and make your first paste</h2>
+          <p>In the source preview, <code>kopipe setup</code> checks recording and adds a Kopipe launcher to your Linux app menu, macOS ~/Applications or Windows Start menu. Open <strong>Try a sample</strong> in an empty history to practice your first paste. Find tabs beyond the first four under <strong>More</strong>.</p>
           <p class="lead">
             The installer downloads the latest release and sets kopipe to start at login.
             <a href="manual.html#privacy">See where copies are stored and who can read them.</a>
@@ -430,8 +431,7 @@ const total = subtotal;</pre></noscript>
             <summary>What if I copy a password?</summary>
             <p>
               When kopipe can identify the source, it skips apps on your exclusion list. It moves text
-              that looks like a common key or token to the Secret Vault. The local database stores these
-              values in plain text. Labels are visible in the list. Unpinned entries expire after 24 hours by default.
+              that looks like a common key or token to the Secret Vault. v1.1.0 stores values in plain text. The source preview encrypts Vault values with a local key file. Labels are visible in the list. Unpinned entries expire after 24 hours by default.
             </p>
             <p>
               On Linux, v1.1.0 can identify apps on Hyprland. The source preview also recognizes Sway

@@ -77,7 +77,7 @@ max_blob_bytes = 26214400 # 25 MiB
 [privacy]
 # Apps excluded from normal clipboard recording
 excluded_apps = ["1password", "bitwarden", "keepassxc", "org.keepassxc.KeePassXC", "gnome-keyring", "seahorse"]
-# "skip" or "quarantine" (separate plaintext table)
+# "skip" or "quarantine" (separate Vault table with encrypted values in the source preview)
 password_manager_policy = "skip"
 # Automatically quarantine API keys, tokens, JWTs, PEM keys, and env secrets
 secret_detection = true

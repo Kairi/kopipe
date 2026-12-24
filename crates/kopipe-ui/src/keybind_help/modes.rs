@@ -176,10 +176,10 @@ impl KopipeWindow {
                     (
                         save.0,
                         t.pick(
-                            "Save locally in plain text",
-                            "この端末に平文で保存",
-                            "在本机以明文保存",
-                            "이 기기에 평문으로 저장",
+                            "Encrypt and save locally",
+                            "この端末に暗号化して保存",
+                            "在本机加密保存",
+                            "이 기기에 암호화되어 저장",
                         ),
                     ),
                 ],

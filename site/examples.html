@@ -159,7 +159,7 @@ If the share is unavailable, stop and ask me for the ID.</pre>
           <h2>Check access to a saved key</h2>
           <p>Use <code>kopipe secret list --json</code> to see the labels and masked entries.
             <code>kopipe secret audit</code> shows recorded access decisions.
-            Keep values out of labels. The Vault stores unencrypted values locally.</p>
+            Keep values out of labels. v1.1.0 saves unencrypted values. The source preview encrypts Vault values with a local key file.</p>
           <p>When a trusted tool needs a value, <code>kopipe secret exec</code> can pass it in the
             child process environment. That process can still read, print or transmit it.
             Review the configured policy and who is asking before approving a request.</p>

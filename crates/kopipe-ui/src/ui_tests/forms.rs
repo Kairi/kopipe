@@ -374,3 +374,28 @@ fn tab_keeps_the_active_snippet_field_visible(cx: &mut TestAppContext) {
         }
     });
 }
+
+#[gpui_kit::test]
+fn sample_is_an_editable_draft_until_confirmed(cx: &mut TestAppContext) {
+    let _env = TempKopipeEnv::new("sample-draft");
+    let (handle, view) = open_test_kopipe_window(cx, CategoryTab::All);
+    interact(cx, handle, |window, cx| {
+        window.click("first-sample", cx);
+        window.render_frame(cx);
+        let RightPaneMode::NewHistoryForm { body_input, .. } = &view.read(cx).right_mode else {
+            panic!("sample draft missing");
+        };
+        let sample = body_input.read(cx).value().to_string();
+        assert!(!sample.is_empty());
+        window.press("escape", cx);
+        window.render_frame(cx);
+        assert!(view.read(cx).visible_history().is_empty());
+        window.click("first-sample", cx);
+        window.render_frame(cx);
+        window.press("ctrl-enter", cx);
+        window.render_frame(cx);
+        let rows = view.read(cx).visible_history();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].text_content.as_deref(), Some(sample.as_str()));
+    });
+}

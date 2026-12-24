@@ -3,6 +3,7 @@ pub use history_search::{load_trashed_history, search_active_history};
 pub mod blob;
 mod bundle;
 mod deletion;
+mod vault;
 
 pub use blob::BlobStore;
 
@@ -32,6 +33,8 @@ const HISTORY_COLUMNS: &str = "id, host_id, hostname, source_app, source_title, 
     updated_at_ms, deleted_at_ms";
 
 pub struct Store {
+    vault_key: std::sync::OnceLock<vault::VaultKey>,
+    key_path: PathBuf,
     conn: Connection,
     blobs: BlobStore,
     host_id: String,
@@ -50,11 +53,14 @@ impl Drop for Store {
 impl Store {
     pub fn open_default() -> Result<Self> {
         let dir = kopipe_core::default_data_dir();
-        Self::open_in_dir(dir)
+        Self::open_with_key(&dir, kopipe_core::default_config_path().with_file_name("vault.key"))
     }
 
     pub fn open_in_dir(dir: impl AsRef<Path>) -> Result<Self> {
-        let dir = dir.as_ref();
+        Self::open_with_key(dir.as_ref(), dir.as_ref().join("vault.key"))
+    }
+
+    fn open_with_key(dir: &Path, key_path: PathBuf) -> Result<Self> {
         fs::create_dir_all(dir)?;
         #[cfg(unix)]
         fs::set_permissions(dir, fs::Permissions::from_mode(0o700))?;
@@ -78,6 +84,8 @@ impl Store {
             blobs,
             host_id,
             hostname,
+            vault_key: Default::default(),
+            key_path,
             ephemeral_blobs_dir: None,
         };
         store.migrate()?;
@@ -93,6 +101,8 @@ impl Store {
             blobs,
             host_id: Ulid::new().to_string(),
             hostname: detect_hostname(),
+            vault_key: vault::VaultKey::ephemeral()?.into(),
+            key_path: PathBuf::new(),
             ephemeral_blobs_dir: Some(tmp_blobs),
         };
         store.migrate()?;
@@ -236,7 +246,8 @@ impl Store {
             "#,
         )?;
         self.migrate_bundles()?;
-        self.clean_on_open()
+        self.clean_on_open()?;
+        self.encrypt_legacy_values()
     }
 
     pub fn record_history(&self, entry: NewHistoryEntry) -> Result<HistoryItem> {
@@ -893,6 +904,7 @@ impl Store {
     ) -> Result<SecretSummary> {
         self.purge_expired_secrets()?;
         let now = now_ms();
+        let key = self.vault()?;
         let content_hash = kopipe_core::history_text_hash(&value);
         let masked_preview = mask_secret(&value);
         let expires_at_ms = if ttl_hours == 0 {
@@ -935,7 +947,7 @@ impl Store {
                 label,
                 detector,
                 masked_preview,
-                value,
+                key.seal(&id.to_string(), &value)?,
                 content_hash,
                 source_app,
                 now,
@@ -983,10 +995,14 @@ impl Store {
                 LIMIT 1
                 "#,
                 params![id.to_string()],
-                row_to_secret_item,
+                |row| Ok((row_to_secret_item(row)?, row.get::<_, Vec<u8>>(4)?)),
             )
-            .optional()
-            .map_err(Into::into)
+            .optional()?
+            .map(|(mut item, encrypted)| {
+                item.secret_value = self.vault()?.open(&id.to_string(), encrypted)?;
+                Ok(item)
+            })
+            .transpose()
     }
 
     pub fn toggle_secret_pin(&self, id: Ulid) -> Result<Option<bool>> {
@@ -1215,7 +1231,7 @@ fn row_to_secret_item(row: &rusqlite::Row<'_>) -> rusqlite::Result<SecretItem> {
         label: row.get(1)?,
         detector: row.get(2)?,
         masked_preview: row.get(3)?,
-        secret_value: row.get(4)?,
+        secret_value: String::new(),
         source_app: row.get(5)?,
         pinned: row.get::<_, i64>(6)? != 0,
         created_at_ms: row.get(7)?,
@@ -1267,6 +1283,7 @@ pub fn now_ms() -> i64 {
 #[cfg(test)]
 mod tests {
     mod deletion;
+    mod vault;
     mod history_queries;
     use super::*;
     use kopipe_core::{ClipboardPayload, WindowContext, classify_text};

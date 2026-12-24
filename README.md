@@ -57,6 +57,8 @@ If the binary is missing, click the bar widget to install it. Once installed, le
 
 Run `kopipe doctor` and `kopipe status`. If your shell cannot find the command on Linux or macOS, use `~/.local/bin/kopipe`. If the service is offline, start `kopipe daemon` in a terminal and leave it running. Use `kopipe resume` if recording is paused. Bind `kopipe toggle` using its full path on desktops without a shortcut.
 
+In the source preview, `kopipe setup` checks recording and creates a launcher in the Linux app menu, macOS ~/Applications or Windows Start menu. Open Kopipe there and use `Shift+Enter` to copy a clip before setting up a hotkey.
+
 In the source preview, a shortcut bound to `kopipe ui --one-shot` lets you paste a saved clip even when the recorder is offline. The popup closes before sending the paste key to a supported destination. Use `Shift+Enter` to copy only. Start the recorder to capture new clips.
 
 ## Try two copies
@@ -97,6 +99,10 @@ Closing the popup can leave the old UI running. Before using `Ctrl+B`, press `Ct
 On Hyprland, `kopipe setup` checks for conflicting shortcuts, uses the executable path and verifies registration in an active session. Use `--no-bindings` to manage your own shortcuts. If a watcher stops, `kopipe status` reports `RECORDING FAILED` and `kopipe doctor` explains the next step. The popup also indicates the problem. In `status --json`, `running` describes the daemon and `recorder_error` appears only on failure.
 
 ### Keyboard shortcuts in the source preview
+
+When All is empty, choose **Try a sample** to open an editable meeting reminder. Esc closes the untouched draft. Press `Ctrl+Enter` to save it and `Shift+Enter` to copy. Each history row keeps the last-used time at the right. On larger windows, `Ctrl+L` expands the preview to show usage, size, MIME type and hash prefix.
+
+The tab bar shows the first four configured tabs plus the active tab if needed. Click **More** to search all enabled tabs. Tab cycling and numbered shortcuts keep your configured order.
 
 Hold `Ctrl` for half a second to see shortcuts for the current tab and selection. Try it on a URL in Links, then on a file in Files. The guide also follows the focused field, editor, reader, settings and bundle review. Release `Ctrl` to close it. To keep the guide open, click the keyboard icon and press `Esc` when done.
 
@@ -147,7 +153,7 @@ This connection offers one tool. `--read-only` also exposes history and secret r
 ## Where your data goes
 
 - The local data folder holds `kopipe.db` and image blobs. By default unpinned history beyond 1,000 items or 30 days since last use moves to Trash. Empty it item by item. Saved bundles keep independent copies.
-- Recognized secrets can go into a separate Vault table. Values are **plain text on disk**. Labels are visible, values are masked in the list and unpinned entries expire after 24 hours by default. Detection can miss secrets.
+- Recognized secrets can go into a separate Vault table. v1.1.0 stores values in plain text. **Stop older builds before opening the source preview.** Opening the database automatically encrypts existing Vault values using AES-256-GCM. Older builds cannot read them. New values are encrypted on save. Back up `vault.key` beside `config.toml` securely and separately from the database. Losing it prevents recovery. Access to both files permits decryption. Labels, masked previews, content hashes, ordinary history and old backups remain outside this protection. Labels are visible, values are masked in the list and unpinned entries expire after 24 hours by default. Detection can miss secrets.
 - In the source preview an exact copy of an active manual Vault value stays out of ordinary clipboard history. Longer messages containing the value and existing clips are separate. Use the masked form or pipe UTF-8 into `kopipe secret add --label work --stdin`. A literal on a command line can appear in shell history or process listings. Kopipe skips recognized Vault input commands and leaves your shell’s own history untouched.
 - Use `kopipe pause` before copying sensitive information. Replace the clipboard with harmless text before `kopipe resume`, especially on v1.1.0 for macOS and Windows. Shell history and agent hooks are separate sources.
 - Fetching page details contacts the website. An assistant may send the contents it reads to its provider.
@@ -156,7 +162,7 @@ This connection offers one tool. `--read-only` also exposes history and secret r
 
 Run `cargo test --workspace --locked`, including [headless GPUI tests](crates/kopipe-ui/src/ui_tests.rs). The [CI workflow](.github/workflows/ci.yml) also builds the release binary and opens the popup on Linux, macOS and Windows.
 
-At `f146763`, all 344 Linux workspace tests passed locally, including 148 headless UI tests. The [keyboard guide tests](crates/kopipe-ui/src/ui_tests/keybind_help.rs) cover all 13 tabs, the 500 ms hold, custom tab order, empty results, selections, editors and confirmation screens. Isolated Wayland checks exercised the guide in all four UI languages. A Windows MSVC cross-check compiled the application and test targets. Native desktop behavior still needs a check on each platform.
+The source preview passed all 348 Linux workspace tests locally, including 151 tests in the UI crate. Coverage includes sample drafts, expanded preview details, launcher creation, searching tabs through More, Vault migration, tamper detection and missing keys. The [keyboard guide tests](crates/kopipe-ui/src/ui_tests/keybind_help.rs) cover all 13 tabs, the 500 ms hold, custom tab order, empty results, selections, editors and confirmation screens. Isolated Wayland checks exercised the guide in all four UI languages. A Windows MSVC cross-check at `f146763` predates the launcher and Vault changes. Native desktop behavior still needs a check on each platform.
 
 - [Design and crate responsibilities](docs/design.md)
 - [Configuration](docs/configuration.md)

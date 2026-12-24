@@ -203,7 +203,8 @@ impl KopipeWindow {
                 "첫 문장의 단어를 검색하고 Enter로 붙여넣으세요.",
             ),
         ];
-        let steps = if failure.is_some() { &[][..] } else { &steps[..] };
+        let live = self.daemon_status == DaemonStatus::Live;
+        let steps = if live { &steps[..] } else { &[][..] };
         div()
             .id("first-paste-guide")
             .v_flex()
@@ -220,7 +221,7 @@ impl KopipeWindow {
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_lg()
                     .child(icons::icon_glyph(icons::CLIPBOARD, rgb(p.accent)))
-                    .child(if failure.is_some() {
+                    .child(if !live {
                         t.recording_status(self.daemon_status)
                     } else {
                         t.pick(
@@ -283,6 +284,35 @@ impl KopipeWindow {
                         ),
                 )
             })
+            .child(
+                div()
+                    .h_flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        action_button(
+                            t.pick("Try a sample", "例文で試す", "试用示例", "예문으로 체험"),
+                            true, p, "first-sample",
+                        )
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            let sample = this.l10n().pick(
+                                "Design review · Friday at 2 pm",
+                                "デザイン会議　金曜日 14:00",
+                                "设计评审会　周五 14:00",
+                                "디자인 회의　금요일 14:00",
+                            );
+                            this.open_history_draft(sample.to_owned(), window, cx);
+                        }))
+                        .test_support(),
+                    )
+                    .child(div().text_xs().text_color(rgb(p.muted)).child(t.pick(
+                        "Ctrl+Enter to save, then Shift+Enter to copy. Esc cancels.",
+                        "Ctrl+Enter で保存、Shift+Enter でコピー。Esc でキャンセル。",
+                        "Ctrl+Enter 保存，Shift+Enter 复制。Esc 取消。",
+                        "Ctrl+Enter로 저장한 뒤 Shift+Enter로 복사하세요. Esc로 취소합니다.",
+                    ))),
+            )
             .children(steps.iter().copied().enumerate().map(|(i, text)| {
                 div()
                     .h_flex()

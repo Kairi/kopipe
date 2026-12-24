@@ -338,10 +338,10 @@ impl L10n {
 
     pub fn empty_secrets(self) -> &'static str {
         self.pick(
-            "No secrets. Detected keys can be saved here in plain text. Previews are masked.",
-            "シークレットはありません。検出した鍵は平文で保存され、一覧には伏せ字で表示されます。",
-            "暂无密钥。检测到的密钥可在此以明文保存，预览会隐藏密钥值。",
-            "시크릿이 없습니다. 감지된 키는 평문으로 저장되며 미리보기에서는 가려집니다.",
+            "No secrets. Detected keys can be encrypted here. Previews are masked.",
+            "シークレットはありません。検出した鍵は暗号化して保存され、一覧には伏せ字で表示されます。",
+            "暂无密钥。检测到的密钥可在此加密保存，预览会隐藏密钥值。",
+            "시크릿이 없습니다. 감지된 키는 암호화되어 저장되며 미리보기에서는 가려집니다.",
         )
     }
 

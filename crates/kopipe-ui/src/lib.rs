@@ -143,6 +143,8 @@ pub enum CategoryTab {
     Trash,
 }
 
+const PRIMARY_TAB_COUNT: usize = 4;
+
 impl CategoryTab {
     const SHORTCUTS: [&'static str; 12] = [
         "Ctrl+1", "Ctrl+2", "Ctrl+3", "Ctrl+4", "Ctrl+5", "Ctrl+6",
@@ -601,7 +603,7 @@ impl KopipeWindow {
         let initial_index = visible_tabs.iter().position(|&t| t == initial_tab).unwrap_or_default();
         let effective_tab = visible_tabs[initial_index];
         let tabs_scroll = ScrollHandle::new();
-        tabs_scroll.scroll_to_item(initial_index);
+        tabs_scroll.scroll_to_item(initial_index.min(PRIMARY_TAB_COUNT));
         let initial_scope = match config.ui.default_scope.to_ascii_lowercase().as_str() {
             "app" | "current_app" => SearchScope::CurrentApp,
             _ => SearchScope::Global,
@@ -1695,7 +1697,7 @@ impl KopipeWindow {
     // Counts arrive independently and can push the selected tab out of view.
     fn show_current_tab(&self) {
         if let Some(idx) = self.visible_tabs().iter().position(|&tab| tab == self.category) {
-            self.tabs_scroll.scroll_to_item(idx);
+            self.tabs_scroll.scroll_to_item(idx.min(PRIMARY_TAB_COUNT));
         }
     }
 
@@ -1717,7 +1719,7 @@ impl KopipeWindow {
             self.category = tab;
             self.reset_search_selection();
             self.scroll_list_to_selected();
-            self.tabs_scroll.scroll_to_item(idx);
+            self.tabs_scroll.scroll_to_item(idx.min(PRIMARY_TAB_COUNT));
             if !matches!(self.right_mode, RightPaneMode::Preview) {
                 self.exit_right_mode(window, cx);
             } else {
@@ -2102,10 +2104,13 @@ impl KopipeWindow {
     }
 
     fn open_new_history_form(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_history_draft(self.query.trim().to_string(), window, cx);
+    }
+
+    fn open_history_draft(&mut self, initial: String, window: &mut Window, cx: &mut Context<Self>) {
         if self.ask_discard(Destination::History, window, cx) {
             return;
         }
-        let initial = self.query.trim().to_string();
         let placeholder = self.l10n().pick(
             "Type text, a URL, code or a color. Press Enter for a new line.",
             "文章や URL、コード、色を入力できます。Enter で改行します。",
@@ -2407,7 +2412,7 @@ impl KopipeWindow {
         self.reset_search_selection();
         self.scroll_list_to_selected();
         if let Some(idx) = tabs.iter().position(|&t| t == self.category) {
-            self.tabs_scroll.scroll_to_item(idx);
+            self.tabs_scroll.scroll_to_item(idx.min(PRIMARY_TAB_COUNT));
         }
         cx.notify();
     }
@@ -2426,7 +2431,7 @@ impl KopipeWindow {
         self.reset_search_selection();
         self.scroll_list_to_selected();
         if let Some(idx) = tabs.iter().position(|&t| t == self.category) {
-            self.tabs_scroll.scroll_to_item(idx);
+            self.tabs_scroll.scroll_to_item(idx.min(PRIMARY_TAB_COUNT));
         }
         cx.notify();
     }
@@ -3832,10 +3837,10 @@ impl KopipeWindow {
                         .text_xs()
                         .text_color(rgb(palette.muted))
                         .child(t.pick(
-                            "Values are hidden here and stored as plain text on this device.",
-                            "値は伏せ字で表示し、この端末に平文で保存します。",
-                            "密钥值会隐藏显示，并以明文保存在此设备上。",
-                            "값은 화면에서 가려지며 이 기기에 평문으로 저장됩니다.",
+                            "Values are hidden here and encrypted on this device.",
+                            "値は伏せ字で表示し、この端末に暗号化して保存します。",
+                            "密钥值会隐藏显示，并加密保存在此设备上。",
+                            "값은 화면에서 가려지며 이 기기에 암호화되어 저장됩니다.",
                         )),
                 )
                 .child(Input::new(label_input))
@@ -4340,10 +4345,10 @@ impl KopipeWindow {
                                 .text_xs()
                                 .text_color(rgb(palette.muted))
                                 .child(t.pick(
-                                    "Enter pastes the full value. Shift+Enter copies it to the clipboard. Values are stored locally in plain text.",
-                                    "Enter で値を貼り付け、Shift+Enter でクリップボードにコピーします。値はこの端末に平文で保存されます。",
-                                    "Enter 粘贴完整密钥值。Shift+Enter 将其复制到剪贴板。密钥值在本机以明文保存。",
-                                    "Enter로 전체 값을 붙여넣고 Shift+Enter로 복사합니다. 값은 이 기기에 평문으로 저장됩니다.",
+                                    "Enter pastes the full value. Shift+Enter copies it to the clipboard. Values are encrypted locally.",
+                                    "Enter で値を貼り付け、Shift+Enter でクリップボードにコピーします。値はこの端末に暗号化して保存されます。",
+                                    "Enter 粘贴完整密钥值。Shift+Enter 将其复制到剪贴板。密钥值在本机加密保存。",
+                                    "Enter로 전체 값을 붙여넣고 Shift+Enter로 복사합니다. 값은 이 기기에 암호화되어 저장됩니다.",
                                 )),
                         )
                         .child(
@@ -4738,7 +4743,7 @@ impl KopipeWindow {
                                     .text_color(rgb(palette.muted))
                                     .child({
                                         let source = item.source_app.as_deref().unwrap_or_default();
-                                        if compact_preview {
+                                        if !self.expanded_preview || compact_preview {
                                             source.to_owned()
                                         } else {
                                             format!("{source} · {} · {}", self.l10n().use_count(item.use_count), format_bytes(item.byte_size))
@@ -5207,8 +5212,6 @@ impl KopipeWindow {
                                 .when(compact_preview, |el| el.p_2())
                                 .rounded_md()
                                 .bg(self.inner_alpha())
-                                .border_1()
-                                .border_color(rgb(palette.border))
                                 .text_sm()
                                 .child(highlight::styled_text_with_ranges(
                                     preview.text.clone(),
@@ -5327,7 +5330,7 @@ impl KopipeWindow {
                                 ),
                         )
                     })
-                    .when(!compact_preview, |el| el.child({
+                    .when(self.expanded_preview && !compact_preview, |el| el.child({
                         let app_name = item
                             .source_app
                             .clone()
@@ -5348,6 +5351,8 @@ impl KopipeWindow {
                             .cloned()
                             .unwrap_or_else(|| "text/plain".to_string());
                         div()
+                            .id("history-preview-details")
+                            .test_support()
                             .h_flex()
                             .flex_wrap()
                             .justify_between()
@@ -5935,7 +5940,7 @@ impl Render for KopipeWindow {
                         )
                     };
                     let item_id = item.id;
-                    let meta = history::row_metadata(item, now, t);
+                    let meta = history::row_metadata(item, t);
                     div()
                         .id(("history-row", idx))
                         .w_full()
@@ -5953,6 +5958,7 @@ impl Render for KopipeWindow {
                                 .w_full()
                                 .min_w_0()
                                 .v_flex()
+                                .gap_0p5()
                                 .px_2p5()
                                 .py_1p5()
                                 .rounded_md()
@@ -6024,8 +6030,6 @@ impl Render for KopipeWindow {
                                                                 .justify_center()
                                                                 .w(px(20.0))
                                                                 .h(px(20.0))
-                                                                .rounded_sm()
-                                                                .bg(rgb(palette.background))
                                                                 .text_color(kind_color)
                                                                 .text_xs()
                                                                 .child(kind_icon),
@@ -6038,6 +6042,7 @@ impl Render for KopipeWindow {
                                                         .min_w_0()
                                                         .truncate()
                                                         .when(item.kind == ContentKind::Url, |el| el.text_ellipsis_middle())
+                                                        .when(is_selected, |el| el.font_weight(FontWeight::SEMIBOLD))
                                                         .child(title_el),
                                                 ),
                                         )
@@ -6057,10 +6062,6 @@ impl Render for KopipeWindow {
                                                     el.child(
                                                         div()
                                                             .px_1()
-                                                            .rounded_sm()
-                                                            .bg(rgb(palette.background))
-                                                            .border_1()
-                                                            .border_color(rgb(palette.border))
                                                             .text_xs()
                                                             .text_color(rgb(palette.muted))
                                                             .child(if cfg!(target_os = "macos") {
@@ -6072,7 +6073,12 @@ impl Render for KopipeWindow {
                                                 }),
                                         ),
                                 )
-                                .child(div().text_xs().truncate().text_color(rgb(palette.muted)).child(meta)),
+                                .child(
+                                    div().h_flex().items_center().gap_2().text_xs()
+                                        .text_color(rgb(palette.muted))
+                                        .child(div().flex_1().min_w_0().truncate().child(meta))
+                                        .child(div().flex_shrink_0().child(t.relative_time(now, item.last_used_at_ms))),
+                                ),
                         )
                         .into_any_element()
                 }
@@ -6733,6 +6739,7 @@ impl Render for KopipeWindow {
             }
         } else {
             let visible_tabs = self.visible_tabs();
+            let has_more = visible_tabs.len() > PRIMARY_TAB_COUNT;
             let category_tabs: AnyElement = div()
                 .flex_shrink_0()
                 .w_full()
@@ -6740,24 +6747,6 @@ impl Render for KopipeWindow {
                 .h_flex()
                 .items_center()
                 .gap_1()
-                .child(
-                    div()
-                        .id("tabs-prev-btn")
-                        .flex_shrink_0()
-                        .px_1p5()
-                        .py_1()
-                        .rounded_md()
-                        .bg(rgb(palette.surface))
-                        .hover(move |s| s.bg(hover_btn_bg))
-                        .text_color(rgb(palette.muted))
-                        .text_xs()
-                        .cursor_pointer()
-                        .tooltip(make_tooltip("Previous Tab (Shift+Tab)"))
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            this.prev_category(&PrevCategory, window, cx);
-                        }))
-                        .child("‹"),
-                )
                 .child(
                     div()
                         .id("cat-tabs-scroll")
@@ -6768,7 +6757,7 @@ impl Render for KopipeWindow {
                         .overflow_x_scroll()
                         .gap_1()
                         .text_xs()
-                        .children(visible_tabs.into_iter().enumerate().map(|(tab_idx, tab)| {
+                        .children(visible_tabs.into_iter().enumerate().filter(|(i, tab)| *i < PRIMARY_TAB_COUNT || *tab == self.category).map(|(_, tab)| {
                             let active = tab == self.category;
                             let count = if self.query.trim().is_empty() {
                                 self.tab_item_count(tab)
@@ -6779,8 +6768,6 @@ impl Render for KopipeWindow {
                             } else {
                                 0
                             };
-                            let shortcut_badge = CategoryTab::SHORTCUTS.get(tab_idx)
-                                .and_then(|key| key.strip_prefix("Ctrl+"));
                             let (bg, fg) = if active {
                                 (rgb(palette.accent), rgb(palette.background))
                             } else {
@@ -6802,12 +6789,9 @@ impl Render for KopipeWindow {
                                 .on_click(cx.listener(move |this, _, window, cx| {
                                     this.switch_to_tab(tab, window, cx);
                                 }))
-                                .when_some(shortcut_badge, |el, badge| {
-                                    el.child(div().text_xs().opacity(0.55).child(badge))
-                                })
                                 .child(icons::icon_glyph(icons::category_icon(tab), fg))
                                 .child(t.tab_label(tab.as_str()))
-                                .when(count > 0, |el| {
+                                .when(active && count > 0, |el| {
                                     el.child(
                                         div()
                                             .text_xs()
@@ -6817,24 +6801,23 @@ impl Render for KopipeWindow {
                                 })
                         })),
                 )
-                .child(
+                .when(has_more, |el| el.child(
                     div()
-                        .id("tabs-next-btn")
+                        .id("tabs-more")
+                        .test_support()
                         .flex_shrink_0()
-                        .px_1p5()
+                        .px_2()
                         .py_1()
                         .rounded_md()
-                        .bg(rgb(palette.surface))
                         .hover(move |s| s.bg(hover_btn_bg))
-                        .text_color(rgb(palette.muted))
+                        .text_color(rgb(palette.foreground))
                         .text_xs()
                         .cursor_pointer()
-                        .tooltip(make_tooltip("Next Tab (Tab)"))
                         .on_click(cx.listener(|this, _, window, cx| {
-                            this.next_category(&NextCategory, window, cx);
+                            this.open_palette(true, window, cx);
                         }))
-                        .child("›"),
-                )
+                        .child(t.pick("More ▾", "その他 ▾", "更多 ▾", "더보기 ▾")),
+                ))
                 .into_any_element();
 
             let multi_select_banner = batch_active.then(|| {

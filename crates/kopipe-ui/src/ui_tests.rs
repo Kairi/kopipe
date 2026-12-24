@@ -2518,7 +2518,7 @@ fn distinguishes_links_locally_without_fetching_them(cx: &mut TestAppContext) {
             let title = super::compact_preview(&link);
             assert!(title.starts_with("meet.example.org"));
             assert!(title.ends_with("room-42"));
-            assert!(super::history::row_metadata(&link, now_ms(), state.l10n()).contains("Weekly meeting"));
+            assert!(super::history::row_metadata(&link, state.l10n()).contains("Weekly meeting"));
             state.items = vec![link];
             cx.notify();
         });

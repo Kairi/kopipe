@@ -330,21 +330,20 @@ impl KopipeWindow {
     }
 }
 
-pub(super) fn row_metadata(item: &HistoryItem, now: i64, t: i18n::L10n) -> String {
+pub(super) fn row_metadata(item: &HistoryItem, t: i18n::L10n) -> String {
     let app = item
         .source_app
         .as_deref()
         .unwrap_or(t.pick("Unknown", "不明", "未知", "알 수 없음"));
-    let when = t.relative_time(now, item.last_used_at_ms);
     if item.kind == ContentKind::Url
         && let Some(title) = item
             .source_title
             .as_deref()
             .filter(|t| !t.trim().is_empty())
     {
-        format!("{app} · {title} · {when}")
+        format!("{app} · {title}")
     } else {
-        format!("{app} · {when}")
+        app.to_owned()
     }
 }
 
