@@ -1885,7 +1885,7 @@ impl KopipeWindow {
             .child(setting_toggle_card(
                 "feat-romaji",
                 "CJK Romanized Search (JP / ZH / KO)",
-                "Match Japanese Kanji/Kana (kensaku), Chinese Pinyin (zhongwen / zw), and Korean Hangul (hangugeo) with IME off.",
+                "Match Japanese Romaji & Yomigana (kensaku / ほぞん), Chinese Pinyin (zhongwen / zw), and Korean Hangul (hangugeo).",
                 draft.features.romaji_search,
                 (0, self.settings_focus_idx),
                 t,

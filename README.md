@@ -69,7 +69,7 @@ In the source preview, a shortcut bound to `kopipe ui --one-shot` lets you paste
 2. In an email draft, open kopipe and type `fri`. Check the time and press `Enter`.
 3. Open it again, type `design` and paste the link. If automatic paste is unavailable, check your destination and use its usual paste shortcut. `Shift+Enter` copies only.
 
-Search with `kensaku` for 検索, `zhongwen` for 中文 or `annyeong` for 안녕하세요. If a Japanese input method turns “hello” into `へっぉ`, that can still find “hello”. Use `app:firefox after:24h` when the source app is available. A local matcher handles these queries.
+Search with `kensaku` for 検索, `ほぞん` for 保存 (Japanese yomigana readings), `zhongwen` for 中文 or `annyeong` for 안녕하세요. If a Japanese input method turns “hello” into `へっぉ`, that can still find “hello”. Use `app:firefox after:24h` when the source app is available. A local matcher handles these queries.
 
 ## Which build am I using?
 

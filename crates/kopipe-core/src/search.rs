@@ -1,16 +1,33 @@
 use crate::model::HistoryItem;
 use ib_matcher::matcher::{IbMatcher, PinyinMatchConfig, RomajiMatchConfig};
 use ib_matcher::pinyin::{PinyinData, PinyinNotation};
+use ib_matcher::romaji::HepburnRomanizer;
 use ib_matcher::unicode::case::{CharCaseExt, StrCaseExt};
+use std::borrow::Cow;
 use std::sync::LazyLock;
 
 static PINYIN_DATA: LazyLock<PinyinData> = LazyLock::new(|| PinyinData::new(PinyinNotation::Ascii));
 
+static HEPBURN_ROMANIZER: LazyLock<HepburnRomanizer> = LazyLock::new(HepburnRomanizer::default);
+
+static KANA_ROMANIZER: LazyLock<HepburnRomanizer> =
+    LazyLock::new(|| HepburnRomanizer::builder().kana(true).build());
+
 static ROMAJI_CONFIG: LazyLock<RomajiMatchConfig<'static>> = LazyLock::new(|| {
     RomajiMatchConfig::builder()
+        .romanizer(&*HEPBURN_ROMANIZER)
         .case_insensitive(true)
         .partial_word(true)
         .allow_partial_pattern(true)
+        .build()
+});
+
+static YOMIGANA_ROMAJI_CONFIG: LazyLock<RomajiMatchConfig<'static>> = LazyLock::new(|| {
+    RomajiMatchConfig::builder()
+        .romanizer(&*HEPBURN_ROMANIZER)
+        .case_insensitive(true)
+        .partial_word(true)
+        .allow_partial_pattern(false)
         .build()
 });
 
@@ -22,7 +39,10 @@ static PINYIN_CONFIG: LazyLock<PinyinMatchConfig<'static>> = LazyLock::new(|| {
 
 /// Pre-warm the embedded Japanese romaji & Chinese pinyin dictionaries (e.g. on background thread at startup).
 pub fn warm_romaji_dictionary() {
+    let _ = &*HEPBURN_ROMANIZER;
+    let _ = &*KANA_ROMANIZER;
     let _ = &*ROMAJI_CONFIG;
+    let _ = &*YOMIGANA_ROMAJI_CONFIG;
     let _ = &*PINYIN_CONFIG;
     let _ = &*PINYIN_DATA;
 }
@@ -34,20 +54,23 @@ struct TermQuery<'a> {
     romaji: bool,
     matcher: Option<IbMatcher<'a>>,
     romaji_alt: Option<Box<IbMatcher<'a>>>,
+    kana_reading: Option<Box<IbMatcher<'a>>>,
     reverse_romaji: Vec<String>,
 }
 
 impl<'a> TermQuery<'a> {
     fn new(term: &'a str, romaji: bool) -> Self {
         let raw_lower = fold_search_text(term);
-        let (matcher, romaji_alt, reverse_romaji) = if romaji {
+        let (matcher, romaji_alt, kana_reading, reverse_romaji) = if romaji {
             (
                 Some(Self::build_matcher(term)),
                 normalize_japanese_romaji_alt(term).map(|alt| Box::new(Self::build_matcher(&alt))),
+                kana_reading_pattern(term)
+                    .map(|(pat, all_kana)| Box::new(Self::build_yomigana_matcher(&pat, all_kana))),
                 reverse_cjk_to_latin_candidates(term),
             )
         } else {
-            (None, None, Vec::new())
+            (None, None, None, Vec::new())
         };
         Self {
             kana: contains_kana(term),
@@ -55,35 +78,50 @@ impl<'a> TermQuery<'a> {
             romaji,
             matcher,
             romaji_alt,
+            kana_reading,
             reverse_romaji,
         }
     }
 
-    fn build_matcher(pattern: &str) -> IbMatcher<'a> {
+    fn pre_fold_pattern(pattern: &str) -> Cow<'_, str> {
         // ib-matcher 0.4.5 indexes its folded pattern using the original byte
         // offsets. Pre-fold only if a later character would have a different offset.
-        let folded;
-        let pattern = if !pattern.is_ascii()
+        if !pattern.is_ascii()
             && pattern
                 .chars()
                 .rev()
                 .skip(1)
                 .any(|ch| ch.to_simple_or_ascii_fold_case().len_utf8() != ch.len_utf8())
         {
-            folded = pattern.to_simple_or_ascii_fold_case();
-            folded.as_str()
+            Cow::Owned(pattern.to_simple_or_ascii_fold_case())
         } else {
-            pattern
-        };
-        IbMatcher::builder(pattern)
+            Cow::Borrowed(pattern)
+        }
+    }
+
+    fn build_matcher(pattern: &str) -> IbMatcher<'a> {
+        let pattern = Self::pre_fold_pattern(pattern);
+        IbMatcher::builder(pattern.as_ref())
             .romaji(ROMAJI_CONFIG.shallow_clone())
             .pinyin(PINYIN_CONFIG.shallow_clone())
             .is_pattern_partial(true)
             .build()
     }
 
+    fn build_yomigana_matcher(pattern: &str, all_kana: bool) -> IbMatcher<'a> {
+        let pattern = Self::pre_fold_pattern(pattern);
+        let builder = IbMatcher::builder(pattern.as_ref())
+            .romaji(YOMIGANA_ROMAJI_CONFIG.shallow_clone())
+            .is_pattern_partial(false);
+        if all_kana {
+            builder.plain(None).build()
+        } else {
+            builder.build()
+        }
+    }
+
     fn is_match(&self, haystack: &str) -> bool {
-        self.find_range(haystack).is_some()
+        self.find_range_inner(haystack, false).is_some()
     }
 
     fn find_start(&self, haystack: &str) -> Option<usize> {
@@ -91,13 +129,38 @@ impl<'a> TermQuery<'a> {
     }
 
     fn find_range(&self, haystack: &str) -> Option<std::ops::Range<usize>> {
+        self.find_range_inner(haystack, true)
+    }
+
+    fn find_range_inner(
+        &self,
+        haystack: &str,
+        prefer_earliest: bool,
+    ) -> Option<std::ops::Range<usize>> {
         if self.raw_lower.is_empty() {
             return Some(0..0);
         }
-        if !self.romaji || self.kana {
+        if !self.romaji {
+            return find_case_insensitive_range(haystack, std::slice::from_ref(&self.raw_lower));
+        }
+        if self.kana || self.kana_reading.is_some() {
             let direct = find_case_insensitive_range(haystack, std::slice::from_ref(&self.raw_lower));
-            if direct.is_some() || !self.romaji {
+            if direct
+                .as_ref()
+                .is_some_and(|r| !prefer_earliest || r.start == 0)
+            {
                 return direct;
+            }
+            let reading = (!haystack.is_ascii())
+                .then(|| {
+                    self.kana_reading
+                        .as_ref()?
+                        .find(haystack)
+                        .map(|m| m.start()..m.end())
+                })
+                .flatten();
+            if let Some(best) = earlier_range(direct, reading) {
+                return Some(best);
             }
         }
         if let Some(m) = self.matcher.as_ref().and_then(|m| m.find(haystack)) {
@@ -236,11 +299,77 @@ fn find_case_insensitive_range(text: &str, needles: &[String]) -> Option<std::op
     })
 }
 
+fn earlier_range(
+    a: Option<std::ops::Range<usize>>,
+    b: Option<std::ops::Range<usize>>,
+) -> Option<std::ops::Range<usize>> {
+    match (a, b) {
+        (Some(a), Some(b)) => {
+            if (a.start, a.end) <= (b.start, b.end) {
+                Some(a)
+            } else {
+                Some(b)
+            }
+        }
+        (a, b) => a.or(b),
+    }
+}
+
 fn contains_kana(s: &str) -> bool {
     s.chars().any(|c| {
         let u = c as u32;
         (0x3041..=0x3096).contains(&u) || (0x30A1..=0x30F6).contains(&u) || c == 'ー'
     })
+}
+
+fn contains_kana_letter(s: &str) -> bool {
+    s.chars().any(|c| {
+        let u = c as u32;
+        (0x3041..=0x3096).contains(&u)
+            || (0x30A1..=0x30F6).contains(&u)
+            || (0xFF66..=0xFF9D).contains(&u)
+    })
+}
+
+/// Converts Japanese kana spans in `term` into `ib-romaji`'s canonical Hepburn
+/// representation (including `n'` before vowels/y and geminate consonants for `っ`)
+/// so a yomigana query like `"ほぞん"` or `"写真をほぞん"` matches Kanji (`"保存"`,
+/// `"写真を保存"`). Returns `(pattern, all_kana)` where `all_kana` is true when every
+/// character in `term` was converted from kana.
+fn kana_reading_pattern(term: &str) -> Option<(String, bool)> {
+    if !contains_kana_letter(term) {
+        return None;
+    }
+
+    let kana = &*KANA_ROMANIZER;
+    let mut out = String::with_capacity(term.len() * 2);
+    let mut i = 0usize;
+    let mut converted_any = false;
+    let mut all_kana = true;
+
+    while i < term.len() {
+        let rest = &term[i..];
+        if let Some((len, romaji)) = kana.romanize_kana(rest) {
+            let chunk = &rest[..len];
+            // Standalone sokuon (っ/ッ/ｯ) without a following consonant kana is mapped to
+            // "tsu" by ib-romaji, which would falsely match つ readings (e.g. せっ -> 説明).
+            if matches!(chunk, "っ" | "ッ" | "ｯ") {
+                out.push_str(chunk);
+                all_kana = false;
+            } else {
+                out.push_str(romaji);
+                converted_any = true;
+            }
+            i += len;
+        } else {
+            let ch = rest.chars().next()?;
+            out.push(ch);
+            all_kana = false;
+            i += ch.len_utf8();
+        }
+    }
+
+    converted_any.then_some((out, all_kana))
 }
 
 /// Lowercase text in which すまほ and スマホ are the same word.
@@ -1629,6 +1758,124 @@ mod tests {
         let ranges = m.find_match_ranges(text);
         assert_eq!(ranges.len(), 1);
         assert_eq!(&text[ranges[0].clone()], "そして");
+    }
+
+    #[test]
+    fn yomigana_matches_japanese_kanji_and_mixed_queries() {
+        let cases = [
+            // Basic yomigana (Hiragana, Katakana, Halfwidth Katakana)
+            ("ほぞん", "保存"),
+            ("ほぞん", "写真を保存する"),
+            ("ほぞん", "上書き保存"),
+            ("ホゾン", "保存"),
+            ("ﾎｿﾞﾝ", "保存"),
+            // Incremental prefix typing
+            ("ほ", "保存"),
+            ("ほぞ", "保存"),
+            ("けんさ", "検索機能を実装する"),
+            ("にほん", "日本語のテスト"),
+            ("しゃし", "写真を保存"),
+            // Common vocabulary & compounds
+            ("けんさく", "検索機能を実装する"),
+            ("にほんご", "日本語のテスト"),
+            ("にっぽんご", "日本語のテスト"),
+            ("りれき", "クリップボード履歴"),
+            ("かんじ", "漢字を検索する"),
+            ("しゃしん", "写真を保存"),
+            ("しんぶん", "新聞を読む"),
+            ("とうきょう", "東京タワー"),
+            ("おおさか", "大阪城"),
+            ("しゅうせい", "修正パッチを適用"),
+            ("つかう", "使う方法"),
+            ("つかいかた", "使い方ガイド"),
+            ("せってい", "設定を開く"),
+            ("さくじょ", "削除する"),
+            ("へんしゅう", "編集モード"),
+            ("かくにん", "確認してください"),
+            ("ぎじろく", "議事録を共有"),
+            ("はりつけ", "貼り付け"),
+            // Sokuon (っ) compounds
+            ("いっしょ", "一緒に作業"),
+            ("いっち", "一致する項目"),
+            ("しゅっぱつ", "出発時刻"),
+            ("しゅうせいぱっち", "修正パッチ"),
+            // Syllabic nasal ん before vowels/y and n-row
+            ("ほんや", "本屋に行く"),
+            ("れんあい", "恋愛小説"),
+            ("てんいん", "店員に聞く"),
+            ("かんい", "簡易モード"),
+            ("きんようび", "金曜日の会議"),
+            ("あんない", "案内メール"),
+            ("ぼたんゆき", "ボタン雪"),
+            // Irregular / jukujikun / noma / づ / ぢ
+            ("きょう", "今日の予定"),
+            ("あした", "明日の会議"),
+            ("きのう", "昨日のメモ"),
+            ("ともだち", "友達に送る"),
+            ("みずきなな", "水樹奈々"),
+            ("つづく", "続く処理"),
+            ("はなぢ", "鼻血が出た"),
+            // Mixed Kanji/ASCII/Katakana + yomigana queries
+            ("ほぞんする", "保存する"),
+            ("写真をほぞん", "写真を保存する"),
+            ("保存ほうほう", "保存方法を確認"),
+            ("ほぞん.txt", "保存.txt"),
+            ("rustでほぞん", "Rustで保存"),
+            ("でーたほぞん", "データ保存"),
+            ("ふぁいるほぞん", "ファイル保存"),
+            ("Kほぞん", "🔎K保存"),
+            // Multi-term yomigana
+            ("ほぞん けんさく", "検索結果を保存する"),
+        ];
+        for (query, text) in cases {
+            let matcher = KopipeMatcher::new(query);
+            assert!(
+                matcher.matches_text(text),
+                "expected yomigana query '{query}' to match '{text}'"
+            );
+            let ranges = matcher.find_match_ranges(text);
+            assert!(
+                !ranges.is_empty(),
+                "expected non-empty match ranges for '{query}' in '{text}'"
+            );
+        }
+
+        // Exact highlight ranges and text-order preservation across Kanji + Kana
+        let m = KopipeMatcher::new("ほぞん");
+        let text = "保存とほぞんとホゾン";
+        let slices: Vec<&str> = m
+            .find_match_ranges(text)
+            .into_iter()
+            .map(|r| &text[r])
+            .collect();
+        assert_eq!(slices, vec!["保存", "ほぞん", "ホゾン"]);
+
+        let rev_text = "ほぞんと保存";
+        let rev_slices: Vec<&str> = m
+            .find_match_ranges(rev_text)
+            .into_iter()
+            .map(|r| &rev_text[r])
+            .collect();
+        assert_eq!(rev_slices, vec!["ほぞん", "保存"]);
+
+        // Pure-kana yomigana prefers Japanese Kanji/Kana over ASCII spelling
+        let mixed_ascii = "hozon 保存";
+        let first = m.first_match_range(mixed_ascii).unwrap();
+        assert_eq!(&mixed_ascii[first], "保存");
+
+        let mixed_kana = "hozon ほぞん";
+        let first = m.first_match_range(mixed_kana).unwrap();
+        assert_eq!(&mixed_kana[first], "ほぞん");
+
+        // Reject partial-kana false positives, Chinese Pinyin bleed, and romaji=false
+        assert!(!KopipeMatcher::new("かん").matches_text("蟹"));
+        assert!(!KopipeMatcher::new("かん").matches_text("かに"));
+        assert!(!KopipeMatcher::new("ほぞん").matches_text("ほぞに"));
+        assert!(!KopipeMatcher::new("せっ").matches_text("説明"));
+        assert!(!KopipeMatcher::new("おおさか").matches_text("東京タワー"));
+        assert!(!KopipeMatcher::new("めい").matches_text("美しい"));
+        assert!(!KopipeMatcher::with_romaji("ほぞん", false).matches_text("保存"));
+        assert!(KopipeMatcher::with_romaji("ほぞん", false).matches_text("ホゾン"));
     }
 
     #[test]
