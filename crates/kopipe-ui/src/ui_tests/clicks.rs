@@ -21,7 +21,7 @@ fn clicking_a_settings_card_does_the_same_as_enter(cx: &mut TestAppContext) {
     let (win, view) = open_window_at_size(cx, CategoryTab::All, PopupLayoutDirection::TopToBottom, 1200., 1400.);
     cx.run_until_parked();
     let sections: [(SettingsSection, &[&'static str]); 5] = [
-        (SettingsSection::TabsAndLayout, &["layout-position", "layout-compact"]),
+        (SettingsSection::TabsAndLayout, &["layout-position", "layout-compact", "layout-pins-first"]),
         (
             SettingsSection::Features,
             &["feat-romaji", "feat-autopaste", "feat-shell", "feat-files", "feat-color", "feat-imgedit"],
@@ -141,6 +141,34 @@ fn clicking_the_selected_row_pastes_it_except_in_the_timeline(cx: &mut TestAppCo
         w.double_click(("timeline-row-body", 1usize), cx);
         assert_eq!(CLIPBOARD_WRITES.get(), 1);
     });
+}
+
+#[gpui_kit::test]
+fn ctrl_click_and_ordinary_click_send_only_the_numbered_clips(cx: &mut TestAppContext) {
+    let _env = TempKopipeEnv::new("ctrl-click");
+    let (win, view) = open_test_kopipe_window(cx, CategoryTab::All);
+    interact(cx, win, |w, cx| {
+        view.update(cx, |state, cx| {
+            state.items = ["room", "unrelated", "date"].map(|text| sample_history_item(text, ContentKind::Text)).to_vec();
+            cx.notify();
+        });
+        w.render_frame(cx);
+        w.click_with_modifiers(("history-row-body", 2usize), gpui_kit::Modifiers::control(), cx);
+        w.click(("history-row-body", 0usize), cx);
+        assert_eq!(view.read(cx).selected_text().as_deref(), Some("date\nroom"));
+        w.click(("history-row-body", 0usize), cx);
+        assert_eq!(view.read(cx).selected_text().as_deref(), Some("date"));
+        w.click(("history-row-body", 0usize), cx);
+    });
+    let daemon = serve_once();
+    interact(cx, win, |w, cx| w.click("selection-paste", cx));
+    match daemon.join().unwrap() {
+        IpcRequest::PasteText { text, strategy, .. } => {
+            assert_eq!(text, "date\nroom");
+            assert_eq!(strategy, kopipe_core::PasteStrategy::Auto);
+        }
+        other => panic!("unexpected paste request {other:?}"),
+    }
 }
 
 #[gpui_kit::test]

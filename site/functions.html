@@ -83,15 +83,20 @@
             for <a href="manual.html#standalone"><code>kopipe ui --one-shot</code></a> in your draft.
             Choose the address and press <kbd>Enter</kbd>. Keep typing in the same draft.</p>
           <h3 id="paste-in-order">Paste both in one go <span class="tag">Source preview</span></h3>
-          <p>With the newest copy at the top, press <kbd>↓</kbd> for the time, then
-            <kbd>Shift+↑</kbd> to include the link. The right pane shows the time first, then the link,
-            just as they’ll appear in your invitation. Press <kbd>Enter</kbd> to paste both or
-            <kbd>Esc</kbd> to clear the selection.</p>
+          <p>If you copied a note between the time and the link, skip it with two searches.</p>
+          <ol>
+            <li>Search for <code>fri</code>. Press <kbd>Alt+Enter</kbd> on the time to mark it as #1.</li>
+            <li>Press <kbd>Ctrl+A</kbd>, type <code>design</code> and press <kbd>Alt+Enter</kbd> on the link. The time stays in the preview even when the list shows only the link.</li>
+            <li>Check the two lines. Press <kbd>Enter</kbd> to paste or <kbd>Shift+Enter</kbd> to copy both. To remove a clip, press <kbd>Alt+Enter</kbd> on it again.</li>
+          </ol>
+          <p>You can also start with <kbd>Ctrl</kbd> + click, then click rows to add or remove them. Choose <strong>Clear</strong> to start over.</p>
           <figure>
             <img src="assets/meeting-order.png" width="840" height="452" loading="lazy"
-              alt="The preview shows Friday 8 January at 2 pm on the first line and the meeting link on the second." />
-            <figcaption>The numbers on the left show paste order. In v1.1.0, clips paste from the top down.</figcaption>
+              alt="The time is marked #1 and the link #2. The preview skips the email between them." />
+            <figcaption>Press <kbd>Esc</kbd> once to clear the search and see both numbers. Press it again to clear the selection.</figcaption>
           </figure>
+          <p>If the two clips are adjacent with the link on top, press <kbd>↓</kbd> for the time, then
+            <kbd>Shift+↑</kbd> to include the link. In v1.1.0, clips paste from the top down.</p>
         </section>
 
         <section id="romaji-search">
@@ -103,8 +108,12 @@
             If a Japanese input method turns “hello” into <code lang="ja">へっぉ</code>,
             kopipe can still find “hello”. These matches use local rules.</p>
           <p>Have several similar links? Try <code>app:firefox after:24h</code> when the source app
-            is available. Compare the path and the end of each URL. Use <kbd>Ctrl+R</kbd> for a
-            larger view of long text. Press <kbd>Esc</kbd> to go back.</p>
+            is available. Compare the path and the end of each URL.</p>
+          <p>In the source preview, search a long log for <code>failed</code> and press <kbd>Ctrl+R</kbd>.
+            The reader opens at the first matching line. Use <kbd>n</kbd> and <kbd>N</kbd> to move between matches.
+            Press <kbd>Esc</kbd> to return to the same search.</p>
+          <p>Clear the search to see the most recently used clips first. Find your pins in <strong>Pinned</strong>
+            or turn on <strong>Show pinned clips first</strong> in <a href="manual.html#config">Tabs &amp; Layout</a>.</p>
           <p>In the <a href="manual.html#build-source">source preview</a>, search includes saved history
             beyond the first page. Even in a long list of snippets or commands, use the arrow keys
             to reach the last loaded row. On v1.1.0 the popup searches up to 500 recent clips.</p>
@@ -117,6 +126,7 @@
 
         <section id="snippets">
           <h2>Fill in a message you send often</h2>
+          <p>In the source preview, if a search finds no snippets, choose <strong>Clear search</strong> or press <kbd>Esc</kbd> to see the list again. <kbd>Ctrl+A</kbd> selects the query so you can replace it.</p>
           <p>In the source preview, open Snippets, press <kbd>Ctrl+Shift+A</kbd> and give the
             snippet a title. Press <kbd>Tab</kbd> and type this in the body.</p>
           <div class="code-box"><pre>Hello {{name}}, see you on {{day|Tuesday|Friday}}.</pre></div>

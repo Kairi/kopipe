@@ -71,6 +71,8 @@ In the source preview, a shortcut bound to `kopipe ui --one-shot` lets you paste
 2. In an email draft, open kopipe and type `fri`. Check the time and press `Enter`.
 3. Open it again, type `design` and paste the link. If automatic paste is unavailable, check your destination and use its usual paste shortcut. `Shift+Enter` copies only.
 
+In the [source preview](#build-the-source-preview) you can paste both in one visit, even if you copied other notes in between. Search for `fri`, press `Alt+Enter` on the time, then press `Ctrl+A` and type `design`. Press `Alt+Enter` on the link. Check the two lines in the preview and press `Enter`.
+
 Search with `kensaku` for 検索, `zhongwen` for 中文 or `annyeong` for 안녕하세요. If a Japanese input method turns “hello” into `へっぉ`, that can still find “hello”. Use `app:firefox after:24h` when the source app is available. A local matcher handles these queries.
 
 ## Which build am I using?
@@ -104,15 +106,19 @@ When All is empty, choose **Try a sample** to open an editable meeting reminder.
 
 The tab bar shows the first four configured tabs plus the active tab if needed. Click **More** to search all enabled tabs. Tab cycling and numbered shortcuts keep your configured order.
 
+With an empty search, history shows the last used clip first. Find pinned clips in **Pinned**. To keep them at the top of the list, turn on **Show pinned clips first** in **Tabs & Layout** or set `ui.pins_first = true` in the [configuration](docs/configuration.md). This leaves search ranking unchanged.
+
 Hold `Ctrl` for half a second to see shortcuts for the current tab and selection. Try it on a URL in Links, then on a file in Files. The guide also follows the focused field, editor, reader, settings and bundle review. Release `Ctrl` to close it. To keep the guide open, click the keyboard icon and press `Esc` when done.
 
 | Action | Keys |
 | --- | --- |
 | Replace a history or bundle search | `Ctrl+A` selects the current query. Type the new one. |
+| Return to the list after a search misses | Choose **Clear search** or press `Esc`. In Snippets, use `Ctrl+Shift+A` to create one even while searching. |
 | Move, paste, copy only, go back | `↑` / `↓`, `Enter`, `Shift+Enter`, `Esc` |
+| Pick history clips across searches | `Alt+Enter` or `Ctrl+click` adds or removes a clip. While picking, click to toggle rows. `Enter` pastes only the numbered clips, `Shift+Enter` copies them and `Ctrl+B` starts a private bundle. Clear the search, then press `Esc` to drop the selection. |
 | Paste several text clips in numbered order | With the link on top, press `↓` then `Shift+↑`. [Check the preview](https://kairi.github.io/kopipe/functions.html#paste-in-order) for the time followed by the link. `Enter` pastes both. `Esc` clears the selection. |
 | Switch tabs or fields | `Tab` or `Shift+Tab`. Use arrows for a snippet choice. |
-| Paste a numbered row directly | `Alt+1` through `Alt+9` |
+| Paste a numbered row directly | `Alt+1` through `Alt+9` when not picking clips across searches |
 | Preview the page behind a selected URL | `Ctrl+I` (source build). kopipe contacts the site only when you ask. |
 | Open a selected URL in the browser | `Ctrl+O` |
 | Paste a file URI or copy its path in Files | `Enter` or `Shift+Enter` |
@@ -120,7 +126,8 @@ Hold `Ctrl` for half a second to see shortcuts for the current tab and selection
 | Pin a clip, move it to Trash, undo | `Ctrl+S`, `Ctrl+D`, `Ctrl+Z` |
 | Paste from Trash or restore without pasting | `Enter` or `Ctrl+Enter` |
 | Delete permanently in Trash, Snippets or Secrets | `Ctrl+D` to review, `Ctrl+Shift+D` to confirm, `Esc` to cancel |
-| Read long text, edit, toggle compact view | `Ctrl+R`, `Ctrl+E`, `Ctrl+/` |
+| Read a long clip at the first matching line | `Ctrl+R`, then `n` / `N` for the next / previous match. `/` searches inside the reader. `Esc` returns to the history search. |
+| Edit, toggle compact view | `Ctrl+E`, `Ctrl+/` |
 | Add a clip, snippet or secret in its tab | `Ctrl+Shift+A`, then `Ctrl+Enter` to save. The new item stays selected even after search results arrive. |
 | Open settings | `Ctrl+,` |
 
@@ -162,7 +169,9 @@ This connection offers one tool. `--read-only` also exposes history and secret r
 
 Run `cargo test --workspace --locked`, including [headless GPUI tests](crates/kopipe-ui/src/ui_tests.rs). The [CI workflow](.github/workflows/ci.yml) also builds the release binary and opens the popup on Linux, macOS and Windows.
 
-The source preview passed all 348 Linux workspace tests locally, including 151 tests in the UI crate. Coverage includes sample drafts, expanded preview details, launcher creation, searching tabs through More, Vault migration, tamper detection and missing keys. The [keyboard guide tests](crates/kopipe-ui/src/ui_tests/keybind_help.rs) cover all 13 tabs, the 500 ms hold, custom tab order, empty results, selections, editors and confirmation screens. Isolated Wayland checks exercised the guide in all four UI languages. A Windows MSVC cross-check at `f146763` predates the launcher and Vault changes. Native desktop behavior still needs a check on each platform.
+The source preview passed all 359 Linux workspace tests locally, including 161 tests in the UI crate. The [history workflow tests](crates/kopipe-ui/src/ui_tests/history_workflows.rs) cover picking across searches, rapid input, mixed image and text selections, reader navigation, 500 pinned clips and clearing a snippet search. Isolated Wayland checks in English and Japanese verified the two selected clips reached the clipboard in order, without the note between them.
+
+Other tests cover sample drafts, expanded previews, launcher creation, searching tabs through More, Vault migration, tamper detection and missing keys. The [keyboard guide tests](crates/kopipe-ui/src/ui_tests/keybind_help.rs) cover all 13 tabs, the 500 ms hold, custom tab order, empty results, selections, editors and confirmation screens. Isolated Wayland checks exercised the guide in all four UI languages. A Windows MSVC cross-check at `f146763` predates the launcher and Vault changes. Native desktop behavior still needs a check on each platform.
 
 - [Design and crate responsibilities](docs/design.md)
 - [Configuration](docs/configuration.md)

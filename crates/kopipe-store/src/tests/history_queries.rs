@@ -1,6 +1,33 @@
 use super::*;
 
 #[test]
+fn popup_merges_recent_clips_and_pins_once_with_stable_ties() -> Result<()> {
+    let store = Store::open_in_memory()?;
+    for name in [
+        "old",
+        "old pin",
+        "middle",
+        "recent pin",
+        "recent",
+        "deleted pin",
+    ] {
+        store.record_history(make_text_entry(name, "editor"))?;
+    }
+    store.conn.execute_batch(
+        "UPDATE history_items SET last_used_at_ms = 42, pinned = rowid % 2 = 0,
+         deleted_at_ms = CASE WHEN rowid = 6 THEN 999 END;",
+    )?;
+    let rows = store.popup_history(2)?;
+    let texts: Vec<_> = rows
+        .iter()
+        .map(|row| row.text_content.as_deref().unwrap())
+        .collect();
+    assert_eq!(texts, ["recent", "recent pin", "old pin"]);
+    assert!(store.popup_history(0)?.is_empty());
+    Ok(())
+}
+
+#[test]
 fn small_search_does_not_keep_a_buffer_for_the_entire_history() -> Result<()> {
     let store = Store::open_in_memory()?;
     for i in 0..128 {

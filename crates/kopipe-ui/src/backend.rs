@@ -1,5 +1,5 @@
 use kopipe_core::{
-    ClipboardBackend, ClipboardPayload, ContentKind, HistoryItem, HistoryQuery, KopipeConfig,
+    ClipboardBackend, ClipboardPayload, ContentKind, HistoryItem, KopipeConfig,
     PasteBackend, PasteStrategy, SecretSummary, Snippet, SnippetBundle, WindowContext,
 };
 use kopipe_ipc::{
@@ -63,6 +63,8 @@ pub struct InitialData {
     pub snippets: SnippetBundle,
 }
 
+const HISTORY_PAGE: usize = 500;
+
 pub fn load_initial_data() -> InitialData {
     let sock = default_socket_path();
     if let Ok(IpcResponse::Bootstrap {
@@ -73,7 +75,7 @@ pub fn load_initial_data() -> InitialData {
         items,
         trashed_items: _, // Older daemons include only the newest deletions.
         snippets,
-    }) = send_request(&sock, &IpcRequest::Bootstrap { history_limit: 500 })
+    }) = send_request(&sock, &IpcRequest::Bootstrap { history_limit: HISTORY_PAGE })
     {
         return InitialData {
             status: DaemonStatus::from_daemon(paused, recorder_error),
@@ -84,13 +86,9 @@ pub fn load_initial_data() -> InitialData {
     }
 
     // Fallback: open local SQLite store once if daemon is offline or older.
-    let query = HistoryQuery {
-        limit: 500,
-        ..Default::default()
-    };
     if let Ok(store) = Store::open_default() {
         let hostname = store.hostname().to_string();
-        let items = store.search_history(&query).unwrap_or_default();
+        let items = store.popup_history(HISTORY_PAGE).unwrap_or_default();
         let snippets = store.list_snippets("").unwrap_or(SnippetBundle {
             folders: Vec::new(),
             snippets: Vec::new(),
@@ -230,7 +228,7 @@ pub fn recording_status() -> DaemonStatus {
 
 pub fn recent_history() -> Vec<HistoryItem> {
     Store::open_default()
-        .and_then(|store| store.search_history(&HistoryQuery { limit: 500, ..Default::default() }))
+        .and_then(|store| store.popup_history(HISTORY_PAGE))
         .unwrap_or_default()
 }
 

@@ -4,6 +4,8 @@ Run `kopipe config path` to locate the active file and `kopipe config show` to s
 
 Use `Ctrl+,` in the popup, `kopipe config set` or a text editor. The daemon watches the configuration file. Changes to installed shortcuts, services and agent connections require separate setup.
 
+In the source preview, history starts with the most recently used clips. The **Pinned** tab shows pins separately. Turn on **Tabs & Layout → Show pinned clips first** to group pins above the other clips when the search is empty. This does not affect search ranking or retention.
+
 If the file is invalid when the daemon starts, recording stays paused, because the defaults would ignore your exclusions. `kopipe doctor` shows the error. Recording resumes once the file is fixed. This applies to the source preview.
 
 For reviewed shares use `kopipe mcp --bundle-only` with the source preview. This is a server option. Setting `mcp.default_read_only` alone still allows history searches and secret requests. See the [access guide](mcp.md).
@@ -19,6 +21,9 @@ kopipe config path
 
 # Reorder and hide tabs (comma-separated or TOML array)
 kopipe config set ui.tabs "all,pinned,snippets,shell,secrets"
+
+# Group pins first in the popup. Set false to return to last-used order.
+kopipe config set ui.pins_first true
 
 # Disable smart auto-paste (copy-only on Enter)
 kopipe config set features.auto_paste false
@@ -54,6 +59,7 @@ height = 680.0
 # Initial search scope, "global" or "app"
 default_scope = "global"
 compact_mode = false
+pins_first = false
 
 [theme]
 # "auto" (Omarchy/OS) | "tokyo-night" | "catppuccin-mocha" | "gruvbox-dark" | "nord" | "light"

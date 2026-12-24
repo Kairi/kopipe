@@ -215,7 +215,7 @@ impl KopipeWindow {
     fn settings_item_count(&self) -> usize {
         match self.settings_section {
             SettingsSection::Appearance => 5,
-            SettingsSection::TabsAndLayout => 2,
+            SettingsSection::TabsAndLayout => 3,
             SettingsSection::Features => 6,
             SettingsSection::PrivacyAndSecrets => 3,
             SettingsSection::AgentAndMcp => 5,
@@ -336,6 +336,9 @@ impl KopipeWindow {
             }
             (SettingsSection::TabsAndLayout, 1) => {
                 self.settings_draft.ui.compact_mode = !self.settings_draft.ui.compact_mode;
+            }
+            (SettingsSection::TabsAndLayout, 2) => {
+                self.settings_draft.ui.pins_first = !self.settings_draft.ui.pins_first;
             }
             (SettingsSection::Features, 0) => {
                 self.settings_draft.features.romaji_search =
@@ -469,6 +472,7 @@ impl KopipeWindow {
                     || d.ui.default_tab != c.ui.default_tab
                     || d.ui.position != c.ui.position
                     || d.ui.compact_mode != c.ui.compact_mode
+                    || d.ui.pins_first != c.ui.pins_first
             }
             SettingsSection::Features => d.features != c.features,
             SettingsSection::PrivacyAndSecrets => d.privacy != c.privacy,
@@ -1623,6 +1627,22 @@ impl KopipeWindow {
                 "Hide the right preview pane by default for a tighter list view (toggle anytime with Ctrl+/).",
                 draft.ui.compact_mode,
                 (1, self.settings_focus_idx),
+                t,
+                surf,
+                palette,
+                cx,
+            ))
+            .child(setting_toggle_card(
+                "layout-pins-first",
+                t.pick("Show pinned clips first", "ピン留めを先頭に表示", "置顶内容优先显示", "고정 항목 먼저 표시"),
+                t.pick(
+                    "With no search, put pins above recent clips. Turn off to sort by last use.",
+                    "未検索時にピン留めを先頭にまとめます。オフにすると最後に使った順に並びます。",
+                    "未搜索时将置顶内容排在最近使用的内容前。关闭后按最后使用时间排序。",
+                    "검색하지 않을 때 고정 항목을 먼저 표시합니다. 끄면 최근 사용순으로 정렬합니다.",
+                ),
+                draft.ui.pins_first,
+                (2, self.settings_focus_idx),
                 t,
                 surf,
                 palette,

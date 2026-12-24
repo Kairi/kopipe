@@ -161,7 +161,9 @@ kopipe doctor</pre></div>
               <tr><td><kbd>Enter</kbd></td><td>選んだ文を貼る</td></tr>
               <tr><td><kbd>Shift</kbd> <kbd>Enter</kbd></td><td>貼らずに、コピーだけする</td></tr>
               <tr><td><kbd>Alt</kbd> <kbd>1</kbd>〜<kbd>9</kbd></td><td>番号の文をすぐに貼る</td></tr>
+              <tr><td><kbd>Alt</kbd> <kbd>Enter</kbd></td><td>履歴の項目を選択に追加する。もう一度押すと外れる。検索語を変えても、選んだ順番を保つ</td></tr>
               <tr><td><kbd>Shift</kbd> <kbd>↓</kbd> / <kbd>Shift</kbd> <kbd>↑</kbd></td><td>選ぶ範囲を広げる、または縮める。右側で順番を確認し、<kbd>Enter</kbd> でまとめて貼る</td></tr>
+              <tr><td><kbd>Ctrl</kbd> <kbd>R</kbd></td><td>長い文を閲覧モードで開く。検索語が本文にあれば、その行から読める。<kbd>n</kbd> で次、<kbd>N</kbd> で前の一致行に移動。<kbd>/</kbd> で本文を別の語で検索できる</td></tr>
               <tr><td><kbd>Tab</kbd> / <kbd>Shift</kbd> <kbd>Tab</kbd></td><td>次のタブ、前のタブに移る。入力中は次の欄、前の欄に移る</td></tr>
               <tr><td><kbd>Ctrl</kbd> <kbd>I</kbd></td><td>選んだ URL のページ名、説明、画像を見る（開発版）。押したときだけ、そのサイトに接続する</td></tr>
               <tr><td><kbd>Ctrl</kbd> <kbd>O</kbd></td><td>選んだ URL をブラウザで開く</td></tr>
@@ -173,15 +175,26 @@ kopipe doctor</pre></div>
           </table>
 
           <h3 id="paste-in-order">日時とリンクをまとめて貼る <span class="tag">開発版</span></h3>
-          <p>日時、リンクの順でコピーすると、一覧の一番上はリンクです。<kbd>↓</kbd> で日時に移り、<kbd>Shift</kbd> <kbd>↑</kbd> でリンクも選びます。右側に日時、リンクの順で並んだら <kbd>Enter</kbd> を押します。<kbd>Esc</kbd> で複数選択を解除できます。</p>
+          <p>「1 月 8 日 14 時」「別件のメモ」「meet.example.com/design-review」の順にコピーしたら、間のメモを飛ばして会議の案内を作れます。</p>
+          <ol>
+            <li>「すべて」で <code>14</code> を検索し、日時の行で <kbd>Alt+Enter</kbd> を押します。日時に #1 が付きます。</li>
+            <li><kbd>Ctrl+A</kbd> で検索語を選び、<code>meet</code> に書き換えます。リンクの行で <kbd>Alt+Enter</kbd> を押すと #2 が付きます。</li>
+            <li>右側で日時とリンクの順番を確認し、<kbd>Enter</kbd> でまとめて貼ります。コピーだけなら <kbd>Shift+Enter</kbd> を押します。</li>
+          </ol>
+          <p>マウスなら <kbd>Ctrl</kbd> を押しながら日時をクリックします。選択中はクリックだけで追加・解除できます。「解除」で選択をすべて外せます。スニペットなど履歴以外のタブに移っても選択は解除されます。</p>
           <figure>
             <img src="assets/meeting-order-ja.png" width="840" height="452" loading="lazy"
-              alt="右のプレビューの 1 行目が 1 月 8 日 14 時の会議、2 行目がリンク。左の一覧には貼り付ける順に番号が付いている。" />
-            <figcaption>v1.1.0 は一覧の上から順に貼るため、この例ではリンクが先になります。</figcaption>
+              alt="日時に #1、リンクに #2 が付き、間のメモを除いた 2 行が右側に表示されています。" />
+            <figcaption><kbd>Esc</kbd> で検索語を消すと、選んだ 2 件を一覧で確認できます。もう一度押すと選択を解除します。</figcaption>
           </figure>
+          <p>日時とリンクが隣同士なら、リンクの下にある日時に <kbd>↓</kbd> で移り、<kbd>Shift+↑</kbd> でリンクも選べます。v1.1.0 は一覧の上から順に貼るため、リンクが先になります。</p>
           <p>長い文は先頭だけを表示し、貼るときは全文を使います。入力欄のある定型文は 1 件ずつ貼ります。画像も含めて資料をまとめるときは、<a href="#build-source">開発版のバンドル</a>を使えます。</p>
 
+          <h3>最近使った履歴とピン留め <span class="tag">開発版</span></h3>
+          <p>検索欄が空のときは、最後に使ったものが先頭です。固定した項目は「ピン留め」タブで探せます。先頭にまとめたい場合は <kbd>Ctrl+,</kbd> で設定を開き、「タブ・レイアウト」の「ピン留めを先頭に表示」をオンにして <kbd>Ctrl+S</kbd> で保存します。検索結果の順位は変わりません。</p>
+
           <h3>定型文とシークレットを登録する <span class="tag">開発版</span></h3>
+          <p>「一致する項目がありません」と出たら、「検索をクリア」か <kbd>Esc</kbd> で一覧に戻れます。検索語を変えるときは <kbd>Ctrl+A</kbd> で選んでから入力します。</p>
           <p>「スニペット」または「シークレット」で <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>A</kbd> を押し、<kbd>Tab</kbd> で欄を移り、<kbd>Ctrl</kbd> <kbd>Enter</kbd> で保存します。シークレットの値は入力中も隠れますが、ラベルは一覧に表示されます。</p>
           <p>登録した値と完全に同じ文を保管中にもう一度コピーしても、通常の履歴には入りません。その値を含む長い文は記録されることがあります。登録前の履歴も残ります。</p>
           <p>端末から登録する場合、値を直接書くとシェルの履歴やプロセス一覧に残ることがあります。開発版ではファイルや別のプログラムから UTF-8 の値を渡せます。たとえば bash では <code>kopipe secret add --label work --stdin &lt; private.txt</code> と実行します。末尾の改行を 1 つだけ除き、途中の改行と空白を保ちます。</p>

@@ -17,13 +17,16 @@ pub(super) use actions::bind_keys;
 
 impl KopipeWindow {
     fn selected_sources(&self) -> Vec<Source> {
+        if self.category.is_active_history() && !self.picked_history.is_empty() {
+            return self.picked_history.iter().map(Source::history).collect();
+        }
         if self.category.is_active_history() && self.history_selection_lost {
             return Vec::new();
         }
         let indices = if self.multi_selected.is_empty() {
-            vec![self.selected_idx]
+            std::slice::from_ref(&self.selected_idx)
         } else {
-            self.multi_selected.iter().copied().collect()
+            &self.multi_selected
         };
         match self.category {
             CategoryTab::Secrets | CategoryTab::Trash | CategoryTab::Files | CategoryTab::Snippets => vec![],

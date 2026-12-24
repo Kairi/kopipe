@@ -1,8 +1,32 @@
-use super::{HISTORY_COLUMNS, row_to_history_item};
+use super::{HISTORY_COLUMNS, Store, row_to_history_item};
 use anyhow::Result;
 use kopipe_core::{HistoryItem, KopipeMatcher};
 use rusqlite::{Connection, OpenFlags};
 use std::path::Path;
+
+impl Store {
+    /// Load a page of recent clips and a page of pins in one snapshot. A pin
+    /// can be in both pages, so merge row IDs before reading the clip bodies.
+    pub fn popup_history(&self, limit: usize) -> Result<Vec<HistoryItem>> {
+        let mut stmt = self.conn.prepare(&format!(
+            "WITH recent AS (
+                SELECT rowid FROM history_items WHERE deleted_at_ms IS NULL
+                ORDER BY last_used_at_ms DESC, rowid DESC LIMIT ?1
+             ), pins AS (
+                SELECT rowid FROM history_items WHERE deleted_at_ms IS NULL AND pinned = 1
+                ORDER BY last_used_at_ms DESC, rowid DESC LIMIT ?1
+             )
+             SELECT {HISTORY_COLUMNS} FROM history_items
+             WHERE rowid IN (SELECT rowid FROM recent UNION SELECT rowid FROM pins)
+             ORDER BY last_used_at_ms DESC, rowid DESC"
+        ))?;
+        let rows = stmt.query_map(
+            [i64::try_from(limit).unwrap_or(i64::MAX)],
+            row_to_history_item,
+        )?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+}
 
 /// Scan a private WAL snapshot without taking the capture daemon's store lock.
 /// Empty queries use the popup's existing recent-items bootstrap instead.

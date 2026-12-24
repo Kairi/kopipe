@@ -272,10 +272,10 @@ impl L10n {
 
     pub fn empty_snippets(self) -> &'static str {
         self.pick(
-            "No snippets yet. Press Ctrl+A to create one.",
-            "スニペットがありません。Ctrl+A で新規作成できます。",
-            "暂无片段。按 Ctrl+A 新建一个。",
-            "스니펫이 없습니다. Ctrl+A로 새로 만드세요.",
+            "No snippets yet. Press Ctrl+Shift+A to create one.",
+            "スニペットがありません。Ctrl+Shift+A で新規作成できます。",
+            "暂无片段。按 Ctrl+Shift+A 新建一个。",
+            "스니펫이 없습니다. Ctrl+Shift+A로 새로 만드세요.",
         )
     }
 
@@ -801,6 +801,15 @@ impl L10n {
 
     pub fn cmd_paste_selected(self) -> &'static str {
         self.pick("Paste Selected Item", "選択アイテムをペースト", "粘贴所选项目", "선택 항목 붙여넣기")
+    }
+
+    pub fn cmd_pick_history(self) -> &'static str {
+        self.pick(
+            "Add or remove a clip across searches",
+            "検索をまたいで選択に追加・解除",
+            "跨搜索添加或取消选择",
+            "검색을 바꿔도 선택 유지 · 추가 또는 해제",
+        )
     }
 
     pub fn cmd_copy_only(self) -> &'static str {

@@ -2691,6 +2691,10 @@ fn a_late_ocr_update_keeps_batch_selection_and_changing_filters_disarms_paste(
 fn inspect_bundle_png_without_confirming_or_leaking_ocr(cx: &mut TestAppContext) {
     use kopipe_core::BundleContent;
     let _env = TempKopipeEnv::new("inspect-bundle-images");
+    // This fixture pins the large image so it can exercise zoom and pan first.
+    let mut config = kopipe_core::KopipeConfig::default();
+    config.ui.pins_first = true;
+    config.save().unwrap();
     let store = Store::open_default().unwrap();
     let mut expected = Vec::new();
     for (width, height) in [(560u32, 320u32), (60, 40)] {
@@ -3275,6 +3279,7 @@ fn bundle_add_more_allows_another_search_then_enter_returns(cx: &mut TestAppCont
 
 mod saving;
 mod clicks;
+mod history_workflows;
 mod drafts;
 mod forms;
 mod layout;

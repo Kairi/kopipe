@@ -213,7 +213,7 @@ impl KopipeWindow {
 
     pub(crate) fn preview_link(&mut self, _: &PreviewLink, _: &mut Window, cx: &mut Context<Self>) {
         let Some(url) = self.selected_url() else { return };
-        if self.multi_selected.len() > 1 { return; }
+        if self.batch_active() { return; }
         self.compact_mode = false;
         self.load_link_preview(url, cx);
         cx.notify();

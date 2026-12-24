@@ -195,7 +195,7 @@ cargo build --release --locked --bin kopipe
               </tr>
               <tr>
                 <td><code>Alt+1</code> .. <code>Alt+9</code></td>
-                <td>Quick paste item 1–9</td>
+                <td>Quick paste item 1–9. This and <code>Alt+V</code> pause while you’re picking clips across searches.</td>
               </tr>
               <tr>
                 <td><code>Alt+V</code> (hold <code>Alt</code>)</td>
@@ -208,6 +208,10 @@ cargo build --release --locked --bin kopipe
               <tr>
                 <td><code>↓</code> / <code>↑</code> or <code>Ctrl+N</code> / <code>Ctrl+P</code></td>
                 <td>Move the selection in the direction shown on screen. The source preview reaches every loaded row, including those past row 120 in Snippets, Shell, Files, Timeline and Secrets.</td>
+              </tr>
+              <tr>
+                <td><code>Alt+Enter</code> or <code>Ctrl</code> + click</td>
+                <td><a href="functions.html#paste-in-order">Pick clips across searches</a> in history. Press again to remove one. While any are marked, clicks toggle rows and the arrows move without adding. <code>Enter</code> pastes only the numbered clips in selection order. <code>Shift+Enter</code> copies them. <code>Ctrl+B</code> starts a private draft with the selection. Choose Clear to drop the selection. Leaving history for a tab such as Snippets clears it too.</td>
               </tr>
               <tr>
                 <td><code>Shift+↓</code> / <code>Shift+↑</code></td>
@@ -271,7 +275,7 @@ cargo build --release --locked --bin kopipe
               </tr>
               <tr>
                 <td><code>Ctrl+R</code></td>
-                <td>Open keyboard-only <strong>Reader View</strong> for long text (<code>j</code>/<code>k</code>, <code>Space</code>/<code>b</code>, <code>g</code>/<code>G</code>, <code>/</code> find, <code>n</code>/<code>N</code> match, <code>w</code> wrap, <code>l</code> line#, <code>+/-</code> size, <code>y</code> copy, <code>Enter</code> paste, <code>e</code> edit a text clip, <code>q</code>/<code>Esc</code> close), or enlarge an image. In Secrets the reader shows and copies only the masked preview.</td>
+                <td>Open <strong>Reader View</strong> at the first matching line of a text clip, or enlarge an image. Use <code>n</code>/<code>N</code> for the next or previous hit and <code>/</code> for a separate search. Move with <code>j</code>/<code>k</code>, <code>Space</code>/<code>b</code> or <code>g</code>/<code>G</code>. Use <code>w</code> to wrap, <code>l</code> for line numbers, <code>+/-</code> for size, <code>y</code> to copy, <code>Enter</code> to paste and <code>e</code> to edit a text clip. <code>q</code> or <code>Esc</code> returns to the original search. In Secrets the reader shows and copies only the masked preview.</td>
               </tr>
               <tr>
                 <td><code>Ctrl+Shift+P</code> / <code>Ctrl+Space</code></td>
@@ -295,7 +299,7 @@ cargo build --release --locked --bin kopipe
               </tr>
               <tr>
                 <td><code>Esc</code></td>
-                <td>Back out of the current pane, selection or search. In a discard prompt, <code>Esc</code> returns to the draft. <code>Ctrl+Shift+D</code> confirms discarding.</td>
+                <td>Clear a search, including one with no matches, then press again to clear selected clips. In a discard prompt, <code>Esc</code> returns to the draft. <code>Ctrl+Shift+D</code> confirms discarding.</td>
               </tr>
             </tbody>
           </table>
@@ -535,6 +539,7 @@ cargo build --release --locked --bin kopipe
 
         <section id="config">
           <h2>Settings</h2>
+          <p>In the source preview, browsing history shows the last used clip first. Pins stay in <strong>Pinned</strong>. To group them at the top, enable <strong>Show pinned clips first</strong> under <strong>Tabs &amp; Layout</strong> or run <code>kopipe config set ui.pins_first true</code>. Search ranking stays the same.</p>
           <p class="section-sub">
             Press <code>Ctrl+,</code> and use <code>Tab</code> to switch sections. Choose a setting
             with <code>↑/↓</code>, press <code>Enter</code> to change it and <code>Ctrl+S</code> to save.
@@ -553,6 +558,7 @@ height = 680.0        <span class="c-dim"># 420 ..= 1200 px (clamped to display)
 font_size = 16.0      <span class="c-dim"># 12 ..= 22 px (live rem &amp; icon scale)</span>
 default_scope = <span class="c-amber">"global"</span>
 compact_mode = <span class="c-green">false</span>
+pins_first = <span class="c-green">false</span>    <span class="c-dim"># source preview, applies when the search is empty</span>
 
 <span class="c-accent">[theme]</span>
 preset = <span class="c-amber">"auto"</span>      <span class="c-dim"># auto | tokyo-night | catppuccin-mocha | gruvbox-dark | nord | light</span>

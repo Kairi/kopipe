@@ -39,6 +39,7 @@ impl KopipeWindow {
                 // A draft may be open, or a new entry saved, while the read is in flight.
                 if this.items.is_empty() && !items.is_empty() {
                     this.items = items;
+                    this.order_recent_history();
                     this.history_changed(cx);
                 }
                 let t = this.l10n();
@@ -85,14 +86,31 @@ impl KopipeWindow {
         cx.notify();
     }
 
-    pub(super) fn empty_history(&self, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn show_empty_guide(&self) -> bool {
+        if self.category.is_active_history() {
+            return !self.history_pending();
+        }
+        // Keep loading and failed reads distinct from a completed search.
+        !self.query.trim().is_empty() && match self.category {
+            CategoryTab::Snippets => self.history_loaded,
+            CategoryTab::Files => self.files_loaded,
+            CategoryTab::Shell => self.shell_loaded,
+            CategoryTab::Timeline => self.history_loaded && self.shell_loaded,
+            CategoryTab::Secrets => self.secrets_loaded,
+            CategoryTab::Trash => matches!(self.trash_load, trash::Load::Ready),
+            _ => false,
+        }
+    }
+
+    pub(super) fn empty_results(&self, cx: &mut Context<Self>) -> AnyElement {
         let p = &self.palette;
         let t = self.l10n();
         let all = self
             .visible_tabs()
             .iter()
             .position(|&tab| tab == CategoryTab::All);
-        let can_broaden = self.category != CategoryTab::All || self.scope != SearchScope::Global;
+        let can_broaden = self.category.is_active_history()
+            && (self.category != CategoryTab::All || self.scope != SearchScope::Global);
         let mut panel = div()
             .id("history-guide")
             .v_flex()

@@ -68,6 +68,7 @@ gpui_kit::actions!(
         SelectPrev,
         ExtendSelectNext,
         ExtendSelectPrev,
+        ToggleHistoryPick,
         NextCategory,
         PrevCategory,
         CycleScope,
@@ -428,6 +429,8 @@ pub struct KopipeWindow {
     compact_mode: bool,
     expanded_preview: bool,
     multi_selected: Vec<usize>,
+    // Explicit choices outlive a search result, including clips beyond the initial page.
+    picked_history: Vec<HistoryItem>,
     color_adjust: (f64, f64, f64),
     /// `None` while the page is loading.
     link_previews: HashMap<String, Option<link_preview::LinkPreview>>,
@@ -535,7 +538,13 @@ impl KopipeWindow {
             let _ = this.update_in(cx, |this, window, cx| {
                 this.hostname = data.hostname;
                 this.daemon_status = data.status;
+                let saved_while_loading = !this.items.is_empty();
                 merge_initial_rows(&mut this.items, data.items, |item| item.id);
+                if saved_while_loading {
+                    this.update_pin_order();
+                } else {
+                    this.order_recent_history();
+                }
                 // A save during startup has already loaded a newer list.
                 if this.snippets.snippets.is_empty() {
                     this.snippets = data.snippets;
@@ -673,6 +682,7 @@ impl KopipeWindow {
             compact_mode,
             expanded_preview: false,
             multi_selected: Vec::new(),
+            picked_history: Vec::new(),
             color_adjust: (0.0, 0.0, 0.0),
             link_previews: HashMap::new(),
             revealed_secret: None,
@@ -957,7 +967,11 @@ impl KopipeWindow {
                 self.reset_search_selection();
             }
         }
+        let reorder = self.config.ui.pins_first != cfg.ui.pins_first;
         self.config = cfg.clone();
+        if reorder {
+            self.update_pin_order();
+        }
         self.settings_draft = cfg;
         if let Some(bundle) = &self.bundle_view {
             bundle.update(cx, |bundle, cx| bundle.reload_config(self, cx));
@@ -1019,6 +1033,7 @@ impl KopipeWindow {
             Err(err) => return self.show_toast(self.l10n().clipboard_error(err), cx),
         };
         self.multi_selected.clear();
+        self.picked_history.clear();
         if self.reader_view.is_some() {
             self.close_reader_view(window, cx);
         }
@@ -1314,7 +1329,9 @@ impl KopipeWindow {
     }
 
     fn quick_paste(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
-        if matches!(self.right_mode, RightPaneMode::Preview) && !self.history_pending() {
+        if matches!(self.right_mode, RightPaneMode::Preview)
+            && !self.history_pending() && self.picked_history.is_empty()
+        {
             self.activate_index(index, PasteStrategy::Auto, window, cx);
         }
     }
@@ -1967,6 +1984,7 @@ impl KopipeWindow {
         self.pending_paste = None;
         self.one_hand_paste_armed = false;
         self.multi_selected.clear();
+        self.picked_history.clear();
         self.compact_mode = false;
         if self.category != tab {
             self.category = tab;
@@ -2159,6 +2177,7 @@ impl KopipeWindow {
         }
         self.items.retain(|i| i.id != id);
         self.items.insert(0, item);
+        self.order_recent_history();
         // Discard the previous result set before locating the new ID. A late
         // full scan must follow this choice even if an older pin outranks it.
         self.history_search = None;
@@ -2310,7 +2329,13 @@ impl KopipeWindow {
         if self.block_list_action(cx) {
             return;
         }
+        if self.awaiting_pick(strategy) {
+            return;
+        }
         self.pending_paste = None;
+        if !self.picked_history.is_empty() {
+            return self.paste_batch(strategy, window, cx);
+        }
         let len = self.visible_len();
         if self.waiting_for_best_match() || (len == 0 && self.history_pending()) {
             self.pending_paste = Some(selection::PendingPaste::new(self, strategy));
@@ -2323,12 +2348,7 @@ impl KopipeWindow {
             return;
         }
         if self.multi_selected.len() > 1 {
-            if let Some(text) = self.selected_text() {
-                let write = backend::paste_text(text, strategy, self.target_window.clone());
-                self.finish_paste(write, window, cx);
-            } else {
-                self.show_toast(self.batch_paste_hint(), cx);
-            }
+            self.paste_batch(strategy, window, cx);
             return;
         }
         self.activate_index(self.selected_idx, strategy, window, cx);
@@ -2578,6 +2598,7 @@ impl KopipeWindow {
                 search.rows.retain(|row| row.id != id);
             }
             self.multi_selected.clear();
+            self.picked_history.retain(|row| row.id != id);
             self.one_hand_paste_armed = false;
             removed.deleted_at_ms = Some(now_ms());
             self.cancel_trash_load();
@@ -2618,6 +2639,7 @@ impl KopipeWindow {
         item.deleted_at_ms = None;
         item.last_used_at_ms = now_ms();
         self.items.insert(0, item);
+        self.order_recent_history();
         self.multi_selected.clear();
         self.history_changed(cx);
         self.clamp_after_removal(cx);
@@ -2662,7 +2684,7 @@ impl KopipeWindow {
     }
 
     fn one_hand_cycle(&mut self, _: &OneHandCycle, _window: &mut Window, cx: &mut Context<Self>) {
-        if self.settings_open || !matches!(self.right_mode, RightPaneMode::Preview) {
+        if self.settings_open || !self.picked_history.is_empty() || !matches!(self.right_mode, RightPaneMode::Preview) {
             return;
         }
         let len = self.visible_len();
@@ -2834,6 +2856,8 @@ impl KopipeWindow {
         } else if self.expanded_preview {
             self.expanded_preview = false;
             cx.notify();
+        } else if !self.picked_history.is_empty() {
+            self.clear_picks(cx);
         } else if !self.multi_selected.is_empty() {
             self.multi_selected.clear();
             cx.notify();
@@ -4751,7 +4775,11 @@ impl KopipeWindow {
                                     }),
                             )
                             .when(self.category.is_active_history(), |el| {
-                                el.child(self.move_to_trash_button(item.id, cx))
+                                el.child(
+                                    div().h_flex().items_center().gap_1()
+                                        .child(self.pick_button(item.id, cx))
+                                        .child(self.move_to_trash_button(item.id, cx)),
+                                )
                             }),
                     )
                     .when(self.category == CategoryTab::Trash, |el| {
@@ -5431,7 +5459,7 @@ impl Render for KopipeWindow {
             ListRows::History(indices) => indices.get(selected_idx).copied(),
             _ => None,
         };
-        let batch_active = self.multi_selected.len() > 1 && matches!(self.right_mode, RightPaneMode::Preview);
+        let batch_active = self.batch_active() && matches!(self.right_mode, RightPaneMode::Preview);
         let batch = batch_active.then(|| self.batch_preview(&rows));
         let can_paste_batch = matches!(batch, Some(selection::BatchPreview::Text { .. }));
         let help = self.keybind_overlay_open.then(|| self.keyboard_help(&rows, can_paste_batch, window, cx));
@@ -5463,7 +5491,12 @@ impl Render for KopipeWindow {
         };
         let render_row = move |this: &Self, idx: usize, cx: &Context<Self>| {
             let palette = &this.palette;
-            let is_selected = idx == selected_idx || this.multi_selected.contains(&idx);
+            let number = match &rows {
+                ListRows::History(indices) => this.active_history_slice().get(indices[idx])
+                    .and_then(|item| this.selection_number(idx, item.id)),
+                _ => this.multi_selected.iter().position(|&i| i == idx).map(|n| n + 1),
+            };
+            let is_selected = idx == selected_idx || number.is_some();
             let row_bg = if is_selected { this.selection_alpha() } else { this.row_idle_alpha() };
             let row_fg = rgb(if is_selected { palette.selection_fg } else { palette.foreground });
             match &rows {
@@ -5965,17 +5998,27 @@ impl Render for KopipeWindow {
                                 .bg(row_bg)
                                 .when(!is_selected, |el| el.hover(move |s| s.bg(hover_row_bg)))
                                 .border_l_2()
-                                .border_color(if is_selected {
+                                .border_color(if idx == selected_idx || (is_selected && this.picked_history.is_empty()) {
                                     rgb(palette.accent)
                                 } else {
                                     rgb(palette.surface)
                                 })
                                 .text_color(row_fg)
                                 .cursor_pointer()
-                                .on_click(cx.listener(move |this, _, window, cx| {
+                                .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                                     let Some(idx) = this.visible_history().iter().position(|row| row.id == item_id) else {
                                         return;
                                     };
+                                    let modifiers = event.modifiers();
+                                    let toggle = modifiers.control || (cfg!(target_os = "macos") && modifiers.platform);
+                                    if this.category.is_active_history()
+                                        && (toggle || !this.picked_history.is_empty())
+                                    {
+                                        if this.pick_history_row(idx, cx) {
+                                            window.focus(&this.search_input.focus_handle(cx), cx);
+                                        }
+                                        return;
+                                    }
                                     this.anchor_history_cursor();
                                     this.click_row(idx, this.selected_idx == idx, window, cx);
                                 }))
@@ -6055,10 +6098,13 @@ impl Render for KopipeWindow {
                                                 .when(item.pinned, |el| {
                                                     el.child(pin_icon(rgb(palette.accent)))
                                                 })
-                                                .when_some(this.selection_number(idx), |el, order| {
+                                                .when_some(number, |el, order| {
                                                     el.child(div().text_xs().text_color(rgb(palette.accent)).child(format!("#{order}")))
                                                 })
-                                                .when(idx < 9 && !this.history_pending() && this.multi_selected.is_empty(), |el| {
+                                                .when(!this.picked_history.is_empty() && number.is_none(), |el| {
+                                                    el.child(icons::icon_glyph(icons::PLUS, rgb(palette.muted)))
+                                                })
+                                                .when(idx < 9 && !this.history_pending() && !batch_active, |el| {
                                                     el.child(
                                                         div()
                                                             .px_1()
@@ -6821,60 +6867,7 @@ impl Render for KopipeWindow {
                 .into_any_element();
 
             let multi_select_banner = batch_active.then(|| {
-                let n = self.multi_selected.len();
-                let keys = if can_paste_batch && self.default_copies() {
-                    t.pick(
-                        "selected   Enter  Copy in order   ·   Esc  Clear",
-                        "件を選択中   Enter  番号順にコピー   ·   Esc  解除",
-                        "项已选   Enter  按编号复制   ·   Esc  取消选择",
-                        "개 선택   Enter  번호순 복사   ·   Esc  선택 해제",
-                    )
-                } else if can_paste_batch {
-                    t.pick(
-                        "selected   Enter  Paste in order   ·   Esc  Clear",
-                        "件を選択中   Enter  番号順に貼る   ·   Esc  解除",
-                        "项已选   Enter  按编号粘贴   ·   Esc  取消选择",
-                        "개 선택   Enter  번호순 붙여넣기   ·   Esc  선택 해제",
-                    )
-                } else {
-                    t.pick(
-                        "selected   Esc  Clear",
-                        "件を選択中   Esc  解除",
-                        "项已选   Esc  取消选择",
-                        "개 선택   Esc  선택 해제",
-                    )
-                };
-                div()
-                    .h_flex()
-                    .items_center()
-                    .justify_between()
-                    .px_3()
-                    .py_1()
-                    .rounded_md()
-                    .bg(rgb(palette.surface))
-                    .border_1()
-                    .border_color(rgb(palette.accent))
-                    .text_xs()
-                    .child(
-                        div()
-                            .h_flex()
-                            .items_center()
-                            .gap_1p5()
-                            .text_color(rgb(palette.accent))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(icons::icon_glyph(
-                                icons::MULTI_SELECT,
-                                rgb(palette.accent),
-                            ))
-                            .child(format!("{n} {keys}")),
-                    )
-                    .when(self.category.can_bundle(), |el| el.child(
-                        action_button_with_icon(icons::PACKAGE, t.bundle_btn(), false, &palette, "selection-bundle")
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.create_bundle_action(&CreateBundle, window, cx);
-                            })),
-                    ))
-                    .into_any_element()
+                self.selection_bar(can_paste_batch, tight_toolbar, cx)
             });
 
             let hide_right =
@@ -6887,15 +6880,15 @@ impl Render for KopipeWindow {
             ) || (self.expanded_preview && matches!(self.right_mode, RightPaneMode::Preview));
 
             let show_guide = visible_len == 0
-                && self.category.is_active_history()
-                && !self.history_pending()
+                && !batch_active
+                && self.show_empty_guide()
                 && matches!(self.right_mode, RightPaneMode::Preview);
             let main_panes: AnyElement = div()
                 .h_flex()
                 .flex_1()
                 .min_h_0()
                 .gap_3()
-                .when(show_guide, |el| el.child(self.empty_history(cx)))
+                .when(show_guide, |el| el.child(self.empty_results(cx)))
                 .when(!show_guide && !hide_left, |el| {
                     el.child(
                         div()
@@ -7291,6 +7284,7 @@ impl Render for KopipeWindow {
             .on_action(cx.listener(Self::select_prev))
             .on_action(cx.listener(Self::extend_select_next))
             .on_action(cx.listener(Self::extend_select_prev))
+            .on_action(cx.listener(Self::toggle_history_pick))
             .on_action(cx.listener(Self::next_category))
             .on_action(cx.listener(Self::prev_category))
             .on_action(cx.listener(Self::cycle_scope))
@@ -7300,7 +7294,8 @@ impl Render for KopipeWindow {
             .on_action(cx.listener(Self::edit_selected))
             .on_action(cx.listener(Self::new_snippet_action))
             .on_action(cx.listener(|this, _: &SelectQuery, window, cx| {
-                if this.query.is_empty() {
+                // InputEvent::Change may still be queued after fast typing.
+                if this.search_input.read(cx).value().is_empty() {
                     this.new_snippet_action(&NewSnippet, window, cx);
                 } else {
                     this.search_input.update(cx, |input, cx| input.select_all(window, cx));
@@ -7727,6 +7722,7 @@ fn bind_kopipe_keys(cx: &mut App) {
         KeyBinding::new("ctrl-p", SelectPrev, Some("KopipePopup")),
         KeyBinding::new("up", SelectPrev, Some("KopipePopup")),
         KeyBinding::new("shift-up", ExtendSelectPrev, Some("KopipePopup")),
+        KeyBinding::new("alt-enter", ToggleHistoryPick, Some("KopipeSearchInput > Input")),
         KeyBinding::new("tab", NextCategory, Some("KopipePopup")),
         KeyBinding::new("shift-tab", PrevCategory, Some("KopipePopup")),
         KeyBinding::new("ctrl-f", CycleScope, Some("KopipePopup")),

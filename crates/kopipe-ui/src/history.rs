@@ -31,6 +31,21 @@ struct HistorySelection {
 }
 
 impl KopipeWindow {
+    /// The bootstrap may come from a daemon that still groups pins first.
+    /// Only reorder the popup's browse list, never a ranked search.
+    pub(super) fn order_recent_history(&mut self) {
+        let pins_first = self.config.ui.pins_first;
+        self.items.sort_by_key(|row| {
+            std::cmp::Reverse((pins_first && row.pinned, row.last_used_at_ms))
+        });
+    }
+
+    pub(super) fn update_pin_order(&mut self) {
+        let selection = self.history_selection();
+        self.order_recent_history();
+        self.restore_history_selection(selection);
+    }
+
     pub(super) fn current_search(&self) -> Option<&HistorySearch> {
         self.history_search.as_ref().filter(|search| {
             search.query == self.query && search.romaji == self.config.features.romaji_search
@@ -149,6 +164,9 @@ impl KopipeWindow {
         cx: &mut Context<Self>,
     ) {
         let selection = self.history_selection();
+        if let Some(row) = self.picked_history.iter_mut().find(|row| row.id == id) {
+            patch(row);
+        }
         let recent = self.items.iter_mut().find(|item| item.id == id);
         if let Some(search) = self.history_search.as_mut()
             && let Some(row) = search.rows.iter_mut().find(|row| row.id == id)
@@ -162,6 +180,7 @@ impl KopipeWindow {
         } else if let Some(item) = recent {
             patch(item);
         }
+        self.order_recent_history();
         self.history_changed(cx);
         self.restore_history_selection(selection);
     }
@@ -187,6 +206,9 @@ impl KopipeWindow {
         self.one_hand_paste_armed = false;
         self.history_selection_lost = false;
         self.multi_selected.clear();
+        if !self.category.is_active_history() {
+            self.picked_history.clear();
+        }
         self.color_adjust = (0.0, 0.0, 0.0);
         self.selected_idx = 0;
         // Filters reuse the scan, but its old cursor no longer selects a specific item.

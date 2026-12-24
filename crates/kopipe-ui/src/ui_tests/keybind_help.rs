@@ -87,7 +87,7 @@ fn ctrl_help_does_not_rearm_when_shift_is_released_first(cx: &mut TestAppContext
 
 fn guide(state: &KopipeWindow, w: &gpui_kit::Window, cx: &App) -> Help {
     let rows = state.visible_rows();
-    let batch = state.multi_selected.len() > 1
+    let batch = state.batch_active()
         && matches!(state.batch_preview(&rows), crate::selection::BatchPreview::Text { .. });
     state.keyboard_help(&rows, batch, w, cx)
 }
@@ -230,7 +230,15 @@ fn ctrl_help_uses_the_selected_row_batch_and_configured_tab_order(cx: &mut TestA
             check_keys(&custom, &["Ctrl+1", "Ctrl+2"], &["Ctrl+3", "Ctrl+0", "Ctrl+-", "Ctrl+="]);
             assert_eq!(label(&custom, "Ctrl+2"), "テキスト");
             state.selected_idx = 1;
-            check_keys(&guide(state, w, cx), &["Ctrl+O"], &[]);
+            check_keys(&guide(state, w, cx), &["Ctrl+O", "Alt+Enter"], &[]);
+            state.picked_history = vec![state.items[0].clone()];
+            let picked = guide(state, w, cx);
+            check_keys(&picked, &["Alt+Enter", "Ctrl+B", "Enter"], &["Alt+V", "Ctrl+O"]);
+            assert!(label(&picked, "Esc").contains("解除"));
+            state.query = "no-match-for-this-query".into();
+            check_keys(&guide(state, w, cx), &["Ctrl+B", "Enter", "Shift+Enter"], &["Alt+Enter"]);
+            state.query.clear();
+            state.picked_history.clear();
             state.multi_selected = vec![0, 1];
             let help = guide(state, w, cx);
             check_keys(&help, &["Enter", "Shift+Enter", "Ctrl+B"], &["Ctrl+O", "Ctrl+D"]);

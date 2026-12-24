@@ -359,11 +359,8 @@ fn dispatch_request(state: &DaemonState, req: IpcRequest) -> IpcResponse {
             })
         }),
         IpcRequest::Bootstrap { history_limit } => with_store(state, |store| {
-            let query = kopipe_core::HistoryQuery {
-                limit: history_limit,
-                ..Default::default()
-            };
-            let items = store.search_history(&query)?;
+            // Older clients use zero to request the default history page.
+            let items = store.popup_history(if history_limit == 0 { 200 } else { history_limit })?;
             let snippets = store.list_snippets("")?;
             Ok(IpcResponse::Bootstrap {
                 paused: state.recording.is_paused(),

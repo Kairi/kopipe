@@ -180,6 +180,8 @@ pub struct UiConfig {
     pub font_size: f32,
     pub default_scope: String,
     pub compact_mode: bool,
+    /// Group pins before other clips when browsing the popup without a query.
+    pub pins_first: bool,
     /// Popup placement: "cursor" (text caret via AT-SPI2 with mouse fallback), "mouse", or "center".
     pub position: String,
     /// Default directory for exporting clipboard items to files (supports `~`).
@@ -197,6 +199,7 @@ impl Default for UiConfig {
             font_size: 16.0,
             default_scope: "global".to_string(),
             compact_mode: false,
+            pins_first: false,
             position: "cursor".to_string(),
             export_dir: "~/Downloads".to_string(),
         }

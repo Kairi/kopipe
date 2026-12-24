@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Pick clips across history searches with `Alt+Enter` or `Ctrl+click`. Preview, copy, paste or bundle them in the order you chose.
+- Open text clips at the first search hit with `Ctrl+R`. Move to the next or previous matching line with `n` or `N`.
+- Browse clips by last use even with many pins. Enable **Show pinned clips first** in **Tabs & Layout** to keep pins above the other clips.
+- Clear a search with no matches from the results panel. In Snippets, `Ctrl+Shift+A` creates a snippet even while searching.
 - Show links as a card with the site and a readable address. `Ctrl+I` fetches the page title, description and image. Nothing is requested until you ask.
 - Find katakana by typing hiragana and the other way round, so `すまほ` finds `スマホ`. This also works in Vault search and with romaji search off.
 - On Windows, open a copied URL or `config.toml` without `cmd`, which ran any text after an `&`.
@@ -12,7 +16,7 @@
 - On macOS, open the external editor with `Ctrl+Shift+E` while editing text.
 - Keep unsaved inline edits when the external editor closes without changes. If an edit cannot be saved, keep its file and show the path.
 - Give every image export its own file name, save in the selected format and ask before `Esc` discards image edits.
-- Paste the image, not its label, from the timeline buttons. Clicking a row clears the previous multi-selection.
+- Paste the original image from the timeline buttons. Clicking a row clears the previous Shift selection.
 - Keep a secret request on screen when the decision could not be sent.
 - Keep recording off when kopipe starts with an invalid `config.toml`, and skip agent capture until it is fixed.
 - `kopipe hook install` leaves agent settings it cannot read unchanged and no longer adds duplicate hooks.

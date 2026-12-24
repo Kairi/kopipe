@@ -11,6 +11,7 @@ pub(crate) enum PaletteCommandId {
     OpenReaderView,
     PasteSelected,
     CopyOnlySelected,
+    ToggleHistoryPick,
     EditSelected,
     OpenExternalEditor,
     SaveToFile,
@@ -142,21 +143,25 @@ impl KopipeWindow {
                 category: "Create",
                 title: t.cmd_new_history().to_string(),
                 keywords: "add new history record multiline 追加 履歴",
-                shortcut: "Ctrl+A",
+                shortcut: if matches!(self.category, CategoryTab::Snippets | CategoryTab::Secrets) {
+                    ""
+                } else {
+                    "Ctrl+Shift+A"
+                },
             },
             PaletteCommand {
                 id: PaletteCommandId::NewSnippet,
                 category: "Create",
                 title: t.cmd_new_snippet().to_string(),
                 keywords: "add new snippet template スニペット テンプレート",
-                shortcut: "",
+                shortcut: if self.category == CategoryTab::Snippets { "Ctrl+Shift+A" } else { "" },
             },
             PaletteCommand {
                 id: PaletteCommandId::NewSecret,
                 category: "Create",
                 title: t.cmd_new_secret().to_string(),
                 keywords: "add new secret vault token api key シークレット 機密",
-                shortcut: "",
+                shortcut: if self.category == CategoryTab::Secrets { "Ctrl+Shift+A" } else { "" },
             },
             PaletteCommand {
                 id: PaletteCommandId::CreateAgentBundle,
@@ -327,6 +332,15 @@ impl KopipeWindow {
             },
         ];
 
+        if self.category.is_active_history() && self.visible_len() > 0 && self.pending_approval.is_none() {
+            cmds.push(PaletteCommand {
+                id: PaletteCommandId::ToggleHistoryPick,
+                category: "Action",
+                title: t.cmd_pick_history().to_owned(),
+                keywords: "select multi batch pick across searches 選択 複数 追加 解除",
+                shortcut: "Alt+Enter",
+            });
+        }
         for (idx, tab) in self.visible_tabs().into_iter().enumerate() {
             cmds.push(PaletteCommand {
                 id: PaletteCommandId::SwitchTab(tab),
@@ -479,6 +493,9 @@ impl KopipeWindow {
             }
             PaletteCommandId::CopyOnlySelected => {
                 self.activate_selected(PasteStrategy::CopyOnly, window, cx);
+            }
+            PaletteCommandId::ToggleHistoryPick => {
+                self.toggle_history_pick(&crate::ToggleHistoryPick, window, cx);
             }
             PaletteCommandId::EditSelected => {
                 self.edit_selected(&crate::EditSelected, window, cx);
