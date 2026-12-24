@@ -40,10 +40,10 @@ impl VaultKey {
             let mut tmp = tempfile::NamedTempFile::new_in(parent)?;
             tmp.write_all(&random::<32>()?)?;
             tmp.as_file().sync_all()?;
-            if let Err(err) = tmp.persist_noclobber(path) {
-                if err.error.kind() != std::io::ErrorKind::AlreadyExists {
-                    return Err(err.into());
-                }
+            if let Err(err) = tmp.persist_noclobber(path)
+                && err.error.kind() != std::io::ErrorKind::AlreadyExists
+            {
+                return Err(err.into());
             }
             #[cfg(unix)]
             fs::File::open(parent)?.sync_all()?;

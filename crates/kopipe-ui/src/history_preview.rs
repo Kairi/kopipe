@@ -1,19 +1,18 @@
 use super::*;
 use std::borrow::Cow;
 
-/// Byte offsets refer to the same cleaned text used by both previews.
-/// Generate them once on the search worker, never in a row renderer.
-pub(super) struct Hit {
-    offset: usize,
-    title: String,
-}
+/// Byte offsets into the cleaned text. Only visible rows need a title.
+pub(super) type HitOffsets = HashMap<Ulid, usize>;
 
 pub(super) fn search_hits(
     rows: &[HistoryItem],
     query: &str,
     romaji: bool,
     cancelled: impl Fn() -> bool,
-) -> HashMap<Ulid, Hit> {
+) -> HitOffsets {
+    if query.trim().is_empty() {
+        return HashMap::new();
+    }
     let matcher = KopipeMatcher::with_romaji(query, romaji);
     let mut hits = HashMap::new();
     for item in rows {
@@ -26,13 +25,20 @@ pub(super) fn search_hits(
             continue;
         }
         let text = display_text(item);
-        if let Some(range) = matcher.first_match_range(&text) {
-            let offset = range.start;
-            let title = excerpt(&text, offset, 12, 42).replace(['\r', '\n', '\t'], " ");
-            hits.insert(item.id, Hit { offset, title });
+        if let Some(range) = matcher.first_match_range(&text)
+            && (range.start > 12 || text[..range.start].contains('\n'))
+        {
+            hits.insert(item.id, range.start);
         }
     }
     hits
+}
+
+pub(super) fn row_title(item: &HistoryItem, offset: Option<usize>) -> String {
+    match offset {
+        Some(offset) => excerpt(&display_text(item), offset, 12, 42).replace(['\r', '\n', '\t'], " "),
+        None => compact_preview(item),
+    }
 }
 
 pub(super) fn display_text(item: &HistoryItem) -> Cow<'_, str> {
@@ -44,7 +50,7 @@ pub(super) fn display_text(item: &HistoryItem) -> Cow<'_, str> {
     }
 }
 
-fn excerpt(text: &str, offset: usize, before: usize, limit: usize) -> String {
+pub(super) fn excerpt(text: &str, offset: usize, before: usize, limit: usize) -> String {
     let start = text
         .get(..offset)
         .and_then(|prefix| {
@@ -87,16 +93,15 @@ pub(super) struct TextPreview {
 }
 
 impl KopipeWindow {
-    fn history_hit(&self, item: &HistoryItem) -> Option<&Hit> {
+    fn history_hit(&self, item: &HistoryItem) -> Option<usize> {
         if !self.category.is_active_history() {
             return None;
         }
-        self.current_search()?.hits.get(&item.id)
+        self.current_search()?.hits.get(&item.id).copied()
     }
 
     pub(super) fn history_row_title(&self, item: &HistoryItem) -> String {
-        self.history_hit(item)
-            .map_or_else(|| compact_preview(item), |hit| hit.title.clone())
+        row_title(item, self.history_hit(item))
     }
 
     pub(super) fn prepare_text_preview(&mut self, index: Option<usize>) {
@@ -107,7 +112,7 @@ impl KopipeWindow {
             self.text_preview = None;
             return;
         };
-        let offset = self.history_hit(item).map_or(0, |hit| hit.offset);
+        let offset = self.history_hit(item).unwrap_or_default();
         let key = (item.id, item.updated_at_ms, offset);
         let romaji = self.config.features.romaji_search;
         if self

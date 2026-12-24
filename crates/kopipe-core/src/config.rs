@@ -8,8 +8,8 @@ use std::path::{Path, PathBuf};
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 
-pub const ALL_TAB_IDS: [&str; 13] = [
-    "all", "pinned", "snippets", "prompts", "timeline", "text", "images", "links", "files",
+pub const ALL_TAB_IDS: [&str; 14] = [
+    "all", "pinned", "snippets", "prompts", "later", "timeline", "text", "images", "links", "files",
     "shell", "colors", "secrets", "trash",
 ];
 
@@ -479,6 +479,10 @@ impl KopipeConfig {
     /// Append newly introduced default tabs (e.g. `prompts`, `trash`) when the
     /// loaded config still contains an exact legacy default tab list.
     fn migrate_legacy_tabs(&mut self) {
+        const LEGACY_13: [&str; 13] = [
+            "all", "pinned", "snippets", "prompts", "timeline", "text", "images", "links", "files",
+            "shell", "colors", "secrets", "trash",
+        ];
         const LEGACY_12: [&str; 12] = [
             "all", "pinned", "snippets", "prompts", "text", "images", "links", "files", "shell",
             "colors", "secrets", "trash",
@@ -498,7 +502,7 @@ impl KopipeConfig {
             .map(|t| t.trim().to_ascii_lowercase())
             .collect();
         let lower_refs: Vec<&str> = lower.iter().map(String::as_str).collect();
-        if lower_refs == LEGACY_12 || lower_refs == LEGACY_11 || lower_refs == LEGACY_10 {
+        if lower_refs == LEGACY_13 || lower_refs == LEGACY_12 || lower_refs == LEGACY_11 || lower_refs == LEGACY_10 {
             self.ui.tabs = ALL_TAB_IDS.iter().map(|s| (*s).to_string()).collect();
         }
     }
@@ -756,6 +760,26 @@ pub fn default_data_dir() -> PathBuf {
     std::env::temp_dir().join("kopipe")
 }
 
+/// Parse the editor's arguments without invoking a shell. In particular,
+/// emacsclient -a '' needs a real empty argument to start its daemon.
+pub fn editor_command(default: &str) -> Result<std::process::Command> {
+    let editor = ["VISUAL", "EDITOR"].into_iter()
+        .filter_map(|key| std::env::var(key).ok())
+        .find(|v| !v.trim().is_empty())
+        .unwrap_or_else(|| default.into());
+    if Path::new(&editor).is_file() {
+        return Ok(std::process::Command::new(editor));
+    }
+    // Windows paths use backslashes even outside quotes.
+    #[cfg(windows)]
+    let editor = editor.replace('\\', "\\\\");
+    let words = shlex::split(&editor).context("invalid quoting in editor command")?;
+    let (program, args) = words.split_first().context("empty editor command")?;
+    let mut command = std::process::Command::new(program);
+    command.args(args);
+    Ok(command)
+}
+
 pub fn default_config_path() -> PathBuf {
     if let Ok(xdg) = std::env::var("XDG_CONFIG_HOME")
         && !xdg.is_empty()
@@ -995,6 +1019,17 @@ mod tests {
         );
 
         let _ = fs::remove_file(&tmp);
+    }
+
+    #[test]
+    fn paste_later_joins_the_previous_default_tabs_but_preserves_custom_lists() {
+        let mut cfg = KopipeConfig::default();
+        cfg.ui.tabs.retain(|tab| tab != "later");
+        cfg.migrate_legacy_tabs();
+        assert_eq!(cfg.ui.tabs, ALL_TAB_IDS);
+        cfg.ui.tabs = vec!["all".into(), "snippets".into()];
+        cfg.migrate_legacy_tabs();
+        assert_eq!(cfg.ui.tabs, ["all", "snippets"]);
     }
 
     #[test]

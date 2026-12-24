@@ -1,6 +1,25 @@
 use super::*;
 use std::sync::Arc;
 
+/// The list and the editor search the same snapshot and show the same
+/// excerpt for a match, including clips older than the popup's first page.
+pub(super) fn search(
+    query: &str,
+    romaji: bool,
+    cancelled: impl Fn() -> bool,
+) -> anyhow::Result<(Vec<HistoryItem>, history_preview::HitOffsets)> {
+    if cancelled() {
+        return Ok(Default::default());
+    }
+    let rows = if query.trim().is_empty() {
+        kopipe_store::Store::open_default()?.popup_history(backend::HISTORY_PAGE)?
+    } else {
+        kopipe_store::search_active_history(&kopipe_core::default_data_dir(), query, romaji, &cancelled)?
+    };
+    let hits = history_preview::search_hits(&rows, query, romaji, cancelled);
+    Ok((rows, hits))
+}
+
 /// One token per request, including repeated queries after a backspace.
 /// Dropping the last strong reference stops the reader when the popup closes.
 pub(super) struct HistorySearch {
@@ -8,7 +27,7 @@ pub(super) struct HistorySearch {
     romaji: bool,
     pub(super) token: Arc<()>,
     pub(super) rows: Vec<HistoryItem>,
-    pub(super) hits: HashMap<Ulid, history_preview::Hit>,
+    pub(super) hits: history_preview::HitOffsets,
     phase: SearchPhase,
 }
 
@@ -83,7 +102,7 @@ impl KopipeWindow {
     fn start_history_scan(
         &mut self,
         rows: Vec<HistoryItem>,
-        hits: HashMap<Ulid, history_preview::Hit>,
+        hits: history_preview::HitOffsets,
         phase: SearchPhase,
         cx: &mut Context<Self>,
     ) {
@@ -104,19 +123,7 @@ impl KopipeWindow {
             let result = cx
                 .background_executor()
                 .spawn(async move {
-                    if scan.strong_count() == 0 {
-                        return Ok((Vec::new(), HashMap::new()));
-                    }
-                    let rows = kopipe_store::search_active_history(
-                        &kopipe_core::default_data_dir(),
-                        &query,
-                        romaji,
-                        || scan.strong_count() == 0,
-                    )?;
-                    let hits = history_preview::search_hits(&rows, &query, romaji, || {
-                        scan.strong_count() == 0
-                    });
-                    Ok::<_, anyhow::Error>((rows, hits))
+                    search(&query, romaji, || scan.strong_count() == 0)
                 })
                 .await;
             let Some(token) = request.upgrade() else {
@@ -171,10 +178,12 @@ impl KopipeWindow {
         if let Some(search) = self.history_search.as_mut()
             && let Some(row) = search.rows.iter_mut().find(|row| row.id == id)
         {
+            let previous_use = row.last_used_at_ms;
             patch(row);
             if let Some(item) = recent {
                 patch(item);
-            } else if row.pinned {
+            } else if row.pinned || row.last_used_at_ms != previous_use {
+                // An edited search result can be older than the loaded page.
                 self.items.insert(0, row.clone());
             }
         } else if let Some(item) = recent {
@@ -232,7 +241,7 @@ impl KopipeWindow {
         &mut self,
         token: &Arc<()>,
         rows: Vec<HistoryItem>,
-        hits: HashMap<Ulid, history_preview::Hit>,
+        hits: history_preview::HitOffsets,
     ) {
         if !self
             .current_search()
@@ -315,6 +324,7 @@ impl CategoryTab {
         matches!(
             self,
             Self::All
+                | Self::Later
                 | Self::Pinned
                 | Self::Prompts
                 | Self::Text
@@ -353,6 +363,9 @@ impl KopipeWindow {
 }
 
 pub(super) fn row_metadata(item: &HistoryItem, t: i18n::L10n) -> String {
+    if item.paste_later {
+        return t.tab_label("later").into();
+    }
     let app = item
         .source_app
         .as_deref()

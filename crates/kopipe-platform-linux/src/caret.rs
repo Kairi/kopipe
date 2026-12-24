@@ -86,19 +86,19 @@ struct HyprCursorPos {
 }
 
 /// Resolve the popup's monitor-local placement and anchor corner for `mode`:
-/// - `"center"`: returns `None` (caller uses centered layer-shell anchor)
+/// - `"center"`: center in the work area, falling back to compositor positioning
 /// - `"mouse"`: anchors near the current mouse pointer
 /// - `"cursor"` (default): anchors at the active text caret via AT-SPI2, falling back to mouse pointer
 pub fn resolve_popup_position(mode: &str, win_w: f32, win_h: f32) -> Option<PopupPlacement> {
-    if mode.eq_ignore_ascii_case("center") {
-        return None;
-    }
-
     let monitors: Vec<HyprMonitor> = hyprland_ipc_request("j/monitors")
         .ok()
         .and_then(|raw| serde_json::from_str(&raw).ok())?;
     if monitors.is_empty() {
         return None;
+    }
+    let focused = monitors.iter().find(|m| m.focused);
+    if mode.eq_ignore_ascii_case("center") {
+        return focused.map(|m| m.work_area().centered_popup(win_w, win_h));
     }
 
     let active_win: Option<HyprActiveWindowGeom> = hyprland_ipc_request("j/activewindow")
@@ -110,18 +110,19 @@ pub fn resolve_popup_position(mode: &str, win_w: f32, win_h: f32) -> Option<Popu
         .ok()
         .and_then(|raw| serde_json::from_str(&raw).ok());
 
-    let monitor = active_win
-        .as_ref()
-        .and_then(|w| monitors.iter().find(|m| m.id == w.monitor))
+    // An unbound layer surface opens on the focused output. Coordinates from
+    // another monitor are not valid margins on this one.
+    let monitor = focused
+        .or_else(|| active_win.as_ref().and_then(|w| monitors.iter().find(|m| m.id == w.monitor)))
         .or_else(|| {
             cursor_pos
                 .as_ref()
                 .and_then(|c| monitors.iter().find(|m| m.contains(c.x as f32, c.y as f32)))
         })
-        .or_else(|| monitors.iter().find(|m| m.focused))
         .or_else(|| monitors.first())?;
 
     let area = monitor.work_area();
+    let active_win = active_win.filter(|w| w.monitor == monitor.id);
 
     // 1a. Try Rex terminal cursor position when the active window is Rex (`dev.shuv.rex-rune`).
     if !mode.eq_ignore_ascii_case("mouse")
@@ -174,7 +175,7 @@ pub fn resolve_popup_position(mode: &str, win_w: f32, win_h: f32) -> Option<Popu
 
     // 2. Fallback to mouse pointer position: reserve a 20px text-line band centered on the pointer
     // so clicking a line of text (e.g. in Electron/Notion) keeps that line unobstructed.
-    if let Some(c) = cursor_pos {
+    if let Some(c) = cursor_pos.filter(|p| monitor.contains(p.x as f32, p.y as f32)) {
         let local_x = c.x as f32 - monitor.x as f32;
         let local_y = c.y as f32 - monitor.y as f32 - 10.0;
         return Some(compute_popup_placement(
@@ -182,7 +183,7 @@ pub fn resolve_popup_position(mode: &str, win_w: f32, win_h: f32) -> Option<Popu
         ));
     }
 
-    None
+    Some(area.centered_popup(win_w, win_h))
 }
 
 const STATE_EDITABLE_BIT: u32 = 1 << 7;
@@ -626,8 +627,7 @@ fn compute_rex_cursor_screen_pos(
     pane_rect: [f32; 4],
     size: &RexBlockSize,
     local_client_id: Option<&str>,
-    row_1based: u32,
-    col_1based: u32,
+    (row_1based, col_1based): (u32, u32),
 ) -> Option<(f32, f32, f32)> {
     let [rx, ry, rw, rh] = pane_rect;
     if rw <= 0.0 || rh <= 0.0 || size.columns == 0 || size.rows == 0 {
@@ -775,7 +775,7 @@ fn query_rex_caret(
         r#"{"format":"vt","extra_cursor":true}"#,
     ])?;
     let fmt: RexBlockFormat = serde_json::from_str(&fmt_raw).ok()?;
-    let (row, col) = parse_vt_cursor_position(&fmt.content)?;
+    let cursor = parse_vt_cursor_position(&fmt.content)?;
     let size = size_handle.join().ok().flatten()?;
 
     compute_rex_cursor_screen_pos(
@@ -785,8 +785,7 @@ fn query_rex_caret(
         pane_rect,
         &size,
         local_client_id.as_deref(),
-        row,
-        col,
+        cursor,
     )
 }
 
@@ -796,8 +795,14 @@ mod tests {
     use kopipe_core::PopupAnchorCorner;
 
     #[test]
-    fn center_mode_returns_none() {
-        assert_eq!(resolve_popup_position("center", 1060.0, 680.0), None);
+    fn center_fits_the_focused_portrait_output_inside_all_reserved_edges() {
+        let monitor: HyprMonitor = serde_json::from_str(
+            r#"{"id":2,"x":-1080,"y":-50,"width":1920,"height":1080,
+                "transform":1,"scale":1.5,"focused":true,"reserved":[12,32,16,48]}"#,
+        ).unwrap();
+        let p = monitor.work_area().centered_popup(1600., 1400.);
+        assert_eq!((p.left, p.top, p.width, p.height), (20., 40., 676., 1184.));
+        assert_eq!(p.corner, PopupAnchorCorner::TopLeft);
     }
 
     #[test]
@@ -860,8 +865,7 @@ mod tests {
             [0.0, 0.0, 0.5, 1.0],
             &size,
             Some("client:local"),
-            95,
-            3,
+            (95, 3),
         )
         .expect("pane 1 cursor");
         let (p2x, p2y, _p2h) = compute_rex_cursor_screen_pos(
@@ -871,8 +875,7 @@ mod tests {
             [0.5, 0.0, 0.5, 1.0],
             &size,
             Some("client:local"),
-            97,
-            17,
+            (97, 17),
         )
         .expect("pane 2 cursor");
         assert_eq!(p1h, 21.0);

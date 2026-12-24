@@ -15,7 +15,6 @@ fn trash_reaches_old_clips_by_keyboard_and_search(cx: &mut TestAppContext) {
         assert_eq!(view.read(cx).visible_len(), 701);
         assert_eq!(view.read(cx).virtual_list.item_count(), 701);
         window.press("up", cx);
-        window.render_frame(cx);
         assert_eq!(view.read(cx).selected_idx, 700);
         let list = &view.read(cx).virtual_list;
         let row = list.bounds_for_item(700).expect("row 701 rendered");
@@ -44,7 +43,6 @@ fn trash_is_loaded_only_when_opened(cx: &mut TestAppContext) {
     interact(cx, handle, |window, cx| {
         assert!(view.read(cx).trashed_items.is_empty());
         window.press("shift-tab", cx);
-        window.render_frame(cx);
         assert_eq!(view.read(cx).category, CategoryTab::Trash);
     });
     assert_eq!(view.read_with(cx, |state, _| state.visible_len()), 1);
@@ -61,7 +59,6 @@ fn trash_loading_is_cancelled_on_undo_and_tab_change(cx: &mut TestAppContext) {
     interact(cx, handle, |window, cx| {
         window.press("ctrl-d", cx);
         window.press("shift-tab", cx);
-        window.render_frame(cx);
         assert_eq!(view.read(cx).category, CategoryTab::Trash);
         assert_eq!(view.read(cx).visible_len(), 0);
         window.press("ctrl-z", cx);
@@ -93,7 +90,6 @@ fn trash_undo_keeps_cursor_on_a_different_selected_clip(cx: &mut TestAppContext)
         window.press("ctrl-1", cx);
         window.press("ctrl-d", cx);
         window.press("shift-tab", cx);
-        window.render_frame(cx);
         assert_eq!(view.read(cx).visible_history()[0].id, recent.id);
         window.press("down", cx);
         let selected = view.read(cx).visible_history()[1].id;
@@ -128,7 +124,6 @@ fn vault_and_snippet_deletion_requires_confirmation_for_the_original_row(cx: &mu
             (CategoryTab::Snippets, "ctrl-3"),
         ] {
             window.press(key, cx);
-            window.render_frame(cx);
             assert_eq!(view.read(cx).category, tab);
             let stored_ids = || -> Vec<Ulid> {
                 if tab == CategoryTab::Secrets {
@@ -159,19 +154,15 @@ fn vault_and_snippet_deletion_requires_confirmation_for_the_original_row(cx: &mu
             assert_eq!(view.read(cx).selected_idx, 1);
             for key in ["ctrl-d", "ctrl-d", "enter"] {
                 window.press(key, cx);
-                window.render_frame(cx);
                 assert_eq!(stored_ids(), before, "{tab:?} deleted on {key}");
                 assert!(window.try_find("trash-confirm-btn").is_some());
             }
             window.press("escape", cx);
-            window.render_frame(cx);
             assert!(window.try_find("trash-confirm-btn").is_none());
             assert_eq!(stored_ids(), before);
             window.press("ctrl-d", cx);
-            window.render_frame(cx);
             view.update(cx, |state, _| state.selected_idx = 0);
             window.press("ctrl-shift-d", cx);
-            window.render_frame(cx);
             assert_eq!(stored_ids(), vec![survivor]);
             assert_eq!(view.read(cx).visible_len(), 1);
         }
@@ -187,7 +178,6 @@ fn vault_and_snippet_deletion_handles_stale_selection_and_failed_delete(cx: &mut
     interact(cx, handle, |window, cx| {
         for key in ["ctrl-3", "ctrl-="] {
             window.press(key, cx);
-            window.render_frame(cx);
             view.update(cx, |state, _| {
                 state.config.ui.language = "ja".into();
                 state.selected_idx = 1;
@@ -197,7 +187,6 @@ fn vault_and_snippet_deletion_handles_stale_selection_and_failed_delete(cx: &mut
             assert!(view.read(cx).pending_purge.is_none());
             view.update(cx, |state, _| state.selected_idx = 0);
             window.press("ctrl-d", cx);
-            window.render_frame(cx);
             if view.read(cx).category == CategoryTab::Secrets {
                 assert!(
                     store
@@ -229,14 +218,12 @@ fn palette_reviews_permanent_deletion_and_respects_vault_approval(cx: &mut TestA
     interact(cx, handle, |window, cx| {
         view.update(cx, |state, _| state.config.ui.language = "en".into());
         window.press("ctrl-shift-p", cx);
-        window.render_frame(cx);
         window.input("delete", cx);
     });
     interact(cx, handle, |window, cx| {
         let commands = view.read(cx).filtered_palette_commands();
         assert_eq!(commands[0].title, "Review permanent deletion");
         window.press("enter", cx);
-        window.render_frame(cx);
         assert!(window.try_find("trash-confirm-btn").is_some());
         window.click("trash-cancel-btn", cx);
         view.update(cx, |state, cx| {
@@ -253,7 +240,6 @@ fn palette_reviews_permanent_deletion_and_respects_vault_approval(cx: &mut TestA
         });
         window.render_frame(cx);
         window.press("ctrl-d", cx);
-        window.render_frame(cx);
         assert!(window.try_find("trash-confirm-btn").is_none());
         assert!(view.read(cx).pending_approval.is_some());
         assert_eq!(

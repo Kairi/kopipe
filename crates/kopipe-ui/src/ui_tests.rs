@@ -227,6 +227,7 @@ fn sample_history_item(text: &str, kind: ContentKind) -> HistoryItem {
     let now = now_ms();
     HistoryItem {
         id: Ulid::new(),
+        paste_later: false,
         host_id: "test-host".to_string(),
         hostname: "test-machine".to_string(),
         source_app: Some("ghostty".to_string()),
@@ -375,7 +376,6 @@ fn manual_history_save_keeps_private_text_in_the_form(cx: &mut TestAppContext) {
         view.update(cx, |state, _| state.config.ui.language = "ja".into());
         w.render_frame(cx);
         w.press("ctrl-shift-a", cx);
-        w.render_frame(cx);
         let RightPaneMode::NewHistoryForm { body_input, .. } = &view.read(cx).right_mode else {
             panic!("missing new history form")
         };
@@ -422,10 +422,12 @@ fn manual_history_save_keeps_private_text_in_the_form(cx: &mut TestAppContext) {
 
 #[test]
 fn manual_history_edits_recheck_the_current_privacy_policy() {
-    use super::backend::{HistorySaveError, add_history_text, update_history_text};
+    use super::backend::{HistorySaveError, add_history_text};
     let _env = TempKopipeEnv::new("manual-edit");
     let store = Store::open_default().unwrap();
-    let id = record_test_clip(&store, "original").id;
+    let original = record_test_clip(&store, "original");
+    let id = original.id;
+    let update_history_text = |id, text| super::backend::update_history_text(id, text, &original.content_hash);
     let mut config = kopipe_core::KopipeConfig::default();
     config.privacy.excluded_apps.push("ghostty".into());
     config.save().unwrap();
@@ -464,7 +466,6 @@ fn manual_history_edit_failure_keeps_the_editor_open(cx: &mut TestAppContext) {
         view.update(cx, |state, _| state.config.ui.language = "en".into());
         w.render_frame(cx);
         w.press("ctrl-e", cx);
-        w.render_frame(cx);
         let RightPaneMode::InlineTextEdit { editor, .. } = &view.read(cx).right_mode else {
             panic!("missing inline editor")
         };
@@ -516,7 +517,6 @@ fn renders_inline_editor_new_snippet_and_secret_approval_modal(cx: &mut TestAppC
         // Ctrl+A on All opens NewHistoryForm; on Snippets opens NewSnippetForm; on Secrets opens NewSecretForm.
         window.click("kopipe-search-input", cx);
         window.press("ctrl-a", cx);
-        window.render_frame(cx);
         assert!(matches!(
             view.read(cx).right_mode,
             RightPaneMode::NewHistoryForm { .. }
@@ -528,7 +528,6 @@ fn renders_inline_editor_new_snippet_and_secret_approval_modal(cx: &mut TestAppC
         assert_eq!(view.read(cx).category, CategoryTab::Snippets);
         window.click("kopipe-search-input", cx);
         window.press("ctrl-a", cx);
-        window.render_frame(cx);
         assert!(matches!(
             view.read(cx).right_mode,
             RightPaneMode::NewSnippetForm { .. }
@@ -540,7 +539,6 @@ fn renders_inline_editor_new_snippet_and_secret_approval_modal(cx: &mut TestAppC
         assert_eq!(view.read(cx).category, CategoryTab::Secrets);
         window.click("kopipe-search-input", cx);
         window.press("ctrl-a", cx);
-        window.render_frame(cx);
         assert!(matches!(
             view.read(cx).right_mode,
             RightPaneMode::NewSecretForm { .. }
@@ -572,13 +570,16 @@ fn renders_inline_editor_new_snippet_and_secret_approval_modal(cx: &mut TestAppC
 fn clamps_popup_size_to_narrow_display() {
     // On a 1024x768 display (e.g. Windows CI / small laptop), a 1040x680 popup clamps within margins.
     let (w, h) = fit_popup_size_to_display(1040.0, 720.0, Some(size(px(1024.0), px(768.0))));
-    assert_eq!(w, 992.0);
+    assert_eq!(w, 960.0);
     assert_eq!(h, 688.0);
 
     // On a 1920x1080 display, requested dimensions within bounds are preserved.
     let (w, h) = fit_popup_size_to_display(1040.0, 680.0, Some(size(px(1920.0), px(1080.0))));
     assert_eq!(w, 1040.0);
     assert_eq!(h, 680.0);
+
+    let (w, h) = fit_popup_size_to_display(1060., 680., Some(size(px(396.), px(318.))));
+    assert!(w < 396. && h < 318.);
 
     // Without display info, standard config clamps apply.
     let (w, h) = fit_popup_size_to_display(1040.0, 680.0, None);
@@ -620,14 +621,12 @@ fn trash_requires_explicit_confirmation_for_the_original_clip(cx: &mut TestAppCo
         let other = view.read(cx).visible_history()[1].id;
         for key in ["ctrl-d", "ctrl-d", "down", "enter", "escape"] {
             window.press(key, cx);
-            window.render_frame(cx);
         }
         assert!(view.read(cx).pending_purge.is_none());
         assert_eq!(view.read(cx).selected_idx, 0);
         assert_eq!(store.list_trashed_history(10).unwrap().len(), 2);
         assert_eq!(view.read(cx).visible_history().len(), 2);
         window.press("ctrl-d", cx);
-        window.render_frame(cx);
         assert!(view.read(cx).pending_purge.is_some());
         view.update(cx, |this, cx| {
             let prompt = SecretApprovalPrompt {
@@ -644,7 +643,6 @@ fn trash_requires_explicit_confirmation_for_the_original_clip(cx: &mut TestAppCo
         });
         view.update(cx, |this, _| this.trashed_items.reverse());
         window.press("ctrl-shift-d", cx);
-        window.render_frame(cx);
         assert!(view.read(cx).pending_purge.is_none());
         assert_eq!(view.read(cx).visible_history().len(), 1);
         assert_eq!(view.read(cx).visible_history()[0].id, other);
@@ -679,7 +677,6 @@ fn failed_trash_operations_leave_rows_in_place(cx: &mut TestAppContext) {
         window.press("ctrl-d", cx);
         assert!(store.restore_history_item(trashed).unwrap());
         window.press("ctrl-shift-d", cx);
-        window.render_frame(cx);
         assert_eq!(view.read(cx).visible_history()[0].id, trashed);
         assert_eq!(view.read(cx).toast.as_deref(), Some("完全削除できませんでした"));
         window.click("trash-restore-btn", cx);
@@ -716,14 +713,12 @@ fn ctrl_d_moves_item_to_trash_and_ctrl_0_minus_equals_switch_later_tabs(cx: &mut
         window.click("kopipe-search-input", cx);
         assert_eq!(view.read(cx).visible_history()[view.read(cx).selected_idx].id, target);
         window.press("ctrl-d", cx);
-        window.render_frame(cx);
 
         assert!(!view.read(cx).items.iter().any(|item| item.id == target));
         assert_eq!(view.read(cx).trashed_items.len(), 1);
 
         assert_eq!(store.list_trashed_history(1).unwrap()[0].id, target);
         window.press("ctrl-z", cx);
-        window.render_frame(cx);
         assert!(store.get_history_item(target).unwrap().is_some());
         assert!(view.read(cx).trashed_items.is_empty());
         view.update(cx, |this, cx| {
@@ -758,7 +753,6 @@ fn ctrl_d_moves_item_to_trash_and_ctrl_0_minus_equals_switch_later_tabs(cx: &mut
         assert_eq!(view.read(cx).visible_history().len(), 1);
         // Switching back to All does NOT show the trashed item in search.
         window.press("ctrl-1", cx);
-        window.render_frame(cx);
         assert_eq!(view.read(cx).category, CategoryTab::All);
         assert_eq!(view.read(cx).visible_history().len(), 0);
     })
@@ -785,7 +779,6 @@ fn toggles_and_renders_keybind_help_overlay(cx: &mut TestAppContext) {
         // Escape closes the overlay.
         window.click("kopipe-search-input", cx);
         window.press("escape", cx);
-        window.render_frame(cx);
         assert!(!view.read(cx).keybind_overlay_open);
 
         // Pressing Ctrl+N while Ctrl is held marks ctrl_used_combo and suppresses the hold overlay.
@@ -795,7 +788,6 @@ fn toggles_and_renders_keybind_help_overlay(cx: &mut TestAppContext) {
             cx.notify();
         });
         window.press("ctrl-n", cx);
-        window.render_frame(cx);
         assert!(view.read(cx).ctrl_used_combo);
         assert!(!view.read(cx).keybind_overlay_open);
     })
@@ -816,9 +808,7 @@ fn opening_or_canceling_a_bundle_never_shares_the_selection(cx: &mut TestAppCont
         window.click("kopipe-search-input", cx);
         window.press("shift-down", cx);
         window.press("ctrl-b", cx);
-        window.render_frame(cx);
         window.press("escape", cx);
-        window.render_frame(cx);
         assert!(view.read(cx).bundle_view.is_none());
         assert_eq!(view.read(cx).visible_len(), 5);
         assert_eq!(view.read(cx).multi_selected.len(), 2);
@@ -836,8 +826,8 @@ fn interact(
 ) {
     cx.update_window(window.into(), |_, w, cx| {
         w.render_frame(cx);
+        // GPUI Kit already completes a frame after each press, input or click.
         actions(w, cx);
-        w.render_frame(cx);
     })
     .unwrap();
     cx.run_until_parked();
@@ -853,7 +843,6 @@ fn first_paste_guide_follows_recording_state_and_manual_entry(cx: &mut TestAppCo
         assert!(w.try_find("recording-offline").is_some());
         assert!(w.try_find("resume-recording").is_none());
         w.click("first-add", cx);
-        w.render_frame(cx);
         assert!(matches!(view.read(cx).right_mode, RightPaneMode::NewHistoryForm { .. }));
         w.press("escape", cx);
         view.update(cx, |v, cx| {
@@ -912,7 +901,6 @@ fn first_paste_failed_recorder_offers_refresh_and_manual_entry(cx: &mut TestAppC
         w.click("first-add", cx);
         assert!(matches!(view.read(cx).right_mode, RightPaneMode::NewHistoryForm { .. }));
         w.press("escape", cx);
-        w.render_frame(cx);
         w.click("daemon-status-pill", cx);
         assert!(!view.read(cx).changing_recording);
     });
@@ -1265,16 +1253,13 @@ fn supports_one_hand_cycle_agent_bundle_and_prompt_promotion(cx: &mut TestAppCon
         assert_eq!(view.read(cx).selected_idx, 0);
         window.click("kopipe-search-input", cx);
         window.press("alt-v", cx);
-        window.render_frame(cx);
         assert!(view.read(cx).one_hand_paste_armed);
         assert_eq!(view.read(cx).selected_idx, 1);
 
         view.update(cx, |this, _| this.one_hand_paste_armed = false);
         window.press("ctrl-b", cx);
-        window.render_frame(cx);
         assert!(view.read(cx).bundle_view.is_some());
         window.press("escape", cx);
-        window.render_frame(cx);
         assert!(view.read(cx).bundle_view.is_none());
 
         // Ctrl+T promotes selected text with URL/file path into a templated NewSnippetForm.
@@ -1291,7 +1276,6 @@ fn supports_one_hand_cycle_agent_bundle_and_prompt_promotion(cx: &mut TestAppCon
         });
         window.render_frame(cx);
         window.press("ctrl-t", cx);
-        window.render_frame(cx);
         assert!(matches!(
             view.read(cx).right_mode,
             RightPaneMode::NewSnippetForm { .. }
@@ -1372,7 +1356,6 @@ fn keyboard_only_reader_view_and_command_palette_work(cx: &mut TestAppContext) {
         // Open Reader View with Ctrl+R while search input is focused.
         window.click("kopipe-search-input", cx);
         window.press("ctrl-r", cx);
-        window.render_frame(cx);
         assert!(view.read(cx).reader_view.is_some());
         assert_eq!(view.read(cx).reader_view.as_ref().unwrap().current_line, 0);
 
@@ -1405,7 +1388,6 @@ fn keyboard_only_reader_view_and_command_palette_work(cx: &mut TestAppContext) {
 
         // Open in-reader search with `/` and jump to matching line 25 (0-based index 24).
         window.press("/", cx);
-        window.render_frame(cx);
         assert!(view.read(cx).reader_view.as_ref().unwrap().search_open);
         window.input("needle", cx);
     })
@@ -1431,7 +1413,6 @@ fn keyboard_only_reader_view_and_command_palette_work(cx: &mut TestAppContext) {
         // Open Command Palette with Ctrl+Shift+P.
         window.click("kopipe-search-input", cx);
         window.press("ctrl-shift-p", cx);
-        window.render_frame(cx);
         assert!(view.read(cx).command_palette.is_some());
 
         // Filter for "reader" and execute via Enter -> opens Reader View!
@@ -1445,16 +1426,13 @@ fn keyboard_only_reader_view_and_command_palette_work(cx: &mut TestAppContext) {
         window.render_frame(cx);
         assert!(!view.read(cx).filtered_palette_commands().is_empty());
         window.press("enter", cx);
-        window.render_frame(cx);
         assert!(view.read(cx).command_palette.is_none());
         assert!(view.read(cx).reader_view.is_some());
 
         // Open Command Palette directly from Reader View, then close with Escape.
         window.press("ctrl-shift-p", cx);
-        window.render_frame(cx);
         assert!(view.read(cx).command_palette.is_some());
         window.press("escape", cx);
-        window.render_frame(cx);
         assert!(view.read(cx).command_palette.is_none());
         assert!(view.read(cx).reader_view.is_some());
     })
@@ -1550,7 +1528,6 @@ fn bottom_to_top_layout_renders_and_reverses_vertical_navigation(cx: &mut TestAp
         let visible_tabs = CategoryTab::visible_tabs_from_config(&view.read(cx).config);
         for _ in 0..visible_tabs.len() {
             window.press("tab", cx);
-            window.render_frame(cx);
         }
 
         window.press("ctrl-,", cx);
@@ -1596,7 +1573,6 @@ fn customizes_font_size_and_window_size_live_with_discard_and_save(cx: &mut Test
 
         // Open Settings (Appearance) and adjust font & window size via live preview handlers.
         window.press("ctrl-,", cx);
-        window.render_frame(cx);
         assert!(view.read(cx).settings_open);
 
         view.update(cx, |this, cx| {
@@ -1612,7 +1588,6 @@ fn customizes_font_size_and_window_size_live_with_discard_and_save(cx: &mut Test
 
         // Discarding Settings (Ctrl+,) reverts live preview back to saved config.
         window.press("ctrl-,", cx);
-        window.render_frame(cx);
         assert!(!view.read(cx).settings_open);
         assert_eq!(view.read(cx).preview_font_size, 16.0);
         assert_eq!(window.rem_size(), px(16.0));
@@ -1621,7 +1596,6 @@ fn customizes_font_size_and_window_size_live_with_discard_and_save(cx: &mut Test
 
         // Re-open Settings, adjust, and Save & Apply.
         window.press("ctrl-,", cx);
-        window.render_frame(cx);
         view.update(cx, |this, cx| {
             this.set_draft_font_size(17.0, window, cx);
             this.set_draft_window_size(1140.0, 680.0, window, cx);
@@ -1732,12 +1706,10 @@ fn settings_keyboard_nav_date_separators_and_highlighting_work(cx: &mut TestAppC
 
         // Render Timeline with multi-day items and syntax/search highlights.
         window.press("ctrl-5", cx);
-        window.render_frame(cx);
         assert_eq!(view.read(cx).category, CategoryTab::Timeline);
 
         // Open Settings and verify pure keyboard navigation: Tab, Ctrl+3, Down, Enter (toggle), Ctrl+S.
         window.press("ctrl-,", cx);
-        window.render_frame(cx);
         assert!(view.read(cx).settings_open);
         assert_eq!(view.read(cx).settings_section, SettingsSection::Appearance);
 
@@ -1760,7 +1732,6 @@ fn settings_keyboard_nav_date_separators_and_highlighting_work(cx: &mut TestAppC
 
         // Ctrl+S saves & applies Settings directly from keyboard.
         window.press("ctrl-s", cx);
-        window.render_frame(cx);
         assert_eq!(
             view.read(cx).config.features.auto_paste,
             !initial_auto_paste
@@ -1782,6 +1753,7 @@ fn excludes_prompts_from_text_and_timeline_and_supports_dir_and_search_help(
         let now = now_ms();
         let make_item = |text: &str, app: &str, ts: i64| HistoryItem {
             id: Ulid::new(),
+            paste_later: false,
             host_id: "h1".to_string(),
             hostname: "test".to_string(),
             source_app: Some(app.to_string()),
@@ -2077,7 +2049,6 @@ fn secondary_lists_reveal_rows_beyond_120_in_both_directions(cx: &mut TestAppCon
                 window.render_frame(cx);
                 assert_eq!(view.read(cx).visible_len(), 130, "{tab:?}");
                 window.press(if direction.is_reversed() { "down" } else { "up" }, cx);
-                window.render_frame(cx);
                 assert_eq!(view.read(cx).selected_idx, 129, "{tab:?}");
                 let row = window.find((row_id, 129usize)).bounds();
                 assert!(view.read(cx).virtual_list.viewport_bounds().contains(&row.center()));
@@ -2220,7 +2191,6 @@ fn snippets_with_user_fields_never_paste_blanks_in_a_batch(cx: &mut TestAppConte
     let (win, view) = open_test_kopipe_window(cx, CategoryTab::Snippets);
     interact(cx, win, |w, cx| {
         w.press("shift-down", cx);
-        w.render_frame(cx);
         assert_eq!(view.read(cx).multi_selected.len(), 2);
         assert!(w.try_find("batch-unsupported").is_some());
         assert!(view.read(cx).selected_text().is_none());
@@ -2369,7 +2339,6 @@ fn timeline_pastes_all_selected_text_and_never_substitutes_ocr(cx: &mut TestAppC
         });
         w.render_frame(cx);
         w.press("shift-down", cx);
-        w.render_frame(cx);
         assert!(w.try_find("batch-text").is_some());
         assert_eq!(view.read(cx).selected_text().as_deref(), Some("schedule\ndate -u"));
         view.update(cx, |state, cx| {
@@ -2434,7 +2403,6 @@ fn selection_follows_the_order_of_the_meeting_invitation(cx: &mut TestAppContext
         w.press("shift-up", cx);
         w.press("shift-up", cx);
         w.press("shift-down", cx);
-        w.render_frame(cx);
         assert!(w.try_find("batch-text").is_some());
         assert_eq!(view.read(cx).multi_selected, [2, 1]);
         assert_eq!(view.read(cx).selected_text().unwrap(), "Thursday at 2\nhttps://example.org/room/34");
@@ -3317,6 +3285,33 @@ fn bundle_immediate_enter_adds_the_new_match_once(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn saved_bundle_keyboard_navigation_respects_the_search(cx: &mut TestAppContext) {
+    let _env = TempKopipeEnv::new("bundle-navigation");
+    let store = Store::open_default().unwrap();
+    for name in ["Work A", "Personal", "Work B", "Work C"] {
+        store.save_bundle(&kopipe_core::BundleDraft::new(name.into())).unwrap();
+    }
+    let expected = store.find_bundles("Work", false).unwrap()[1].id;
+    let (window, _) = open_test_kopipe_window(cx, CategoryTab::All);
+    interact(cx, window, |w, cx| {
+        w.press("ctrl-shift-b", cx);
+        w.input("Work", cx);
+    });
+    interact(cx, window, |w, cx| {
+        for key in ["ctrl-n", "ctrl-n", "ctrl-p", "enter"] {
+            w.press(key, cx);
+        }
+    });
+    interact(cx, window, |w, cx| {
+        w.press("tab", cx);
+        w.press("tab", cx);
+        w.input("Selected", cx);
+        w.press("ctrl-s", cx);
+    });
+    assert_eq!(store.open_bundle(expected).unwrap().unwrap().tried, "Selected");
+}
+
+#[gpui_kit::test]
 fn bundle_immediate_enter_opens_the_matching_saved_bundle(cx: &mut TestAppContext) {
     let _env = TempKopipeEnv::new("bundle-immediate-library");
     let store = Store::open_default().unwrap();
@@ -3492,13 +3487,15 @@ fn failed_copy_keeps_batch_and_inline_draft_focused(cx: &mut TestAppContext) {
         assert_eq!(view.read(cx).toast.as_deref(), Some("コピーできませんでした。もう一度お試しください"));
         w.press("up", cx);
         w.press("ctrl-e", cx);
-        w.render_frame(cx);
         let RightPaneMode::InlineTextEdit { editor, .. } = &view.read(cx).right_mode else {
             panic!("missing inline editor")
         };
         let editor = editor.clone();
         editor.update(cx, |state, cx| state.set_value("private draft", w, cx));
         view.update(cx, |state, _| state.toast = None);
+        w.press("ctrl-enter", cx);
+        assert!(view.read(cx).pending_discard.is_some());
+        w.render_frame(cx);
         w.press("ctrl-enter", cx);
         assert_eq!(view.read(cx).toast.as_deref(), Some("コピーできませんでした。もう一度お試しください"));
         assert_eq!(editor.read(cx).value().to_string(), "private draft");
@@ -3515,7 +3512,6 @@ fn saved_edit_survives_failed_paste_without_a_discard_prompt(cx: &mut TestAppCon
     interact(cx, win, |w, cx| {
         view.update(cx, |state, _| state.config.ui.language = "en".into());
         w.press("ctrl-e", cx);
-        w.render_frame(cx);
         let RightPaneMode::InlineTextEdit { editor, .. } = &view.read(cx).right_mode else {
             panic!("missing inline editor")
         };
@@ -3543,7 +3539,6 @@ fn batch_after_unpin_keeps_the_surviving_clip_as_the_paste_target(cx: &mut TestA
         w.press("shift-down", cx);
         assert_eq!(view.read(cx).multi_selected, [0, 1]);
         w.press("ctrl-s", cx);
-        w.render_frame(cx);
         let state = view.read(cx);
         let rows = state.visible_history();
         assert_eq!(rows.len(), 2);
@@ -3568,7 +3563,6 @@ fn batch_after_cancelled_promotion_does_not_select_unrelated_snippets(cx: &mut T
         assert_eq!(view.read(cx).multi_selected, [0, 1]);
         let focused = view.read(cx).visible_history()[1].id;
         w.press("ctrl-t", cx);
-        w.render_frame(cx);
         assert!(matches!(view.read(cx).right_mode, RightPaneMode::NewSnippetForm { .. }));
         w.click("new-snip-cancel", cx);
         let state = view.read(cx);
@@ -3577,7 +3571,6 @@ fn batch_after_cancelled_promotion_does_not_select_unrelated_snippets(cx: &mut T
         assert_eq!(state.visible_history()[state.selected_idx].id, focused);
         assert!(state.multi_selected.is_empty());
         w.press("ctrl-t", cx);
-        w.render_frame(cx);
         w.press("ctrl-enter", cx);
         let state = view.read(cx);
         assert_eq!(state.category, CategoryTab::Snippets);

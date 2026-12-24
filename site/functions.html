@@ -36,6 +36,7 @@
         <nav class="fn-toc" aria-label="On this page">
           <a href="#chat">AI chat</a>
           <a href="#meeting">Email</a>
+          <a href="#paste-later">Paste Later</a>
           <a href="#romaji-search">Search</a>
           <a href="#snippets">Snippets</a>
           <a href="#context-bundles">Save a task</a>
@@ -99,9 +100,28 @@
             <kbd>Shift+↑</kbd> to include the link. In v1.1.0, clips paste from the top down.</p>
         </section>
 
+        <section id="paste-later">
+          <h2>Write a reply with a link you copied earlier <span class="tag">Source preview</span></h2>
+          <p>Copy the meeting link. You can leave another item on the clipboard while you write.</p>
+          <ol>
+            <li>In History, press <kbd>Ctrl+Shift+A</kbd>. Type “Join the Friday design review here” and start a new line.</li>
+            <li>Press <kbd>Ctrl+K</kbd> and search for <code>meet.</code>. Check the link on the right.
+              Move with <kbd>Ctrl+N</kbd> or <kbd>Ctrl+P</kbd> and press <kbd>Enter</kbd> to insert it at the cursor.</li>
+            <li>Press <kbd>Ctrl+S</kbd> to save the reply in <strong>Paste Later</strong>.
+              When you’re ready, open that tab with <kbd>Ctrl+Shift+L</kbd> and press <kbd>Enter</kbd> on the reply.</li>
+          </ol>
+          <figure>
+            <img src="assets/paste-later-en.png" width="900" height="524" loading="lazy"
+              alt="The editor finds four meeting links. The preview shows the full design review URL from Firefox." />
+            <figcaption>Click a result to insert it, or press <kbd>Esc</kbd> to return to your text unchanged.</figcaption>
+          </figure>
+          <p>History keeps copied clips and saved replies in separate lists. Search History to find both.
+            See <a href="manual.html#paste-later">how to edit a saved reply</a> and use an external editor.</p>
+        </section>
+
         <section id="romaji-search">
           <h2>Find a clip with the keyboard you’re using</h2>
-          <p>In the source preview, open Kopipe from your desktop’s app menu. With an empty history, choose <strong>Try a sample</strong>. Edit the meeting time, press <kbd>Ctrl+Enter</kbd> to save and <kbd>Shift+Enter</kbd> to copy. Press <kbd>Esc</kbd> before editing to leave without saving.</p>
+          <p>In the source preview, open Kopipe from your desktop’s app menu. With an empty history, choose <strong>Try a sample</strong>. Edit the meeting time, press <kbd>Ctrl+Enter</kbd> to save to Paste Later and <kbd>Shift+Enter</kbd> to copy. Press <kbd>Esc</kbd> before editing to leave without saving.</p>
           <p>Search for the meeting time. The last-used time stays on the right of each row. On larger windows, press <kbd>Ctrl+L</kbd> to see the file type, size, usage count and hash prefix. Press it again to return to the list. To switch tabs, choose <strong>More</strong>, search for Images and press Enter.</p>
           <p>Try <code>kensaku</code> for <span lang="ja">検索</span>, <code>zhongwen</code> for
             <span lang="zh">中文</span> or <code>annyeong</code> for <span lang="ko">안녕하세요</span>.
@@ -119,7 +139,7 @@
             to reach the last loaded row. On v1.1.0 the popup searches up to 500 recent clips.</p>
           <p>To add a sentence while looking at links in the source preview, press <kbd>Ctrl+Shift+A</kbd>,
             replace the search text with your sentence and save with <kbd>Ctrl+Enter</kbd>.
-            The new sentence is selected. Press <kbd>Enter</kbd> to paste it.</p>
+            Paste Later opens with the new sentence selected. Press <kbd>Enter</kbd> to paste it.</p>
           <p>On Sway, the source preview can recognize a focused Firefox window and paste into a terminal
             such as foot. If you use v1.1.0, <a href="manual.html#install">copy the result and paste it manually</a>.</p>
         </section>
@@ -160,7 +180,7 @@
             <li>In the item list, use <kbd>Alt+↑</kbd> or <kbd>Alt+↓</kbd> to reorder clips.
               <kbd>Delete</kbd> removes a clip from the draft only. Save privately with <kbd>Ctrl+S</kbd>.</li>
             <li>After switching tasks or restarting kopipe, press <kbd>Ctrl+Shift+B</kbd>.
-              Search for the name or a note and press <kbd>Enter</kbd> to continue.</li>
+              Search for the name or a note. Use <kbd>Ctrl+N</kbd> and <kbd>Ctrl+P</kbd> to choose a bundle, then press <kbd>Enter</kbd> to continue.</li>
           </ol>
           <figure class="walkthrough">
             <video controls playsinline muted preload="none" poster="assets/home-bundle-small.webp"
@@ -213,7 +233,7 @@
           <h2>Check a screenshot before pasting</h2>
           <p>On a desktop with image capture, open Images and press <kbd>Ctrl+R</kbd> to inspect
             a screenshot. Return with <kbd>Esc</kbd> and press <kbd>Ctrl+E</kbd> to crop or mark it up.
-            <kbd>Ctrl+Enter</kbd> pastes the edit.</p>
+            In the source preview, <kbd>Ctrl+Enter</kbd> asks before you paste unsaved changes. Press it again to paste once, or <kbd>Esc</kbd> to keep editing.</p>
           <p>Text recognition requires Tesseract and can miss sensitive information.
             Inspect the final image and remove private material before sharing.
             macOS clipboard capture currently covers text only.</p>

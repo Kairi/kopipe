@@ -67,7 +67,7 @@ impl KopipeWindow {
         let new = match self.category {
             CategoryTab::Snippets => t.cmd_new_snippet(),
             CategoryTab::Secrets => t.cmd_new_secret(),
-            _ => t.add_history_header(),
+            _ => t.new_text_label(self.category),
         };
         if self.query.is_empty() {
             keys.push(("Ctrl+A / Ctrl+Shift+A", new));
@@ -80,10 +80,9 @@ impl KopipeWindow {
         }
         let tabs = self.visible_tabs();
         if tabs.len() > 1 {
-            help.tabs = CategoryTab::SHORTCUTS
-                .into_iter()
-                .zip(tabs)
-                .map(|(key, tab)| (key, t.tab_label(tab.as_str())))
+            help.tabs = self.tabs_with_shortcuts()
+                .filter(|(_, key)| !key.is_empty())
+                .map(|(tab, key)| (key, t.tab_label(tab.as_str())))
                 .collect();
         }
         let navigation = self.navigation_keys(rows, !help.tabs.is_empty());
@@ -342,7 +341,8 @@ impl KopipeWindow {
         if !self.query.is_empty() {
             keys.push(("Ctrl+A", t.pick("Select search text", "検索語をすべて選択", "全选搜索词", "검색어 전체 선택")));
         }
-        if matches!(rows, ListRows::History(_)) && self.target_window.as_ref().is_some_and(|w| !w.app_class.is_empty())
+        if self.category != CategoryTab::Later && matches!(rows, ListRows::History(_))
+            && self.target_window.as_ref().is_some_and(|w| !w.app_class.is_empty())
         {
             keys.push(("Ctrl+F", t.cmd_cycle_scope()));
         } else if self.category == CategoryTab::Shell && self.active_shell_cwd.is_some() {
@@ -392,7 +392,7 @@ impl KopipeWindow {
                 CategoryTab::Links => "app:firefox  ·  after:7d  ·  uses:>2",
                 CategoryTab::Images | CategoryTab::Colors => "after:today  ·  app:firefox",
                 CategoryTab::Prompts => "app:claude  ·  len:>100  ·  after:24h",
-                CategoryTab::All | CategoryTab::Trash | CategoryTab::Pinned => "kind:url  ·  after:24h  ·  uses:>2",
+                CategoryTab::All | CategoryTab::Later | CategoryTab::Trash | CategoryTab::Pinned => "kind:url  ·  after:24h  ·  uses:>2",
             },
         ));
         keys

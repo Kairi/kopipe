@@ -63,7 +63,7 @@ pub struct InitialData {
     pub snippets: SnippetBundle,
 }
 
-const HISTORY_PAGE: usize = 500;
+pub(super) const HISTORY_PAGE: usize = 500;
 
 pub fn load_initial_data() -> InitialData {
     let sock = default_socket_path();
@@ -313,13 +313,14 @@ pub fn purge_history_item(id: Ulid) -> bool {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HistorySaveError {
     Empty,
+    Changed,
     BundleReference,
     Sensitive,
     Excluded,
     Unavailable,
 }
 
-fn validate_history_text(text: &str) -> Result<(KopipeConfig, Store, String), HistorySaveError> {
+fn validate_history_text(text: &str) -> Result<(KopipeConfig, Store), HistorySaveError> {
     if text.trim().is_empty() {
         return Err(HistorySaveError::Empty);
     }
@@ -337,11 +338,11 @@ fn validate_history_text(text: &str) -> Result<(KopipeConfig, Store, String), Hi
     {
         return Err(HistorySaveError::Sensitive);
     }
-    Ok((config, store, hash))
+    Ok((config, store))
 }
 
-pub fn update_history_text(id: Ulid, text: String) -> Result<HistoryItem, HistorySaveError> {
-    let (config, store, _) = validate_history_text(&text)?;
+pub fn update_history_text(id: Ulid, text: String, expected_hash: &str) -> Result<HistoryItem, HistorySaveError> {
+    let (config, store) = validate_history_text(&text)?;
     let original = store.get_history_item(id)
         .map_err(|_| HistorySaveError::Unavailable)?
         .ok_or(HistorySaveError::Unavailable)?;
@@ -350,10 +351,13 @@ pub fn update_history_text(id: Ulid, text: String) -> Result<HistoryItem, Histor
     {
         return Err(HistorySaveError::Excluded);
     }
-    let request = IpcRequest::UpdateHistoryText { id, text: text.clone() };
+    if original.content_hash != expected_hash {
+        return Err(HistorySaveError::Changed);
+    }
+    let request = IpcRequest::UpdateHistoryText { id, text: text.clone(), expected_hash: Some(expected_hash.into()) };
     match send_request_if_running(&default_socket_path(), &request) {
         Ok(Some(IpcResponse::HistoryUpdated { item })) => Ok(item),
-        Ok(None) => store.update_history_text(id, text)
+        Ok(None) => store.update_history_text_if_current(id, text, Some(expected_hash))
             .map_err(|_| HistorySaveError::Unavailable)?
             .ok_or(HistorySaveError::Unavailable),
         _ => Err(HistorySaveError::Unavailable),
@@ -541,14 +545,12 @@ pub fn save_image_ocr_text(id: Ulid, ocr_text: String) {
     }
 }
 
-pub fn add_history_text(text: String, source_app: &str) -> Result<HistoryItem, HistorySaveError> {
-    let (config, store, _) = validate_history_text(&text)?;
+pub fn add_history_text(text: String, source_app: &str) -> Result<(HistoryItem, bool), HistorySaveError> {
+    let (config, store) = validate_history_text(&text)?;
     if config.is_app_excluded(source_app) {
         return Err(HistorySaveError::Excluded);
     }
-    let entry = kopipe_core::NewHistoryEntry::text(source_app, "Manual Entry", text);
-    store.record_history(entry)
-        .map_err(|_| HistorySaveError::Unavailable)
+    store.record_manual_text(source_app, text).map_err(|_| HistorySaveError::Unavailable)
 }
 
 pub fn add_secret(label: String, value: String) -> Option<SecretSummary> {

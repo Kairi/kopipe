@@ -16,7 +16,7 @@ def run_tests(binary, *args):
     listing = subprocess.check_output([binary, "--list", "--format", "terse"], text=True)
     lines = listing.splitlines()
     names = [line.removesuffix(": test") for line in lines if line.endswith(": test")]
-    workers = min(8, os.cpu_count() or 1, len(names))
+    workers = min(12, os.cpu_count() or 1, len(names))
     if workers < 2 or len(set(names)) != len(lines):
         return subprocess.call([binary])
 
@@ -43,16 +43,15 @@ def main():
 
     script = Path(__file__).resolve()
     root = script.parent.parent
-    cargo = ["cargo", "test", "--workspace", "--locked", "--profile", "fast"]
+    cargo = ["cargo", "test", "--locked", "--profile", "fast"]
     if sys.argv[1:]:
         return subprocess.call([*cargo, *sys.argv[1:]], cwd=root)
 
     runner = json.dumps([sys.executable, str(script), "--runner"], ensure_ascii=False)
-    status = subprocess.call(
-        [*cargo, "--tests", "--config", f"target.'cfg(all())'.runner={runner}"],
+    return subprocess.call(
+        [*cargo, "--workspace", "--config", f"target.'cfg(all())'.runner={runner}"],
         cwd=root,
     )
-    return status or subprocess.call([*cargo, "--doc"], cwd=root)
 
 
 if __name__ == "__main__":

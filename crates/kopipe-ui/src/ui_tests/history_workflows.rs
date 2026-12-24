@@ -30,19 +30,15 @@ fn picks_survive_cursor_movement_but_clear_on_escape_or_leaving_history(cx: &mut
         assert_eq!(CLIPBOARD_WRITES.get(), 1);
         assert_eq!(view.read(cx).selected_text().unwrap(), "date\nurl");
         w.press("escape", cx);
-        w.render_frame(cx);
         assert!(w.try_find("batch-text").is_none());
         w.click("history-pick", cx);
         w.press("ctrl-2", cx);
-        w.render_frame(cx);
         assert_eq!(view.read(cx).visible_len(), 0);
         assert!(w.try_find("batch-text").is_some());
         w.press("ctrl-3", cx);
-        w.render_frame(cx);
         assert_eq!(view.read(cx).category, CategoryTab::Snippets);
         assert!(w.try_find("batch-text").is_none());
         w.press("ctrl-1", cx);
-        w.render_frame(cx);
         assert!(w.try_find("batch-text").is_none());
     });
 }
@@ -141,7 +137,6 @@ fn reader_opens_at_the_matching_log_line_and_keeps_the_query(cx: &mut TestAppCon
     interact(cx, win, |w, cx| w.input("app:ghostty kensaku", cx));
     interact(cx, win, |w, cx| {
         w.press("ctrl-r", cx);
-        w.render_frame(cx);
         let reader = view.read(cx).reader_view.as_ref().unwrap();
         assert_eq!(reader.current_line, 80);
         assert_eq!(reader.match_lines, [80, 82]);
@@ -152,7 +147,6 @@ fn reader_opens_at_the_matching_log_line_and_keeps_the_query(cx: &mut TestAppCon
         w.press("shift-n", cx);
         assert_eq!(view.read(cx).reader_view.as_ref().unwrap().current_line, 80);
         w.press("/", cx);
-        w.render_frame(cx);
         w.input("retry", cx);
     });
     interact(cx, win, |w, cx| {
@@ -185,7 +179,6 @@ fn narrow_reader_keeps_the_close_button_visible_for_long_clip_titles(cx: &mut Te
         });
         w.render_frame(cx);
         w.press("ctrl-r", cx);
-        w.render_frame(cx);
         let button = w.find("reader-close-btn").bounds();
         assert!(button.right() <= w.viewport_size().width, "{button:?}");
         w.click("reader-close-btn", cx);
@@ -267,7 +260,6 @@ fn an_image_pick_never_pastes_its_ocr_or_the_remaining_text(cx: &mut TestAppCont
         w.render_frame(cx);
         w.press("alt-enter", cx);
         w.press("shift-down", cx);
-        w.render_frame(cx);
         assert!(w.try_find("batch-unsupported").is_some());
         assert!(w.try_find("selection-paste").is_none());
         assert!(w.try_find("selection-bundle").is_some());

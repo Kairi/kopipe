@@ -353,6 +353,7 @@ mod win32 {
     use windows_sys::Win32::System::Threading::{
         OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
     };
+    use windows_sys::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
         GetAsyncKeyState, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, SendInput,
         VK_CONTROL, VK_ESCAPE, VK_LBUTTON, VK_SHIFT, VK_V,
@@ -360,7 +361,7 @@ mod win32 {
     use windows_sys::Win32::UI::Shell::{DROPFILES, DragQueryFileW, HDROP};
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         GUITHREADINFO, GetCursorPos, GetForegroundWindow, GetGUIThreadInfo, GetWindowTextW,
-        GetWindowThreadProcessId, SetForegroundWindow,
+        GetWindowThreadProcessId, SetForegroundWindow, USER_DEFAULT_SCREEN_DPI,
     };
 
     fn to_wide_nul(s: &str) -> Vec<u16> {
@@ -1008,17 +1009,23 @@ mod win32 {
             if GetMonitorInfoW(mon, &mut mi) == 0 {
                 return None;
             }
+            // GPUI expects logical coordinates at the destination monitor's DPI.
+            let (mut dpi, mut dpi_y) = (0, 0);
+            if GetDpiForMonitor(mon, MDT_EFFECTIVE_DPI, &mut dpi, &mut dpi_y) < 0 || dpi == 0 {
+                return None;
+            }
+            let scale = dpi as f32 / USER_DEFAULT_SCREEN_DPI as f32;
             Some(compute_popup_placement(
-                ax,
-                ay,
-                ch,
+                ax / scale,
+                ay / scale,
+                ch / scale,
                 win_w,
                 win_h,
                 WorkAreaRect {
-                    left: mi.rcWork.left as f32,
-                    top: mi.rcWork.top as f32,
-                    right: mi.rcWork.right as f32,
-                    bottom: mi.rcWork.bottom as f32,
+                    left: mi.rcWork.left as f32 / scale,
+                    top: mi.rcWork.top as f32 / scale,
+                    right: mi.rcWork.right as f32 / scale,
+                    bottom: mi.rcWork.bottom as f32 / scale,
                 },
             ))
         }

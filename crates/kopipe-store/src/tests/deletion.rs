@@ -16,6 +16,16 @@ fn log_old_copy(store: &Store) -> Result<()> {
 }
 
 #[test]
+fn out_of_range_expiry_does_not_replace_a_valid_secret_expiry() -> Result<()> {
+    let store = Store::open_in_memory()?;
+    let save = |hours| store.record_secret("key".into(), "manual".into(), "sample".into(), None, hours);
+    let original = save(1)?;
+    assert!(save(i64::MAX as u64).is_err());
+    assert_eq!(store.list_secrets("")?, [original]);
+    Ok(())
+}
+
+#[test]
 fn removes_deleted_and_expired_values_preserving_pins_and_audits() -> Result<()> {
     let store = Store::open_in_memory()?;
     let deleted = secret(&store, "secret-one")?;

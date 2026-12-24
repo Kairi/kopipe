@@ -20,7 +20,7 @@ kopipe config show
 kopipe config path
 
 # Reorder and hide tabs (comma-separated or TOML array)
-kopipe config set ui.tabs "all,pinned,snippets,shell,secrets"
+kopipe config set ui.tabs "all,pinned,snippets,later,shell,secrets"
 
 # Group pins first in the popup. Set false to return to last-used order.
 kopipe config set ui.pins_first true
@@ -43,6 +43,12 @@ kopipe config reset
 
 ---
 
+## History and Paste Later
+
+The tab ID `all` opens History. Use `later` for Paste Later. The old default order gains Paste Later after Prompts automatically. Custom orders stay as configured. Include `later` to keep its tab and `Ctrl+Shift+L` available. Numbered shortcuts skip it. Try `kopipe ui --tab later` or `kopipe ui --tab timeline` with the default order.
+
+In `cursor` and `mouse` modes, kopipe tries to fit the popup around the target. If it would cross an edge in every direction, it uses the center of the available area. Select `center` to always center it.
+
 ## Example `config.toml`
 
 ```toml
@@ -51,8 +57,7 @@ language = "auto" # auto, en, ja, zh, ko
 position = "cursor"
 font_size = 16.0
 # Visible tabs and their exact order.
-# Available: all, pinned, snippets, prompts, timeline, text, images, links, files, shell, colors, secrets, trash
-tabs = ["all", "pinned", "snippets", "prompts", "timeline", "text", "images", "links", "files", "shell", "colors", "secrets", "trash"]
+tabs = ["all", "pinned", "snippets", "prompts", "later", "timeline", "text", "images", "links", "files", "shell", "colors", "secrets", "trash"]
 default_tab = "all"
 width = 1060.0
 height = 680.0

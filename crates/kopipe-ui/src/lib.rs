@@ -2,12 +2,14 @@ mod backend;
 mod bundles;
 mod command_palette;
 mod drafts;
+mod external_editor;
 mod highlight;
 mod history;
 mod history_preview;
 mod i18n;
 mod icons;
 mod image_editor;
+mod insert_history;
 mod keybind_help;
 mod link_preview;
 mod popup;
@@ -24,7 +26,7 @@ use backend::{DaemonStatus, load_initial_data};
 use drafts::Destination;
 use gpui_kit::base::TestSupportExt as _;
 use gpui_kit::component::input::{
-    Escape as InputEscape, Input, InputEvent, InputState, Textarea, TextareaState,
+    Escape as InputEscape, Input, InputEvent, InputState, RopeExt, Textarea, TextareaState,
 };
 use gpui_kit::component::*;
 #[cfg(target_os = "linux")]
@@ -40,8 +42,8 @@ use kopipe_core::{
     matches_snippet, parse_color,
 };
 use kopipe_ipc::{
-    UiCommand, UiResponse, bind_ui_listener, default_ui_pid_path, default_ui_socket_path, handle_ui_connection,
-    send_ui_command,
+    UiCommand, UiResponse, bind_ui_listener, default_ui_socket_path, handle_ui_connection,
+    one_shot_socket_path, send_ui_command,
 };
 use kopipe_platform::{PlatformWindowBackend, RecentFile, ShellHistoryEntry, shorten_display_dir};
 use kopipe_store::now_ms;
@@ -78,6 +80,7 @@ gpui_kit::actions!(
         ConfirmDiscard,
         UndoDelete,
         EditSelected,
+        InsertFromHistory,
         NewSnippet,
         SelectQuery,
         PickColor,
@@ -91,6 +94,7 @@ gpui_kit::actions!(
         PasteSelected,
         CopyOnlySelected,
         ConfirmEditPaste,
+        SaveOnly,
         QuickPaste1,
         QuickPaste2,
         QuickPaste3,
@@ -100,6 +104,7 @@ gpui_kit::actions!(
         QuickPaste7,
         QuickPaste8,
         QuickPaste9,
+        SwitchToLater,
         SwitchTab1,
         SwitchTab2,
         SwitchTab3,
@@ -133,6 +138,7 @@ pub enum CategoryTab {
     Pinned,
     Snippets,
     Prompts,
+    Later,
     Timeline,
     Text,
     Images,
@@ -144,7 +150,7 @@ pub enum CategoryTab {
     Trash,
 }
 
-const PRIMARY_TAB_COUNT: usize = 4;
+const PRIMARY_TAB_COUNT: usize = 5;
 
 impl CategoryTab {
     const SHORTCUTS: [&'static str; 12] = [
@@ -152,11 +158,12 @@ impl CategoryTab {
         "Ctrl+7", "Ctrl+8", "Ctrl+9", "Ctrl+0", "Ctrl+-", "Ctrl+=",
     ];
 
-    pub const ALL: [CategoryTab; 13] = [
+    pub const ALL: [CategoryTab; 14] = [
         Self::All,
         Self::Pinned,
         Self::Snippets,
         Self::Prompts,
+        Self::Later,
         Self::Timeline,
         Self::Text,
         Self::Images,
@@ -174,6 +181,7 @@ impl CategoryTab {
             Self::Pinned => "pinned",
             Self::Snippets => "snippets",
             Self::Prompts => "prompts",
+            Self::Later => "later",
             Self::Timeline => "timeline",
             Self::Text => "text",
             Self::Images => "images",
@@ -187,21 +195,9 @@ impl CategoryTab {
     }
 
     pub fn from_str_name(s: &str) -> Self {
-        match s.to_ascii_lowercase().as_str() {
-            "pinned" => Self::Pinned,
-            "snippets" => Self::Snippets,
-            "prompts" => Self::Prompts,
-            "timeline" => Self::Timeline,
-            "text" => Self::Text,
-            "images" => Self::Images,
-            "links" => Self::Links,
-            "files" => Self::Files,
-            "shell" => Self::Shell,
-            "colors" => Self::Colors,
-            "secrets" => Self::Secrets,
-            "trash" => Self::Trash,
-            _ => Self::All,
-        }
+        Self::ALL.into_iter()
+            .find(|tab| tab.as_str().eq_ignore_ascii_case(s))
+            .unwrap_or(Self::All)
     }
 
     pub fn visible_tabs_from_config(config: &KopipeConfig) -> Vec<Self> {
@@ -225,8 +221,12 @@ impl CategoryTab {
     }
 
     pub fn matches_history(self, item: &HistoryItem) -> bool {
+        if item.paste_later && !matches!(self, Self::Later | Self::Pinned | Self::All | Self::Trash) {
+            return false;
+        }
         match self {
             Self::All => true,
+            Self::Later => item.paste_later,
             Self::Pinned => item.pinned,
             Self::Snippets | Self::Files | Self::Shell | Self::Secrets | Self::Timeline => false,
             Self::Prompts => kopipe_core::is_agent_prompt_or_response(item.source_app.as_deref()),
@@ -339,6 +339,7 @@ enum RightPaneMode {
     Preview,
     InlineTextEdit {
         item_id: Ulid,
+        saved_hash: String,
         editor: Entity<TextareaState>,
         initial: Rope,
     },
@@ -418,7 +419,9 @@ pub struct KopipeWindow {
     blobs_dir: PathBuf,
     right_mode: RightPaneMode,
     pending_discard: Option<drafts::DiscardPrompt>,
+    insert_picker: Option<insert_history::Picker>,
     layout_direction: PopupLayoutDirection,
+    placement: Option<kopipe_core::PopupPlacement>,
     resident: bool,
     pub(crate) config: KopipeConfig,
     pub(crate) settings_open: bool,
@@ -459,9 +462,6 @@ pub struct KopipeWindow {
     _subscriptions: Vec<Subscription>,
 }
 
-/// Set by the external-editor thread, shown by the next popup.
-static UNSAVED_EDIT: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
-
 // A user can save a row before the background read finishes.
 fn merge_initial_rows<T>(rows: &mut Vec<T>, initial: Vec<T>, id: impl Fn(&T) -> Ulid) {
     if rows.is_empty() {
@@ -490,7 +490,7 @@ impl KopipeWindow {
         let init_l10n = i18n::L10n(kopipe_core::UiLanguage::resolve(&config.ui.language));
         let search_input = cx.new(|cx| {
             InputState::new(window, cx)
-                .placeholder(init_l10n.search_placeholder())
+                .placeholder(init_l10n.pick("Search…", "検索…", "搜索…", "검색…"))
                 .clean_on_escape()
         });
         window.focus(&search_input.focus_handle(cx), cx);
@@ -502,6 +502,9 @@ impl KopipeWindow {
                 this.cancel_ctrl_hold(cx);
                 this.revealed_secret = None;
                 this.pending_paste = None;
+                if let Some(picker) = &mut this.insert_picker {
+                    picker.insert_when_ready = false;
+                }
             } else if this.items.is_empty() {
                 this.refresh_recording(cx);
             }
@@ -671,7 +674,9 @@ impl KopipeWindow {
             blobs_dir,
             right_mode: RightPaneMode::Preview,
             pending_discard: None,
+            insert_picker: None,
             layout_direction,
+            placement: None,
             resident,
             settings_draft: config.clone(),
             config,
@@ -687,7 +692,7 @@ impl KopipeWindow {
             link_previews: HashMap::new(),
             revealed_secret: None,
             // No timer: the path must stay readable.
-            toast: UNSAVED_EDIT.lock().unwrap_or_else(|e| e.into_inner()).take(),
+            toast: external_editor::take_recovery_notice(),
             last_trashed_id: None,
             pending_purge: None,
             prompt_role_filter: PromptRoleFilter::All,
@@ -843,13 +848,16 @@ impl KopipeWindow {
 
     fn tab_item_count(&self, tab: CategoryTab) -> usize {
         if tab.is_active_history() {
-            let rows = self.current_search().map_or(&self.items, |s| &s.rows);
+            let search = self.current_search();
+            let rows = search.map_or(&self.items, |s| &s.rows);
             let app = self.history_app_filter();
-            if tab == CategoryTab::All && app.is_none() {
+            if tab == CategoryTab::All && app.is_none() && search.is_some() {
                 return rows.len();
             }
+            let captures_only = tab == CategoryTab::All && search.is_none();
             return rows.iter().filter(|item| {
                 tab.matches_history(item)
+                    && !(captures_only && item.paste_later)
                     && app.is_none_or(|app| item.source_app.as_deref().is_some_and(|s| s.eq_ignore_ascii_case(app)))
                     && (tab != CategoryTab::Prompts || self.prompt_role_matches(item))
             }).count();
@@ -859,7 +867,7 @@ impl KopipeWindow {
             CategoryTab::Timeline => {
                 self.items
                     .iter()
-                    .filter(|i| !kopipe_core::is_agent_prompt_or_response(i.source_app.as_deref()))
+                    .filter(|i| !i.paste_later && !kopipe_core::is_agent_prompt_or_response(i.source_app.as_deref()))
                     .count()
                     + self.shell_history.len()
             }
@@ -880,6 +888,15 @@ impl KopipeWindow {
         tabs
     }
 
+    // Paste Later has its own key so inserting the tab keeps existing number shortcuts.
+    fn tabs_with_shortcuts(&self) -> impl Iterator<Item = (CategoryTab, &'static str)> {
+        let mut keys = CategoryTab::SHORTCUTS.into_iter();
+        self.visible_tabs().into_iter().map(move |tab| {
+            let key = if tab == CategoryTab::Later { "Ctrl+Shift+L" } else { keys.next().unwrap_or_default() };
+            (tab, key)
+        })
+    }
+
     pub(crate) fn set_preview_font_size(
         &mut self,
         font_size: f32,
@@ -890,6 +907,17 @@ impl KopipeWindow {
         self.preview_font_size = clamped;
         apply_font_size_to_window(clamped, window, cx);
         cx.notify();
+    }
+
+    fn resize_popup(&self, width: f32, height: f32, window: &mut Window, cx: &App) {
+        // A layer surface keeps its original anchor and margins until the next open.
+        let (w, h) = if let Some(pos) = self.placement {
+            pos.fit_resize(width, height)
+        } else {
+            let display = window.display(cx).map(|d| d.visible_bounds().size);
+            fit_popup_size_to_display(width, height, display)
+        };
+        window.resize(size(px(w), px(h)));
     }
 
     pub(crate) fn set_preview_window_size(
@@ -903,9 +931,7 @@ impl KopipeWindow {
         let clamped_h = height.clamp(UiConfig::MIN_HEIGHT, UiConfig::MAX_HEIGHT);
         self.preview_width = clamped_w;
         self.preview_height = clamped_h;
-        let display_size = cx.primary_display().map(|d| d.bounds().size);
-        let (win_w, win_h) = fit_popup_size_to_display(clamped_w, clamped_h, display_size);
-        window.resize(size(px(win_w), px(win_h)));
+        self.resize_popup(clamped_w, clamped_h, window, cx);
         cx.notify();
     }
 
@@ -948,9 +974,7 @@ impl KopipeWindow {
         self.preview_height = next_h;
         apply_font_size_to_window(next_font, window, cx);
         if size_changed {
-            let display_size = cx.primary_display().map(|d| d.bounds().size);
-            let (win_w, win_h) = fit_popup_size_to_display(next_w, next_h, display_size);
-            window.resize(size(px(win_w), px(win_h)));
+            self.resize_popup(next_w, next_h, window, cx);
         }
         self.palette = popup_palette(&cfg.theme.preset, kopipe_platform::load_platform_theme(), cx);
         if self.config.features.romaji_search != cfg.features.romaji_search {
@@ -1002,9 +1026,7 @@ impl KopipeWindow {
         self.preview_height = saved_h;
         apply_font_size_to_window(saved_font, window, cx);
         if size_changed {
-            let display_size = cx.primary_display().map(|d| d.bounds().size);
-            let (win_w, win_h) = fit_popup_size_to_display(saved_w, saved_h, display_size);
-            window.resize(size(px(win_w), px(win_h)));
+            self.resize_popup(saved_w, saved_h, window, cx);
         }
         self.palette = popup_palette(&self.config.theme.preset, kopipe_platform::load_platform_theme(), cx);
         cx.notify();
@@ -1102,7 +1124,7 @@ impl KopipeWindow {
         let latest_clip = self
             .items
             .iter()
-            .find(|i| i.kind != ContentKind::Image)
+            .find(|i| !i.paste_later && i.kind != ContentKind::Image)
             .and_then(|i| i.text_content.clone())
             .unwrap_or_default();
         BuiltinContext {
@@ -1123,6 +1145,11 @@ impl KopipeWindow {
     }
 
     fn history_app_filter(&self) -> Option<&str> {
+        // Notes are authored in kopipe. Keep the target app filter for when
+        // the user switches back to their captured clipboard history.
+        if self.category == CategoryTab::Later {
+            return None;
+        }
         match self.scope {
             SearchScope::CurrentApp => self
                 .target_window
@@ -1144,11 +1171,10 @@ impl KopipeWindow {
 
     fn visible_history_indices(&self) -> Vec<usize> {
         let app_filter = self.history_app_filter();
-        let query = if self.category != CategoryTab::Trash && self.current_search().is_some() {
-            ""
-        } else {
-            &self.query
-        };
+        // Ranked results already match the query. The unfiltered History tab
+        // shows only captured clips, while a query also finds saved notes.
+        let ranked = self.category != CategoryTab::Trash && self.current_search().is_some();
+        let query = if ranked { "" } else { &self.query };
         let mut indices = filter_history_indices(
             self.active_history_slice(),
             self.category,
@@ -1156,6 +1182,10 @@ impl KopipeWindow {
             app_filter,
             self.config.features.romaji_search,
         );
+        if self.category == CategoryTab::All && self.query.trim().is_empty() {
+            let source = self.active_history_slice();
+            indices.retain(|&i| !source[i].paste_later);
+        }
         if self.category == CategoryTab::Prompts && self.prompt_role_filter != PromptRoleFilter::All {
             let source = self.active_history_slice();
             indices.retain(|&i| self.prompt_role_matches(&source[i]));
@@ -1221,7 +1251,7 @@ impl KopipeWindow {
         // Sort light keys first, so only the rows shown clone their text.
         let mut keys = Vec::with_capacity(self.items.len() + self.shell_history.len());
         for (idx, item) in self.items.iter().enumerate() {
-            if !kopipe_core::is_agent_prompt_or_response(item.source_app.as_deref())
+            if !item.paste_later && !kopipe_core::is_agent_prompt_or_response(item.source_app.as_deref())
                 && (matcher.is_empty() || matcher.matches_item(item))
             {
                 keys.push((item.last_used_at_ms, TimelineSource::Clipboard, idx));
@@ -1687,27 +1717,16 @@ impl KopipeWindow {
             return;
         }
         let initial = item.text_content.clone().unwrap_or_default();
-        let last_line = initial.lines().count().saturating_sub(1) as u32;
-        let last_col = initial
-            .lines()
-            .last()
-            .map(|l| l.encode_utf16().count() as u32)
-            .unwrap_or(0);
         let item_id = item.id;
+        let saved_hash = item.content_hash.clone();
         let editor = cx.new(|cx| TextareaState::new(window, cx).default_value(initial));
         editor.update(cx, |state, cx| {
-            state.set_cursor_position(
-                gpui_kit::component::input::Position {
-                    line: last_line,
-                    character: last_col,
-                },
-                window,
-                cx,
-            );
+            let text = state.text();
+            state.set_cursor_position(text.offset_to_position(text.len()), window, cx);
         });
         window.focus(&editor.focus_handle(cx), cx);
         let initial = editor.read(cx).text().clone();
-        self.right_mode = RightPaneMode::InlineTextEdit { item_id, editor, initial };
+        self.right_mode = RightPaneMode::InlineTextEdit { item_id, saved_hash, editor, initial };
         cx.notify();
     }
 
@@ -1723,25 +1742,26 @@ impl KopipeWindow {
             self.settings_select_section(idx, cx);
             return;
         }
-        if let Some(&tab) = self.visible_tabs().get(idx) {
+        if let Some(tab) = self.visible_tabs().into_iter().filter(|t| *t != CategoryTab::Later).nth(idx) {
             self.switch_to_tab(tab, window, cx);
         }
     }
 
     fn switch_to_tab(&mut self, tab: CategoryTab, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(idx) = self.visible_tabs().iter().position(|&t| t == tab) else {
+            return;
+        };
         if self.ask_discard(Destination::Tab(tab), window, cx) {
             return;
         }
-        if let Some(idx) = self.visible_tabs().iter().position(|&t| t == tab) {
-            self.category = tab;
-            self.reset_search_selection();
-            self.scroll_list_to_selected();
-            self.tabs_scroll.scroll_to_item(idx.min(PRIMARY_TAB_COUNT));
-            if !matches!(self.right_mode, RightPaneMode::Preview) {
-                self.exit_right_mode(window, cx);
-            } else {
-                cx.notify();
-            }
+        self.category = tab;
+        self.reset_search_selection();
+        self.scroll_list_to_selected();
+        self.tabs_scroll.scroll_to_item(idx.min(PRIMARY_TAB_COUNT));
+        if !matches!(self.right_mode, RightPaneMode::Preview) {
+            self.exit_right_mode(window, cx);
+        } else {
+            cx.notify();
         }
     }
 
@@ -1819,165 +1839,6 @@ impl KopipeWindow {
                 self.show_toast(format!("{}: {err}", self.l10n().pick("Export failed", "保存できませんでした", "导出失败", "내보내지 못했습니다")), cx);
             }
         }
-    }
-
-    fn open_in_external_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let (item_id, saved_text, text) = match &self.right_mode {
-            RightPaneMode::InlineTextEdit { item_id, editor, initial } => {
-                (*item_id, initial.to_string(), editor.read(cx).value().to_string())
-            }
-            RightPaneMode::Preview => {
-                let visible = self.visible_history();
-                let Some(item) = visible
-                    .get(self.selected_idx.min(visible.len().saturating_sub(1)))
-                    .copied()
-                else {
-                    return;
-                };
-                if item.kind == ContentKind::Image {
-                    return;
-                }
-                let text = item.text_content.clone().unwrap_or_default();
-                (item.id, text.clone(), text)
-            }
-            _ => return,
-        };
-
-        let ext = kopipe_core::infer_text_extension(&text);
-        let tmp_path = std::env::temp_dir().join(format!("kopipe-edit-{}.{ext}", Ulid::new()));
-        if let Err(err) = std::fs::write(&tmp_path, &text) {
-            self.show_toast(format!("{}: {err}", self.l10n().pick("Temp file error", "一時ファイルを作成できません", "无法创建临时文件", "임시 파일을 만들지 못했습니다")), cx);
-            return;
-        }
-
-        let default_editor = if cfg!(target_os = "windows") {
-            "notepad"
-        } else {
-            "nvim"
-        };
-        let editor_cmd = std::env::var("VISUAL")
-            .ok()
-            .filter(|s| !s.trim().is_empty())
-            .or_else(|| std::env::var("EDITOR").ok().filter(|s| !s.trim().is_empty()))
-            .unwrap_or_else(|| default_editor.to_string());
-        let t = self.l10n();
-        let target_window = self.target_window.clone();
-        let return_tab = self.category.as_str().to_string();
-
-        let editing = thread::spawn(move || {
-            let bin = editor_cmd
-                .split_whitespace()
-                .next()
-                .unwrap_or(default_editor)
-                .to_ascii_lowercase();
-            let base = bin
-                .rsplit(['/', '\\'])
-                .next()
-                .unwrap_or(bin.as_str())
-                .trim_end_matches(".exe");
-            let is_tui = matches!(
-                base,
-                "nvim" | "vim" | "vi" | "nano" | "hx" | "helix" | "micro" | "emacs"
-            );
-
-            let status = if is_tui {
-                // Launch TUI editor inside an available terminal emulator.
-                #[cfg(target_os = "windows")]
-                let terminals: &[(&str, &str)] = &[
-                    ("wt.exe", "--"),
-                    ("alacritty.exe", "-e"),
-                    ("wezterm-gui.exe", "start"),
-                ];
-                #[cfg(not(target_os = "windows"))]
-                let terminals: &[(&str, &str)] = &[
-                    ("ghostty", "-e"),
-                    ("alacritty", "-e"),
-                    ("kitty", "-e"),
-                    ("foot", "-e"),
-                    ("wezterm", "start"),
-                ];
-                let mut launched = None;
-                for (term, flag) in terminals {
-                    let mut cmd = std::process::Command::new(term);
-                    cmd.arg(flag);
-                    for part in editor_cmd.split_whitespace() {
-                        cmd.arg(part);
-                    }
-                    cmd.arg(&tmp_path);
-                    if let Ok(st) = cmd.status() {
-                        launched = Some(st);
-                        break;
-                    }
-                }
-                launched
-            } else {
-                let mut parts = editor_cmd.split_whitespace();
-                let prog = parts.next().unwrap_or(default_editor);
-                let mut cmd = std::process::Command::new(prog);
-                for arg in parts {
-                    cmd.arg(arg);
-                }
-                if prog.contains("code") || prog.contains("cursor") || prog.contains("zed") {
-                    cmd.arg("--wait");
-                }
-                cmd.arg(&tmp_path);
-                cmd.status().ok()
-            };
-
-            let saved = match std::fs::read_to_string(&tmp_path) {
-                Ok(edited) if edited == saved_text => true,
-                Ok(edited) if status.is_some_and(|s| s.success()) => {
-                    let saved = backend::update_history_text(item_id, edited.clone()).is_ok();
-                    if let Err(err) = backend::paste_text(edited, PasteStrategy::CopyOnly, target_window) {
-                        eprintln!("kopipe: {err}");
-                    }
-                    saved
-                }
-                _ => false,
-            };
-            if saved {
-                let _ = std::fs::remove_file(&tmp_path);
-            } else {
-                let message = format!(
-                    "{} {}",
-                    t.pick("Edit not saved. Your text is in", "編集を保存できませんでした。内容の保存先:", "编辑未保存。内容保留在", "편집을 저장하지 못했습니다. 내용 위치:"),
-                    tmp_path.display()
-                );
-                eprintln!("kopipe: {message}");
-                *UNSAVED_EDIT.lock().unwrap_or_else(|e| e.into_inner()) = Some(message);
-            }
-
-            // Reopen kopipe on the original tab after the external editor closes.
-            let ui_sock = default_ui_socket_path();
-            if !matches!(
-                send_ui_command(
-                    &ui_sock,
-                    &UiCommand::Open {
-                        tab: return_tab.clone(),
-                    },
-                ),
-                Ok(UiResponse::Ok)
-            ) && let Ok(exe) = std::env::current_exe()
-            {
-                let _ = std::process::Command::new(exe)
-                    .args(["ui", "--tab", &return_tab])
-                    .spawn();
-            }
-        });
-
-        if self.resident {
-            return self.close_popup(window, cx);
-        }
-        // A one-shot process must outlive its window to save the edit. Without the
-        // PID file, `kopipe toggle` can't mistake it for an open popup and kill it.
-        let _ = std::fs::remove_file(default_ui_pid_path());
-        cx.set_quit_mode(QuitMode::Explicit);
-        window.remove_window();
-        cx.spawn(async move |_, cx| {
-            cx.background_executor().spawn(async move { editing.join() }).await.ok();
-            cx.update(|cx| cx.quit());
-        })
-        .detach();
     }
 
     fn prepare_add_form(&mut self, tab: CategoryTab) {
@@ -2150,25 +2011,25 @@ impl KopipeWindow {
         cx.notify();
     }
 
+    fn new_text_source(&self) -> &'static str {
+        if self.category == CategoryTab::Prompts { "agent:prompt" } else { "kopipe-ui" }
+    }
+
     fn save_new_history_form(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let body = match &self.right_mode {
             RightPaneMode::NewHistoryForm { body_input, .. } => body_input.read(cx).value().to_string(),
             _ => return,
         };
-        let source_app = if self.category == CategoryTab::Prompts {
-            "agent:prompt"
-        } else {
-            "kopipe-ui"
-        };
+        let source_app = self.new_text_source();
         let item = match backend::add_history_text(body, source_app) {
-            Ok(item) => item,
+            Ok((item, _)) => item,
             Err(err) => return self.history_save_failed(err, cx),
         };
         let id = item.id;
-        let accepts = |tab: &CategoryTab| tab.is_active_history() && tab.matches_history(&item);
-        if !accepts(&self.category) {
-            self.category = self.visible_tabs().into_iter().find(accepts).unwrap_or(CategoryTab::All);
+        if item.paste_later {
+            self.category = CategoryTab::Later;
         }
+        self.show_current_tab();
         if self.category == CategoryTab::Prompts && !self.prompt_role_matches(&item) {
             self.prompt_role_filter = PromptRoleFilter::All;
         }
@@ -2184,24 +2045,35 @@ impl KopipeWindow {
         self.refresh_history_search(cx);
         let index = self.visible_history().iter().position(|row| row.id == id);
         self.select_saved_row(index, window, cx);
-        self.show_toast(self.l10n().pick(
-            "Added record to History", "履歴に追加しました", "已添加至历史记录", "기록에 추가했습니다",
-        ), cx);
+        let t = self.l10n();
+        let message = if self.category == CategoryTab::Later {
+            t.pick("Saved for later", "「後で貼る」に保存しました", "已保存至稍后粘贴", "나중에 붙여넣기에 저장했습니다")
+        } else {
+            t.pick("Prompt saved", "プロンプトを保存しました", "已保存提示词", "프롬프트 저장됨")
+        };
+        self.show_toast(message, cx);
     }
 
-    fn save_inline_text_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let RightPaneMode::InlineTextEdit { item_id, editor, initial } = &mut self.right_mode else {
+    fn save_inline_text_edit(&mut self, paste: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let RightPaneMode::InlineTextEdit { item_id, editor, initial, saved_hash } = &mut self.right_mode else {
             return;
         };
         let text = editor.read(cx).value().to_string();
-        let updated = match backend::update_history_text(*item_id, text.clone()) {
+        let updated = match backend::update_history_text(*item_id, text.clone(), saved_hash) {
             Ok(item) => item,
             Err(err) => return self.history_save_failed(err, cx),
         };
+        if !paste {
+            self.patch_history_item(updated.id, |item| item.clone_from(&updated), cx);
+            self.exit_right_mode(window, cx);
+            self.show_toast(self.l10n().pick("Saved", "保存しました", "已保存", "저장했습니다"), cx);
+            return;
+        }
         let write = backend::paste_text(text, PasteStrategy::Auto, self.target_window.clone());
         if let Err(err) = write {
             // The save already committed. Esc must not prompt to discard the saved edit.
             *initial = editor.read(cx).text().clone();
+            saved_hash.clone_from(&updated.content_hash);
             self.patch_history_item(updated.id, |item| item.clone_from(&updated), cx);
             let t = self.l10n();
             let saved = t.pick("Saved. ", "保存しました。", "已保存。", "저장했습니다. ");
@@ -2215,6 +2087,12 @@ impl KopipeWindow {
         use backend::HistorySaveError::*;
         let t = self.l10n();
         let message = match err {
+            Changed => t.pick(
+                "This item changed elsewhere. Your edit is still here.",
+                "別の画面で変更されたため、上書きしませんでした。編集中の文章は残っています",
+                "此项已在别处更改，当前编辑内容已保留。",
+                "다른 곳에서 변경된 항목입니다. 작성 중인 글은 그대로 유지됩니다.",
+            ),
             Empty => t.pick(
                 "Enter text to save", "保存する内容を入力してください",
                 "请输入要保存的内容", "저장할 내용을 입력하세요",
@@ -2238,8 +2116,8 @@ impl KopipeWindow {
                 "개인정보 설정에서 제외한 출처입니다",
             ),
             Unavailable => t.pick(
-                "Could not save to History. Please try again.",
-                "履歴に保存できませんでした。もう一度お試しください",
+                "Could not save. Please try again.",
+                "保存できませんでした。もう一度お試しください",
                 "无法保存到历史记录，请重试",
                 "기록에 저장하지 못했습니다. 다시 시도하세요",
             ),
@@ -2314,6 +2192,7 @@ impl KopipeWindow {
     }
 
     fn exit_right_mode(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.insert_picker = None;
         self.right_mode = RightPaneMode::Preview;
         self.show_current_tab();
         window.focus(&self.search_input.focus_handle(cx), cx);
@@ -2457,7 +2336,7 @@ impl KopipeWindow {
     }
 
     fn cycle_scope(&mut self, _: &CycleScope, _window: &mut Window, cx: &mut Context<Self>) {
-        if !matches!(self.right_mode, RightPaneMode::Preview) {
+        if self.category == CategoryTab::Later || !matches!(self.right_mode, RightPaneMode::Preview) {
             return;
         }
         self.scope = self.scope.next();
@@ -2473,7 +2352,7 @@ impl KopipeWindow {
         }
         match &self.right_mode {
             RightPaneMode::InlineTextEdit { .. } => {
-                self.save_inline_text_edit(window, cx);
+                self.save_inline_text_edit(true, window, cx);
                 return;
             }
             RightPaneMode::InlineImageEdit(state) => {
@@ -2732,12 +2611,24 @@ impl KopipeWindow {
         self.show_toast(self.l10n().pick("Extracted {{placeholders}} — review & save snippet", "{{変数}} を抽出しました。確認して保存してください", "已提取 {{变量}}，请检查后保存", "{{변수}}를 추출했습니다. 확인 후 저장하세요"), cx);
     }
 
-    fn confirm_edit_paste(
-        &mut self,
-        _: &ConfirmEditPaste,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    fn save_edit_label(&self) -> &'static str {
+        let t = self.l10n();
+        if self.default_copies() {
+            t.pick("Save and copy", "保存してコピー", "保存并复制", "저장하고 복사")
+        } else {
+            t.save_and_paste_btn()
+        }
+    }
+
+    fn paste_once_label(&self) -> &'static str {
+        if self.default_copies() {
+            self.l10n().pick("Copy once", "今回だけコピー", "仅复制一次", "한 번만 복사")
+        } else {
+            self.l10n().paste_edited_btn()
+        }
+    }
+
+    fn paste_edited(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         match &self.right_mode {
             RightPaneMode::InlineTextEdit { editor, .. } => {
                 let text = editor.read(cx).value().to_string();
@@ -2753,6 +2644,22 @@ impl KopipeWindow {
                     false,
                 );
                 self.finish_paste(write, window, cx);
+            }
+            _ => {}
+        }
+    }
+
+    fn confirm_edit_paste(
+        &mut self,
+        _: &ConfirmEditPaste,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match &self.right_mode {
+            RightPaneMode::InlineTextEdit { .. } | RightPaneMode::InlineImageEdit(_) => {
+                if !self.ask_discard(Destination::PasteOnce, window, cx) {
+                    self.paste_edited(window, cx);
+                }
             }
             RightPaneMode::SnippetVariableForm { .. } => {
                 self.submit_snippet_form(window, cx);
@@ -2913,10 +2820,21 @@ impl KopipeWindow {
         let t = self.l10n();
         match &self.right_mode {
             RightPaneMode::InlineTextEdit { editor, .. } => {
-                let current_val = editor.read(cx).value().to_string();
-                let line_count = current_val.lines().count().max(1);
-                let char_count = current_val.chars().count();
-                let editor_for_paste = editor.clone();
+                let text = editor.read(cx).text();
+                let line_count = text.lines_len();
+                let char_count = text.len_chars();
+                let tool = |icon, label: &'static str, id| {
+                    let caption = if compact_preview { "" } else { label };
+                    action_button_with_icon(icon, caption, false, palette, id)
+                        .when(compact_preview, |el| el.px_1p5().tooltip(make_tooltip(label)))
+                };
+                let save_action = |icon, label, primary, id| {
+                    if compact_preview {
+                        action_button(label, primary, palette, id).px_1p5()
+                    } else {
+                        action_button_with_icon(icon, label, primary, palette, id)
+                    }
+                };
                 let ed_trim = editor.clone();
                 let ed_single = editor.clone();
                 let ed_json = editor.clone();
@@ -2955,15 +2873,11 @@ impl KopipeWindow {
                                         div()
                                             .text_xs()
                                             .text_color(rgb(palette.muted))
-                                            .child(self.l10n().text_size(line_count, char_count)),
+                                            .truncate()
+                                            .child(t.text_size(line_count, char_count)),
                                     ),
                             )
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .text_color(rgb(palette.muted))
-                                    .child("Ctrl+Enter Paste · Ctrl+S Save & Paste · Ctrl+Shift+S File · Esc Cancel"),
-                            ),
+                            .child(self.insert_button(compact_preview, cx)),
                     )
                     // One-click text transform toolbar + opt-in external editor
                     .child(
@@ -2980,27 +2894,15 @@ impl KopipeWindow {
                                     .flex_wrap()
                                     .gap_1p5()
                                     .child(
-                                        action_button_with_icon(
-                                            icons::CUT,
-                                            t.pick("Trim", "前後の空白を削除", "去除首尾空白", "앞뒤 공백 제거"),
-                                            false,
-                                            palette,
-                                            "edit-tf-trim",
-                                        )
+                                        tool(icons::CUT, t.pick("Trim", "前後の空白を削除", "去除首尾空白", "앞뒤 공백 제거"), "edit-tf-trim")
                                             .on_click(cx.listener(move |_, _, window, cx| {
                                                 let v = ed_trim.read(cx).value().trim().to_string();
                                                 ed_trim.update(cx, |s, cx| s.set_value(v, window, cx));
                                             })),
                                     )
                                     .child(
-                                        action_button_with_icon(
-                                            icons::SINGLE_LINE,
-                                            self.l10n().copy_single_line(),
-                                            false,
-                                            palette,
-                                            "edit-tf-single",
-                                        )
-                                        .tooltip(make_tooltip(self.l10n().tip_join_single_line()))
+                                        tool(icons::SINGLE_LINE, self.l10n().copy_single_line(), "edit-tf-single")
+                                        .when(!compact_preview, |el| el.tooltip(make_tooltip(t.tip_join_single_line())))
                                             .on_click(cx.listener(move |_, _, window, cx| {
                                                 let v = ed_single
                                                     .read(cx)
@@ -3012,13 +2914,7 @@ impl KopipeWindow {
                                             })),
                                     )
                                     .child(
-                                        action_button_with_icon(
-                                            icons::CODE_JSON,
-                                            t.pick("Format JSON", "JSON を整形", "格式化 JSON", "JSON 정렬"),
-                                            false,
-                                            palette,
-                                            "edit-tf-json",
-                                        )
+                                        tool(icons::CODE_JSON, t.pick("Format JSON", "JSON を整形", "格式化 JSON", "JSON 정렬"), "edit-tf-json")
                                             .on_click(cx.listener(move |this, _, window, cx| {
                                                 let raw = ed_json.read(cx).value().to_string();
                                                 match kopipe_core::format_json_pretty(&raw) {
@@ -3030,13 +2926,7 @@ impl KopipeWindow {
                                             })),
                                     )
                                     .child(
-                                        action_button_with_icon(
-                                            icons::CODE_TAGS,
-                                            t.pick("Code Block", "コードブロック", "代码块", "코드 블록"),
-                                            false,
-                                            palette,
-                                            "edit-tf-code",
-                                        )
+                                        tool(icons::CODE_TAGS, t.pick("Code Block", "コードブロック", "代码块", "코드 블록"), "edit-tf-code")
                                             .on_click(cx.listener(move |_, _, window, cx| {
                                                 let raw = ed_code.read(cx).value().to_string();
                                                 let wrapped = format!("```\n{}\n```", raw.trim_end());
@@ -3044,13 +2934,7 @@ impl KopipeWindow {
                                             })),
                                     )
                                     .child(
-                                        action_button_with_icon(
-                                            icons::QUOTE,
-                                            t.pick("Quote", "引用", "引用", "인용"),
-                                            false,
-                                            palette,
-                                            "edit-tf-quote",
-                                        )
+                                        tool(icons::QUOTE, t.pick("Quote", "引用", "引用", "인용"), "edit-tf-quote")
                                             .on_click(cx.listener(move |_, _, window, cx| {
                                                 let raw = ed_quote.read(cx).value().to_string();
                                                 let quoted = raw
@@ -3062,24 +2946,14 @@ impl KopipeWindow {
                                             })),
                                     ),
                             )
-                            .child(
-                                action_button_with_icon(
-                                    icons::FILE_EDIT,
-                                    "Open in $EDITOR (Ctrl+Shift+E)",
-                                    false,
-                                    palette,
-                                    "edit-ext-editor",
-                                )
-                                .on_click(cx.listener(|this, _, window, cx| {
-                                    this.open_in_external_editor(window, cx);
-                                })),
-                            ),
+                            .child(self.external_editor_button(compact_preview, cx)),
                     )
                     .child(
                         div()
                             .flex_1()
                             .min_h_0()
-                            .child(Textarea::new(editor).h_full()),
+                            .id("edit-body").test_support()
+                            .key_context("KopipeEditor").child(Textarea::new(editor).h_full()),
                     )
                     .child(
                         div()
@@ -3089,13 +2963,8 @@ impl KopipeWindow {
                             .gap_2()
                             .text_xs()
                             .child(
-                                action_button_with_icon(
-                                    icons::SAVE,
-                                    &format!("{} (Ctrl+Shift+S)", t.save_file()),
-                                    false,
-                                    palette,
-                                    "edit-save-file",
-                                )
+                                tool(icons::SAVE, t.save_file(), "edit-save-file")
+                                .when(!compact_preview, |el| el.tooltip(make_tooltip("Ctrl+Shift+S")))
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.save_current_to_file(cx);
                                     })),
@@ -3103,49 +2972,46 @@ impl KopipeWindow {
                             .child(
                                 div()
                                     .h_flex()
+                                    .flex_wrap()
                                     .gap_2()
                                     .child(
-                                        action_button_with_icon(
-                                            icons::CLOSE,
-                                            self.l10n().cancel_btn(),
-                                            false,
-                                            palette,
-                                            "edit-cancel",
-                                        )
+                                        tool(icons::CLOSE, self.l10n().cancel_btn(), "edit-cancel")
                                             .on_click(cx.listener(|this, _, window, cx| {
                                                 this.cancel_form(window, cx);
                                             })),
                                     )
                                     .child(
-                                        action_button_with_icon(
+                                        save_action(icons::SAVE, t.save_only(), true, "edit-save-only")
+                                            .tooltip(make_tooltip("Ctrl+Alt+S"))
+                                            .on_click(cx.listener(|this, _, window, cx| {
+                                                this.save_inline_text_edit(false, window, cx);
+                                            }))
+                                            .test_support(),
+                                    )
+                                    .child(
+                                        save_action(
                                             icons::SAVE,
-                                            self.l10n().save_and_paste_btn(),
+                                            self.save_edit_label(),
                                             false,
-                                            palette,
                                             "edit-save-paste",
                                         )
+                                        .tooltip(make_tooltip("Ctrl+S"))
                                         .on_click(cx.listener(|this, _, window, cx| {
-                                            this.save_inline_text_edit(window, cx);
+                                            this.save_inline_text_edit(true, window, cx);
                                         }))
                                         .test_support(),
                                     )
                                     .child(
-                                        action_button_with_icon(
+                                        save_action(
                                             icons::PASTE,
-                                            self.l10n().paste_edited_btn(),
-                                            true,
-                                            palette,
+                                            self.paste_once_label(),
+                                            false,
                                             "edit-paste",
                                         )
-                                            .on_click(cx.listener(move |this, _, window, cx| {
-                                                let text = editor_for_paste.read(cx).value().to_string();
-                                                let write = backend::paste_text(
-                                                    text,
-                                                    PasteStrategy::Auto,
-                                                    this.target_window.clone(),
-                                                );
-                                                this.finish_paste(write, window, cx);
-                                            })),
+                                        .tooltip(make_tooltip("Ctrl+Enter"))
+                                            .on_click(cx.listener(|this, _, window, cx| {
+                                                this.confirm_edit_paste(&ConfirmEditPaste, window, cx);
+                                            })).test_support(),
                                     ),
                             ),
                     )
@@ -3164,8 +3030,7 @@ impl KopipeWindow {
                 let dims_label = format!("{}x{} · {}% · ~{}", state.width, state.height, resize_pct, est_label);
                 let drag_rect = state.current_drag_rect();
                 let accent_u32 = palette.accent;
-                let preview_path_str = preview_path.to_string_lossy().to_string();
-                let preview_path_str_save = preview_path_str.clone();
+                let preview_path_str_save = preview_path.to_string_lossy().to_string();
 
                 div()
                     .key_context("KopipeImageEdit")
@@ -3516,7 +3381,7 @@ impl KopipeWindow {
                                     .child(
                                         action_button_with_icon(
                                             icons::SAVE,
-                                            t.save_and_paste_btn(),
+                                            self.save_edit_label(),
                                             false,
                                             palette,
                                             "img-save-paste",
@@ -3534,20 +3399,14 @@ impl KopipeWindow {
                                     .child(
                                         action_button_with_icon(
                                             icons::PASTE,
-                                            t.paste_edited_btn(),
+                                            self.paste_once_label(),
                                             true,
                                             palette,
                                             "img-paste",
                                         )
-                                            .on_click(cx.listener(move |this, _, window, cx| {
-                                                let write = backend::paste_image_file(
-                                                    preview_path_str.clone(),
-                                                    PasteStrategy::Auto,
-                                                    this.target_window.clone(),
-                                                    false,
-                                                );
-                                                this.finish_paste(write, window, cx);
-                                            })),
+                                            .on_click(cx.listener(|this, _, window, cx| {
+                                                this.confirm_edit_paste(&ConfirmEditPaste, window, cx);
+                                            })).test_support(),
                                     ),
                             ),
                     )
@@ -3769,7 +3628,7 @@ impl KopipeWindow {
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(rgb(palette.accent))
                                 .child(icons::icon_glyph(icons::PLUS, rgb(palette.accent)))
-                                .child(t.add_history_header()),
+                                .child(t.new_text_label(self.category)),
                         )
                         .child(
                             div()
@@ -3802,17 +3661,20 @@ impl KopipeWindow {
                                 ),
                         ),
                 )
-                .child(div().flex_1().min_h_0().child(Textarea::new(body_input).h_full()))
+                .child(div().flex_1().min_h_0().key_context("KopipeEditor").child(Textarea::new(body_input).h_full()))
                 .child(
                     div()
                         .h_flex()
-                        .justify_end()
                         .gap_2()
                         .text_xs()
+                        .flex_wrap()
+                        .child(self.insert_button(compact_preview, cx))
+                        .child(self.external_editor_button(compact_preview, cx))
+                        .child(div().flex_1())
                         .child(
                             action_button_with_icon(
                                 icons::CLOSE,
-                                t.cancel_esc(),
+                                if compact_preview { t.cancel_btn() } else { t.cancel_esc() },
                                 false,
                                 palette,
                                 "new-hist-cancel",
@@ -3824,11 +3686,12 @@ impl KopipeWindow {
                         .child(
                             action_button_with_icon(
                                 icons::SAVE,
-                                t.save_record(),
+                                if compact_preview { t.pick("Save", "保存", "保存", "저장") } else { t.save_record() },
                                 true,
                                 palette,
                                 "new-hist-save",
                             )
+                            .tooltip(make_tooltip("Ctrl+Enter / Ctrl+S"))
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.save_new_history_form(window, cx);
                             }))
@@ -3926,12 +3789,7 @@ impl KopipeWindow {
                                 .child(icons::icon_glyph(icons::SNIPPET, rgb(palette.accent)))
                                 .child(t.pick("New snippet", "新しいスニペット", "新建片段", "새 스니펫")),
                         )
-                        .child(
-                            div()
-                                .text_xs()
-                                .text_color(rgb(palette.muted))
-                                .child(t.pick("Ctrl+S Save", "Ctrl+S 保存", "Ctrl+S 保存", "Ctrl+S 저장")),
-                        ),
+                        .child(self.insert_button(compact_preview, cx)),
                 )
                 .child(
                     div()
@@ -3944,7 +3802,7 @@ impl KopipeWindow {
                     div()
                         .flex_1()
                         .min_h_0()
-                        .child(Textarea::new(body_input).h_full()),
+                        .key_context("KopipeEditor").child(Textarea::new(body_input).h_full()),
                 )
                 .child(
                     div()
@@ -4766,7 +4624,11 @@ impl KopipeWindow {
                                     .text_xs()
                                     .text_color(rgb(palette.muted))
                                     .child({
-                                        let source = item.source_app.as_deref().unwrap_or_default();
+                                        let source = if item.paste_later {
+                                            t.tab_label("later")
+                                        } else {
+                                            item.source_app.as_deref().unwrap_or_default()
+                                        };
                                         if !self.expanded_preview || compact_preview {
                                             source.to_owned()
                                         } else {
@@ -5406,7 +5268,12 @@ impl Render for KopipeWindow {
         }
         if let Some(prompt) = &self.pending_discard {
             let root = self.render_discard(prompt, cx);
-            let help = self.keybind_overlay_open.then(|| self.discard_help());
+            let help = self.keybind_overlay_open.then(|| self.discard_help(prompt));
+            return self.with_keybind_help(root, help, window, cx);
+        }
+        if let Some(picker) = &self.insert_picker {
+            let root = self.render_insert(picker, window, cx);
+            let help = self.keybind_overlay_open.then(|| self.insert_help());
             return self.with_keybind_help(root, help, window, cx);
         }
         if let Some(prompt) = &self.pending_purge {
@@ -6155,7 +6022,8 @@ impl Render for KopipeWindow {
                     .flex_1()
                     .min_w_0()
                     .key_context("KopipeSearchInput")
-                    .child(Input::new(&self.search_input).id("kopipe-search-input")),
+                    .child(Input::new(&self.search_input).id("kopipe-search-input")
+                        .aria_label(t.tab_label(self.category.as_str()))),
             )
             .when(!self.query.is_empty(), |el| {
                 el.child(
@@ -6217,7 +6085,7 @@ impl Render for KopipeWindow {
                     )),
             )
             .when(
-                !matches!(self.category, CategoryTab::Snippets | CategoryTab::Files)
+                !matches!(self.category, CategoryTab::Snippets | CategoryTab::Files | CategoryTab::Later)
                     && (self.category != CategoryTab::Shell || self.active_shell_cwd.is_some()),
                 |el| {
                     let effective_scope_label = if self.category == CategoryTab::Shell {
@@ -6300,10 +6168,11 @@ impl Render for KopipeWindow {
                         .child(t.pick("Pick Color", "色を取得", "取色", "색상 추출")),
                 )
             })
-            .when(self.category == CategoryTab::Snippets, |el| {
+            .when(matches!(self.category, CategoryTab::Snippets | CategoryTab::Later)
+                && matches!(self.right_mode, RightPaneMode::Preview), |el| {
                 el.child(
                     div()
-                        .id("new-snippet-btn")
+                        .id("new-item-btn")
                         .h_flex()
                         .items_center()
                         .gap_1()
@@ -6315,14 +6184,22 @@ impl Render for KopipeWindow {
                         .text_xs()
                         .cursor_pointer()
                         .on_click(cx.listener(|this, _, window, cx| {
-                            this.open_new_snippet_form(window, cx);
+                            this.new_snippet_action(&NewSnippet, window, cx);
                         }))
                         .child(icons::icon_glyph(icons::PLUS, rgb(palette.background)))
                         .child(t.pick("New", "新規", "新建", "새로 만들기")),
                 )
             })
-            .child({
-                let tab_total = self.tab_item_count(self.category);
+            .when_else(self.right_mode.changed(cx), |el| el.child(
+                div()
+                    .id("draft-unsaved")
+                    .flex_shrink_0()
+                    .text_xs()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(rgb(palette.accent))
+                    .child(t.pick("● Unsaved", "● 未保存", "● 未保存", "● 저장 안 됨"))
+                    .test_support()
+            ), |el| el.child(
                 div()
                     .flex_shrink_0()
                     .h_flex()
@@ -6340,7 +6217,7 @@ impl Render for KopipeWindow {
                             } else if self.category.is_active_history() && self.current_search().is_some() {
                                 visible_len.to_string()
                             } else {
-                                format!("{visible_len}/{tab_total}")
+                                format!("{visible_len}/{}", self.tab_item_count(self.category))
                             }),
                     )
                     .child(
@@ -6350,7 +6227,7 @@ impl Render for KopipeWindow {
                             .bg(rgb(palette.border))
                             .opacity(0.6),
                     )
-            })
+            ))
             .child(
                 div()
                     .id("toggle-expand-btn")
@@ -6786,6 +6663,7 @@ impl Render for KopipeWindow {
         } else {
             let visible_tabs = self.visible_tabs();
             let has_more = visible_tabs.len() > PRIMARY_TAB_COUNT;
+            let narrow_tabs = width_rem < 36.;
             let category_tabs: AnyElement = div()
                 .flex_shrink_0()
                 .w_full()
@@ -6805,15 +6683,7 @@ impl Render for KopipeWindow {
                         .text_xs()
                         .children(visible_tabs.into_iter().enumerate().filter(|(i, tab)| *i < PRIMARY_TAB_COUNT || *tab == self.category).map(|(_, tab)| {
                             let active = tab == self.category;
-                            let count = if self.query.trim().is_empty() {
-                                self.tab_item_count(tab)
-                            } else if active && !self.history_pending() {
-                                visible_len
-                            } else if tab.is_active_history() && self.current_search().is_some_and(|s| !s.pending()) {
-                                self.tab_item_count(tab)
-                            } else {
-                                0
-                            };
+                            let count = if active && !self.history_pending() { visible_len } else { 0 };
                             let (bg, fg) = if active {
                                 (rgb(palette.accent), rgb(palette.background))
                             } else {
@@ -6827,6 +6697,7 @@ impl Render for KopipeWindow {
                                 .gap_1()
                                 .px_2()
                                 .py_1()
+                                .when(narrow_tabs, |el| el.px_1())
                                 .rounded_md()
                                 .bg(bg)
                                 .when(!active, |el| el.hover(move |s| s.bg(hover_btn_bg)))
@@ -6835,7 +6706,7 @@ impl Render for KopipeWindow {
                                 .on_click(cx.listener(move |this, _, window, cx| {
                                     this.switch_to_tab(tab, window, cx);
                                 }))
-                                .child(icons::icon_glyph(icons::category_icon(tab), fg))
+                                .when(!narrow_tabs, |el| el.child(icons::icon_glyph(icons::category_icon(tab), fg)))
                                 .child(t.tab_label(tab.as_str()))
                                 .when(active && count > 0, |el| {
                                     el.child(
@@ -7292,6 +7163,7 @@ impl Render for KopipeWindow {
             .on_action(cx.listener(Self::delete_selected))
             .on_action(cx.listener(Self::undo_last_delete))
             .on_action(cx.listener(Self::edit_selected))
+            .on_action(cx.listener(|this, _: &InsertFromHistory, window, cx| this.open_insert(window, cx)))
             .on_action(cx.listener(Self::new_snippet_action))
             .on_action(cx.listener(|this, _: &SelectQuery, window, cx| {
                 // InputEvent::Change may still be queued after fast typing.
@@ -7337,6 +7209,7 @@ impl Render for KopipeWindow {
             .on_action(cx.listener(Self::paste_selected))
             .on_action(cx.listener(Self::copy_only_selected))
             .on_action(cx.listener(Self::confirm_edit_paste))
+            .on_action(cx.listener(|this, _: &SaveOnly, window, cx| this.save_inline_text_edit(false, window, cx)))
             .on_action(cx.listener(|this, _: &QuickPaste1, window, cx| {
                 this.quick_paste(0, window, cx);
             }))
@@ -7363,6 +7236,11 @@ impl Render for KopipeWindow {
             }))
             .on_action(cx.listener(|this, _: &QuickPaste9, window, cx| {
                 this.quick_paste(8, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &SwitchToLater, window, cx| {
+                if !this.settings_open {
+                    this.switch_to_tab(CategoryTab::Later, window, cx);
+                }
             }))
             .on_action(cx.listener(|this, _: &SwitchTab1, window, cx| {
                 this.switch_to_tab_index(0, window, cx);
@@ -7653,26 +7531,7 @@ fn make_tooltip(text: &'static str) -> impl Fn(&mut Window, &mut App) -> AnyView
 }
 
 fn action_button(label: &str, primary: bool, palette: &ThemePalette, id: &'static str) -> Stateful<Div> {
-    let (bg, fg) = if primary {
-        (rgb(palette.accent), rgb(palette.background))
-    } else {
-        (rgb(palette.background), rgb(palette.foreground))
-    };
-    let hover_bg = if primary {
-        hex_alpha(palette.accent, 0.85)
-    } else {
-        hex_alpha(palette.selection_bg, 0.65)
-    };
-    div()
-        .id(id)
-        .px_2p5()
-        .py_1()
-        .rounded_md()
-        .bg(bg)
-        .hover(move |s| s.bg(hover_bg))
-        .text_color(fg)
-        .cursor_pointer()
-        .child(label.to_string())
+    action_button_with_icon("", label, primary, palette, id)
 }
 
 fn action_button_with_icon(
@@ -7694,9 +7553,6 @@ fn action_button_with_icon(
     };
     div()
         .id(id)
-        .h_flex()
-        .items_center()
-        .gap_1p5()
         .px_2p5()
         .py_1()
         .rounded_md()
@@ -7704,13 +7560,25 @@ fn action_button_with_icon(
         .hover(move |s| s.bg(hover_bg))
         .text_color(fg)
         .cursor_pointer()
-        .child(icons::icon_glyph(icon, fg))
+        .when(!icon.is_empty(), |el| {
+            el.h_flex().items_center().gap_1p5().child(icons::icon_glyph(icon, fg))
+        })
         .when(!label.is_empty(), |el| el.child(label.to_string()))
 }
 
 fn bind_kopipe_keys(cx: &mut App) {
     bundles::bind_keys(cx);
+    insert_history::bind_keys(cx);
+    // Dictation tools can send a terminal paste shortcut to a focused text field.
+    #[cfg(not(target_os = "macos"))]
     cx.bind_keys([
+        KeyBinding::new("ctrl-shift-v", gpui_kit::component::input::Paste, Some("Input")),
+        KeyBinding::new("shift-insert", gpui_kit::component::input::Paste, Some("Input")),
+    ]);
+    cx.bind_keys([
+        KeyBinding::new("ctrl-alt-s", SaveOnly, Some("KopipeEditor > Input")),
+        KeyBinding::new("escape", Quit, Some("KopipePasteOnce")),
+        KeyBinding::new("ctrl-enter", ConfirmDiscard, Some("KopipePasteOnce")),
         KeyBinding::new("escape", Quit, Some("KopipeDiscard")),
         KeyBinding::new("ctrl-shift-d", ConfirmDiscard, Some("KopipeDiscard")),
         KeyBinding::new("escape", Quit, Some("KopipePurge")),
@@ -7788,6 +7656,8 @@ fn bind_kopipe_keys(cx: &mut App) {
         KeyBinding::new("alt-7", QuickPaste7, Some("KopipePopup")),
         KeyBinding::new("alt-8", QuickPaste8, Some("KopipePopup")),
         KeyBinding::new("alt-9", QuickPaste9, Some("KopipePopup")),
+        KeyBinding::new("ctrl-shift-l", SwitchToLater, Some("KopipePopup")),
+        KeyBinding::new("ctrl-shift-l", SwitchToLater, Some("KopipeSearchInput > Input")),
         KeyBinding::new("ctrl-1", SwitchTab1, Some("KopipePopup")),
         KeyBinding::new("ctrl-2", SwitchTab2, Some("KopipePopup")),
         KeyBinding::new("ctrl-3", SwitchTab3, Some("KopipePopup")),
@@ -7838,8 +7708,8 @@ fn fit_popup_size_to_display(
     let mut w = requested_w.clamp(UiConfig::MIN_WIDTH, UiConfig::MAX_WIDTH);
     let mut h = requested_h.clamp(UiConfig::MIN_HEIGHT, UiConfig::MAX_HEIGHT);
     if let Some(disp) = display_size {
-        let max_w = (f32::from(disp.width) - 32.0).max(480.0);
-        let max_h = (f32::from(disp.height) - 80.0).max(360.0);
+        let max_w = (f32::from(disp.width) - 64.0).max(1.0);
+        let max_h = (f32::from(disp.height) - 80.0).max(1.0);
         w = w.min(max_w);
         h = h.min(max_h);
     }
@@ -7855,9 +7725,14 @@ fn open_kopipe_window(
     cx: &mut App,
 ) -> Task<Option<popup::ResidentPopup>> {
     let cfg = KopipeConfig::load_or_default();
-    let display_size = cx.primary_display().map(|d| d.bounds().size);
+    // Wayland may expose outputs without designating a primary display.
+    let display_size = cx.primary_display().map(|d| d.visible_bounds().size).or_else(|| {
+        cx.displays().iter().map(|d| d.visible_bounds().size).reduce(|a, b| a.min(&b))
+    });
     let (win_w, win_h) = fit_popup_size_to_display(cfg.ui.width, cfg.ui.height, display_size);
-    let placement = kopipe_platform::resolve_popup_position(&cfg.ui.position, win_w, win_h);
+    let placement = kopipe_platform::resolve_popup_position(
+        &cfg.ui.position, cfg.ui.clamped_width(), cfg.ui.clamped_height(),
+    );
     let (placed_w, placed_h) = placement
         .map(|p| (p.width, p.height))
         .unwrap_or((win_w, win_h));
@@ -7868,9 +7743,11 @@ fn open_kopipe_window(
     #[cfg(target_os = "linux")]
     let kind = {
         let (anchor, margin, exclusive_zone) = if let Some(pos) = placement {
+            // GPUI Component draws a 20px client shadow inside the Wayland surface.
+            const INSET: f32 = 20.;
             (
                 Anchor::TOP | Anchor::LEFT,
-                Some((px(pos.top), px(0.0), px(0.0), px(pos.left))),
+                Some((px(pos.top - INSET), px(0.), px(0.), px(pos.left - INSET))),
                 Some(px(-1.0)),
             )
         } else {
@@ -7903,6 +7780,13 @@ fn open_kopipe_window(
 
     let overlay_options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(initial_bounds)),
+        #[cfg(target_os = "windows")]
+        display_id: placement.and_then(|p| {
+            cx.displays().into_iter().find(|d| {
+                let origin = d.visible_bounds().origin;
+                origin.x == px(p.work_area.left) && origin.y == px(p.work_area.top)
+            }).map(|d| d.id())
+        }),
         titlebar: None,
         window_background: WindowBackgroundAppearance::Blurred,
         focus: true,
@@ -7916,7 +7800,7 @@ fn open_kopipe_window(
     let fallback_target = target_window.clone();
     let open_task = gpui_kit::open_window(overlay_options, cx, move |window, cx| {
         cx.new(|cx| {
-            KopipeWindow::new(
+            let mut popup = KopipeWindow::new(
                 palette.clone(),
                 target_window.clone(),
                 initial_tab,
@@ -7924,7 +7808,9 @@ fn open_kopipe_window(
                 resident,
                 window,
                 cx,
-            )
+            );
+            popup.placement = placement;
+            popup
         })
     });
 
@@ -7983,16 +7869,8 @@ fn open_kopipe_window(
     })
 }
 
-pub fn run_ui(target_window: Option<WindowContext>, initial_tab: CategoryTab) {
-    let palette = kopipe_platform::load_platform_theme();
-    gpui_kit::application()
-        .with_assets(gpui_kit::assets::Assets)
-        .run(move |cx| {
-            gpui_kit::init(cx);
-            configure_system_fonts(cx);
-            bind_kopipe_keys(cx);
-            open_kopipe_window(palette, target_window, initial_tab, false, None, cx).detach();
-        });
+pub fn run_ui(target_window: Option<WindowContext>, initial_tab: CategoryTab) -> anyhow::Result<()> {
+    run_popup(Some(initial_tab), target_window, false)
 }
 
 struct SocketCleanupGuard(PathBuf);
@@ -8010,12 +7888,20 @@ pub fn run_ui_server(
     initial_open: Option<CategoryTab>,
     initial_target: Option<WindowContext>,
 ) -> anyhow::Result<()> {
-    let sock_path = default_ui_socket_path();
-    let listener = bind_ui_listener(&sock_path)?;
-    let _cleanup = SocketCleanupGuard(sock_path);
+    run_popup(initial_open, initial_target, true)
+}
 
-    // Pre-warm the embedded Japanese Romaji dictionary once per resident process.
-    thread::spawn(kopipe_core::warm_romaji_dictionary);
+fn run_popup(
+    initial_open: Option<CategoryTab>,
+    initial_target: Option<WindowContext>,
+    resident: bool,
+) -> anyhow::Result<()> {
+    let sock_path = if resident { default_ui_socket_path() } else { one_shot_socket_path() };
+    let listener = bind_ui_listener(&sock_path)?;
+    let mut cleanup = Some(SocketCleanupGuard(sock_path));
+    if resident {
+        thread::spawn(kopipe_core::warm_romaji_dictionary);
+    }
 
     let (tx, rx) = mpsc::channel();
     thread::spawn(move || {
@@ -8026,6 +7912,9 @@ pub fn run_ui_server(
             let tx = tx.clone();
             let _ = handle_ui_connection(stream, move |cmd| match cmd {
                 UiCommand::Ping => UiResponse::Pong,
+                other if !resident && other != UiCommand::Close => UiResponse::Error {
+                    message: "one-shot popup accepts close requests only".into(),
+                },
                 other => {
                     if tx.send((other, std::time::Instant::now())).is_ok() {
                         UiResponse::Ok
@@ -8040,16 +7929,23 @@ pub fn run_ui_server(
     });
 
     gpui_kit::application()
-        .with_quit_mode(QuitMode::Explicit)
+        .with_quit_mode(if resident { QuitMode::Explicit } else { QuitMode::LastWindowClosed })
         .with_assets(gpui_kit::assets::Assets)
         .run(move |cx| {
             gpui_kit::init(cx);
             configure_system_fonts(cx);
             bind_kopipe_keys(cx);
 
+            // A one-shot process can stay alive while its external editor is
+            // open. Stop routing toggles to it as soon as the popup is gone.
+            cx.on_window_closed(move |_, _| {
+                if !resident {
+                    cleanup.take();
+                }
+            }).detach();
             let initial = initial_open.map(|tab| {
                 let palette = kopipe_platform::load_platform_theme();
-                open_kopipe_window(palette, initial_target, tab, true, None, cx)
+                open_kopipe_window(palette, initial_target, tab, resident, None, cx)
             });
             cx.spawn(async move |cx| {
                 let mut active = match initial {
@@ -8221,17 +8117,13 @@ fn filter_shell_history<'a>(
 }
 
 fn compact_preview(item: &HistoryItem) -> String {
-    let cleaned_owned;
-    let raw = match item.text_content.as_deref() {
-        Some(text) if kopipe_core::is_agent_prompt_or_response(item.source_app.as_deref()) => {
-            cleaned_owned = kopipe_core::clean_agent_prompt_text(text);
-            cleaned_owned.as_str()
-        }
-        Some(text) => text,
-        None => "[binary]",
+    let raw = if item.text_content.is_some() {
+        history_preview::display_text(item)
+    } else {
+        std::borrow::Cow::Borrowed("[binary]")
     };
     if item.kind == ContentKind::Url {
-        return history::compact_url(raw);
+        return history::compact_url(&raw);
     }
     let mut chars = raw.trim_start().chars();
     let mut out: String = chars.by_ref().take(42).collect::<String>().replace(['\n', '\r', '\t'], " ");
@@ -8307,6 +8199,7 @@ mod tests {
     fn sample_item(text: &str, kind: ContentKind, app: &str, pinned: bool) -> HistoryItem {
         HistoryItem {
             id: Ulid::new(),
+            paste_later: false,
             host_id: "host-1".to_string(),
             hostname: "omarchy".to_string(),
             source_app: Some(app.to_string()),

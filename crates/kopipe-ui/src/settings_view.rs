@@ -30,188 +30,111 @@ impl SettingsSection {
     ];
 }
 
-fn cycle_usize(current: usize, choices: &[usize]) -> usize {
+fn cycle<T: Copy + PartialEq>(current: T, choices: &[T]) -> T {
     let idx = choices.iter().position(|&v| v == current).unwrap_or(0);
     choices[(idx + 1) % choices.len()]
 }
 
-fn cycle_u64(current: u64, choices: &[u64]) -> u64 {
-    let idx = choices.iter().position(|&v| v == current).unwrap_or(0);
-    choices[(idx + 1) % choices.len()]
-}
-
-fn setting_toggle_card(
-    id: impl Into<ElementId>,
-    title: &str,
-    description: &str,
-    enabled: bool,
-    (idx, focused_idx): (usize, usize),
-    t: crate::i18n::L10n,
-    surface_bg: Rgba,
-    palette: &kopipe_core::ThemePalette,
-    cx: &mut Context<KopipeWindow>,
-) -> impl IntoElement {
-    let (pill_bg, pill_fg, pill_text) = if enabled {
-        (rgb(palette.accent), rgb(palette.background), t.enabled_label())
-    } else {
-        (rgb(palette.background), rgb(palette.muted), t.off_label())
-    };
-    let focused = idx == focused_idx;
-    let hover_bg = crate::hex_alpha(palette.selection_bg, 0.45);
-    div()
-        .id(id)
-        .test_support()
-        .flex_shrink_0()
-        .w_full()
-        .h_flex()
-        .items_center()
-        .justify_between()
-        .gap_3()
-        .px_3()
-        .py_2()
-        .rounded_lg()
-        .bg(if focused { hover_bg } else { surface_bg })
-        .border_1()
-        .border_color(if focused {
-            rgb(palette.accent)
-        } else {
-            rgb(palette.border)
-        })
-        .hover(move |s| s.bg(hover_bg))
-        .cursor_pointer()
-        .on_click(cx.listener(move |this, _, window, cx| {
-            this.settings_focus_idx = idx;
-            this.settings_activate_focused_item(window, cx);
-        }))
-        .child(
-            div()
-                .v_flex()
-                .flex_1()
-                .min_w_0()
-                .gap_0p5()
-                .child(
-                    div()
-                        .text_sm()
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(rgb(palette.foreground))
-                        .child(title.to_string()),
-                )
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(rgb(palette.muted))
-                        .child(description.to_string()),
-                ),
-        )
-        .child(
-            div()
-                .flex_shrink_0()
-                .h_flex()
-                .items_center()
-                .gap_1()
-                .px_2p5()
-                .py_1()
-                .rounded_md()
-                .bg(pill_bg)
-                .border_1()
-                .border_color(if enabled {
-                    rgb(palette.accent)
-                } else {
-                    rgb(palette.border)
-                })
-                .text_color(pill_fg)
-                .text_xs()
-                .font_weight(FontWeight::SEMIBOLD)
-                .child(icons::icon_glyph(
-                    if enabled {
-                        icons::TOGGLE_ON
-                    } else {
-                        icons::TOGGLE_OFF
-                    },
-                    pill_fg,
-                ))
-                .child(pill_text),
-        )
-}
-
-fn setting_choice_card(
-    id: impl Into<ElementId>,
-    title: &str,
-    description: &str,
-    value_label: String,
-    (idx, focused_idx): (usize, usize),
-    surface_bg: Rgba,
-    palette: &kopipe_core::ThemePalette,
-    cx: &mut Context<KopipeWindow>,
-) -> impl IntoElement {
-    let focused = idx == focused_idx;
-    let hover_bg = crate::hex_alpha(palette.selection_bg, 0.45);
-    div()
-        .id(id)
-        .test_support()
-        .flex_shrink_0()
-        .w_full()
-        .h_flex()
-        .items_center()
-        .justify_between()
-        .gap_3()
-        .px_3()
-        .py_2()
-        .rounded_lg()
-        .bg(if focused { hover_bg } else { surface_bg })
-        .border_1()
-        .border_color(if focused {
-            rgb(palette.accent)
-        } else {
-            rgb(palette.border)
-        })
-        .hover(move |s| s.bg(hover_bg))
-        .cursor_pointer()
-        .on_click(cx.listener(move |this, _, window, cx| {
-            this.settings_focus_idx = idx;
-            this.settings_activate_focused_item(window, cx);
-        }))
-        .child(
-            div()
-                .v_flex()
-                .flex_1()
-                .min_w_0()
-                .gap_0p5()
-                .child(
-                    div()
-                        .text_sm()
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(rgb(palette.foreground))
-                        .child(title.to_string()),
-                )
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(rgb(palette.muted))
-                        .child(description.to_string()),
-                ),
-        )
-        .child(
-            div()
-                .flex_shrink_0()
-                .h_flex()
-                .items_center()
-                .gap_1p5()
-                .px_2p5()
-                .py_1()
-                .rounded_md()
-                .bg(rgb(palette.background))
-                .border_1()
-                .border_color(rgb(palette.border))
-                .text_color(rgb(palette.accent))
-                .text_xs()
-                .font_weight(FontWeight::MEDIUM)
-                .child(value_label)
-                .child(icons::icon_glyph(icons::SYNC, rgb(palette.accent))),
-        )
+enum SettingValue {
+    Toggle(bool),
+    Choice(String),
 }
 
 impl KopipeWindow {
+    fn setting_card(
+        &self,
+        idx: usize,
+        id: &'static str,
+        title: &'static str,
+        description: &'static str,
+        value: SettingValue,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let palette = &self.palette;
+        let pill = div()
+            .flex_shrink_0()
+            .h_flex()
+            .items_center()
+            .px_2p5()
+            .py_1()
+            .rounded_md()
+            .border_1()
+            .text_xs();
+        let pill = match value {
+            SettingValue::Toggle(enabled) => {
+                let (bg, fg, border, icon, label) = if enabled {
+                    (palette.accent, palette.background, palette.accent, icons::TOGGLE_ON, self.l10n().enabled_label())
+                } else {
+                    (palette.background, palette.muted, palette.border, icons::TOGGLE_OFF, self.l10n().off_label())
+                };
+                pill.gap_1()
+                    .bg(rgb(bg))
+                    .border_color(rgb(border))
+                    .text_color(rgb(fg))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(icons::icon_glyph(icon, rgb(fg)))
+                    .child(label)
+            }
+            SettingValue::Choice(label) => pill
+                .gap_1p5()
+                .bg(rgb(palette.background))
+                .border_color(rgb(palette.border))
+                .text_color(rgb(palette.accent))
+                .font_weight(FontWeight::MEDIUM)
+                .child(label)
+                .child(icons::icon_glyph(icons::SYNC, rgb(palette.accent))),
+        };
+        let focused = idx == self.settings_focus_idx;
+        let hover_bg = crate::hex_alpha(palette.selection_bg, 0.45);
+        div()
+            .id(id)
+            .test_support()
+            .flex_shrink_0()
+            .w_full()
+            .h_flex()
+            .items_center()
+            .justify_between()
+            .gap_3()
+            .px_3()
+            .py_2()
+            .rounded_lg()
+            .bg(if focused { hover_bg } else { self.surface_alpha() })
+            .border_1()
+            .border_color(if focused {
+                rgb(palette.accent)
+            } else {
+                rgb(palette.border)
+            })
+            .hover(move |s| s.bg(hover_bg))
+            .cursor_pointer()
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.settings_focus_idx = idx;
+                this.settings_activate_focused_item(window, cx);
+            }))
+            .child(
+                div()
+                    .v_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .gap_0p5()
+                    .child(
+                        div()
+                            .text_sm()
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(rgb(palette.foreground))
+                            .child(title),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(rgb(palette.muted))
+                            .child(description),
+                    ),
+            )
+            .child(pill)
+            .into_any_element()
+    }
+
     fn settings_item_count(&self) -> usize {
         match self.settings_section {
             SettingsSection::Appearance => 5,
@@ -372,7 +295,7 @@ impl KopipeWindow {
                     self.settings_draft.privacy.password_manager_policy.next();
             }
             (SettingsSection::PrivacyAndSecrets, 2) => {
-                self.settings_draft.privacy.secret_ttl_hours = cycle_u64(
+                self.settings_draft.privacy.secret_ttl_hours = cycle(
                     self.settings_draft.privacy.secret_ttl_hours,
                     &[1, 6, 24, 168, 0],
                 );
@@ -402,13 +325,13 @@ impl KopipeWindow {
                     self.settings_draft.paste.default_action.next();
             }
             (SettingsSection::HistoryAndPaste, 1) => {
-                self.settings_draft.history.max_history_items = cycle_usize(
+                self.settings_draft.history.max_history_items = cycle(
                     self.settings_draft.history.max_history_items,
                     &[500, 1000, 2500, 5000],
                 );
             }
             (SettingsSection::HistoryAndPaste, 2) => {
-                self.settings_draft.history.retention_days = cycle_u64(
+                self.settings_draft.history.retention_days = cycle(
                     self.settings_draft.history.retention_days,
                     &[7, 30, 90, 365],
                 );
@@ -1602,37 +1525,38 @@ impl KopipeWindow {
 
         let surf = self.surface_alpha();
         let pos_label = match draft.ui.position.to_ascii_lowercase().as_str() {
-            "center" => "Center",
-            "mouse" => "At Mouse",
-            _ => "At Caret / Cursor",
+            "center" => t.pick("Center", "中央", "居中", "중앙"),
+            "mouse" => t.pick("At mouse", "マウス位置", "鼠标位置", "마우스 위치"),
+            _ => t.pick("At caret", "カーソル位置", "光标位置", "커서 위치"),
         };
         div()
             .flex_shrink_0()
             .v_flex()
             .w_full()
             .gap_2()
-            .child(setting_choice_card(
+            .child(self.setting_card(
+                0,
                 "layout-position",
-                "Popup Position",
-                "Anchor kopipe to the corner closest to your active caret or pointer (automatically flipping bottom-to-top near the bottom edge), or center on screen.",
-                pos_label.to_string(),
-                (0, self.settings_focus_idx),
-                surf,
-                palette,
+                t.pick("Popup position", "表示位置", "弹窗位置", "팝업 위치"),
+                t.pick(
+                    "Follow the caret or mouse when the popup fits. Otherwise, center it on screen.",
+                    "画面内に収まるときだけカーソルやマウスに追従し、はみ出す場合は中央に表示します。",
+                    "有足够空间时跟随光标或鼠标，否则居中显示。",
+                    "공간이 충분할 때만 커서나 마우스를 따라갑니다. 화면을 벗어나면 중앙에 표시합니다.",
+                ),
+                SettingValue::Choice(pos_label.to_string()),
                 cx,
             ))
-            .child(setting_toggle_card(
+            .child(self.setting_card(
+                1,
                 "layout-compact",
                 "Compact Mode (Single-Pane List)",
                 "Hide the right preview pane by default for a tighter list view (toggle anytime with Ctrl+/).",
-                draft.ui.compact_mode,
-                (1, self.settings_focus_idx),
-                t,
-                surf,
-                palette,
+                SettingValue::Toggle(draft.ui.compact_mode),
                 cx,
             ))
-            .child(setting_toggle_card(
+            .child(self.setting_card(
+                2,
                 "layout-pins-first",
                 t.pick("Show pinned clips first", "ピン留めを先頭に表示", "置顶内容优先显示", "고정 항목 먼저 표시"),
                 t.pick(
@@ -1641,11 +1565,7 @@ impl KopipeWindow {
                     "未搜索时将置顶内容排在最近使用的内容前。关闭后按最后使用时间排序。",
                     "검색하지 않을 때 고정 항목을 먼저 표시합니다. 끄면 최근 사용순으로 정렬합니다.",
                 ),
-                draft.ui.pins_first,
-                (2, self.settings_focus_idx),
-                t,
-                surf,
-                palette,
+                SettingValue::Toggle(draft.ui.pins_first),
                 cx,
             ))
             .child(
@@ -1893,88 +1813,64 @@ impl KopipeWindow {
     }
 
     fn render_settings_features_section(&self, cx: &mut Context<Self>) -> AnyElement {
-        let palette = &self.palette;
-        let t = self.l10n();
-        let surf = self.surface_alpha();
         let draft = &self.settings_draft;
         div()
             .flex_shrink_0()
             .w_full()
             .v_flex()
             .gap_2()
-            .child(setting_toggle_card(
+            .child(self.setting_card(
+                0,
                 "feat-romaji",
                 "CJK Romanized Search (JP / ZH / KO)",
                 "Match Japanese Kanji/Kana (kensaku), Chinese Pinyin (zhongwen / zw), and Korean Hangul (hangugeo) with IME off.",
-                draft.features.romaji_search,
-                (0, self.settings_focus_idx),
-                t,
-                surf,
-                palette,
+                SettingValue::Toggle(draft.features.romaji_search),
                 cx,
             ))
-            .child(setting_toggle_card(
+            .child(self.setting_card(
+                1,
                 "feat-autopaste",
                 "Smart Auto-Paste",
                 "Automatically paste into the previously focused window (Ctrl+Shift+V for terminals, Ctrl+V for GUI apps, Cmd+V on macOS).",
-                draft.features.auto_paste,
-                (1, self.settings_focus_idx),
-                t,
-                surf,
-                palette,
+                SettingValue::Toggle(draft.features.auto_paste),
                 cx,
             ))
-            .child(setting_toggle_card(
+            .child(self.setting_card(
+                2,
                 "feat-shell",
                 "Shell History Integration",
                 "Index recent commands from ~/.bash_history, ~/.zsh_history, and fish_history.",
-                draft.features.shell_history,
-                (2, self.settings_focus_idx),
-                t,
-                surf,
-                palette,
+                SettingValue::Toggle(draft.features.shell_history),
                 cx,
             ))
-            .child(setting_toggle_card(
+            .child(self.setting_card(
+                3,
                 "feat-files",
                 "Recent Files Browser",
                 "Show recently modified files from Downloads, Desktop, and Pictures.",
-                draft.features.recent_files,
-                (3, self.settings_focus_idx),
-                t,
-                surf,
-                palette,
+                SettingValue::Toggle(draft.features.recent_files),
                 cx,
             ))
-            .child(setting_toggle_card(
+            .child(self.setting_card(
+                4,
                 "feat-color",
                 "Screen Color Picker",
                 "Sample screen colors and convert between HEX, RGB, HSL, and OKLCH.",
-                draft.features.color_picker,
-                (4, self.settings_focus_idx),
-                t,
-                surf,
-                palette,
+                SettingValue::Toggle(draft.features.color_picker),
                 cx,
             ))
-            .child(setting_toggle_card(
+            .child(self.setting_card(
+                5,
                 "feat-imgedit",
                 "Inline Image Editor",
                 "Crop, highlight, mosaic-redact, and resize copied images directly inside kopipe (Ctrl+E).",
-                draft.features.image_editor,
-                (5, self.settings_focus_idx),
-                t,
-                surf,
-                palette,
+                SettingValue::Toggle(draft.features.image_editor),
                 cx,
             ))
             .into_any_element()
     }
 
     fn render_settings_privacy_section(&self, cx: &mut Context<Self>) -> AnyElement {
-        let palette = &self.palette;
-        let t = self.l10n();
-        let surf = self.surface_alpha();
         let draft = &self.settings_draft;
         let pw_label = match draft.privacy.password_manager_policy {
             PasswordManagerPolicy::Skip => "Skip completely",
@@ -1990,35 +1886,28 @@ impl KopipeWindow {
             .w_full()
             .v_flex()
             .gap_2()
-            .child(setting_toggle_card(
+            .child(self.setting_card(
+                0,
                 "priv-secret-detect",
                 "Auto-Quarantine Secrets (API Keys & Tokens)",
                 "Detect sk-, ghp_, AKIA, JWT, PEM private keys, and env secrets and isolate them in the Secrets tab.",
-                draft.privacy.secret_detection,
-                (0, self.settings_focus_idx),
-                t,
-                surf,
-                palette,
+                SettingValue::Toggle(draft.privacy.secret_detection),
                 cx,
             ))
-            .child(setting_choice_card(
+            .child(self.setting_card(
+                1,
                 "priv-pw-mgr",
                 "Password Manager Copies (1Password, Bitwarden, KeePassXC)",
                 "Choose whether copies from password managers are ignored completely or isolated in the Secrets Vault.",
-                pw_label.to_string(),
-                (1, self.settings_focus_idx),
-                surf,
-                palette,
+                SettingValue::Choice(pw_label.to_string()),
                 cx,
             ))
-            .child(setting_choice_card(
+            .child(self.setting_card(
+                2,
                 "priv-secret-ttl",
                 "Secret Auto-Expiration TTL",
                 "Unpinned secrets are automatically deleted after this duration. Pinned secrets never expire.",
-                ttl_label,
-                (2, self.settings_focus_idx),
-                surf,
-                palette,
+                SettingValue::Choice(ttl_label),
                 cx,
             ))
             .into_any_element()
@@ -2026,7 +1915,6 @@ impl KopipeWindow {
 
     fn render_settings_agent_section(&self, cx: &mut Context<Self>) -> AnyElement {
         let palette = &self.palette;
-        let t = self.l10n();
         let surf = self.surface_alpha();
         let draft = &self.settings_draft;
         let policy_label = match draft.mcp.secret_access_policy {
@@ -2039,58 +1927,44 @@ impl KopipeWindow {
             .w_full()
             .v_flex()
             .gap_2()
-            .child(setting_choice_card(
+            .child(self.setting_card(
+                0,
                 "mcp-secret-policy",
                 "Agent Secret Access Permission",
                 "Controls what happens when an AI agent requests a secret via `secret_get` or `kopipe secret exec`. All attempts are audit-logged.",
-                policy_label.to_string(),
-                (0, self.settings_focus_idx),
-                surf,
-                palette,
+                SettingValue::Choice(policy_label.to_string()),
                 cx,
             ))
-            .child(setting_toggle_card(
+            .child(self.setting_card(
+                1,
                 "mcp-readonly",
                 "MCP Default Read-Only Mode",
                 "Disable write tools (clipboard_write, snippet_save, snippet_delete, clipboard_pin) when running `kopipe mcp`.",
-                draft.mcp.default_read_only,
-                (1, self.settings_focus_idx),
-                t,
-                surf,
-                palette,
+                SettingValue::Toggle(draft.mcp.default_read_only),
                 cx,
             ))
-            .child(setting_toggle_card(
+            .child(self.setting_card(
+                2,
                 "agent-cap-enabled",
                 "Auto-Capture Agent Prompts & Responses",
                 "Automatically record prompts and AI agent replies into kopipe history via `kopipe hook`.",
-                draft.agent_capture.enabled,
-                (2, self.settings_focus_idx),
-                t,
-                surf,
-                palette,
+                SettingValue::Toggle(draft.agent_capture.enabled),
                 cx,
             ))
-            .child(setting_toggle_card(
+            .child(self.setting_card(
+                3,
                 "agent-cap-copy-resp",
                 "Auto-Copy Agent Responses to Clipboard",
                 "Copy the agent's latest reply directly to the live OS clipboard so you can paste it immediately.",
-                draft.agent_capture.copy_response_to_clipboard,
-                (3, self.settings_focus_idx),
-                t,
-                surf,
-                palette,
+                SettingValue::Toggle(draft.agent_capture.copy_response_to_clipboard),
                 cx,
             ))
-            .child(setting_toggle_card(
+            .child(self.setting_card(
+                4,
                 "agent-cap-copy-prompt",
                 "Auto-Copy Prompts to Clipboard",
                 "Also copy your submitted prompts to the live OS clipboard (when off, prompts are still saved in kopipe history).",
-                draft.agent_capture.copy_prompt_to_clipboard,
-                (4, self.settings_focus_idx),
-                t,
-                surf,
-                palette,
+                SettingValue::Toggle(draft.agent_capture.copy_prompt_to_clipboard),
                 cx,
             ))
             .child(
@@ -2138,8 +2012,6 @@ impl KopipeWindow {
     }
 
     fn render_settings_history_section(&self, cx: &mut Context<Self>) -> AnyElement {
-        let palette = &self.palette;
-        let surf = self.surface_alpha();
         let draft = &self.settings_draft;
         let action_label = match draft.paste.default_action {
             DefaultPasteAction::Paste => "Paste into active window",
@@ -2150,44 +2022,36 @@ impl KopipeWindow {
             .w_full()
             .v_flex()
             .gap_2()
-            .child(setting_choice_card(
+            .child(self.setting_card(
+                0,
                 "paste-default-action",
                 "Default Enter Key Action",
                 "Choose whether pressing Enter immediately pastes into your previous app or only copies to clipboard.",
-                action_label.to_string(),
-                (0, self.settings_focus_idx),
-                surf,
-                palette,
+                SettingValue::Choice(action_label.to_string()),
                 cx,
             ))
-            .child(setting_choice_card(
+            .child(self.setting_card(
+                1,
                 "hist-max-items",
                 "Maximum History Items",
-                "Older unpinned clipboard items beyond this limit are automatically pruned.",
-                format!("{} items", draft.history.max_history_items),
-                (1, self.settings_focus_idx),
-                surf,
-                palette,
+                "Move older unpinned clips to Trash. This limit leaves Paste Later intact.",
+                SettingValue::Choice(format!("{} items", draft.history.max_history_items)),
                 cx,
             ))
-            .child(setting_choice_card(
+            .child(self.setting_card(
+                2,
                 "hist-retention",
                 "History Retention Period",
-                "Unpinned items older than this number of days are automatically cleaned up.",
-                format!("{} days", draft.history.retention_days),
-                (2, self.settings_focus_idx),
-                surf,
-                palette,
+                "Move unpinned clips to Trash after this many days of inactivity. Paste Later keeps its notes.",
+                SettingValue::Choice(format!("{} days", draft.history.retention_days)),
                 cx,
             ))
-            .child(setting_choice_card(
+            .child(self.setting_card(
+                3,
                 "hist-export-dir",
                 "Default File Export Folder",
                 "Where Save to File (Ctrl+Shift+S) and kopipe export write files (custom path via: kopipe config set ui.export_dir <path>).",
-                draft.ui.export_dir.clone(),
-                (3, self.settings_focus_idx),
-                surf,
-                palette,
+                SettingValue::Choice(draft.ui.export_dir.clone()),
                 cx,
             ))
             .into_any_element()

@@ -50,6 +50,7 @@ pub(crate) struct PaletteCommand {
 }
 
 pub(crate) struct CommandPaletteState {
+    restore: FocusHandle,
     pub(crate) tabs_only: bool,
     pub(crate) input: Entity<InputState>,
     pub(crate) query: String,
@@ -141,8 +142,8 @@ impl KopipeWindow {
             PaletteCommand {
                 id: PaletteCommandId::NewHistoryRecord,
                 category: "Create",
-                title: t.cmd_new_history().to_string(),
-                keywords: "add new history record multiline 追加 履歴",
+                title: t.new_text_label(self.category).to_string(),
+                keywords: "add new history record multiline paste later 追加 履歴 後で貼る",
                 shortcut: if matches!(self.category, CategoryTab::Snippets | CategoryTab::Secrets) {
                     ""
                 } else {
@@ -211,13 +212,6 @@ impl KopipeWindow {
                 title: t.cmd_compact_mode().to_string(),
                 keywords: "compact mode list layout コンパクト",
                 shortcut: "Ctrl+/",
-            },
-            PaletteCommand {
-                id: PaletteCommandId::CycleScope,
-                category: "View",
-                title: t.cmd_cycle_scope().to_string(),
-                keywords: "scope global app filter スコープ 範囲",
-                shortcut: "Ctrl+F",
             },
             PaletteCommand {
                 id: PaletteCommandId::ToggleIncognito,
@@ -332,6 +326,15 @@ impl KopipeWindow {
             },
         ];
 
+        if self.category != CategoryTab::Later {
+            cmds.push(PaletteCommand {
+                id: PaletteCommandId::CycleScope,
+                category: "View",
+                title: t.cmd_cycle_scope().to_string(),
+                keywords: "scope global app filter スコープ 範囲",
+                shortcut: "Ctrl+F",
+            });
+        }
         if self.category.is_active_history() && self.visible_len() > 0 && self.pending_approval.is_none() {
             cmds.push(PaletteCommand {
                 id: PaletteCommandId::ToggleHistoryPick,
@@ -341,13 +344,13 @@ impl KopipeWindow {
                 shortcut: "Alt+Enter",
             });
         }
-        for (idx, tab) in self.visible_tabs().into_iter().enumerate() {
+        for (tab, shortcut) in self.tabs_with_shortcuts() {
             cmds.push(PaletteCommand {
                 id: PaletteCommandId::SwitchTab(tab),
                 category: "Tab",
                 title: format!("{}: {}", t.cmd_tab_prefix(), t.tab_label(tab.as_str())),
                 keywords: tab.as_str(),
-                shortcut: CategoryTab::SHORTCUTS.get(idx).copied().unwrap_or_default(),
+                shortcut,
             });
         }
 
@@ -418,6 +421,7 @@ impl KopipeWindow {
 
         let fh = input.focus_handle(cx);
         self.command_palette = Some(CommandPaletteState {
+            restore: window.focused(cx).unwrap_or_else(|| self.search_input.focus_handle(cx)),
             tabs_only,
             input,
             query: String::new(),
@@ -430,13 +434,8 @@ impl KopipeWindow {
     }
 
     pub(crate) fn close_command_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.command_palette.take().is_some() {
-            if let Some(reader) = &self.reader_view {
-                let rf = reader.focus.clone();
-                window.focus(&rf, cx);
-            } else {
-                window.focus(&self.search_input.focus_handle(cx), cx);
-            }
+        if let Some(palette) = self.command_palette.take() {
+            window.focus(&palette.restore, cx);
             cx.notify();
         }
     }
@@ -481,8 +480,7 @@ impl KopipeWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.command_palette = None;
-        window.focus(&self.search_input.focus_handle(cx), cx);
+        self.close_command_palette(window, cx);
 
         match id {
             PaletteCommandId::OpenReaderView => {

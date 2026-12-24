@@ -122,6 +122,8 @@ pub struct WindowContext {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HistoryItem {
     pub id: Ulid,
+    #[serde(default)]
+    pub paste_later: bool,
     pub host_id: String,
     pub hostname: String,
     pub source_app: Option<String>,
@@ -247,10 +249,10 @@ pub fn history_text_hash(text: &str) -> String {
 
 pub fn classify_text(text: &str) -> ContentKind {
     let trimmed = text.trim();
-    if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
-        if !trimmed.contains(char::is_whitespace) {
-            return ContentKind::Url;
-        }
+    if (trimmed.starts_with("http://") || trimmed.starts_with("https://"))
+        && !trimmed.contains(char::is_whitespace)
+    {
+        return ContentKind::Url;
     }
     if crate::color::parse_color(trimmed).is_some() {
         return ContentKind::Color;

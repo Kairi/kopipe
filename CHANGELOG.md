@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Save a reply in Paste Later with `Ctrl+Shift+A` and `Ctrl+S`. Open it with `Ctrl+Shift+L`. Searching History also finds saved replies.
+- Press `Ctrl+K` while editing to insert text from history at the cursor. Use `Ctrl+N` and `Ctrl+P` in the search results and in Saved bundles.
+- Show unsaved changes and ask before pasting an edit once. Save an existing text clip without pasting with `Ctrl+Alt+S`.
+- Apply external editor saves to the same clip while the editor stays open. Show the recovery file if a conflict or privacy check prevents saving.
+- Accept `Ctrl+Shift+V` and `Shift+Insert` in Linux and Windows text inputs. Center the popup when following the caret or pointer would put it off screen.
+- Load recent history, pins and notes by ID. Search large histories without decoding full records for every nonmatch. Add a repeatable history benchmark and speed up local test runs.
+- Ask before closing a changed draft with `kopipe toggle`. Show the copy action on editor buttons when automatic pasting is off.
+- Keep the newest clip when timestamps tie at the history limit. Handle very large retention settings, invalid secret lifetimes and arrows on small images safely.
 - Pick clips across history searches with `Alt+Enter` or `Ctrl+click`. Preview, copy, paste or bundle them in the order you chose.
 - Open text clips at the first search hit with `Ctrl+R`. Move to the next or previous matching line with `n` or `N`.
 - Browse clips by last use even with many pins. Enable **Show pinned clips first** in **Tabs & Layout** to keep pins above the other clips.

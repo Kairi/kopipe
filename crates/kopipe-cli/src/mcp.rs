@@ -401,9 +401,7 @@ impl<B: McpBackend> McpServer<B> {
         };
 
         // JSON-RPC notifications have no `id` and MUST NOT receive a response.
-        let Some(id) = id else {
-            return None;
-        };
+        let id = id?;
 
         let params = req.get("params").cloned().unwrap_or(Value::Null);
         match method {

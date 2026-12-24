@@ -7,7 +7,7 @@ fn lost_reply_does_not_undo_a_successful_pin() {
     use std::io::{BufRead, BufReader};
     use std::os::unix::net::UnixListener;
     let _env = TempKopipeEnv::new("pin");
-    let id = add_history_text("sample".into(), "kopipe-ui").unwrap().id;
+    let id = add_history_text("sample".into(), "kopipe-ui").unwrap().0.id;
     let listener = UnixListener::bind(default_socket_path()).unwrap();
     let daemon = std::thread::spawn(move || {
         let (stream, _) = listener.accept().unwrap();
@@ -87,27 +87,25 @@ fn offline_mutations_report_store_results() {
 }
 
 #[test]
-fn manual_text_matches_watcher_history_with_exact_line_endings() {
+fn paste_later_is_independent_of_equal_clipboard_text_and_retention() {
     let _env = TempKopipeEnv::new("manual");
     let text = "  first\r\nsecond\r\n";
     let store = Store::open_default().unwrap();
-    let original = store
-        .record_history(kopipe_core::NewHistoryEntry {
-            source: None,
-            kind: ContentKind::Text,
-            mime_types: vec!["text/plain".into()],
-            text_content: Some(text.into()),
-            blob_bytes: None,
-            image_width: None,
-            image_height: None,
-            content_hash: kopipe_core::history_text_hash(text),
-            byte_size: text.len() as u64,
-        })
-        .unwrap();
+    let clip = kopipe_core::NewHistoryEntry::text("editor", "test copy", text.into());
+    let original = store.record_history(clip.clone()).unwrap();
 
-    let saved = add_history_text(text.into(), "kopipe-ui").unwrap();
-    assert_eq!(recent_history().len(), 1);
-    assert_eq!(saved.id, original.id);
-    let lf = add_history_text(text.replace("\r\n", "\n"), "kopipe-ui").unwrap();
+    let saved = add_history_text(text.into(), "kopipe-ui").unwrap().0;
+    assert_ne!(saved.id, original.id);
+    assert_eq!(store.record_history(clip).unwrap().id, original.id);
+    assert_eq!(add_history_text(text.into(), "kopipe-ui").unwrap().0.id, saved.id);
+    assert_eq!(recent_history().len(), 2);
+    assert_eq!(store.search_history(&Default::default()).unwrap().len(), 1);
+    let query = kopipe_core::HistoryQuery { query: "first".into(), ..Default::default() };
+    assert_eq!(store.search_history(&query).unwrap().len(), 2);
+    let lf = add_history_text(text.replace("\r\n", "\n"), "kopipe-ui").unwrap().0;
     assert_ne!(lf.id, saved.id);
+    assert_eq!(store.enforce_retention(0, 1).unwrap(), 1);
+    assert_eq!(store.clear_unpinned().unwrap(), 0);
+    assert_eq!(recent_history().len(), 2);
+    assert_eq!(store.get_history_item(saved.id).unwrap().unwrap().text_content.as_deref(), Some(text));
 }

@@ -117,6 +117,7 @@ pub fn icon_glyph(glyph: &'static str, color: Rgba) -> Div {
 pub fn category_icon(tab: CategoryTab) -> &'static str {
     match tab {
         CategoryTab::All => GRID,
+        CategoryTab::Later => CLIPBOARD,
         CategoryTab::Pinned => PIN,
         CategoryTab::Snippets => SNIPPET,
         CategoryTab::Prompts => SPARKLE,

@@ -537,8 +537,9 @@ fn dispatch_request(state: &DaemonState, req: IpcRequest) -> IpcResponse {
             let item = store.record_history(color_entry(hex.trim().to_string()))?;
             Ok(IpcResponse::HistoryUpdated { item })
         }),
-        IpcRequest::UpdateHistoryText { id, text } => with_store(state, |store| {
-            let item = store.update_history_text(id, text)?.context("item not found")?;
+        IpcRequest::UpdateHistoryText { id, text, expected_hash } => with_store(state, |store| {
+            let item = store.update_history_text_if_current(id, text, expected_hash.as_deref())?
+                .context("item changed or missing")?;
             Ok(IpcResponse::HistoryUpdated { item })
         }),
         IpcRequest::ListSnippets { query } => {
@@ -952,18 +953,17 @@ fn handle_request_secret_access(
 
     // Check active 15-minute timed grants (scoped by secret_id + requester)
     let timed_key = format!("{}:{req_lower}", item.id);
-    if let Ok(mut timed) = state.timed_secret_grants.lock() {
-        if let Some(&expires) = timed.get(&timed_key) {
-            if Instant::now() < expires {
-                record_audit("approved_15m");
-                return IpcResponse::SecretAccessGranted {
-                    item,
-                    decision: "approved_15m".to_string(),
-                };
-            } else {
-                timed.remove(&timed_key);
-            }
+    if let Ok(mut timed) = state.timed_secret_grants.lock()
+        && let Some(&expires) = timed.get(&timed_key)
+    {
+        if Instant::now() < expires {
+            record_audit("approved_15m");
+            return IpcResponse::SecretAccessGranted {
+                item,
+                decision: "approved_15m".to_string(),
+            };
         }
+        timed.remove(&timed_key);
     }
 
     // Check command-scoped grants (scoped by secret_id + requester + reason/command)

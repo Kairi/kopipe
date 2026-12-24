@@ -1,6 +1,50 @@
 use super::*;
 
 #[gpui_kit::test]
+fn small_editor_keeps_the_draft_and_all_save_actions_in_view(cx: &mut TestAppContext) {
+    let _env = TempKopipeEnv::new("editor-layout");
+    record_test_clip(&Store::open_default().unwrap(), "Meeting");
+    for (language, font_size) in [("ja", 16.), ("en", 16.), ("zh", 22.), ("ko", 22.), ("ja", 22.), ("en", 22.)] {
+        let (win, view) = open_window_at_size(cx, CategoryTab::All, PopupLayoutDirection::TopToBottom, 640., 420.);
+        cx.run_until_parked();
+        interact(cx, win, |w, cx| {
+            view.update(cx, |state, cx| {
+                state.config.ui.language = language.into();
+                state.set_preview_font_size(font_size, w, cx);
+                cx.notify();
+            });
+            for (key, actions) in [
+                ("ctrl-e", &["edit-save-only", "edit-save-paste", "edit-paste"][..]),
+                ("ctrl-shift-a", &["new-hist-cancel", "new-hist-save"][..]),
+            ] {
+                w.press(key, cx);
+                w.input("x", cx);
+                let tabs = &view.read(cx).tabs_scroll;
+                let later = tabs.bounds_for_item(crate::PRIMARY_TAB_COUNT - 1).unwrap();
+                assert!(later.right() + tabs.offset().x <= tabs.bounds().right(),
+                    "{language} {font_size} Paste Later clipped by More");
+                for element in actions.iter().copied().chain(["draft-unsaved", "insert-history", "edit-ext-editor"]) {
+                    let bounds = w.find(element).bounds();
+                    assert!(bounds.left() >= px(0.) && bounds.right() <= w.viewport_size().width
+                        && bounds.top() >= px(0.) && bounds.bottom() <= w.viewport_size().height,
+                        "{language} {font_size} {element} {bounds:?}");
+                }
+                let first = w.find(actions[0]).bounds();
+                let last = w.find(*actions.last().unwrap()).bounds();
+                if key == "ctrl-e" {
+                    let body = w.find("edit-body").bounds();
+                    assert!(body.size.height >= px(2.5 * font_size) && body.bottom() <= first.top(),
+                        "{language} {font_size} editor hidden {body:?}");
+                }
+                assert_eq!(first.top(), last.top(), "{language} {font_size} {key} split the save buttons");
+                w.press("escape", cx);
+                w.press("ctrl-shift-d", cx);
+            }
+        });
+    }
+}
+
+#[gpui_kit::test]
 fn narrow_multiline_preview_renders_without_duplicate_tooltips(cx: &mut TestAppContext) {
     let _env = TempKopipeEnv::new("multiline-preview");
     let store = Store::open_default().unwrap();
@@ -41,7 +85,7 @@ fn opening_a_late_tab_keeps_the_current_category_visible(cx: &mut TestAppContext
             .iter()
             .position(|t| *t == state.category)
             .unwrap();
-        let selected = tabs.bounds_for_item(index.min(4)).unwrap();
+        let selected = tabs.bounds_for_item(index.min(crate::PRIMARY_TAB_COUNT)).unwrap();
         let center = selected.center() + tabs.offset();
         assert!(
             tabs.bounds().contains(&center),
@@ -83,7 +127,6 @@ fn narrow_popup_keeps_the_query_selection_and_preview_readable(cx: &mut TestAppC
         assert!(single_preview.size.width >= px(240.));
         assert!(single_preview.size.height >= px(66.));
         w.press("shift-down", cx);
-        w.render_frame(cx);
         let document = view.read(cx);
         let search = w.find("kopipe-search-input").bounds();
         let status = w.find("daemon-status-pill").bounds();
@@ -112,7 +155,6 @@ fn narrow_popup_keeps_the_query_selection_and_preview_readable(cx: &mut TestAppC
             assert!(row.right() < preview.left());
         }
         w.press("escape", cx);
-        w.render_frame(cx);
         assert!(w.try_find("batch-text").is_none());
         let focused = view.read(cx).text_preview.as_ref().unwrap().scroll_id.clone();
         assert_ne!(single, focused);
@@ -128,7 +170,6 @@ fn more_filters_tabs_and_opens_a_hidden_category(cx: &mut TestAppContext) {
     interact(cx, handle, |window, cx| {
         window.render_frame(cx);
         window.click("tabs-more", cx);
-        window.render_frame(cx);
         let state = view.read(cx);
         let choices = state.filtered_palette_commands();
         assert_eq!(choices.len(), state.visible_tabs().len());

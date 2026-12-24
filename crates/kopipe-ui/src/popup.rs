@@ -110,10 +110,6 @@ pub(super) fn dispatch(
     let mut previous_target = None;
     let tab = match cmd {
         UiCommand::Ping => return None,
-        UiCommand::Quit => {
-            cx.quit();
-            return None;
-        }
         UiCommand::DaemonStarted | UiCommand::RecorderStopped => {
             if let Some(popup) = active {
                 popup.update(cx, |view, _, cx| {
@@ -161,7 +157,7 @@ pub(super) fn dispatch(
             approval = Some((prompt, received));
             CategoryTab::Secrets
         }
-        UiCommand::Close | UiCommand::Open { .. } | UiCommand::Toggle => {
+        UiCommand::Quit | UiCommand::Close | UiCommand::Open { .. } | UiCommand::Toggle => {
             if let Some(popup) = active {
                 let closed = popup.update(cx, |view, window, cx| {
                     if !view.allow_popup_close(window, cx) {
@@ -178,11 +174,15 @@ pub(super) fn dispatch(
                     return None;
                 }
                 *active = None;
-                if !matches!(cmd, UiCommand::Open { .. }) {
+                if !matches!(cmd, UiCommand::Open { .. } | UiCommand::Quit) {
                     return None;
                 }
             }
             match cmd {
+                UiCommand::Quit => {
+                    cx.quit();
+                    return None;
+                }
                 UiCommand::Open { tab } => CategoryTab::from_str_name(&tab),
                 UiCommand::Toggle => {
                     CategoryTab::from_str_name(&KopipeConfig::load_or_default().ui.default_tab)

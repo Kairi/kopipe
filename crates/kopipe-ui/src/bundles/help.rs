@@ -47,7 +47,7 @@ impl BundleView {
         let mut rows =
             vec![("Ctrl+A", t.pick("Select search text", "検索語を全選択", "全选搜索词", "검색어 전체 선택"))];
         if self.result_count() > 1 || self.result_count() == 1 && self.cursor.is_none() {
-            rows.push(("↑ / ↓", t.pick("Select a result", "検索結果を選択", "选择结果", "검색 결과 선택")));
+            rows.push(("↑ / ↓ · Ctrl+P / N", t.pick("Select a result", "検索結果を選択", "选择结果", "검색 결과 선택")));
         }
         let mut note = None;
         if self.searching() {
@@ -117,7 +117,7 @@ impl BundleView {
         ];
         if list {
             if count > 1 {
-                rows.push(("↑ / ↓", t.pick("Select an item", "資料を選択", "选择资料", "자료 선택")));
+                rows.push(("↑ / ↓ · Ctrl+P / N", t.pick("Select an item", "資料を選択", "选择资料", "자료 선택")));
             }
             if count > 0 {
                 rows.push((

@@ -83,6 +83,8 @@ pub enum IpcRequest {
     UpdateHistoryText {
         id: Ulid,
         text: String,
+        #[serde(default)]
+        expected_hash: Option<String>,
     },
     ListSnippets {
         query: String,
@@ -279,8 +281,8 @@ pub fn default_ui_socket_path() -> PathBuf {
     default_runtime_dir().join("kopipe-ui.sock")
 }
 
-pub fn default_ui_pid_path() -> PathBuf {
-    default_runtime_dir().join("kopipe-ui.pid")
+pub fn one_shot_socket_path() -> PathBuf {
+    default_runtime_dir().join("kopipe-once.sock")
 }
 
 pub struct IpcStream {

@@ -8,7 +8,6 @@ fn vault_masks_the_value_and_preserves_exact_input(cx: &mut TestAppContext) {
     let (handle, view) = open_test_kopipe_window(cx, CategoryTab::Secrets);
     interact(cx, handle, |window, cx| {
         window.press("ctrl-shift-a", cx);
-        window.render_frame(cx);
         let RightPaneMode::NewSecretForm {
             label_input,
             value_input,
@@ -55,7 +54,6 @@ fn saved_secret_is_selected_even_if_an_older_label_was_filtered(cx: &mut TestApp
     interact(cx, win, |w, cx| w.input("previous", cx));
     interact(cx, win, |w, cx| {
         w.press("ctrl-shift-a", cx);
-        w.render_frame(cx);
         w.input("Today", cx);
         w.press("tab", cx);
         w.input("fresh", cx);
@@ -71,6 +69,74 @@ fn saved_secret_is_selected_even_if_an_older_label_was_filtered(cx: &mut TestApp
 }
 
 #[gpui_kit::test]
+fn paste_later_ignores_app_scope_and_preserves_it_for_history(cx: &mut TestAppContext) {
+    let _env = TempKopipeEnv::new("later-scope");
+    let store = Store::open_default().unwrap();
+    let note = store.record_manual_text("kopipe-ui", "draft".into()).unwrap().0;
+    record_test_clip(&store, "terminal text");
+    let (win, view) = open_test_kopipe_window(cx, CategoryTab::All);
+    interact(cx, win, |w, cx| {
+        view.update(cx, |state, _| {
+            state.scope = crate::SearchScope::CurrentApp;
+            state.target_window = Some(WindowContext {
+                address: None, app_class: "Mail".into(), title: String::new(),
+            });
+        });
+        assert_eq!(view.read(cx).visible_len(), 0);
+        w.press("ctrl-shift-l", cx);
+        assert_eq!(view.read(cx).visible_len(), 1);
+        w.press("ctrl-f", cx);
+        w.press("ctrl-e", cx);
+        w.input(" updated", cx);
+        w.press("ctrl-alt-s", cx);
+        assert!(matches!(view.read(cx).right_mode, RightPaneMode::Preview));
+        w.press("ctrl-1", cx);
+        assert_eq!(view.read(cx).visible_len(), 0);
+        w.press("ctrl-f", cx);
+        assert_eq!(view.read(cx).visible_len(), 1);
+    });
+    let row = store.get_history_item(note.id).unwrap().unwrap();
+    assert!(row.paste_later);
+    assert_eq!(row.text_content.as_deref(), Some("draft updated"));
+}
+
+#[gpui_kit::test]
+fn later_is_a_separate_list_with_shared_search_and_no_clipboard_write(cx: &mut TestAppContext) {
+    let _env = TempKopipeEnv::new("later");
+    let store = Store::open_default().unwrap();
+    let clip = record_test_clip(&store, "agenda copied");
+    let (win, view) = open_test_kopipe_window(cx, CategoryTab::All);
+    interact(cx, win, |w, cx| {
+        cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string("unchanged".into()));
+        w.press("ctrl-shift-a", cx);
+        w.input("agenda 後で貼る", cx);
+        w.press("ctrl-s", cx);
+    });
+    interact(cx, win, |w, cx| {
+        let state = view.read(cx);
+        assert_eq!(state.category.as_str(), "later");
+        assert_eq!(state.visible_len(), 1);
+        assert_eq!(state.visible_history()[0].text_content.as_deref(), Some("agenda 後で貼る"));
+        assert_eq!(state.builtin_context().clipboard, "agenda copied");
+        assert_eq!(cx.read_from_clipboard().unwrap().text().as_deref(), Some("unchanged"));
+        w.press("ctrl-1", cx);
+        assert_eq!(view.read(cx).visible_len(), 1);
+        assert_eq!(view.read(cx).visible_history()[0].id, clip.id);
+        w.input("agenda", cx);
+    });
+    interact(cx, win, |w, cx| {
+        assert_eq!(view.read(cx).visible_len(), 2);
+        w.press("ctrl-shift-l", cx);
+        assert_eq!(view.read(cx).category.as_str(), "later");
+        assert_eq!(view.read(cx).visible_len(), 1);
+        assert_eq!(view.read(cx).query, "agenda");
+        w.press("ctrl-5", cx);
+        assert_eq!(view.read(cx).category, CategoryTab::Timeline);
+        assert_eq!(view.read(cx).visible_timeline().len(), 1);
+    });
+}
+
+#[gpui_kit::test]
 fn saved_history_is_selected_through_filters_and_late_ranking(cx: &mut TestAppContext) {
     let _env = TempKopipeEnv::new("history-filter");
     let store = Store::open_default().unwrap();
@@ -78,11 +144,13 @@ fn saved_history_is_selected_through_filters_and_late_ranking(cx: &mut TestAppCo
     store.toggle_pin(old.id).unwrap();
     let (win, view) = open_test_kopipe_window(cx, CategoryTab::Pinned);
     for (text, query) in [("Fresh sample", ""), ("Previous result", "previous")] {
-        interact(cx, win, |w, cx| w.input("previous", cx));
+        interact(cx, win, |w, cx| {
+            w.press("ctrl-2", cx);
+            w.input("previous", cx);
+        });
         interact(cx, win, |w, cx| {
             assert_eq!(view.read(cx).visible_history()[0].id, old.id);
             w.press("ctrl-shift-a", cx);
-            w.render_frame(cx);
             let RightPaneMode::NewHistoryForm { body_input, .. } = &view.read(cx).right_mode else {
                 panic!("history form missing");
             };
@@ -121,7 +189,8 @@ fn saving_before_startup_finishes_keeps_the_new_match_selected(cx: &mut TestAppC
         assert!(state.history_loaded);
         assert_eq!(state.query, "Agenda");
         let rows = state.visible_history();
-        assert_eq!(rows.len(), 2);
+        assert_eq!(state.category, CategoryTab::Later);
+        assert_eq!(rows.len(), 1);
         assert_eq!(rows[state.selected_idx].text_content.as_deref(), Some("Agenda today"));
         assert_eq!(state.items.len(), 2);
     });
@@ -142,13 +211,14 @@ fn temporary_save_destination_keeps_custom_tabs_and_paste_target(cx: &mut TestAp
             });
         });
         w.press("ctrl-shift-a", cx);
-        w.render_frame(cx);
         w.input("Agenda", cx);
+        w.press("ctrl-shift-l", cx);
+        assert!(view.read(cx).pending_discard.is_none(), "hidden tabs must leave the draft alone");
         w.press("ctrl-s", cx);
     });
     interact(cx, win, |w, cx| {
         let state = view.read(cx);
-        assert_eq!(state.visible_tabs(), [CategoryTab::Links, CategoryTab::All]);
+        assert_eq!(state.visible_tabs(), [CategoryTab::Links, CategoryTab::Later]);
         assert_eq!(state.visible_history()[state.selected_idx].text_content.as_deref(), Some("Agenda"));
         assert_eq!(state.target_window.as_ref().unwrap().app_class, "editor");
         w.press("tab", cx);
@@ -181,10 +251,11 @@ fn reader_never_keeps_a_temporary_reveal(cx: &mut TestAppContext) {
 fn snippets_can_be_composed_with_tab_and_saved_from_the_body(cx: &mut TestAppContext) {
     let _env = TempKopipeEnv::new("snippet-entry");
     let store = Store::open_default().unwrap();
+    record_test_clip(&store, "Hello");
     let (handle, view) = open_test_kopipe_window(cx, CategoryTab::Snippets);
     interact(cx, handle, |window, cx| {
+        window.activate_window();
         window.press("ctrl-shift-a", cx);
-        window.render_frame(cx);
         let RightPaneMode::NewSnippetForm {
             folder_input,
             title_input,
@@ -206,7 +277,12 @@ fn snippets_can_be_composed_with_tab_and_saved_from_the_body(cx: &mut TestAppCon
         window.press("tab", cx);
         window.press("tab", cx);
         assert!(body.focus_handle(cx).is_focused(window));
-        window.input("Hello {{name}}", cx);
+        window.press("ctrl-k", cx);
+        window.input("hello", cx);
+        window.press("enter", cx);
+    });
+    interact(cx, handle, |window, cx| {
+        window.input(" {{name}}", cx);
         window.press("ctrl-s", cx);
         let saved = store.list_snippets("").unwrap().snippets;
         assert_eq!(saved.len(), 1);
@@ -233,7 +309,6 @@ fn enter_after_saving_opens_the_new_snippet_even_under_a_filter(cx: &mut TestApp
         interact(cx, handle, |window, cx| {
             assert_eq!(view.read(cx).query, query);
             window.press("ctrl-shift-a", cx);
-            window.render_frame(cx);
             window.input("Greeting", cx);
             window.press("tab", cx);
             window.input(body, cx);
@@ -274,7 +349,6 @@ fn snippet_choices_follow_tab_order_and_keep_text_cursor_keys(cx: &mut TestAppCo
     let (handle, view) = open_test_kopipe_window(cx, CategoryTab::Snippets);
     interact(cx, handle, |window, cx| {
         window.press("enter", cx);
-        window.render_frame(cx);
         window.press("right", cx);
         assert_eq!(
             view.read(cx).collect_snippet_form_values(cx)["env"],
@@ -309,14 +383,11 @@ fn choice_only_snippet_can_resume_submit_and_discard_by_keyboard(cx: &mut TestAp
     interact(cx, handle, |window, cx| {
         view.update(cx, |state, _| state.config.ui.language = "en".into());
         window.press("enter", cx);
-        window.render_frame(cx);
         window.press("left", cx);
         assert_eq!(view.read(cx).collect_snippet_form_values(cx)["size"], "L");
         window.press("escape", cx);
-        window.render_frame(cx);
         assert!(view.read(cx).pending_discard.is_some());
         window.press("escape", cx);
-        window.render_frame(cx);
         window.press("up", cx);
         assert_eq!(view.read(cx).collect_snippet_form_values(cx)["size"], "M");
         window.press("enter", cx);
@@ -326,7 +397,6 @@ fn choice_only_snippet_can_resume_submit_and_discard_by_keyboard(cx: &mut TestAp
             Some("Couldn't copy. Try again.")
         );
         window.press("escape", cx);
-        window.render_frame(cx);
         window.press("ctrl-shift-d", cx);
         assert!(matches!(view.read(cx).right_mode, RightPaneMode::Preview));
         assert!(
@@ -381,19 +451,15 @@ fn sample_is_an_editable_draft_until_confirmed(cx: &mut TestAppContext) {
     let (handle, view) = open_test_kopipe_window(cx, CategoryTab::All);
     interact(cx, handle, |window, cx| {
         window.click("first-sample", cx);
-        window.render_frame(cx);
         let RightPaneMode::NewHistoryForm { body_input, .. } = &view.read(cx).right_mode else {
             panic!("sample draft missing");
         };
         let sample = body_input.read(cx).value().to_string();
         assert!(!sample.is_empty());
         window.press("escape", cx);
-        window.render_frame(cx);
         assert!(view.read(cx).visible_history().is_empty());
         window.click("first-sample", cx);
-        window.render_frame(cx);
         window.press("ctrl-enter", cx);
-        window.render_frame(cx);
         let rows = view.read(cx).visible_history();
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].text_content.as_deref(), Some(sample.as_str()));

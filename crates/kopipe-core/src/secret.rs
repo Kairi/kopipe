@@ -385,10 +385,10 @@ pub fn detect_sensitive_in_ocr(text: &str) -> Vec<String> {
         if trimmed.is_empty() {
             continue;
         }
-        if let Some(m) = detect_secret(trimmed, &[]) {
-            if !findings.contains(&m.label) {
-                findings.push(m.label);
-            }
+        if let Some(m) = detect_secret(trimmed, &[])
+            && !findings.contains(&m.label)
+        {
+            findings.push(m.label);
         }
         for tok in trimmed.split_whitespace() {
             let clean = tok.trim_matches(|c: char| !c.is_alphanumeric() && !matches!(c, '@' | '.' | '_' | '-' | '+'));

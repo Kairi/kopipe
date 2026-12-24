@@ -4242,6 +4242,7 @@ dependencies = [
  "libc",
  "serde",
  "serde_json",
+ "shlex",
  "sys-locale",
  "toml 0.8.23",
  "ulid",
@@ -4339,6 +4340,7 @@ dependencies = [
  "kopipe-ipc",
  "kopipe-platform",
  "kopipe-store",
+ "tempfile",
  "ulid",
 ]
 

@@ -223,40 +223,27 @@ fn apply_mosaic(rgba: &mut RgbaImage, rect: NormalizedRect, block_size: u32) {
         return;
     };
 
-    let mut by = ry;
-    while by < ry + rh {
+    for by in (ry..ry + rh).step_by(block_size as usize) {
         let block_h = block_size.min(ry + rh - by);
-        let mut bx = rx;
-        while bx < rx + rw {
+        for bx in (rx..rx + rw).step_by(block_size as usize) {
             let block_w = block_size.min(rx + rw - bx);
             let mut sum = [0u64; 4];
-            let mut count = 0u64;
+            let count = u64::from(block_w) * u64::from(block_h);
             for y in by..(by + block_h) {
                 for x in bx..(bx + block_w) {
                     let p = rgba.get_pixel(x, y);
-                    sum[0] += p[0] as u64;
-                    sum[1] += p[1] as u64;
-                    sum[2] += p[2] as u64;
-                    sum[3] += p[3] as u64;
-                    count += 1;
-                }
-            }
-            if count > 0 {
-                let avg = Rgba([
-                    (sum[0] / count) as u8,
-                    (sum[1] / count) as u8,
-                    (sum[2] / count) as u8,
-                    (sum[3] / count) as u8,
-                ]);
-                for y in by..(by + block_h) {
-                    for x in bx..(bx + block_w) {
-                        rgba.put_pixel(x, y, avg);
+                    for (total, channel) in sum.iter_mut().zip(p.0) {
+                        *total += u64::from(channel);
                     }
                 }
             }
-            bx += block_size;
+            let avg = Rgba(sum.map(|channel| (channel / count) as u8));
+            for y in by..(by + block_h) {
+                for x in bx..(bx + block_w) {
+                    rgba.put_pixel(x, y, avg);
+                }
+            }
         }
-        by += block_size;
     }
 }
 
@@ -328,7 +315,7 @@ fn apply_arrow(
     let radius = (stroke_px as f32 / 2.0).max(1.5);
     draw_thick_segment(rgba, x0, y0, x1, y1, radius, color);
 
-    let head_len = (stroke_px as f32 * 4.5).clamp(14.0, len * 0.45);
+    let head_len = (stroke_px as f32 * 4.5).max(14.0).min(len * 0.45);
     let angle = dy.atan2(dx);
     let spread = 0.52_f32; // ~30 deg
     let lx = x1 - head_len * (angle - spread).cos();
@@ -415,6 +402,17 @@ mod tests {
         // Inside a 16x16 mosaic block spanning x=[16..32), y=[16..32), pixels are uniform
         assert_eq!(decoded_mos.get_pixel(16, 16), decoded_mos.get_pixel(31, 31));
         assert_eq!(*decoded_mos.get_pixel(0, 0), Rgba([200, 100, 50, 255]));
+    }
+
+    #[test]
+    fn short_arrow_and_partial_mosaic_fit_small_crops() {
+        let mut img = RgbaImage::from_pixel(16, 16, Rgba([10, 20, 30, 255]));
+        apply_arrow(&mut img, 0.2, 0.5, 0.8, 0.5, 0xFF2222, 2);
+        assert_eq!(*img.get_pixel(12, 8), Rgba([255, 34, 34, 255]));
+        let rect = NormalizedRect { x: 0.25, y: 0.25, w: 0.5, h: 0.5 };
+        apply_mosaic(&mut img, rect, u32::MAX);
+        assert_eq!(img.get_pixel(4, 4), img.get_pixel(11, 11));
+        assert_ne!(img.get_pixel(4, 4), img.get_pixel(0, 0));
     }
 
     #[test]

@@ -469,7 +469,7 @@ impl BundleView {
                     .when(selected.is_some_and(|b| b.share_id.is_some()), |el| el.child(revoke()))
                     .child(div().flex_1())
                     .when(self.result_count() > 0, |el| match self.cursor {
-                        Some(i) => el.child(self.label(format!("↑↓   {} / {}", i + 1, self.result_count())))
+                        Some(i) => el.child(self.label(format!("↑↓  Ctrl+N/P   {} / {}", i + 1, self.result_count())).truncate())
                             .when(picker, |el| {
                                 let generation = generation.clone();
                                 el.child(self.button("bundle-add-more", icons::PLUS, t.pick(

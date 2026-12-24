@@ -11,6 +11,7 @@ kopipe-core = { path = "../kopipe-core" }
 kopipe-ipc = { path = "../kopipe-ipc" }
 kopipe-platform = { path = "../kopipe-platform" }
 kopipe-store = { path = "../kopipe-store" }
+tempfile = "3"
 ulid.workspace = true
 
 [dev-dependencies]

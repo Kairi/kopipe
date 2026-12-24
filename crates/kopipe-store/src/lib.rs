@@ -9,7 +9,7 @@ pub use blob::BlobStore;
 
 use anyhow::{Context, Result};
 use kopipe_core::{
-    ContentKind, HistoryItem, HistoryQuery, KopipeMatcher, NewHistoryEntry, SecretAuditRecord,
+    ContentKind, HistoryFields, HistoryItem, HistoryQuery, KopipeMatcher, NewHistoryEntry, SecretAuditRecord,
     SecretItem, SecretSummary, Snippet, SnippetBundle, SnippetFolder, SnippetImportItem,
     StatsSummary, classify_text, mask_secret, matches_snippet,
 };
@@ -30,7 +30,7 @@ const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 const HISTORY_COLUMNS: &str = "id, host_id, hostname, source_app, source_title, kind, mime_types,
     text_content, blob_hash, byte_size, image_width, image_height,
     content_hash, pinned, use_count, created_at_ms, last_used_at_ms,
-    updated_at_ms, deleted_at_ms";
+    updated_at_ms, deleted_at_ms, paste_later";
 
 pub struct Store {
     vault_key: std::sync::OnceLock<vault::VaultKey>,
@@ -141,6 +141,7 @@ impl Store {
             PRAGMA secure_delete = ON;
             CREATE TABLE IF NOT EXISTS history_items (
                 id TEXT PRIMARY KEY,
+                paste_later INTEGER NOT NULL DEFAULT 0,
                 host_id TEXT NOT NULL,
                 hostname TEXT NOT NULL,
                 source_app TEXT,
@@ -163,8 +164,6 @@ impl Store {
 
             CREATE INDEX IF NOT EXISTS idx_history_active_last_used
                 ON history_items(deleted_at_ms, pinned DESC, last_used_at_ms DESC);
-            CREATE INDEX IF NOT EXISTS idx_history_content_hash
-                ON history_items(content_hash, deleted_at_ms);
 
             CREATE TABLE IF NOT EXISTS snippet_folders (
                 id TEXT PRIMARY KEY,
@@ -245,12 +244,23 @@ impl Store {
                 ON context_bundles(updated_at_ms DESC);
             "#,
         )?;
+        self.migrate_paste_later()?;
         self.migrate_bundles()?;
         self.clean_on_open()?;
         self.encrypt_legacy_values()
     }
 
     pub fn record_history(&self, entry: NewHistoryEntry) -> Result<HistoryItem> {
+        self.record_entry(entry, false).map(|(item, _)| item)
+    }
+
+    /// Returns the saved item and whether this write created it. An editor
+    /// must never reuse a different note's ID for subsequent saves.
+    pub fn record_manual_text(&self, source: &str, text: String) -> Result<(HistoryItem, bool)> {
+        self.record_entry(NewHistoryEntry::text(source, "Manual Entry", text), source == "kopipe-ui")
+    }
+
+    fn record_entry(&self, entry: NewHistoryEntry, paste_later: bool) -> Result<(HistoryItem, bool)> {
         let blob_hash_pre = match entry.blob_bytes.as_deref() {
             Some(bytes) => Some(self.blobs.put(bytes)?),
             None => None,
@@ -259,20 +269,21 @@ impl Store {
         self.with_immediate_tx(|| {
             let now = now_ms();
 
-            // Deduplicate: if an active item with the exact same content_hash exists, bump it.
-            if let Some(mut existing) = self.find_active_by_content_hash(&entry.content_hash)? {
+            // Copying a saved note should never move it back into History.
+            if let Some(mut existing) = self.find_active_by_content_hash(&entry.content_hash, paste_later)? {
                 existing.last_used_at_ms = now;
                 existing.updated_at_ms = now;
                 if let Some(src) = entry.source {
                     existing.source_app = Some(src.app_class);
                     existing.source_title = Some(src.title);
                 }
-                self.conn.execute(
+                self.conn.prepare_cached(
                     r#"
                     UPDATE history_items
                     SET source_app = ?1, source_title = ?2, last_used_at_ms = ?3, updated_at_ms = ?4
                     WHERE id = ?5
                     "#,
+                )?.execute(
                     params![
                         existing.source_app,
                         existing.source_title,
@@ -281,11 +292,12 @@ impl Store {
                         existing.id.to_string(),
                     ],
                 )?;
-                return Ok(existing);
+                return Ok((existing, false));
             }
 
             let item = HistoryItem {
                 id: Ulid::new(),
+                paste_later,
                 host_id: self.host_id.clone(),
                 hostname: self.hostname.clone(),
                 source_app: entry.source.as_ref().map(|s| s.app_class.clone()),
@@ -307,20 +319,21 @@ impl Store {
             };
 
             let mime_json = serde_json::to_string(&item.mime_types)?;
-            self.conn.execute(
+            self.conn.prepare_cached(
                 r#"
                 INSERT INTO history_items (
                     id, host_id, hostname, source_app, source_title, kind, mime_types,
                     text_content, blob_hash, byte_size, image_width, image_height,
                     content_hash, pinned, use_count, created_at_ms, last_used_at_ms,
-                    updated_at_ms, deleted_at_ms
+                    updated_at_ms, deleted_at_ms, paste_later
                 ) VALUES (
                     ?1, ?2, ?3, ?4, ?5, ?6, ?7,
                     ?8, ?9, ?10, ?11, ?12,
                     ?13, ?14, ?15, ?16, ?17,
-                    ?18, NULL
+                    ?18, NULL, ?19
                 )
                 "#,
+            )?.execute(
                 params![
                     item.id.to_string(),
                     item.host_id,
@@ -340,11 +353,10 @@ impl Store {
                     item.created_at_ms,
                     item.last_used_at_ms,
                     item.updated_at_ms,
+                    item.paste_later,
                 ],
             )?;
-
-
-            Ok(item)
+            Ok((item, true))
         })
     }
 
@@ -388,6 +400,9 @@ impl Store {
         );
         let mut bind_values: Vec<rusqlite::types::Value> = Vec::new();
 
+        if matcher.is_empty() && !query.pinned_only {
+            sql.push_str(" AND paste_later = 0");
+        }
         if query.pinned_only {
             sql.push_str(" AND pinned = 1");
         }
@@ -410,19 +425,22 @@ impl Store {
         }
 
         let mut stmt = self.conn.prepare(&sql)?;
-        let rows = stmt.query_map(rusqlite::params_from_iter(bind_values), row_to_history_item)?;
+        let mut rows = stmt.query(rusqlite::params_from_iter(bind_values))?;
         if matcher.is_empty() {
-            return Ok(rows.collect::<rusqlite::Result<_>>()?);
+            return Ok(rows.mapped(row_to_history_item).collect::<rusqlite::Result<_>>()?);
         }
 
         // Keep the best matches in rank order, using SQL order to break score ties.
         let mut best = BTreeMap::new();
-        for (position, row) in rows.enumerate() {
-            let item = row?;
-            if !matcher.matches_item(&item) {
+        let mut position = 0usize;
+        while let Some(row) = rows.next()? {
+            let id = ulid_at(row, 0)?;
+            let fields = history_fields(row)?;
+            if !matcher.matches_fields(fields) {
                 continue;
             }
-            let rank = (Reverse(matcher.score_item(&item)), position);
+            position += 1;
+            let rank = (Reverse(matcher.score_fields(fields)), position);
             if best.len() == limit
                 && let Some(worst) = best.last_entry()
             {
@@ -431,7 +449,7 @@ impl Store {
                 }
                 worst.remove();
             }
-            best.insert(rank, item);
+            best.insert(rank, read_history_item(row, id, fields)?);
         }
         Ok(best.into_values().collect())
     }
@@ -521,12 +539,24 @@ impl Store {
     }
 
     pub fn update_history_text(&self, id: Ulid, new_text: String) -> Result<Option<HistoryItem>> {
+        self.update_history_text_if_current(id, new_text, None)
+    }
+
+    pub fn update_history_text_if_current(
+        &self,
+        id: Ulid,
+        new_text: String,
+        expected_hash: Option<&str>,
+    ) -> Result<Option<HistoryItem>> {
         self.with_immediate_tx(|| {
             let Some(mut item) = self.get_history_item(id)? else {
                 return Ok(None);
             };
+            if expected_hash.is_some_and(|hash| hash != item.content_hash) {
+                return Ok(None);
+            }
             let now = now_ms();
-            let new_hash = blake3::hash(new_text.as_bytes()).to_hex().to_string();
+            let new_hash = kopipe_core::history_text_hash(&new_text);
             item.kind = classify_text(&new_text);
             item.byte_size = new_text.len() as u64;
             item.text_content = Some(new_text);
@@ -636,33 +666,14 @@ impl Store {
                 _ => None,
             };
             let now = now_ms();
-            let snip_id = id.unwrap_or_else(Ulid::new);
-
-            let existing_use_count: u64 = self
-                .conn
-                .query_row(
-                    "SELECT use_count FROM snippets WHERE id = ?1",
-                    params![snip_id.to_string()],
-                    |row| row.get::<_, i64>(0),
-                )
-                .optional()?
-                .unwrap_or(0) as u64;
-
-            let snippet = Snippet {
-                id: snip_id,
-                folder_id,
-                title,
-                body,
-                shortcut_keyword,
-                use_count: existing_use_count,
-                updated_at_ms: now,
-                deleted_at_ms: None,
+            let id = match id {
+                Some(id) => id,
+                None => Ulid::new(),
             };
-
-            self.conn.execute(
+            let use_count = self.conn.query_row(
                 r#"
                 INSERT INTO snippets (id, folder_id, title, body, shortcut_keyword, use_count, updated_at_ms, deleted_at_ms)
-                VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, NULL)
+                VALUES (?1, ?2, ?3, ?4, ?5, 0, ?6, NULL)
                 ON CONFLICT(id) DO UPDATE SET
                     folder_id = excluded.folder_id,
                     title = excluded.title,
@@ -670,18 +681,21 @@ impl Store {
                     shortcut_keyword = excluded.shortcut_keyword,
                     updated_at_ms = excluded.updated_at_ms,
                     deleted_at_ms = NULL
+                RETURNING use_count
                 "#,
-                params![
-                    snippet.id.to_string(),
-                    snippet.folder_id.map(|f| f.to_string()),
-                    snippet.title,
-                    snippet.body,
-                    snippet.shortcut_keyword,
-                    snippet.use_count as i64,
-                    snippet.updated_at_ms,
-                ],
+                params![id.to_string(), folder_id.map(|f| f.to_string()), title, body, shortcut_keyword, now],
+                |row| row.get(0),
             )?;
-            Ok(snippet)
+            Ok(Snippet {
+                id,
+                folder_id,
+                title,
+                body,
+                shortcut_keyword,
+                use_count,
+                updated_at_ms: now,
+                deleted_at_ms: None,
+            })
         })
     }
 
@@ -768,25 +782,26 @@ impl Store {
     pub fn clear_unpinned(&self) -> Result<usize> {
         Ok(self.conn.execute(
             "UPDATE history_items SET deleted_at_ms = ?1, updated_at_ms = ?1
-             WHERE deleted_at_ms IS NULL AND pinned = 0",
+             WHERE deleted_at_ms IS NULL AND pinned = 0 AND paste_later = 0",
             [now_ms()],
         )?)
     }
 
     pub fn enforce_retention(&self, max_items: usize, retention_days: u64) -> Result<usize> {
         let now = now_ms();
-        let cutoff = now - (retention_days as i64) * 24 * 60 * 60 * 1000;
+        let age = retention_days.saturating_mul(86_400_000);
+        let cutoff = now.saturating_sub(i64::try_from(age).unwrap_or(i64::MAX));
         let expired = self.conn.execute(
             "UPDATE history_items SET deleted_at_ms = ?1, updated_at_ms = ?1
-             WHERE deleted_at_ms IS NULL AND pinned = 0 AND last_used_at_ms < ?2",
+             WHERE deleted_at_ms IS NULL AND pinned = 0 AND paste_later = 0 AND last_used_at_ms < ?2",
             [now, cutoff],
         )?;
         let overflow = self.conn.execute(
             "UPDATE history_items SET deleted_at_ms = ?1, updated_at_ms = ?1
-             WHERE id IN (SELECT id FROM history_items
-                          WHERE deleted_at_ms IS NULL AND pinned = 0
-                          ORDER BY last_used_at_ms DESC LIMIT -1 OFFSET ?2)",
-            [now, max_items as i64],
+             WHERE rowid IN (SELECT rowid FROM history_items
+                          WHERE deleted_at_ms IS NULL AND pinned = 0 AND paste_later = 0
+                          ORDER BY last_used_at_ms DESC, rowid DESC LIMIT -1 OFFSET ?2)",
+            [now, i64::try_from(max_items).unwrap_or(i64::MAX)],
         )?;
         Ok(expired + overflow)
     }
@@ -910,7 +925,8 @@ impl Store {
         let expires_at_ms = if ttl_hours == 0 {
             None
         } else {
-            Some(now + (ttl_hours as i64) * 60 * 60 * 1000)
+            let ttl = i64::try_from(ttl_hours)?.checked_mul(3_600_000);
+            Some(ttl.and_then(|ms| now.checked_add(ms)).context("Secret expiry is out of range")?)
         };
 
         // Only an explicit save can convert a detected value into a manual one.
@@ -1125,16 +1141,16 @@ impl Store {
         Ok(updated > 0)
     }
 
-    fn find_active_by_content_hash(&self, hash: &str) -> Result<Option<HistoryItem>> {
+    fn find_active_by_content_hash(&self, hash: &str, paste_later: bool) -> Result<Option<HistoryItem>> {
         self.conn
-            .query_row(
-                &format!(r#"
+            .prepare_cached(&format!(r#"
                 SELECT {HISTORY_COLUMNS}
                 FROM history_items
-                WHERE content_hash = ?1 AND deleted_at_ms IS NULL
+                WHERE content_hash = ?1 AND deleted_at_ms IS NULL AND paste_later = ?2
                 LIMIT 1
-                "#),
-                params![hash],
+                "#))?
+            .query_row(
+                params![hash, paste_later],
                 row_to_history_item,
             )
             .optional()
@@ -1143,7 +1159,7 @@ impl Store {
 }
 
 fn ulid_at(row: &rusqlite::Row<'_>, idx: usize) -> rusqlite::Result<Ulid> {
-    row.get::<_, String>(idx)?.parse().map_err(|err| {
+    row.get_ref(idx)?.as_str()?.parse().map_err(|err| {
         rusqlite::Error::FromSqlConversionFailure(
             idx,
             rusqlite::types::Type::Text,
@@ -1152,30 +1168,48 @@ fn ulid_at(row: &rusqlite::Row<'_>, idx: usize) -> rusqlite::Result<Ulid> {
     })
 }
 
-fn row_to_history_item(row: &rusqlite::Row<'_>) -> rusqlite::Result<HistoryItem> {
-    let id = ulid_at(row, 0)?;
-    let kind_str: String = row.get(5)?;
-    let mime_json: String = row.get(6)?;
-    let mime_types: Vec<String> = serde_json::from_str(&mime_json).unwrap_or_default();
+fn history_fields<'a>(row: &'a rusqlite::Row<'_>) -> rusqlite::Result<HistoryFields<'a>> {
+    Ok(HistoryFields {
+        hostname: row.get_ref(2)?.as_str()?,
+        source_app: row.get_ref(3)?.as_str_or_null()?,
+        source_title: row.get_ref(4)?.as_str_or_null()?,
+        kind: ContentKind::parse(row.get_ref(5)?.as_str()?),
+        text_content: row.get_ref(7)?.as_str_or_null()?,
+        pinned: row.get(13)?,
+        use_count: row.get::<_, i64>(14)? as u64,
+        last_used_at_ms: row.get(16)?,
+    })
+}
 
+fn row_to_history_item(row: &rusqlite::Row<'_>) -> rusqlite::Result<HistoryItem> {
+    read_history_item(row, ulid_at(row, 0)?, history_fields(row)?)
+}
+
+fn read_history_item(
+    row: &rusqlite::Row<'_>,
+    id: Ulid,
+    fields: HistoryFields<'_>,
+) -> rusqlite::Result<HistoryItem> {
+    let mime_json = row.get_ref(6)?.as_str()?;
     Ok(HistoryItem {
         id,
+        paste_later: row.get(19)?,
         host_id: row.get(1)?,
-        hostname: row.get(2)?,
-        source_app: row.get(3)?,
-        source_title: row.get(4)?,
-        kind: ContentKind::parse(&kind_str),
-        mime_types,
-        text_content: row.get(7)?,
+        hostname: fields.hostname.to_owned(),
+        source_app: fields.source_app.map(str::to_owned),
+        source_title: fields.source_title.map(str::to_owned),
+        kind: fields.kind,
+        mime_types: serde_json::from_str(mime_json).unwrap_or_default(),
+        text_content: fields.text_content.map(str::to_owned),
         blob_hash: row.get(8)?,
         byte_size: row.get::<_, i64>(9)? as u64,
         image_width: row.get::<_, Option<i64>>(10)?.map(|v| v as u32),
         image_height: row.get::<_, Option<i64>>(11)?.map(|v| v as u32),
         content_hash: row.get(12)?,
-        pinned: row.get::<_, i64>(13)? != 0,
-        use_count: row.get::<_, i64>(14)? as u64,
+        pinned: fields.pinned,
+        use_count: fields.use_count,
         created_at_ms: row.get(15)?,
-        last_used_at_ms: row.get(16)?,
+        last_used_at_ms: fields.last_used_at_ms,
         updated_at_ms: row.get(17)?,
         deleted_at_ms: row.get(18)?,
     })
@@ -1194,10 +1228,7 @@ fn row_to_snippet_folder(row: &rusqlite::Row<'_>) -> rusqlite::Result<SnippetFol
 
 fn row_to_snippet(row: &rusqlite::Row<'_>) -> rusqlite::Result<Snippet> {
     let id = ulid_at(row, 0)?;
-    let folder_id = row
-        .get::<_, Option<String>>(1)?
-        .map(|_| ulid_at(row, 1))
-        .transpose()?;
+    let folder_id = row.get_ref(1)?.as_str_or_null()?.map(|_| ulid_at(row, 1)).transpose()?;
     Ok(Snippet {
         id,
         folder_id,
