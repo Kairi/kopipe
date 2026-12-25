@@ -63,8 +63,11 @@ pub fn prepare_hyprland_popup(pos: PopupPlacement) -> bool {
     }
     let x = pos.left.round() as i32;
     let y = pos.top.round() as i32;
+    // Omit the titlebar rule (nil in Lua) when Hyprbars isn't loaded.
     let rule = format!(
-        r#"eval hl.window_rule({{ name = "kopipe-popup", match = {{ class = "^kopipe$" }}, float = true, no_anim = true, border_size = 0, move = "{x} {y}" }})"#
+        "eval hl.window_rule({{ name = 'kopipe-popup', match = {{ class = '^kopipe$' }}, \
+            float = true, no_anim = true, border_size = 0, move = '{x} {y}', \
+            ['hyprbars:no_bar'] = hl.plugin and hl.plugin.hyprbars and true }})"
     );
     hyprland_ipc_request(&rule).is_ok_and(|reply| reply.trim() == "ok")
 }

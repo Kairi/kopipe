@@ -47,7 +47,7 @@ irm https://raw.githubusercontent.com/Kairi/kopipe/main/install.ps1 | iex
 omarchy plugin add https://github.com/Kairi/kopipe.git --enable
 ```
 
-If the binary is missing, click the bar widget to install it. Once installed, left-click the widget to open kopipe.
+If the binary is missing, click the bar widget to install it. Once installed, left-click the widget to open kopipe. In the source preview, the popup opens without an Omarchy title bar. Click the widget again to close it.
 
 | Desktop | Before your first paste |
 | --- | --- |
