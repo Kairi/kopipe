@@ -1575,7 +1575,12 @@ impl KopipeWindow {
                     .text_xs()
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(rgb(palette.muted))
-                    .child("VISIBLE TABS — CLICK TO TOGGLE, USE ↑ / ↓ TO REORDER"),
+                    .child(t.pick(
+                        "Visible tabs · Click to hide, ↑ / ↓ to reorder",
+                        "表示するタブ　クリックで非表示、↑ / ↓ で並べ替え",
+                        "可见标签页 · 点击隐藏，↑ / ↓ 调整顺序",
+                        "표시할 탭 · 클릭하여 숨기기, ↑ / ↓ 로 순서 변경",
+                    )),
             )
             .children(enabled_tabs.iter().enumerate().map(|(idx, tab_id)| {
                 let tab_for_toggle = tab_id.clone();
@@ -1748,7 +1753,12 @@ impl KopipeWindow {
                         .text_xs()
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(rgb(palette.muted))
-                        .child("HIDDEN TABS — CLICK TO ENABLE"),
+                        .child(t.pick(
+                            "Hidden tabs · Click to show",
+                            "非表示のタブ　クリックで表示",
+                            "隐藏的标签页 · 点击显示",
+                            "숨긴 탭 · 클릭하여 표시",
+                        )),
                 )
             })
             .children(disabled_tabs.iter().enumerate().map(|(idx, tab_id)| {
@@ -1890,7 +1900,7 @@ impl KopipeWindow {
                 0,
                 "priv-secret-detect",
                 "Auto-Quarantine Secrets (API Keys & Tokens)",
-                "Detect sk-, ghp_, AKIA, JWT, PEM private keys, and env secrets and isolate them in the Secrets tab.",
+                "Detect sk-, ghp_, AKIA, JWT, PEM private keys, and env secrets and isolate them in the Keyring tab.",
                 SettingValue::Toggle(draft.privacy.secret_detection),
                 cx,
             ))
@@ -2034,7 +2044,7 @@ impl KopipeWindow {
                 1,
                 "hist-max-items",
                 "Maximum History Items",
-                "Move older unpinned clips to Trash. This limit leaves Paste Later intact.",
+                "Move older unpinned clips to Bin. This limit does not affect notes in Later.",
                 SettingValue::Choice(format!("{} items", draft.history.max_history_items)),
                 cx,
             ))
@@ -2042,7 +2052,7 @@ impl KopipeWindow {
                 2,
                 "hist-retention",
                 "History Retention Period",
-                "Move unpinned clips to Trash after this many days of inactivity. Paste Later keeps its notes.",
+                "Move unpinned clips to Bin after this many days of inactivity. Notes in Later are kept.",
                 SettingValue::Choice(format!("{} days", draft.history.retention_days)),
                 cx,
             ))

@@ -9,8 +9,8 @@ use std::path::{Path, PathBuf};
 use std::os::unix::fs::PermissionsExt;
 
 pub const ALL_TAB_IDS: [&str; 14] = [
-    "all", "pinned", "snippets", "prompts", "later", "timeline", "text", "images", "links", "files",
-    "shell", "colors", "secrets", "trash",
+    "all", "pinned", "snippets", "prompts", "later", "timeline", "trash",
+    "text", "images", "links", "files", "shell", "colors", "secrets",
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -476,9 +476,12 @@ impl KopipeConfig {
         Ok(cfg)
     }
 
-    /// Append newly introduced default tabs (e.g. `prompts`, `trash`) when the
-    /// loaded config still contains an exact legacy default tab list.
+    /// Only upgrade exact previous defaults. Keep custom order and disabled tabs.
     fn migrate_legacy_tabs(&mut self) {
+        const LEGACY_14: [&str; 14] = [
+            "all", "pinned", "snippets", "prompts", "later", "timeline", "text", "images", "links",
+            "files", "shell", "colors", "secrets", "trash",
+        ];
         const LEGACY_13: [&str; 13] = [
             "all", "pinned", "snippets", "prompts", "timeline", "text", "images", "links", "files",
             "shell", "colors", "secrets", "trash",
@@ -502,7 +505,8 @@ impl KopipeConfig {
             .map(|t| t.trim().to_ascii_lowercase())
             .collect();
         let lower_refs: Vec<&str> = lower.iter().map(String::as_str).collect();
-        if lower_refs == LEGACY_13 || lower_refs == LEGACY_12 || lower_refs == LEGACY_11 || lower_refs == LEGACY_10 {
+        if lower_refs == LEGACY_14 || lower_refs == LEGACY_13 || lower_refs == LEGACY_12
+            || lower_refs == LEGACY_11 || lower_refs == LEGACY_10 {
             self.ui.tabs = ALL_TAB_IDS.iter().map(|s| (*s).to_string()).collect();
         }
     }
@@ -1022,11 +1026,21 @@ mod tests {
     }
 
     #[test]
-    fn paste_later_joins_the_previous_default_tabs_but_preserves_custom_lists() {
+    fn previous_default_tabs_move_to_two_rows_but_custom_lists_are_preserved() {
         let mut cfg = KopipeConfig::default();
-        cfg.ui.tabs.retain(|tab| tab != "later");
+        let previous = [
+            "all", "pinned", "snippets", "prompts", "later", "timeline", "text", "images",
+            "links", "files", "shell", "colors", "secrets", "trash",
+        ];
+        for with_later in [true, false] {
+            cfg.ui.tabs = previous.into_iter().filter(|&t| with_later || t != "later").map(String::from).collect();
+            cfg.migrate_legacy_tabs();
+            assert_eq!(cfg.ui.tabs, ALL_TAB_IDS);
+        }
+        cfg.ui.tabs = ALL_TAB_IDS.into_iter().filter(|&t| t != "later").map(String::from).collect();
+        let custom = cfg.ui.tabs.clone();
         cfg.migrate_legacy_tabs();
-        assert_eq!(cfg.ui.tabs, ALL_TAB_IDS);
+        assert_eq!(cfg.ui.tabs, custom);
         cfg.ui.tabs = vec!["all".into(), "snippets".into()];
         cfg.migrate_legacy_tabs();
         assert_eq!(cfg.ui.tabs, ["all", "snippets"]);

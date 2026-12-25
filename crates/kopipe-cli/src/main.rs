@@ -63,7 +63,7 @@ impl From<CliColorFormat> for ColorFormat {
 enum CommandArg {
     /// Launch the GPUI overlay popup (stays resident by default for instant toggle)
     Ui {
-        /// Initial category tab to open
+        /// Initial tab ID (e.g. pinned for Favorites, timeline for Events, secrets for Keyring)
         #[arg(long, value_parser = kopipe_core::ALL_TAB_IDS, default_value = "all")]
         tab: String,
         /// Start the resident UI server in the background without opening a window yet
@@ -88,7 +88,7 @@ enum CommandArg {
         /// Output & clipboard format
         #[arg(long, value_enum, default_value_t = CliColorFormat::Hex)]
         format: CliColorFormat,
-        /// Reopen the kopipe UI on the Colors tab after picking
+        /// Reopen the kopipe UI on the Palette tab after picking
         #[arg(long)]
         reopen_ui: bool,
     },
@@ -170,7 +170,7 @@ enum CommandArg {
     },
     /// Show Atuin-style clipboard statistics
     Stats,
-    /// Move all unpinned history items to Trash
+    /// Move unpinned clips to the Bin, keeping notes in Later
     Clear,
     /// Manage reusable snippets (supports JSON and Clipy XML import)
     Snippet {
@@ -811,7 +811,7 @@ fn main() -> Result<()> {
                 },
                 |store| Ok((store.clear_unpinned()?, " (offline store)")),
             )?;
-            println!("kopipe: moved {count} unpinned items to Trash{note}");
+            println!("kopipe: moved {count} unpinned items to the Bin{note}");
         }
         CommandArg::Snippet { action } => handle_snippet_cli(&sock, action, as_json)?,
         CommandArg::Bundle {

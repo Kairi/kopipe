@@ -2,8 +2,11 @@
 
 ## Unreleased
 
+- Keep all 14 tabs visible in two rows. Use `Ctrl+1` through `Ctrl+7` for the top row and add `Shift` for the bottom row. Press `Alt` plus the first letter of the English tab name in any language. Hold `Ctrl` to see both shortcuts. Tab IDs and custom orders stay the same.
+- In the default layout, `Ctrl+5` now opens Later, `Ctrl+6` opens Events (formerly Timeline) and `Ctrl+7` opens Bin (formerly Trash). The lower row replaces the old `Ctrl+8`, `Ctrl+9`, `Ctrl+0`, `Ctrl+-` and `Ctrl+=` shortcuts.
+
 - Open kopipe as a focused floating window on Hyprland with Lua window rules so Superwhisper can paste into the editor. Hide the Hyprbars title bar on the popup. Send the saved item back to its original window with Hyprland’s Lua shortcut dispatcher.
-- Save a reply in Paste Later with `Ctrl+Shift+A` and `Ctrl+S`. Open it with `Ctrl+Shift+L`. Searching History also finds saved replies.
+- Save a reply in Later with `Ctrl+Shift+A` and `Ctrl+S`. Open it with `Alt+L` or `Ctrl+Shift+L`. Searching History also finds saved replies.
 - Press `Ctrl+K` while editing to insert text from history at the cursor. Use `Ctrl+N` and `Ctrl+P` in the search results and in Saved bundles.
 - Show unsaved changes and ask before pasting an edit once. Save an existing text clip without pasting with `Ctrl+Alt+S`.
 - Apply external editor saves to the same clip while the editor stays open. Show the recovery file if a conflict or privacy check prevents saving.
@@ -44,7 +47,7 @@
 - Search the full saved clipboard history, keep the selected result stable and paste multiple text clips in numbered order.
 - Save private task bundles with notes and suggestions, review text and images, then share a fixed version by ID. Reopen, update or revoke without altering the source clips.
 - **Compatibility change** — `clipboard_get_bundle` and `kopipe bundle get` require a share ID. Older bundles become private drafts. Recheck MCP client configuration and use `--bundle-only` for reviewed shares.
-- Paste from Trash without restoring, restore separately and confirm permanent deletion. Clean up deleted records during migration.
+- Paste from Bin without restoring, restore separately and confirm permanent deletion. Clean up deleted records during migration.
 - Navigate snippet choices and masked Vault forms by keyboard. Preserve work on clipboard failures and avoid replaying uncertain edits.
 - Improve narrow windows, older results, local URL previews, OS language detection, clipboard monitoring and Windows image handling.
 - Try two copies in the English or Japanese website demo and follow the first paste on your own desktop.

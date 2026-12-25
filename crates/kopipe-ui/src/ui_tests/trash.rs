@@ -42,7 +42,7 @@ fn trash_is_loaded_only_when_opened(cx: &mut TestAppContext) {
     let (handle, view) = open_test_kopipe_window(cx, CategoryTab::All);
     interact(cx, handle, |window, cx| {
         assert!(view.read(cx).trashed_items.is_empty());
-        window.press("shift-tab", cx);
+        window.press("ctrl-7", cx);
         assert_eq!(view.read(cx).category, CategoryTab::Trash);
     });
     assert_eq!(view.read_with(cx, |state, _| state.visible_len()), 1);
@@ -58,7 +58,7 @@ fn trash_loading_is_cancelled_on_undo_and_tab_change(cx: &mut TestAppContext) {
     let (handle, view) = open_test_kopipe_window(cx, CategoryTab::All);
     interact(cx, handle, |window, cx| {
         window.press("ctrl-d", cx);
-        window.press("shift-tab", cx);
+        window.press("ctrl-7", cx);
         assert_eq!(view.read(cx).category, CategoryTab::Trash);
         assert_eq!(view.read(cx).visible_len(), 0);
         window.press("ctrl-z", cx);
@@ -68,7 +68,7 @@ fn trash_loading_is_cancelled_on_undo_and_tab_change(cx: &mut TestAppContext) {
     interact(cx, handle, |window, cx| {
         assert!(view.read(cx).trashed_items.is_empty());
         assert_eq!(view.read(cx).visible_history()[0].id, recent.id);
-        window.press("shift-tab", cx);
+        window.press("ctrl-7", cx);
     });
     view.read_with(cx, |state, _| {
         assert_eq!(state.visible_len(), 1);
@@ -89,7 +89,7 @@ fn trash_undo_keeps_cursor_on_a_different_selected_clip(cx: &mut TestAppContext)
     interact(cx, handle, |window, cx| {
         window.press("ctrl-1", cx);
         window.press("ctrl-d", cx);
-        window.press("shift-tab", cx);
+        window.press("ctrl-7", cx);
         assert_eq!(view.read(cx).visible_history()[0].id, recent.id);
         window.press("down", cx);
         let selected = view.read(cx).visible_history()[1].id;
@@ -120,7 +120,7 @@ fn vault_and_snippet_deletion_requires_confirmation_for_the_original_row(cx: &mu
     let (handle, view) = open_test_kopipe_window(cx, CategoryTab::Secrets);
     interact(cx, handle, |window, cx| {
         for (tab, key) in [
-            (CategoryTab::Secrets, "ctrl-="),
+            (CategoryTab::Secrets, "ctrl-shift-7"),
             (CategoryTab::Snippets, "ctrl-3"),
         ] {
             window.press(key, cx);
@@ -176,7 +176,7 @@ fn vault_and_snippet_deletion_handles_stale_selection_and_failed_delete(cx: &mut
     let store = Store::open_default().unwrap();
     let (handle, view) = open_test_kopipe_window(cx, CategoryTab::Snippets);
     interact(cx, handle, |window, cx| {
-        for key in ["ctrl-3", "ctrl-="] {
+        for key in ["ctrl-3", "ctrl-shift-7"] {
             window.press(key, cx);
             view.update(cx, |state, _| {
                 state.config.ui.language = "ja".into();

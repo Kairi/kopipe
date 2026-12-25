@@ -49,7 +49,7 @@
           <h2>最初の貼り付け</h2>
           <p>開発版では <code>kopipe setup</code> が記録状態を確認し、Linux のアプリ一覧、macOS のホーム内の Applications、Windows のスタートメニューに Kopipe を追加します。</p>
           <p>履歴が空なら「例文で試す」を選び、会議の時刻を変えてみましょう。<kbd>Ctrl+Enter</kbd> で「後で貼る」に保存し、<kbd>Shift+Enter</kbd> でコピーして、メモ帳などに貼り付けます。編集前に <kbd>Esc</kbd> で閉じると履歴には残りません。</p>
-          <p>設定順に先頭の5タブを表示します。「その他」で検索して選んだタブも選択中は表示されます。履歴の右端には最後に使った時刻が表示されます。ウィンドウが十分に広く高いときは <kbd>Ctrl+L</kbd> でプレビューを広げると、サイズ、使用回数、形式、ハッシュの先頭部分を確認できます。もう一度押すと一覧に戻ります。</p>
+          <p>開発版では、有効なタブがすべて見えます。<a href="#tabs">番号か英字で切り替える</a>と、入力した検索語を引き継ぎます。履歴の右端には最後に使った時刻が表示されます。ウィンドウが十分に広く高いときは <kbd>Ctrl+L</kbd> でプレビューを広げると、サイズ、使用回数、形式、ハッシュの先頭部分を確認できます。もう一度押すと一覧に戻ります。</p>
           <p>まだ入れていない場合は、先に<a href="ja.html#install">お使いのパソコンに合わせてインストール</a>してください。macOS、Windows、Hyprland 以外の Linux では、続けて<a href="#hotkey">開くキーを決めます</a>。</p>
           <ol>
             <li>
@@ -158,7 +158,7 @@ kopipe doctor</pre></div>
             <li>「履歴」で <kbd>Ctrl+Shift+A</kbd> を押します。「金曜のデザイン定例はこちらです。」と入力して改行します。</li>
             <li><kbd>Ctrl+K</kbd> で「履歴から挿入」を開き、<code>meet.</code> で検索します。
               <kbd>Ctrl+N</kbd> で次へ、<kbd>Ctrl+P</kbd> で前へ移動し、右側でリンクを確認して <kbd>Enter</kbd> を押します。</li>
-            <li><kbd>Ctrl+S</kbd> または <kbd>Ctrl+Enter</kbd> で「後で貼る」に保存します。送るときは <kbd>Ctrl+Shift+L</kbd> で一覧を開き、案内を選んで <kbd>Enter</kbd> で貼ります。</li>
+            <li><kbd>Ctrl+S</kbd> または <kbd>Ctrl+Enter</kbd> で「後で貼る」に保存します。送るときは <kbd>Alt+L</kbd> で一覧を開き、案内を選んで <kbd>Enter</kbd> で貼ります。</li>
           </ol>
           <figure>
             <img src="assets/paste-later-ja.png" width="900" height="524" loading="lazy"
@@ -189,7 +189,25 @@ kopipe doctor</pre></div>
           <h2>よく使うキー</h2>
           <p>開発版では、カーソルやマウスの近くにポップアップ全体を表示できないときは、作業領域の中央に開きます。画面が小さいときは表示できる大きさに縮めます。</p>
           <p>最初は <kbd>↓</kbd> と <kbd>Enter</kbd> だけで十分です。ほかの操作を知りたいときは、<kbd>Ctrl</kbd> を約 0.5 秒押し続けてください。離すと案内が閉じます。表示したままにするには、キーボードのアイコンをクリックします。<kbd>Esc</kbd> で元の画面に戻れます。</p>
-          <p>開発版では、14 種類のタブに加え、選んだ項目や入力欄、バンドルの共有確認などに合わせて案内が変わります。たとえば「リンク」で URL を選ぶと、ブラウザで開くキーがわかります。下の表は開発版のものです。</p>
+          <p>開発版では、14 種類のタブに加え、選んだ項目や入力欄、バンドルの共有確認などに合わせて案内が変わります。たとえば「URL」でリンク を選ぶと、ブラウザで開くキーがわかります。下の表は開発版のものです。</p>
+          <h3 id="tabs">番号か英字でタブを開く</h3>
+          <p>開発版の初期設定では7列×2段です。上段は <kbd>Ctrl+1</kbd>〜<kbd>Ctrl+7</kbd>、下段は <kbd>Ctrl+Shift+1</kbd>〜<kbd>Ctrl+Shift+7</kbd> で開きます。たとえば5列目は上が「後で貼る」、下が「コマンド」です。</p>
+          <p>一覧では <kbd>Alt</kbd> と英語名の頭文字を押すと、表示言語や並び順に関係なく同じタブに移れます。文字だけ打つと検索できます。「後で貼る」は従来の <kbd>Ctrl+Shift+L</kbd> でも開けます。</p>
+          <table class="tab-shortcuts" aria-labelledby="tabs">
+            <thead><tr><th scope="col" aria-label="列">#</th><th scope="col">上段 · Ctrl</th><th scope="col">下段 · Ctrl+Shift</th></tr></thead>
+            <tbody>
+              <tr><th scope="row">1</th><td>履歴 <kbd>Alt+H</kbd></td><td>テキスト <kbd>Alt+T</kbd></td></tr>
+              <tr><th scope="row">2</th><td>お気に入り <kbd>Alt+F</kbd></td><td>画像 <kbd>Alt+I</kbd></td></tr>
+              <tr><th scope="row">3</th><td>スニペット <kbd>Alt+S</kbd></td><td>URL <kbd>Alt+U</kbd></td></tr>
+              <tr><th scope="row">4</th><td>AI <kbd>Alt+A</kbd></td><td>最近のファイル <kbd>Alt+R</kbd></td></tr>
+              <tr><th scope="row">5</th><td>後で貼る <kbd>Alt+L</kbd></td><td>コマンド <kbd>Alt+C</kbd></td></tr>
+              <tr><th scope="row">6</th><td>タイムライン <kbd>Alt+E</kbd></td><td>パレット <kbd>Alt+P</kbd></td></tr>
+              <tr><th scope="row">7</th><td>ゴミ箱 <kbd>Alt+B</kbd></td><td>シークレット <kbd>Alt+K</kbd></td></tr>
+            </tbody>
+          </table>
+          <p>「お気に入り」にはピン留めした項目が、「AI」にはプロンプトと応答が並びます。「タイムライン」はコピーとコマンドを時系列で表示します。「パレット」には色、「シークレット」には機密情報が入ります。</p>
+          <p>「設定」の「タブ・レイアウト」で並べ替えや非表示にすると、数字は画面上の位置に合わせて変わります。<kbd>Ctrl+Shift+P</kbd> で日本語名、英語名、設定ファイルの名前からも探せます。</p>
+          <h3>一覧の操作</h3>
           <table>
             <thead><tr><th>キー</th><th>できること</th></tr></thead>
             <tbody>
@@ -203,7 +221,7 @@ kopipe doctor</pre></div>
               <tr><td><kbd>Tab</kbd> / <kbd>Shift</kbd> <kbd>Tab</kbd></td><td>次のタブ、前のタブに移る。入力中は次の欄、前の欄に移る</td></tr>
               <tr><td><kbd>Ctrl</kbd> <kbd>I</kbd></td><td>選んだ URL のページ名、説明、画像を見る（開発版）。押したときだけ、そのサイトに接続する</td></tr>
               <tr><td><kbd>Ctrl</kbd> <kbd>O</kbd></td><td>選んだ URL をブラウザで開く</td></tr>
-              <tr><td>「ファイル」で <kbd>Enter</kbd> / <kbd>Shift</kbd> <kbd>Enter</kbd></td><td>ファイルの URI を貼る。Shift を押しながらならパスをコピーする</td></tr>
+              <tr><td>「最近のファイル」で <kbd>Enter</kbd> / <kbd>Shift</kbd> <kbd>Enter</kbd></td><td>ファイルの URI を貼る。Shift を押しながらならパスをコピーする</td></tr>
               <tr><td><kbd>Ctrl</kbd> <kbd>S</kbd></td><td>ピン留めする。保存期限が過ぎても履歴に残る</td></tr>
               <tr><td><kbd>Ctrl</kbd> <kbd>D</kbd></td><td>履歴をゴミ箱に移す。直後なら <kbd>Ctrl</kbd> <kbd>Z</kbd> で戻せる。「ゴミ箱」「スニペット」「シークレット」では、完全に削除するか確認する画面が開く</td></tr>
               <tr><td><kbd>Esc</kbd></td><td>検索や選択を取り消す。何もなければ閉じる</td></tr>
@@ -227,7 +245,7 @@ kopipe doctor</pre></div>
           <p>長い文は先頭だけを表示し、貼るときは全文を使います。入力欄のある定型文は 1 件ずつ貼ります。画像も含めて資料をまとめるときは、<a href="#build-source">開発版のバンドル</a>を使えます。</p>
 
           <h3>最近使った履歴とピン留め <span class="tag">開発版</span></h3>
-          <p>検索欄が空のときは、最後に使ったものが先頭です。固定した項目は「ピン留め」タブで探せます。先頭にまとめたい場合は <kbd>Ctrl+,</kbd> で設定を開き、「タブ・レイアウト」の「ピン留めを先頭に表示」をオンにして <kbd>Ctrl+S</kbd> で保存します。検索結果の順位は変わりません。</p>
+          <p>検索欄が空のときは、最後に使ったものが先頭です。固定した項目は「お気に入り」タブで探せます。先頭にまとめたい場合は <kbd>Ctrl+,</kbd> で設定を開き、「タブ・レイアウト」の「ピン留めを先頭に表示」をオンにして <kbd>Ctrl+S</kbd> で保存します。検索結果の順位は変わりません。</p>
 
           <h3>定型文とシークレットを登録する <span class="tag">開発版</span></h3>
           <p>「一致する項目がありません」と出たら、「検索をクリア」か <kbd>Esc</kbd> で一覧に戻れます。検索語を変えるときは <kbd>Ctrl+A</kbd> で選んでから入力します。</p>
@@ -242,7 +260,7 @@ kopipe doctor</pre></div>
           <p><code>kopipe ui --one-shot</code> に<a href="#hotkey">キーを割り当てます</a>。メールなどの入力欄でそのキーを押し、履歴から文を選んで <kbd>Enter</kbd> を押すと、画面が閉じてから元の欄に貼り付けます。自動で貼れない環境では <kbd>Shift</kbd> <kbd>Enter</kbd> でコピーし、元のアプリで貼り付けてください。</p>
 
           <h3>ゴミ箱の文を使う <span class="tag">開発版</span></h3>
-          <p>初期設定の「履歴」タブで <kbd>Shift</kbd> <kbd>Tab</kbd> を押すと、「ゴミ箱」が開きます。</p>
+          <p>開発版の一覧で <kbd>Alt+B</kbd> を押すと「ゴミ箱」が開きます。初期設定では <kbd>Ctrl+7</kbd> でも開けます。</p>
           <table>
             <thead><tr><th>キー</th><th>結果</th></tr></thead>
             <tbody>

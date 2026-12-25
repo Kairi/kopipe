@@ -102,7 +102,7 @@ impl L10n {
 
     pub fn search_placeholder(self) -> &'static str {
         self.pick(
-            "Search History and Paste Later…",
+            "Search History and Later…",
             "履歴・後で貼るを検索…",
             "搜索历史和稍后粘贴…",
             "기록 및 나중에 붙여넣기 검색…",
@@ -112,19 +112,19 @@ impl L10n {
     pub fn tab_label(self, id: &str) -> &'static str {
         match id {
             "all" => self.pick("History", "履歴", "历史", "기록"),
-            "later" => self.pick("Paste Later", "後で貼る", "稍后粘贴", "나중에 붙여넣기"),
-            "pinned" => self.pick("Pinned", "ピン留め", "置顶", "고정"),
+            "later" => self.pick("Later", "後で貼る", "稍后粘贴", "나중에"),
+            "pinned" => self.pick("Favorites", "お気に入り", "收藏", "즐겨찾기"),
             "snippets" => self.pick("Snippets", "スニペット", "片段", "스니펫"),
-            "prompts" => self.pick("Prompts", "プロンプト", "提示词", "프롬프트"),
-            "timeline" => self.pick("Timeline", "タイムライン", "时间线", "타임라인"),
+            "prompts" => "AI",
+            "timeline" => self.pick("Events", "タイムライン", "时间线", "타임라인"),
             "text" => self.pick("Text", "テキスト", "文本", "텍스트"),
             "images" => self.pick("Images", "画像", "图片", "이미지"),
-            "links" => self.pick("Links", "リンク", "链接", "링크"),
-            "files" => self.pick("Files", "ファイル", "文件", "파일"),
-            "shell" => self.pick("Shell", "シェル", "终端", "셸"),
-            "colors" => self.pick("Colors", "カラー", "颜色", "색상"),
-            "secrets" => self.pick("Secrets", "シークレット", "密钥", "시크릿"),
-            "trash" => self.pick("Trash", "ゴミ箱", "回收站", "휴지통"),
+            "links" => self.pick("URLs", "URL", "链接", "URL"),
+            "files" => self.pick("Recent Files", "最近のファイル", "最近文件", "최근 파일"),
+            "shell" => self.pick("Commands", "コマンド", "命令", "명령어"),
+            "colors" => self.pick("Palette", "パレット", "调色板", "팔레트"),
+            "secrets" => self.pick("Keyring", "シークレット", "密钥", "시크릿"),
+            "trash" => self.pick("Bin", "ゴミ箱", "回收站", "휴지통"),
             _ => self.pick("Tab", "タブ", "标签", "탭"),
         }
     }
@@ -268,7 +268,7 @@ impl L10n {
 
     pub fn loading_secrets(self) -> &'static str {
         self.pick(
-            "Loading Secrets Vault...",
+            "Loading Keyring…",
             "シークレットを読み込み中...",
             "正在加载密钥保险库...",
             "시크릿 볼트 불러오는 중...",
@@ -508,7 +508,7 @@ impl L10n {
     pub fn tab_description(self, id: &str) -> &'static str {
         match id {
             "all" => self.pick(
-                "Recent clips. Search here to include Paste Later.",
+                "Recent clips. Search here to include notes from Later.",
                 "コピーした履歴です。検索すると「後で貼る」も一緒に探せます。",
                 "最近复制的内容。搜索时也会包含稍后粘贴。",
                 "최근 복사 내역입니다. 검색하면 나중에 붙여넣기도 포함됩니다.",
@@ -847,7 +847,7 @@ impl L10n {
     }
 
     pub fn cmd_delete_item(self) -> &'static str {
-        self.pick("Move Selected to Trash", "選択アイテムをゴミ箱へ", "移至回收站", "선택 항목 휴지통으로 이동")
+        self.pick("Move Selected to Bin", "選択アイテムをゴミ箱へ", "移至回收站", "선택 항목 휴지통으로 이동")
     }
 
     pub fn review_deletion(self) -> &'static str {

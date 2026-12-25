@@ -219,18 +219,19 @@ fn ctrl_help_uses_the_selected_row_batch_and_configured_tab_order(cx: &mut TestA
             fixture(state);
             state.config.ui.tabs.reverse();
             let help = guide(state, w, cx);
-            let tabs: Vec<_> = state.visible_tabs().into_iter().filter(|t| *t != CategoryTab::Later).collect();
-            assert_eq!(label(&help, "Ctrl+Shift+L"), "後で貼る");
-            assert_eq!(label(&help, "Ctrl+0"), state.l10n().tab_label(tabs[9].as_str()));
-            assert_eq!(label(&help, "Ctrl+="), state.l10n().tab_label(tabs[11].as_str()));
+            let tabs = state.visible_tabs();
+            assert_eq!(label(&help, "Alt+L"), "後で貼る");
+            assert_eq!(label(&help, "Ctrl+5"), state.l10n().tab_label(tabs[4].as_str()));
+            assert_eq!(label(&help, "Ctrl+Shift+5"), state.l10n().tab_label(tabs[11].as_str()));
+            assert_eq!(label(&help, "Ctrl+Shift+7"), label(&help, "Alt+H"));
             // A hidden tab is temporarily appended when it is the current destination.
             state.config.ui.tabs.truncate(2);
             let custom = guide(state, w, cx);
-            check_keys(&custom, &["Ctrl+1", "Ctrl+2", "Ctrl+3"], &["Ctrl+4", "Ctrl+0", "Ctrl+-", "Ctrl+="]);
+            check_keys(&custom, &["Ctrl+1", "Ctrl+2", "Ctrl+3", "Alt+H", "Alt+K"], &["Ctrl+4", "Ctrl+Shift+1", "Alt+L"]);
             assert_eq!(label(&custom, "Ctrl+3"), "履歴");
             state.config.ui.tabs = vec!["all".into(), "text".into()];
             let custom = guide(state, w, cx);
-            check_keys(&custom, &["Ctrl+1", "Ctrl+2"], &["Ctrl+3", "Ctrl+0", "Ctrl+-", "Ctrl+="]);
+            check_keys(&custom, &["Ctrl+1", "Ctrl+2", "Alt+H", "Alt+T"], &["Ctrl+3", "Ctrl+Shift+1", "Alt+K"]);
             assert_eq!(label(&custom, "Ctrl+2"), "テキスト");
             state.selected_idx = 1;
             check_keys(&guide(state, w, cx), &["Ctrl+O", "Alt+Enter"], &[]);
@@ -298,7 +299,7 @@ fn ctrl_help_separates_image_preview_and_read_only_secret_text(cx: &mut TestAppC
     release_ctrl(cx, window, &view);
     interact(cx, window, |w, cx| {
         w.press("escape", cx);
-        w.press("ctrl-=", cx);
+        w.press("ctrl-shift-7", cx);
         assert_eq!(view.read(cx).category, CategoryTab::Secrets);
         w.press("ctrl-r", cx);
     });

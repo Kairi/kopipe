@@ -16,6 +16,7 @@ mod popup;
 mod reader_view;
 mod selection;
 mod settings_view;
+mod tabs;
 mod trash;
 mod welcome;
 #[cfg(test)]
@@ -104,19 +105,6 @@ gpui_kit::actions!(
         QuickPaste7,
         QuickPaste8,
         QuickPaste9,
-        SwitchToLater,
-        SwitchTab1,
-        SwitchTab2,
-        SwitchTab3,
-        SwitchTab4,
-        SwitchTab5,
-        SwitchTab6,
-        SwitchTab7,
-        SwitchTab8,
-        SwitchTab9,
-        SwitchTab10,
-        SwitchTab11,
-        SwitchTab12,
         SaveToFile,
         OpenExternalEditor,
         OneHandCycle,
@@ -150,14 +138,7 @@ pub enum CategoryTab {
     Trash,
 }
 
-const PRIMARY_TAB_COUNT: usize = 5;
-
 impl CategoryTab {
-    const SHORTCUTS: [&'static str; 12] = [
-        "Ctrl+1", "Ctrl+2", "Ctrl+3", "Ctrl+4", "Ctrl+5", "Ctrl+6",
-        "Ctrl+7", "Ctrl+8", "Ctrl+9", "Ctrl+0", "Ctrl+-", "Ctrl+=",
-    ];
-
     pub const ALL: [CategoryTab; 14] = [
         Self::All,
         Self::Pinned,
@@ -165,6 +146,7 @@ impl CategoryTab {
         Self::Prompts,
         Self::Later,
         Self::Timeline,
+        Self::Trash,
         Self::Text,
         Self::Images,
         Self::Links,
@@ -172,7 +154,6 @@ impl CategoryTab {
         Self::Shell,
         Self::Colors,
         Self::Secrets,
-        Self::Trash,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -445,7 +426,6 @@ pub struct KopipeWindow {
     image_lightbox: Option<PathBuf>,
     active_shell_cwd: Option<String>,
     list_scroll: ScrollHandle,
-    tabs_scroll: ScrollHandle,
     image_focus: FocusHandle,
     help_scroll: ScrollHandle,
     last_help_title: Option<&'static str>,
@@ -556,7 +536,6 @@ impl KopipeWindow {
                 if this.recording_refresh_pending {
                     this.refresh_recording(cx);
                 }
-                this.show_current_tab();
                 this.refresh_history_search(cx);
                 this.scroll_list_to_selected();
                 this.finish_pending_paste(window, cx);
@@ -577,7 +556,6 @@ impl KopipeWindow {
             let _ = this.update(cx, |this, cx| {
                 this.recent_files = files;
                 this.files_loaded = true;
-                this.show_current_tab();
                 if this.category == CategoryTab::Files {
                     this.scroll_list_to_selected();
                 }
@@ -596,7 +574,6 @@ impl KopipeWindow {
             let _ = this.update(cx, |this, cx| {
                 merge_initial_rows(&mut this.secrets, secrets, |secret| secret.id);
                 this.secrets_loaded = true;
-                this.show_current_tab();
                 if this.category == CategoryTab::Secrets {
                     this.scroll_list_to_selected();
                 }
@@ -614,8 +591,6 @@ impl KopipeWindow {
         let visible_tabs = CategoryTab::visible_tabs_from_config(&config);
         let initial_index = visible_tabs.iter().position(|&t| t == initial_tab).unwrap_or_default();
         let effective_tab = visible_tabs[initial_index];
-        let tabs_scroll = ScrollHandle::new();
-        tabs_scroll.scroll_to_item(initial_index.min(PRIMARY_TAB_COUNT));
         let initial_scope = match config.ui.default_scope.to_ascii_lowercase().as_str() {
             "app" | "current_app" => SearchScope::CurrentApp,
             _ => SearchScope::Global,
@@ -699,7 +674,6 @@ impl KopipeWindow {
             image_lightbox: None,
             active_shell_cwd,
             list_scroll: ScrollHandle::new(),
-            tabs_scroll,
             image_focus: cx.focus_handle(),
             help_scroll: ScrollHandle::new(),
             last_help_title: None,
@@ -888,15 +862,6 @@ impl KopipeWindow {
         tabs
     }
 
-    // Paste Later has its own key so inserting the tab keeps existing number shortcuts.
-    fn tabs_with_shortcuts(&self) -> impl Iterator<Item = (CategoryTab, &'static str)> {
-        let mut keys = CategoryTab::SHORTCUTS.into_iter();
-        self.visible_tabs().into_iter().map(move |tab| {
-            let key = if tab == CategoryTab::Later { "Ctrl+Shift+L" } else { keys.next().unwrap_or_default() };
-            (tab, key)
-        })
-    }
-
     pub(crate) fn set_preview_font_size(
         &mut self,
         font_size: f32,
@@ -946,7 +911,6 @@ impl KopipeWindow {
                 let _ = this.update(cx, |this, cx| {
                     this.shell_history = commands;
                     this.shell_loaded = true;
-                    this.show_current_tab();
                     if matches!(this.category, CategoryTab::Shell | CategoryTab::Timeline) {
                         this.scroll_list_to_selected();
                     }
@@ -1730,34 +1694,16 @@ impl KopipeWindow {
         cx.notify();
     }
 
-    // Counts arrive independently and can push the selected tab out of view.
-    fn show_current_tab(&self) {
-        if let Some(idx) = self.visible_tabs().iter().position(|&tab| tab == self.category) {
-            self.tabs_scroll.scroll_to_item(idx.min(PRIMARY_TAB_COUNT));
-        }
-    }
-
-    fn switch_to_tab_index(&mut self, idx: usize, window: &mut Window, cx: &mut Context<Self>) {
-        if self.settings_open {
-            self.settings_select_section(idx, cx);
-            return;
-        }
-        if let Some(tab) = self.visible_tabs().into_iter().filter(|t| *t != CategoryTab::Later).nth(idx) {
-            self.switch_to_tab(tab, window, cx);
-        }
-    }
-
     fn switch_to_tab(&mut self, tab: CategoryTab, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(idx) = self.visible_tabs().iter().position(|&t| t == tab) else {
+        if !self.visible_tabs().contains(&tab) {
             return;
-        };
+        }
         if self.ask_discard(Destination::Tab(tab), window, cx) {
             return;
         }
         self.category = tab;
         self.reset_search_selection();
         self.scroll_list_to_selected();
-        self.tabs_scroll.scroll_to_item(idx.min(PRIMARY_TAB_COUNT));
         if !matches!(self.right_mode, RightPaneMode::Preview) {
             self.exit_right_mode(window, cx);
         } else {
@@ -1851,7 +1797,6 @@ impl KopipeWindow {
             self.category = tab;
             self.selected_idx = 0;
             self.scroll_list_to_selected();
-            self.show_current_tab();
         }
     }
 
@@ -2029,7 +1974,6 @@ impl KopipeWindow {
         if item.paste_later {
             self.category = CategoryTab::Later;
         }
-        self.show_current_tab();
         if self.category == CategoryTab::Prompts && !self.prompt_role_matches(&item) {
             self.prompt_role_filter = PromptRoleFilter::All;
         }
@@ -2104,7 +2048,7 @@ impl KopipeWindow {
                 "공유 번들 참조를 지운 후 저장하세요",
             ),
             Sensitive => t.pick(
-                "Possible secret. Use the Secrets tab instead of History.",
+                "Possible secret. Save it in Keyring.",
                 "機密情報の可能性があります。シークレットタブをご利用ください",
                 "可能含有机密信息，请改用密钥标签页",
                 "민감한 정보일 수 있습니다. 시크릿 탭을 사용하세요",
@@ -2194,7 +2138,6 @@ impl KopipeWindow {
     fn exit_right_mode(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.insert_picker = None;
         self.right_mode = RightPaneMode::Preview;
-        self.show_current_tab();
         window.focus(&self.search_input.focus_handle(cx), cx);
         cx.notify();
     }
@@ -2310,9 +2253,6 @@ impl KopipeWindow {
         self.category = self.category.next_in(&tabs);
         self.reset_search_selection();
         self.scroll_list_to_selected();
-        if let Some(idx) = tabs.iter().position(|&t| t == self.category) {
-            self.tabs_scroll.scroll_to_item(idx.min(PRIMARY_TAB_COUNT));
-        }
         cx.notify();
     }
 
@@ -2329,9 +2269,6 @@ impl KopipeWindow {
         self.category = self.category.prev_in(&tabs);
         self.reset_search_selection();
         self.scroll_list_to_selected();
-        if let Some(idx) = tabs.iter().position(|&t| t == self.category) {
-            self.tabs_scroll.scroll_to_item(idx.min(PRIMARY_TAB_COUNT));
-        }
         cx.notify();
     }
 
@@ -2466,7 +2403,7 @@ impl KopipeWindow {
             let t = self.l10n();
             if !backend::delete_history_item(id) {
                 self.show_toast(t.pick(
-                    "Could not move to Trash", "ゴミ箱に移動できませんでした",
+                    "Could not move to Bin", "ゴミ箱に移動できませんでした",
                     "无法移至回收站", "휴지통으로 이동하지 못했습니다",
                 ), cx);
                 return;
@@ -2483,7 +2420,7 @@ impl KopipeWindow {
             self.cancel_trash_load();
             self.trashed_items.insert(0, removed);
             self.history_changed(cx);
-            let msg = t.pick("Moved to Trash", "ゴミ箱に移動しました", "已移至回收站", "휴지통으로 이동했습니다");
+            let msg = t.pick("Moved to Bin", "ゴミ箱に移動しました", "已移至回收站", "휴지통으로 이동했습니다");
             self.show_toast_with_undo(msg.into(), Some(id), cx);
             self.clamp_after_removal(cx);
         }
@@ -2523,7 +2460,7 @@ impl KopipeWindow {
         self.history_changed(cx);
         self.clamp_after_removal(cx);
         self.show_toast(t.pick(
-            "Restored from Trash", "復元しました", "已从回收站恢复", "휴지통에서 복원했습니다",
+            "Restored from Bin", "復元しました", "已从回收站恢复", "휴지통에서 복원했습니다",
         ), cx);
     }
 
@@ -6661,81 +6598,7 @@ impl Render for KopipeWindow {
                 body_sections.push(settings_panel);
             }
         } else {
-            let visible_tabs = self.visible_tabs();
-            let has_more = visible_tabs.len() > PRIMARY_TAB_COUNT;
-            let narrow_tabs = width_rem < 36.;
-            let category_tabs: AnyElement = div()
-                .flex_shrink_0()
-                .w_full()
-                .min_w_0()
-                .h_flex()
-                .items_center()
-                .gap_1()
-                .child(
-                    div()
-                        .id("cat-tabs-scroll")
-                        .track_scroll(&self.tabs_scroll)
-                        .flex_1()
-                        .min_w_0()
-                        .h_flex()
-                        .overflow_x_scroll()
-                        .gap_1()
-                        .text_xs()
-                        .children(visible_tabs.into_iter().enumerate().filter(|(i, tab)| *i < PRIMARY_TAB_COUNT || *tab == self.category).map(|(_, tab)| {
-                            let active = tab == self.category;
-                            let count = if active && !self.history_pending() { visible_len } else { 0 };
-                            let (bg, fg) = if active {
-                                (rgb(palette.accent), rgb(palette.background))
-                            } else {
-                                (rgb(palette.surface), rgb(palette.muted))
-                            };
-                            div()
-                                .id(("cat-tab", tab as usize))
-                                .h_flex()
-                                .flex_shrink_0()
-                                .items_center()
-                                .gap_1()
-                                .px_2()
-                                .py_1()
-                                .when(narrow_tabs, |el| el.px_1())
-                                .rounded_md()
-                                .bg(bg)
-                                .when(!active, |el| el.hover(move |s| s.bg(hover_btn_bg)))
-                                .text_color(fg)
-                                .cursor_pointer()
-                                .on_click(cx.listener(move |this, _, window, cx| {
-                                    this.switch_to_tab(tab, window, cx);
-                                }))
-                                .when(!narrow_tabs, |el| el.child(icons::icon_glyph(icons::category_icon(tab), fg)))
-                                .child(t.tab_label(tab.as_str()))
-                                .when(active && count > 0, |el| {
-                                    el.child(
-                                        div()
-                                            .text_xs()
-                                            .opacity(0.75)
-                                            .child(format!("{count}")),
-                                    )
-                                })
-                        })),
-                )
-                .when(has_more, |el| el.child(
-                    div()
-                        .id("tabs-more")
-                        .test_support()
-                        .flex_shrink_0()
-                        .px_2()
-                        .py_1()
-                        .rounded_md()
-                        .hover(move |s| s.bg(hover_btn_bg))
-                        .text_color(rgb(palette.foreground))
-                        .text_xs()
-                        .cursor_pointer()
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            this.open_palette(true, window, cx);
-                        }))
-                        .child(t.pick("More ▾", "その他 ▾", "更多 ▾", "더보기 ▾")),
-                ))
-                .into_any_element();
+            let category_tabs = self.category_tabs(width, cx).into_any_element();
 
             let multi_select_banner = batch_active.then(|| {
                 self.selection_bar(can_paste_batch, tight_toolbar, cx)
@@ -6782,10 +6645,10 @@ impl Render for KopipeWindow {
                             .when(visible_len == 0, |el| {
                                 let (icon, msg, loading) = match self.category {
                                     CategoryTab::Trash if matches!(self.trash_load, trash::Load::Failed) => {
-                                        (icons::TRASH, t.pick("Could not load Trash", "ゴミ箱を読み込めませんでした", "无法加载回收站", "휴지통을 불러오지 못했습니다"), false)
+                                        (icons::TRASH, t.pick("Could not load Bin", "ゴミ箱を読み込めませんでした", "无法加载回收站", "휴지통을 불러오지 못했습니다"), false)
                                     }
                                     CategoryTab::Trash if !matches!(self.trash_load, trash::Load::Ready) => {
-                                        (icons::SYNC, t.pick("Loading Trash…", "ゴミ箱を読み込み中…", "正在加载回收站…", "휴지통을 불러오는 중…"), true)
+                                        (icons::SYNC, t.pick("Loading Bin…", "ゴミ箱を読み込み中…", "正在加载回收站…", "휴지통을 불러오는 중…"), true)
                                     }
                                     _ if self.history_pending() => {
                                         (icons::SYNC, t.pick("Searching…", "検索中…", "搜索中…", "검색 중…"), true)
@@ -6814,7 +6677,7 @@ impl Render for KopipeWindow {
                                         (icons::HISTORY, t.empty_timeline(), false)
                                     }
                                     CategoryTab::Trash if self.query.trim().is_empty() =>
-                                        (icons::TRASH, t.pick("Trash is empty", "ゴミ箱は空です", "回收站为空", "휴지통이 비어 있습니다"), false),
+                                        (icons::TRASH, t.pick("Bin is empty", "ゴミ箱は空です", "回收站为空", "휴지통이 비어 있습니다"), false),
                                     _ => (icons::SEARCH, t.empty_no_match(), false),
                                 };
                                 el.items_center().justify_center().child(
@@ -7051,9 +6914,9 @@ impl Render for KopipeWindow {
             let prompt_role_bar: Option<AnyElement> =
                 (self.category == CategoryTab::Prompts).then(|| {
                     let roles = [
-                        (PromptRoleFilter::All, "All"),
-                        (PromptRoleFilter::Prompts, "Prompts"),
-                        (PromptRoleFilter::Responses, "Responses"),
+                        (PromptRoleFilter::All, t.pick("All", "すべて", "全部", "전체")),
+                        (PromptRoleFilter::Prompts, t.pick("Prompts", "プロンプト", "提示词", "프롬프트")),
+                        (PromptRoleFilter::Responses, t.pick("Responses", "応答", "回复", "응답")),
                     ];
                     div()
                         .id("prompt-role-filter-bar")
@@ -7237,47 +7100,7 @@ impl Render for KopipeWindow {
             .on_action(cx.listener(|this, _: &QuickPaste9, window, cx| {
                 this.quick_paste(8, window, cx);
             }))
-            .on_action(cx.listener(|this, _: &SwitchToLater, window, cx| {
-                if !this.settings_open {
-                    this.switch_to_tab(CategoryTab::Later, window, cx);
-                }
-            }))
-            .on_action(cx.listener(|this, _: &SwitchTab1, window, cx| {
-                this.switch_to_tab_index(0, window, cx);
-            }))
-            .on_action(cx.listener(|this, _: &SwitchTab2, window, cx| {
-                this.switch_to_tab_index(1, window, cx);
-            }))
-            .on_action(cx.listener(|this, _: &SwitchTab3, window, cx| {
-                this.switch_to_tab_index(2, window, cx);
-            }))
-            .on_action(cx.listener(|this, _: &SwitchTab4, window, cx| {
-                this.switch_to_tab_index(3, window, cx);
-            }))
-            .on_action(cx.listener(|this, _: &SwitchTab5, window, cx| {
-                this.switch_to_tab_index(4, window, cx);
-            }))
-            .on_action(cx.listener(|this, _: &SwitchTab6, window, cx| {
-                this.switch_to_tab_index(5, window, cx);
-            }))
-            .on_action(cx.listener(|this, _: &SwitchTab7, window, cx| {
-                this.switch_to_tab_index(6, window, cx);
-            }))
-            .on_action(cx.listener(|this, _: &SwitchTab8, window, cx| {
-                this.switch_to_tab_index(7, window, cx);
-            }))
-            .on_action(cx.listener(|this, _: &SwitchTab9, window, cx| {
-                this.switch_to_tab_index(8, window, cx);
-            }))
-            .on_action(cx.listener(|this, _: &SwitchTab10, window, cx| {
-                this.switch_to_tab_index(9, window, cx);
-            }))
-            .on_action(cx.listener(|this, _: &SwitchTab11, window, cx| {
-                this.switch_to_tab_index(10, window, cx);
-            }))
-            .on_action(cx.listener(|this, _: &SwitchTab12, window, cx| {
-                this.switch_to_tab_index(11, window, cx);
-            }))
+            .on_action(cx.listener(Self::jump_to_tab))
             .on_action(cx.listener(|this, _: &SaveToFile, _, cx| {
                 this.save_current_to_file(cx);
             }))
@@ -7332,6 +7155,7 @@ impl Render for KopipeWindow {
             .text_color(rgb(palette.foreground))
             .p_3()
             .gap_2p5()
+            .when(compact_preview, |el| el.p_2().gap_1p5())
             .children(body_sections)
             .when_some(self.render_reader_overlay(window, cx), |el, overlay| {
                 el.child(overlay)
@@ -7569,6 +7393,7 @@ fn action_button_with_icon(
 fn bind_kopipe_keys(cx: &mut App) {
     bundles::bind_keys(cx);
     insert_history::bind_keys(cx);
+    tabs::bind_keys(cx);
     // Dictation tools can send a terminal paste shortcut to a focused text field.
     #[cfg(not(target_os = "macos"))]
     cx.bind_keys([
@@ -7656,20 +7481,6 @@ fn bind_kopipe_keys(cx: &mut App) {
         KeyBinding::new("alt-7", QuickPaste7, Some("KopipePopup")),
         KeyBinding::new("alt-8", QuickPaste8, Some("KopipePopup")),
         KeyBinding::new("alt-9", QuickPaste9, Some("KopipePopup")),
-        KeyBinding::new("ctrl-shift-l", SwitchToLater, Some("KopipePopup")),
-        KeyBinding::new("ctrl-shift-l", SwitchToLater, Some("KopipeSearchInput > Input")),
-        KeyBinding::new("ctrl-1", SwitchTab1, Some("KopipePopup")),
-        KeyBinding::new("ctrl-2", SwitchTab2, Some("KopipePopup")),
-        KeyBinding::new("ctrl-3", SwitchTab3, Some("KopipePopup")),
-        KeyBinding::new("ctrl-4", SwitchTab4, Some("KopipePopup")),
-        KeyBinding::new("ctrl-5", SwitchTab5, Some("KopipePopup")),
-        KeyBinding::new("ctrl-6", SwitchTab6, Some("KopipePopup")),
-        KeyBinding::new("ctrl-7", SwitchTab7, Some("KopipePopup")),
-        KeyBinding::new("ctrl-8", SwitchTab8, Some("KopipePopup")),
-        KeyBinding::new("ctrl-9", SwitchTab9, Some("KopipePopup")),
-        KeyBinding::new("ctrl-0", SwitchTab10, Some("KopipePopup")),
-        KeyBinding::new("ctrl--", SwitchTab11, Some("KopipePopup")),
-        KeyBinding::new("ctrl-=", SwitchTab12, Some("KopipePopup")),
         KeyBinding::new("ctrl-shift-s", SaveToFile, Some("KopipePopup")),
         KeyBinding::new("ctrl-shift-e", OpenExternalEditor, Some("KopipePopup")),
         // Every input: on macOS they bind this key to selecting up to the end of the line.

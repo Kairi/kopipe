@@ -1,6 +1,132 @@
 use super::*;
 
 #[gpui_kit::test]
+fn all_enabled_tabs_are_visible_and_stay_put_when_switching(cx: &mut TestAppContext) {
+    let env = TempKopipeEnv::new("all-tabs");
+    env.seed_sample_store();
+    let (handle, view) = open_test_kopipe_window(cx, CategoryTab::All);
+    interact(cx, handle, |w, cx| {
+        assert!(w.try_find("tabs-more").is_none(), "tabs are still behind More");
+        let positions = CategoryTab::ALL.map(|tab| w.find(("cat-tab", tab as usize)).bounds());
+        for (index, tab) in CategoryTab::ALL.into_iter().enumerate() {
+            let bounds = positions[index];
+            assert!(bounds.left() >= px(0.) && bounds.right() <= w.viewport_size().width);
+            assert!(bounds.top() >= px(0.) && bounds.bottom() <= w.viewport_size().height);
+            assert_eq!(bounds.left(), positions[index % 7].left());
+            assert_eq!(bounds.top(), positions[index / 7 * 7].top());
+            if index % 7 != 0 {
+                assert!(positions[index - 1].right() < bounds.left());
+            }
+            if index >= 7 {
+                assert!(positions[index - 7].bottom() < bounds.top());
+            }
+            w.click(("cat-tab", tab as usize), cx);
+            assert_eq!(view.read(cx).category, tab);
+            assert_eq!(CategoryTab::ALL.map(|t| w.find(("cat-tab", t as usize)).bounds()), positions);
+        }
+    });
+}
+
+#[gpui_kit::test]
+fn tab_hints_stay_inside_their_cells_when_icons_appear(cx: &mut TestAppContext) {
+    let _env = TempKopipeEnv::new("tab-hints");
+    for width in [850., 880., 1040., 1060.] {
+        let (win, view) = open_window_at_size(cx, CategoryTab::All, PopupLayoutDirection::TopToBottom, width, 520.);
+        cx.run_until_parked();
+        interact(cx, win, |w, cx| {
+            for language in ["en", "ja", "zh", "ko"] {
+                view.update(cx, |state, cx| {
+                    state.config.ui.language = language.into();
+                    state.set_preview_font_size(16., w, cx);
+                });
+                w.render_frame(cx);
+                for tab in CategoryTab::ALL {
+                    let cell = w.find(("cat-tab", tab as usize)).bounds();
+                    let hint = w.try_find(("tab-initial", tab as usize));
+                    if width >= 880. {
+                        let bounds = hint.unwrap().bounds();
+                        assert!(bounds.right() <= cell.right(), "{language} {tab:?} {width}: {bounds:?} vs {cell:?}");
+                    } else {
+                        assert!(hint.is_none());
+                    }
+                }
+            }
+        });
+    }
+}
+
+#[gpui_kit::test]
+fn numbers_select_the_matching_column_in_both_rows(cx: &mut TestAppContext) {
+    let _env = TempKopipeEnv::new("tab-positions");
+    let (handle, view) = open_test_kopipe_window(cx, CategoryTab::All);
+    interact(cx, handle, |w, cx| {
+        for reverse in [false, true] {
+            if reverse {
+                view.update(cx, |state, cx| {
+                    state.config.ui.tabs.reverse();
+                    cx.notify();
+                });
+                w.render_frame(cx);
+            }
+            let tabs = view.read(cx).visible_tabs();
+            for (i, key) in ["ctrl-1", "ctrl-2", "ctrl-3", "ctrl-4", "ctrl-5", "ctrl-6", "ctrl-7",
+                             "ctrl-shift-1", "ctrl-shift-2", "ctrl-shift-3", "ctrl-shift-4",
+                             "ctrl-shift-5", "ctrl-shift-6", "ctrl-shift-7"].into_iter().enumerate() {
+                w.press(key, cx);
+                assert_eq!(view.read(cx).category, tabs[i], "{key}, reverse={reverse}");
+            }
+        }
+    });
+}
+
+#[gpui_kit::test]
+fn shifted_digit_symbols_select_the_lower_row(cx: &mut TestAppContext) {
+    let _env = TempKopipeEnv::new("tab-symbols");
+    let (handle, view) = open_test_kopipe_window(cx, CategoryTab::All);
+    interact(cx, handle, |w, cx| {
+        for (i, key) in ["ctrl-!", "ctrl-@", "ctrl-#", "ctrl-$", "ctrl-%", "ctrl-^", "ctrl-&"].into_iter().enumerate() {
+            w.press(key, cx);
+            assert_eq!(view.read(cx).category, CategoryTab::ALL[7 + i], "{key}");
+        }
+    });
+}
+
+#[gpui_kit::test]
+fn english_initials_follow_the_tab_across_languages_and_preserve_the_query(cx: &mut TestAppContext) {
+    let _env = TempKopipeEnv::new("tab-letters");
+    let (handle, view) = open_test_kopipe_window(cx, CategoryTab::All);
+    interact(cx, handle, |w, cx| w.input("history", cx));
+    interact(cx, handle, |w, cx| {
+        for lang in ["ja", "en", "zh", "ko"] {
+            view.update(cx, |state, cx| {
+                state.config.ui.language = lang.into();
+                state.config.ui.tabs.reverse();
+                cx.notify();
+            });
+            w.render_frame(cx);
+            let keys = ["alt-h", "alt-f", "alt-s", "alt-a", "alt-l", "alt-e", "alt-b",
+                        "alt-t", "alt-i", "alt-u", "alt-r", "alt-c", "alt-p", "alt-k"];
+            for (tab, key) in CategoryTab::ALL.into_iter().zip(keys) {
+                assert!(tab.english_label().to_ascii_lowercase().starts_with(&key[4..]));
+                w.press(key, cx);
+                assert_eq!(view.read(cx).category, tab, "{lang} {key}");
+                assert_eq!(view.read(cx).query, "history");
+            }
+        }
+        w.press("alt-h", cx);
+        view.update(cx, |state, cx| {
+            state.config.ui.tabs = vec!["all".into(), "text".into()];
+            cx.notify();
+        });
+        w.press("alt-k", cx);
+        w.press("ctrl-shift-7", cx);
+        assert_eq!(view.read(cx).category, CategoryTab::All);
+        w.press("alt-t", cx);
+        assert_eq!(view.read(cx).category, CategoryTab::Text);
+    });
+}
+
+#[gpui_kit::test]
 fn small_editor_keeps_the_draft_and_all_save_actions_in_view(cx: &mut TestAppContext) {
     let _env = TempKopipeEnv::new("editor-layout");
     record_test_clip(&Store::open_default().unwrap(), "Meeting");
@@ -19,10 +145,11 @@ fn small_editor_keeps_the_draft_and_all_save_actions_in_view(cx: &mut TestAppCon
             ] {
                 w.press(key, cx);
                 w.input("x", cx);
-                let tabs = &view.read(cx).tabs_scroll;
-                let later = tabs.bounds_for_item(crate::PRIMARY_TAB_COUNT - 1).unwrap();
-                assert!(later.right() + tabs.offset().x <= tabs.bounds().right(),
-                    "{language} {font_size} Paste Later clipped by More");
+                for tab in CategoryTab::ALL {
+                    let bounds = w.find(("cat-tab", tab as usize)).bounds();
+                    assert!(bounds.left() >= px(0.) && bounds.right() <= w.viewport_size().width,
+                        "{language} {font_size} {tab:?} clipped: {bounds:?}");
+                }
                 for element in actions.iter().copied().chain(["draft-unsaved", "insert-history", "edit-ext-editor"]) {
                     let bounds = w.find(element).bounds();
                     assert!(bounds.left() >= px(0.) && bounds.right() <= w.viewport_size().width
@@ -78,20 +205,10 @@ fn opening_a_late_tab_keeps_the_current_category_visible(cx: &mut TestAppContext
     cx.run_until_parked();
     interact(cx, window, |w, cx| {
         w.render_frame(cx);
-        let state = view.read(cx);
-        let tabs = &state.tabs_scroll;
-        let index = state
-            .visible_tabs()
-            .iter()
-            .position(|t| *t == state.category)
-            .unwrap();
-        let selected = tabs.bounds_for_item(index.min(crate::PRIMARY_TAB_COUNT)).unwrap();
-        let center = selected.center() + tabs.offset();
-        assert!(
-            tabs.bounds().contains(&center),
-            "tab at {center:?}, bar {:?}",
-            tabs.bounds()
-        );
+        let bounds = w.find(("cat-tab", CategoryTab::Secrets as usize)).bounds();
+        let tab_bar = w.find("category-tabs").bounds();
+        assert!(tab_bar.contains(&bounds.center()));
+        assert_eq!(view.read(cx).category, CategoryTab::Secrets);
     });
 }
 
@@ -125,7 +242,7 @@ fn narrow_popup_keeps_the_query_selection_and_preview_readable(cx: &mut TestAppC
         let single = view.read(cx).text_preview.as_ref().unwrap().scroll_id.clone();
         let single_preview = w.find(single.clone()).bounds();
         assert!(single_preview.size.width >= px(240.));
-        assert!(single_preview.size.height >= px(66.));
+        assert!(single_preview.size.height >= px(66.), "preview too short: {single_preview:?}");
         w.press("shift-down", cx);
         let document = view.read(cx);
         let search = w.find("kopipe-search-input").bounds();
@@ -163,23 +280,33 @@ fn narrow_popup_keeps_the_query_selection_and_preview_readable(cx: &mut TestAppC
 }
 
 #[gpui_kit::test]
-fn more_filters_tabs_and_opens_a_hidden_category(cx: &mut TestAppContext) {
-    let env = TempKopipeEnv::new("more-tabs");
+fn command_palette_can_still_search_for_a_tab(cx: &mut TestAppContext) {
+    let env = TempKopipeEnv::new("find-tab");
     env.seed_sample_store();
     let (handle, view) = open_test_kopipe_window(cx, CategoryTab::All);
     interact(cx, handle, |window, cx| {
         window.render_frame(cx);
-        window.click("tabs-more", cx);
+        window.press("ctrl-shift-p", cx);
         let state = view.read(cx);
         let choices = state.filtered_palette_commands();
-        assert_eq!(choices.len(), state.visible_tabs().len());
-        assert!(choices.iter().all(|cmd| cmd.category == "Tab"));
-        window.input("secrets", cx);
+        assert_eq!(choices.iter().filter(|cmd| cmd.category == "Tab").count(), state.visible_tabs().len());
+        view.update(cx, |state, cx| {
+            state.config.ui.language = "ja".into();
+            cx.notify();
+        });
+        window.input("tab keyring", cx);
     });
     interact(cx, handle, |window, cx| {
         window.press("enter", cx);
         assert_eq!(view.read(cx).category, CategoryTab::Secrets);
         assert!(view.read(cx).command_palette.is_none());
+        window.press("alt-h", cx);
+        window.press("ctrl-shift-p", cx);
+        window.input("tab secrets", cx);
+    });
+    interact(cx, handle, |window, cx| {
+        window.press("enter", cx);
+        assert_eq!(view.read(cx).category, CategoryTab::Secrets);
     });
 }
 

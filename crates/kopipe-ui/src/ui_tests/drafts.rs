@@ -284,8 +284,11 @@ fn changing_forms_or_tabs_only_continues_after_discard(cx: &mut TestAppContext) 
         };
         assert_eq!(body_input.read(cx).value().to_string(), "");
         w.input("タイトル", cx);
-        w.press("ctrl-=", cx);
+        w.press("alt-k", cx);
+        assert!(view.read(cx).pending_discard.is_none(), "Alt shortcuts must leave typing alone");
+        w.press("ctrl-shift-7", cx);
         assert_eq!(view.read(cx).category, CategoryTab::Snippets);
+        assert!(view.read(cx).pending_discard.is_some());
         w.press("ctrl-shift-d", cx);
         assert_eq!(view.read(cx).category, CategoryTab::Secrets);
         assert!(matches!(view.read(cx).right_mode, RightPaneMode::Preview));

@@ -51,7 +51,6 @@ pub(crate) struct PaletteCommand {
 
 pub(crate) struct CommandPaletteState {
     restore: FocusHandle,
-    pub(crate) tabs_only: bool,
     pub(crate) input: Entity<InputState>,
     pub(crate) query: String,
     pub(crate) selected_idx: usize,
@@ -358,10 +357,7 @@ impl KopipeWindow {
     }
 
     pub(crate) fn filtered_palette_commands(&self) -> Vec<PaletteCommand> {
-        let mut all = self.build_palette_commands();
-        if self.command_palette.as_ref().is_some_and(|p| p.tabs_only) {
-            all.retain(|cmd| matches!(cmd.id, PaletteCommandId::SwitchTab(_)));
-        }
+        let all = self.build_palette_commands();
         let query = self
             .command_palette
             .as_ref()
@@ -373,17 +369,17 @@ impl KopipeWindow {
         let matcher = KopipeMatcher::with_romaji(query, self.config.features.romaji_search);
         all.into_iter()
             .filter(|cmd| {
-                let haystack = format!("{} {} {}", cmd.category, cmd.title, cmd.keywords);
+                let english_tab = match cmd.id {
+                    PaletteCommandId::SwitchTab(tab) => tab.english_label(),
+                    _ => "",
+                };
+                let haystack = format!("{} {} {} {english_tab}", cmd.category, cmd.title, cmd.keywords);
                 matcher.matches_text(&haystack)
             })
             .collect()
     }
 
     pub(crate) fn open_command_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.open_palette(false, window, cx);
-    }
-
-    pub(crate) fn open_palette(&mut self, tabs_only: bool, window: &mut Window, cx: &mut Context<Self>) {
         if self.command_palette.is_some() {
             self.close_command_palette(window, cx);
             return;
@@ -392,7 +388,7 @@ impl KopipeWindow {
         let t = self.l10n();
         let input = cx.new(|cx| {
             InputState::new(window, cx)
-                .placeholder(if tabs_only { t.pick("Find a tab", "タブを検索", "搜索标签页", "탭 검색") } else { t.palette_placeholder() })
+                .placeholder(t.palette_placeholder())
                 .clean_on_escape()
         });
 
@@ -422,7 +418,6 @@ impl KopipeWindow {
         let fh = input.focus_handle(cx);
         self.command_palette = Some(CommandPaletteState {
             restore: window.focused(cx).unwrap_or_else(|| self.search_input.focus_handle(cx)),
-            tabs_only,
             input,
             query: String::new(),
             selected_idx: 0,

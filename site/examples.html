@@ -64,7 +64,7 @@ kopipe search "app:firefox after:24h" -n 5</pre></div>
 
         <section id="snippets-shell">
           <h2>Reuse a command with a different argument</h2>
-          <p>Use the Shell tab to find a command. Save a template for the part that changes.
+          <p>Find a command in the Shell tab, called Commands (<kbd>Alt+C</kbd>) in the source preview. Save a template for the part that changes.
             These commands search your available shell history and add a snippet to the Shell folder.</p>
           <div class="code-box"><pre>kopipe shell-history "cargo test" -n 5
 kopipe snippet add --folder Shell --title "Test one crate" --body "cargo test -p {{crate|kopipe-core|kopipe-ui}}"</pre></div>
@@ -104,7 +104,7 @@ kopipe snippet add --folder Shell --title "Test one crate" --body "cargo test -p
         <section id="colors-batch">
           <h2>Bring a color back to a stylesheet</h2>
           <p>With the color picker enabled, press <kbd>Ctrl+K</kbd> from history to sample
-            a color on a supported desktop. In the Colors tab, choose a representation for your stylesheet.
+            a color on a supported desktop. In Colors, called Palette (<kbd>Alt+P</kbd>) in the source preview, choose a representation for your stylesheet.
             From the CLI, try <code>kopipe pick-color --format oklch</code>.</p>
           <figure class="walkthrough">
             <video controls muted playsinline preload="none" width="1710" height="1140"

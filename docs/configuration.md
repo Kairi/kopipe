@@ -4,7 +4,7 @@ Run `kopipe config path` to locate the active file and `kopipe config show` to s
 
 Use `Ctrl+,` in the popup, `kopipe config set` or a text editor. The daemon watches the configuration file. Changes to installed shortcuts, services and agent connections require separate setup.
 
-In the source preview, history starts with the most recently used clips. The **Pinned** tab shows pins separately. Turn on **Tabs & Layout → Show pinned clips first** to group pins above the other clips when the search is empty. This does not affect search ranking or retention.
+In the source preview, history starts with the most recently used clips. The **Favorites** tab shows pins separately. Turn on **Tabs & Layout → Show pinned clips first** to group pins above the other clips when the search is empty. This does not affect search ranking or retention.
 
 If the file is invalid when the daemon starts, recording stays paused, because the defaults would ignore your exclusions. `kopipe doctor` shows the error. Recording resumes once the file is fixed. This applies to the source preview.
 
@@ -43,9 +43,21 @@ kopipe config reset
 
 ---
 
-## History and Paste Later
+## Tab order and shortcuts
 
-The tab ID `all` opens History. Use `later` for Paste Later. The old default order gains Paste Later after Prompts automatically. Custom orders stay as configured. Include `later` to keep its tab and `Ctrl+Shift+L` available. Numbered shortcuts skip it. Try `kopipe ui --tab later` or `kopipe ui --tab timeline` with the default order.
+The source preview shows all enabled tabs in two rows of up to seven. In the list, press `Ctrl` plus the column number for the top row or `Ctrl+Shift` plus the number for the bottom row. Moving or hiding tabs changes the numbers. The `Alt` keys below stay the same in every language.
+
+| Column | Top row | ID | Bottom row | ID |
+| --- | --- | --- | --- | --- |
+| 1 | History (`Alt+H`) | `all` | Text (`Alt+T`) | `text` |
+| 2 | Favorites (`Alt+F`) | `pinned` | Images (`Alt+I`) | `images` |
+| 3 | Snippets (`Alt+S`) | `snippets` | URLs (`Alt+U`) | `links` |
+| 4 | AI (`Alt+A`) | `prompts` | Recent Files (`Alt+R`) | `files` |
+| 5 | Later (`Alt+L`) | `later` | Commands (`Alt+C`) | `shell` |
+| 6 | Events (`Alt+E`) | `timeline` | Palette (`Alt+P`) | `colors` |
+| 7 | Bin (`Alt+B`) | `trash` | Keyring (`Alt+K`) | `secrets` |
+
+Use these IDs in `ui.tabs`, `ui.default_tab` and the CLI. For example, `kopipe ui --tab timeline` opens Events. Exact matches for previous default lists upgrade automatically. Custom lists keep their order. Include `later` to keep Later and its `Ctrl+Shift+L` shortcut available. Disabling recent files, shell history or color picking also hides the corresponding tab.
 
 In `cursor` and `mouse` modes, kopipe tries to fit the popup around the target. If it would cross an edge in every direction, it uses the center of the available area. Select `center` to always center it.
 
@@ -57,7 +69,7 @@ language = "auto" # auto, en, ja, zh, ko
 position = "cursor"
 font_size = 16.0
 # Visible tabs and their exact order.
-tabs = ["all", "pinned", "snippets", "prompts", "later", "timeline", "text", "images", "links", "files", "shell", "colors", "secrets", "trash"]
+tabs = ["all", "pinned", "snippets", "prompts", "later", "timeline", "trash", "text", "images", "links", "files", "shell", "colors", "secrets"]
 default_tab = "all"
 width = 1060.0
 height = 680.0

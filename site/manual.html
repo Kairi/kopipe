@@ -38,7 +38,7 @@
           <a href="#install">First paste</a>
           <a href="#build-source">Source build</a>
           <a href="#shortcuts">Shortcuts</a>
-          <a href="#paste-later">Paste Later</a>
+          <a href="#paste-later">Later</a>
           <a href="#bundles">Bundles</a>
           <a href="#connect">MCP setup</a>
           <a href="#privacy">Local data</a>
@@ -49,8 +49,8 @@
         <section id="install">
           <h2>Get your first paste working</h2>
           <p>In the source preview, <code>kopipe setup</code> checks recording and adds a Kopipe launcher to your Linux app menu, macOS ~/Applications or Windows Start menu.</p>
-          <p>With an empty history, choose <strong>Try a sample</strong>. Edit the meeting time, press <kbd>Ctrl+Enter</kbd> to save in Paste Later and <kbd>Shift+Enter</kbd> to copy. Press <kbd>Esc</kbd> before editing to leave without saving.</p>
-          <p>Choose <strong>More</strong> to search tabs beyond the first five. <kbd>Tab</kbd> and <kbd>Shift+Tab</kbd> cycle through all enabled tabs in your configured order. The last-used time stays on the right of each row. On larger windows, press <kbd>Ctrl+L</kbd> to see the file type, size, usage count and hash prefix. Press it again to return to the list.</p>
+          <p>With an empty history, choose <strong>Try a sample</strong>. Edit the meeting time, press <kbd>Ctrl+Enter</kbd> to save in Later and <kbd>Shift+Enter</kbd> to copy. Press <kbd>Esc</kbd> before editing to leave without saving.</p>
+          <p>The source preview shows <a href="#tabs">all enabled tabs</a> at once. <kbd>Tab</kbd> and <kbd>Shift+Tab</kbd> cycle through all enabled tabs in your configured order. The last-used time stays on the right of each row. On larger windows, press <kbd>Ctrl+L</kbd> to see the file type, size, usage count and hash prefix. Press it again to return to the list.</p>
           <p>Start with the <a href="index.html#install">installer for your desktop</a> or the
             <a href="ja.html#install" lang="ja">日本語の導入手順</a>. You can use history and search
             without an AI account, an agent hook or an MCP server.</p>
@@ -174,6 +174,24 @@ cargo build --release --locked --bin kopipe
             form fields, settings and confirmation screens. Release <kbd>Ctrl</kbd> to close it.</p>
           <p>To keep the guide open, click the keyboard icon. Press <kbd>Esc</kbd> to return to your work.
             On a narrow display, the command palette also contains actions hidden from the toolbar.</p>
+          <h3 id="tabs">Jump to a tab</h3>
+          <p>All enabled tabs stay visible. In the default layout, press <kbd>Ctrl+1</kbd> through <kbd>Ctrl+7</kbd> for the top row. Add <kbd>Shift</kbd> for the bottom row. For example, <kbd>Ctrl+5</kbd> opens Later and <kbd>Ctrl+Shift+5</kbd> opens Commands.</p>
+          <p>In the list, use <kbd>Alt</kbd> with the first letter of the English tab name. These shortcuts stay the same in every language. Type without a modifier to search. The query stays when you switch tabs.</p>
+          <table class="tab-shortcuts" aria-labelledby="tabs">
+            <thead><tr><th scope="col" aria-label="Column">#</th><th scope="col">Top · Ctrl</th><th scope="col">Bottom · Ctrl+Shift</th></tr></thead>
+            <tbody>
+              <tr><th scope="row">1</th><td>History <kbd>Alt+H</kbd></td><td>Text <kbd>Alt+T</kbd></td></tr>
+              <tr><th scope="row">2</th><td>Favorites <kbd>Alt+F</kbd></td><td>Images <kbd>Alt+I</kbd></td></tr>
+              <tr><th scope="row">3</th><td>Snippets <kbd>Alt+S</kbd></td><td>URLs <kbd>Alt+U</kbd></td></tr>
+              <tr><th scope="row">4</th><td>AI <kbd>Alt+A</kbd></td><td>Recent Files <kbd>Alt+R</kbd></td></tr>
+              <tr><th scope="row">5</th><td>Later <kbd>Alt+L</kbd></td><td>Commands <kbd>Alt+C</kbd></td></tr>
+              <tr><th scope="row">6</th><td>Events <kbd>Alt+E</kbd></td><td>Palette <kbd>Alt+P</kbd></td></tr>
+              <tr><th scope="row">7</th><td>Bin <kbd>Alt+B</kbd></td><td>Keyring <kbd>Alt+K</kbd></td></tr>
+            </tbody>
+          </table>
+          <p>Favorites holds pins. AI shows prompts and responses. Events combines clipboard and shell history by time. Palette shows colors. Keyring opens the Secret Vault.</p>
+          <p>Numbers follow the order you see after <a href="#config">changing settings</a>. Hover over a tab for both keys. Press <kbd>Ctrl+Shift+P</kbd> to search by English name, translated name or configuration ID.</p>
+          <h3>List and editor shortcuts</h3>
           <table>
             <thead>
               <tr>
@@ -204,11 +222,11 @@ cargo build --release --locked --bin kopipe
               </tr>
               <tr>
                 <td><code>Hold Ctrl</code> (500ms)</td>
-                <td>Show shortcuts for the active view. For example, in Files, <code>Enter</code> pastes the file URI and <code>Shift+Enter</code> copies its path. Pressing another key cancels the hold.</td>
+                <td>Show shortcuts for the active view. For example, in Recent Files, <code>Enter</code> pastes the file URI and <code>Shift+Enter</code> copies its path. Pressing another key cancels the hold.</td>
               </tr>
               <tr>
                 <td><code>↓</code> / <code>↑</code> or <code>Ctrl+N</code> / <code>Ctrl+P</code></td>
-                <td>Move the selection in the direction shown on screen. The source preview reaches every loaded row, including those past row 120 in Snippets, Shell, Files, Timeline and Secrets.</td>
+                <td>Move the selection in the direction shown on screen. The source preview reaches every loaded row, including those past row 120 in Snippets, Commands, Recent Files, Events and Keyring.</td>
               </tr>
               <tr>
                 <td><code>Alt+Enter</code> or <code>Ctrl</code> + click</td>
@@ -223,12 +241,12 @@ cargo build --release --locked --bin kopipe
                 <td>Switch categories in the list. Move between fields in snippet and Vault forms. Use arrows to change a focused snippet choice.</td>
               </tr>
               <tr>
-                <td><code>Ctrl+1</code> .. <code>Ctrl+9</code>, <code>0</code>, <code>-</code>, <code>=</code></td>
-                <td>Jump to the first 12 enabled tabs, skipping Paste Later, which has its own shortcut. The guide shows your current tab order. Use <code>Tab</code> to reach any remaining tab.</td>
+                <td><code>Ctrl+1</code> to <code>Ctrl+7</code>, or add <code>Shift</code></td>
+                <td>Choose a column in the top or bottom row. See the <a href="#tabs">tab shortcuts</a> for each English initial.</td>
               </tr>
               <tr>
                 <td><code>Ctrl+F</code></td>
-                <td>Toggle the current app filter in history when the app is known. In Shell, toggle the current directory filter when available.</td>
+                <td>Toggle the current app filter in history when the app is known. In Commands, toggle the current directory filter when available.</td>
               </tr>
               <tr>
                 <td><code>Ctrl+B</code></td>
@@ -252,11 +270,11 @@ cargo build --release --locked --bin kopipe
               </tr>
               <tr>
                 <td><code>Ctrl+A</code></td>
-                <td>Select the text in history or bundle search. With an empty History search, start a note for <a href="#paste-later">Paste Later</a>. <code>Ctrl+Shift+A</code> works even while searching. In Snippets, Prompts or Secrets, it creates the corresponding item. <code>Ctrl+Enter</code> saves and selects it.</td>
+                <td>Select the text in history or bundle search. With an empty History search, start a note for <a href="#paste-later">Later</a>. <code>Ctrl+Shift+A</code> works even while searching. In Snippets, AI or Keyring, it creates the corresponding item. <code>Ctrl+Enter</code> saves and selects it.</td>
               </tr>
               <tr>
                 <td><code>Ctrl+Shift+L</code></td>
-                <td>Open Paste Later. Return to History with <code>Ctrl+1</code> in the default layout.</td>
+                <td>Open Later. You can also use <code>Alt+L</code> and return to History with <code>Alt+H</code>.</td>
               </tr>
               <tr>
                 <td><code>Ctrl+Alt+S</code></td>
@@ -288,7 +306,7 @@ cargo build --release --locked --bin kopipe
               </tr>
               <tr>
                 <td><code>Ctrl+R</code></td>
-                <td>Open <strong>Reader View</strong> at the first matching line of a text clip, or enlarge an image. Use <code>n</code>/<code>N</code> for the next or previous hit and <code>/</code> for a separate search. Move with <code>j</code>/<code>k</code>, <code>Space</code>/<code>b</code> or <code>g</code>/<code>G</code>. Use <code>w</code> to wrap, <code>l</code> for line numbers, <code>+/-</code> for size, <code>y</code> to copy, <code>Enter</code> to paste and <code>e</code> to edit a text clip. <code>q</code> or <code>Esc</code> returns to the original search. In Secrets the reader shows and copies only the masked preview.</td>
+                <td>Open <strong>Reader View</strong> at the first matching line of a text clip, or enlarge an image. Use <code>n</code>/<code>N</code> for the next or previous hit and <code>/</code> for a separate search. Move with <code>j</code>/<code>k</code>, <code>Space</code>/<code>b</code> or <code>g</code>/<code>G</code>. Use <code>w</code> to wrap, <code>l</code> for line numbers, <code>+/-</code> for size, <code>y</code> to copy, <code>Enter</code> to paste and <code>e</code> to edit a text clip. <code>q</code> or <code>Esc</code> returns to the original search. In Keyring the reader shows and copies only the masked preview.</td>
               </tr>
               <tr>
                 <td><code>Ctrl+Shift+P</code> / <code>Ctrl+Space</code></td>
@@ -300,15 +318,15 @@ cargo build --release --locked --bin kopipe
               </tr>
               <tr>
                 <td><code>Ctrl+D</code></td>
-                <td>Move a clip to Trash. In Trash, Snippets and Secrets, review the item and press <code>Ctrl+Shift+D</code> to delete permanently or <code>Esc</code> to cancel. Snippets and secrets skip Trash.</td>
+                <td>Move a clip to Bin. In Bin, Snippets and Keyring, review the item and press <code>Ctrl+Shift+D</code> to delete permanently or <code>Esc</code> to cancel. Snippets and secrets skip Bin.</td>
               </tr>
               <tr>
-                <td><code>Ctrl+Enter</code> in Trash</td>
+                <td><code>Ctrl+Enter</code> in Bin</td>
                 <td>Restore the selected clip. Use <code>Enter</code> to paste or <code>Shift+Enter</code> to copy without restoring it.</td>
               </tr>
               <tr>
                 <td><code>Ctrl+Z</code></td>
-                <td>Undo last move to Trash (also clickable on the toast notification)</td>
+                <td>Undo last move to Bin (also clickable on the toast notification)</td>
               </tr>
               <tr>
                 <td><code>Esc</code></td>
@@ -320,14 +338,14 @@ cargo build --release --locked --bin kopipe
 
         <section id="paste-later">
           <h2>Write now, paste later <span class="tag">Source preview</span></h2>
-          <p><strong>History</strong> lists what you copied. <strong>Paste Later</strong> holds text you wrote in kopipe.
+          <p><strong>History</strong> lists what you copied. <strong>Later</strong> holds text you wrote in kopipe.
             Search History with the global scope to see both. Pasting a note keeps it available for next time.</p>
           <ol>
             <li>In History, press <kbd>Ctrl+Shift+A</kbd> and type a message. To edit an existing clip or note, select it and press <kbd>Ctrl+E</kbd>.</li>
             <li>Press <kbd>Ctrl+K</kbd> to <a href="functions.html#paste-later">find a clip or note</a>.
               Use <kbd>Ctrl+N</kbd> and <kbd>Ctrl+P</kbd> to move. Press <kbd>Enter</kbd> or click a result to insert its full text at the cursor, replacing any selection.
               <kbd>Esc</kbd> cancels. This also works in the body of a snippet. Your clipboard stays unchanged.</li>
-            <li>For a new note, use <kbd>Ctrl+S</kbd> or <kbd>Ctrl+Enter</kbd> to save. Open <strong>Paste Later</strong> with <kbd>Ctrl+Shift+L</kbd>.
+            <li>For a new note, use <kbd>Ctrl+S</kbd> or <kbd>Ctrl+Enter</kbd> to save. Open <strong>Later</strong> with <kbd>Alt+L</kbd>.
               Choose a note and press <kbd>Enter</kbd> to paste or <kbd>Shift+Enter</kbd> to copy.</li>
           </ol>
           <h3>Keep an edit or paste once</h3>
@@ -346,7 +364,7 @@ cargo build --release --locked --bin kopipe
             <kbd>Ctrl+V</kbd>, <kbd>Ctrl+Shift+V</kbd> and <kbd>Shift+Insert</kbd> from paste tools. On macOS use <kbd>⌘V</kbd>.</p>
           <h3 id="external-editor">Use your external editor</h3>
           <p><kbd>Ctrl+Shift+E</kbd> opens a text item with <code>$VISUAL</code> or <code>$EDITOR</code>.
-            Save the file to update the original clip or create a note in Paste Later. You can save again while the editor stays open.
+            Save the file to update the original clip or create a note in Later. You can save again while the editor stays open.
             Use a command that waits for the file to close, such as <code>code --wait</code> or <code>emacsclient -t -a ''</code>.
             For a terminal editor on Linux, install a supported terminal such as foot or kitty.</p>
           <p>If an edit conflicts with a newer version, fails a privacy check or the editor exits with an error, check the recovery path in the next popup.
@@ -359,7 +377,7 @@ cargo build --release --locked --bin kopipe
             A bundle holds its own copies. Removing a line from
             the bundle leaves the original in history. Sharing never selects extra material for you.</p>
           <ol>
-            <li><strong>Collect.</strong> In history, Timeline or Shell, select a row or a range
+            <li><strong>Collect.</strong> In History, Events or Commands, select a row or a range
               and press <kbd>Ctrl+B</kbd>. Press <kbd>Ctrl+K</kbd> for suggestions and full-history
               search. Check the reason beside each suggestion. A shared path is a clue, and a nearby
               timestamp can still belong to a different task. <kbd>Enter</kbd> adds the chosen row.
@@ -435,7 +453,7 @@ cargo build --release --locked --bin kopipe
           <h2>Where your copies go</h2>
           <p>The local data folder holds <code>kopipe.db</code> and image files in
             <code>blobs/</code>. A saved bundle keeps independent copies of its text and images.
-            Neither moving a clip to Trash nor deleting it from Trash removes those copies.</p>
+            Neither moving a clip to Bin nor deleting it from Bin removes those copies.</p>
           <table>
             <thead><tr><th>System</th><th>Default data folder</th></tr></thead>
             <tbody>
@@ -448,12 +466,12 @@ cargo build --release --locked --bin kopipe
             to find your settings. Use <code>kopipe pause</code> to pause clipboard recording and
             <code>kopipe resume</code> to start it again. Agent hooks and shell history are separate
             data sources. Only enable them if you want them.</p>
-          <p>Paste Later keeps notes until you remove them. Neither clipboard retention limits nor clearing unpinned history removes them.
+          <p>Later keeps notes until you remove them. Neither clipboard retention limits nor clearing unpinned history removes them.
             Notes are plain text in the local database and tools with history search access can find them. Use the Vault for secrets.</p>
-          <p>By default, unpinned clips beyond the history limits move to Trash. Open Trash to
+          <p>By default, unpinned clips beyond the history limits move to Bin. Open Bin to
             search all recoverable rows. They stay there until permanently deleted. Other readers,
             old database pages and backups can retain traces even after permanent deletion.</p>
-          <p>Use a descriptive label in the Secrets tab. Anyone who can see your list can read that label.
+          <p>Use a descriptive label in the Keyring tab. Anyone who can see your list can read that label.
             The value is hidden as you type. Use the eye button to check it before saving.
             <kbd>Enter</kbd> on a saved entry pastes the full value. <kbd>Shift+Enter</kbd> puts it on the system clipboard.</p>
           <p>In the source preview, copying the exact text of an active manual Vault entry again
@@ -492,7 +510,7 @@ cargo build --release --locked --bin kopipe
               </tr>
               <tr>
                 <td><code>kopipe toggle</code> / <code>kopipe ui [--tab ...]</code></td>
-                <td>Toggle the popup or choose a tab. Try <code>kopipe ui --tab later</code> for Paste Later or <code>kopipe ui --tab timeline</code> for Timeline. <code>kopipe ui</code> keeps the UI ready for the next use.</td>
+                <td>Toggle the popup or choose a tab. Try <code>kopipe ui --tab later</code> for Later or <code>kopipe ui --tab timeline</code> for Events. <code>kopipe ui</code> keeps the UI ready for the next use.</td>
               </tr>
               <tr id="standalone">
                 <td><code>kopipe ui --one-shot</code></td>
@@ -506,7 +524,7 @@ cargo build --release --locked --bin kopipe
               </tr>
               <tr>
                 <td><code>kopipe clear</code></td>
-                <td>Move unpinned clipboard items to Trash</td>
+                <td>Move unpinned clipboard items to Bin</td>
               </tr>
               <tr>
                 <td><code>kopipe search &lt;query&gt; [--pinned] [-n N] [--json]</code></td>
@@ -589,21 +607,21 @@ cargo build --release --locked --bin kopipe
 
         <section id="config">
           <h2>Settings</h2>
-          <p>In the source preview, browsing history shows the last used clip first. Pins stay in <strong>Pinned</strong>. To group them at the top, enable <strong>Show pinned clips first</strong> under <strong>Tabs &amp; Layout</strong> or run <code>kopipe config set ui.pins_first true</code>. Search ranking stays the same.</p>
+          <p>In the source preview, browsing history shows the last used clip first. Pins stay in <strong>Favorites</strong>. To group them at the top, enable <strong>Show pinned clips first</strong> under <strong>Tabs &amp; Layout</strong> or run <code>kopipe config set ui.pins_first true</code>. Search ranking stays the same.</p>
           <p class="section-sub">
             Press <code>Ctrl+,</code> and use <code>Tab</code> to switch sections. Choose a setting
             with <code>↑/↓</code>, press <code>Enter</code> to change it and <code>Ctrl+S</code> to save.
             Run <code>kopipe config path</code> to locate the file or <code>kopipe config show</code>
             to see the effective settings.
           </p>
-          <p>With a custom tab order, include <code>"later"</code> to keep Paste Later visible.
-            The default order adds this tab automatically. With cursor or mouse placement, kopipe tries each corner around the target.
+          <p>With a custom tab order, include <code>"later"</code> to keep Later visible.
+            Previous default lists upgrade automatically. Custom orders and CLI tab IDs stay the same. With cursor or mouse placement, kopipe tries each corner around the target.
             If the popup would cross a screen edge in every position, it opens in the center and shrinks to fit the available area.</p>
           <div class="code-box">
             <div class="code-box-head">Example settings in config.toml</div>
             <pre><span class="c-accent">[ui]</span>
 language = <span class="c-amber">"auto"</span>     <span class="c-dim"># auto | en | ja | zh | ko</span>
-tabs = [<span class="c-amber">"all"</span>, <span class="c-amber">"pinned"</span>, <span class="c-amber">"snippets"</span>, <span class="c-amber">"prompts"</span>, <span class="c-amber">"later"</span>, <span class="c-amber">"timeline"</span>, <span class="c-amber">"text"</span>, <span class="c-amber">"images"</span>, <span class="c-amber">"links"</span>, <span class="c-amber">"files"</span>, <span class="c-amber">"shell"</span>, <span class="c-amber">"colors"</span>, <span class="c-amber">"secrets"</span>, <span class="c-amber">"trash"</span>]
+tabs = [<span class="c-amber">"all"</span>, <span class="c-amber">"pinned"</span>, <span class="c-amber">"snippets"</span>, <span class="c-amber">"prompts"</span>, <span class="c-amber">"later"</span>, <span class="c-amber">"timeline"</span>, <span class="c-amber">"trash"</span>, <span class="c-amber">"text"</span>, <span class="c-amber">"images"</span>, <span class="c-amber">"links"</span>, <span class="c-amber">"files"</span>, <span class="c-amber">"shell"</span>, <span class="c-amber">"colors"</span>, <span class="c-amber">"secrets"</span>]
 default_tab = <span class="c-amber">"all"</span>
 position = <span class="c-amber">"cursor"</span>  <span class="c-dim"># cursor | mouse | center</span>
 width = 1060.0        <span class="c-dim"># 640 ..= 1600 px (clamped to display)</span>

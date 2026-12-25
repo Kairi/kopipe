@@ -535,7 +535,7 @@ fn renders_inline_editor_new_snippet_and_secret_approval_modal(cx: &mut TestAppC
         window.press("escape", cx);
         assert!(matches!(view.read(cx).right_mode, RightPaneMode::Preview));
 
-        window.press("ctrl-=", cx); // Secrets
+        window.press("ctrl-shift-7", cx); // Secrets
         assert_eq!(view.read(cx).category, CategoryTab::Secrets);
         window.click("kopipe-search-input", cx);
         window.press("ctrl-a", cx);
@@ -719,7 +719,7 @@ fn failed_trash_operations_leave_rows_in_place(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn ctrl_d_moves_item_to_trash_and_ctrl_0_minus_equals_switch_later_tabs(cx: &mut TestAppContext) {
+fn ctrl_d_moves_item_to_trash_and_shortcuts_reach_both_tab_rows(cx: &mut TestAppContext) {
     let env = TempKopipeEnv::new("trash-and-tabs");
     env.seed_sample_store();
     let store = Store::open_default().unwrap();
@@ -752,16 +752,18 @@ fn ctrl_d_moves_item_to_trash_and_ctrl_0_minus_equals_switch_later_tabs(cx: &mut
         window.click("history-trash-btn", cx);
         assert_eq!(store.list_trashed_history(1).unwrap()[0].id, target);
 
-        // Ctrl+0, Ctrl+-, Ctrl+= reach tabs 10, 11, 12 (Shell, Colors, Secrets) and Tab reaches Trash.
-        window.press("ctrl-5", cx);
+        // Jump between the two rows and wrap around from Keyring to History.
+        window.press("ctrl-6", cx);
         assert_eq!(view.read(cx).category, CategoryTab::Timeline);
-        window.press("ctrl-0", cx);
+        window.press("ctrl-shift-5", cx);
         assert_eq!(view.read(cx).category, CategoryTab::Shell);
-        window.press("ctrl--", cx);
+        window.press("ctrl-shift-6", cx);
         assert_eq!(view.read(cx).category, CategoryTab::Colors);
-        window.press("ctrl-=", cx);
+        window.press("ctrl-shift-7", cx);
         assert_eq!(view.read(cx).category, CategoryTab::Secrets);
         window.press("tab", cx);
+        assert_eq!(view.read(cx).category, CategoryTab::All);
+        window.press("ctrl-7", cx);
         assert_eq!(view.read(cx).category, CategoryTab::Trash);
 
         // Search inside Trash finds the deleted item.
@@ -1280,7 +1282,10 @@ fn supports_one_hand_cycle_agent_bundle_and_prompt_promotion(cx: &mut TestAppCon
         assert!(view.read(cx).one_hand_paste_armed);
         assert_eq!(view.read(cx).selected_idx, 1);
 
-        view.update(cx, |this, _| this.one_hand_paste_armed = false);
+        window.press("alt-l", cx);
+        assert_eq!(view.read(cx).category, CategoryTab::Later);
+        assert!(!view.read(cx).one_hand_paste_armed, "releasing Alt must not paste after switching tabs");
+        window.press("alt-h", cx);
         window.press("ctrl-b", cx);
         assert!(view.read(cx).bundle_view.is_some());
         window.press("escape", cx);
@@ -1485,7 +1490,7 @@ fn bottom_to_top_layout_renders_and_reverses_vertical_navigation(cx: &mut TestAp
         // Rendered layout bounds confirm bottom-to-top reversal on screen:
         // category tabs sit below the main list pane, and item 0 sits below the oldest item.
         let list_bounds = view.read(cx).list_scroll.bounds();
-        let tabs_bounds = view.read(cx).tabs_scroll.bounds();
+        let tabs_bounds = window.find("category-tabs").bounds();
         assert!(
             tabs_bounds.origin.y >= list_bounds.bottom(),
             "expected category tabs ({:?}) below main list ({:?}) in BottomToTop layout",
@@ -1729,7 +1734,7 @@ fn settings_keyboard_nav_date_separators_and_highlighting_work(cx: &mut TestAppC
         window.render_frame(cx);
 
         // Render Timeline with multi-day items and syntax/search highlights.
-        window.press("ctrl-5", cx);
+        window.press("ctrl-6", cx);
         assert_eq!(view.read(cx).category, CategoryTab::Timeline);
 
         // Open Settings and verify pure keyboard navigation: Tab, Ctrl+3, Down, Enter (toggle), Ctrl+S.

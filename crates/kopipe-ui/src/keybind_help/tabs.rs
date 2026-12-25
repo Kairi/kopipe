@@ -78,11 +78,10 @@ impl KopipeWindow {
         if let Some(note) = note {
             help = help.note(note);
         }
-        let tabs = self.visible_tabs();
+        let tabs = self.tabs_with_shortcuts();
         if tabs.len() > 1 {
-            help.tabs = self.tabs_with_shortcuts()
-                .filter(|(_, key)| !key.is_empty())
-                .map(|(tab, key)| (key, t.tab_label(tab.as_str())))
+            help.tabs = tabs
+                .map(|(tab, number)| TabKey { number, initial: tab.mnemonic().1, label: t.tab_label(tab.as_str()) })
                 .collect();
         }
         let navigation = self.navigation_keys(rows, !help.tabs.is_empty());
@@ -234,7 +233,7 @@ impl KopipeWindow {
         if trash && self.pending_approval.is_none() {
             keys.push((
                 "Ctrl+Enter",
-                t.pick("Restore from Trash", "ゴミ箱から復元", "从回收站还原", "휴지통에서 복원"),
+                t.pick("Restore from Bin", "ゴミ箱から復元", "从回收站还原", "휴지통에서 복원"),
             ));
             keys.push(("Ctrl+D", t.review_deletion()));
         }
@@ -405,7 +404,7 @@ impl KopipeWindow {
             keys.push((
                 "Ctrl+Z",
                 t.pick(
-                    "Undo last move to Trash",
+                    "Undo last move to Bin",
                     "直前にゴミ箱へ移した項目を戻す",
                     "撤销上次移至回收站",
                     "휴지통 이동 실행 취소",

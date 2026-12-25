@@ -130,7 +130,7 @@ fn later_is_a_separate_list_with_shared_search_and_no_clipboard_write(cx: &mut T
         assert_eq!(view.read(cx).category.as_str(), "later");
         assert_eq!(view.read(cx).visible_len(), 1);
         assert_eq!(view.read(cx).query, "agenda");
-        w.press("ctrl-5", cx);
+        w.press("ctrl-6", cx);
         assert_eq!(view.read(cx).category, CategoryTab::Timeline);
         assert_eq!(view.read(cx).visible_timeline().len(), 1);
     });

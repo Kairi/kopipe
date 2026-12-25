@@ -36,15 +36,15 @@
         <nav class="fn-toc" aria-label="On this page">
           <a href="#chat">AI chat</a>
           <a href="#meeting">Email</a>
-          <a href="#paste-later">Paste Later</a>
+          <a href="#paste-later">Later</a>
           <a href="#romaji-search">Search</a>
           <a href="#snippets">Snippets</a>
           <a href="#context-bundles">Save a task</a>
           <a href="#agent-mcp">Share with AI</a>
-          <a href="#timeline-guide">Timeline</a>
+          <a href="#timeline-guide">Events</a>
           <a href="#image-ocr-guard">Images</a>
-          <a href="#jit-vault">Secrets</a>
-          <a href="#trash">Trash</a>
+          <a href="#jit-vault">Keyring</a>
+          <a href="#trash">Bin</a>
         </nav>
 
         <section id="chat">
@@ -107,8 +107,8 @@
             <li>In History, press <kbd>Ctrl+Shift+A</kbd>. Type “Join the Friday design review here” or <a href="manual.html#dictation">dictate it with Superwhisper on Hyprland</a>. Start a new line.</li>
             <li>Press <kbd>Ctrl+K</kbd> and search for <code>meet.</code>. Check the link on the right.
               Move with <kbd>Ctrl+N</kbd> or <kbd>Ctrl+P</kbd> and press <kbd>Enter</kbd> to insert it at the cursor.</li>
-            <li>Press <kbd>Ctrl+S</kbd> to save the reply in <strong>Paste Later</strong>.
-              When you’re ready, open that tab with <kbd>Ctrl+Shift+L</kbd> and press <kbd>Enter</kbd> on the reply.</li>
+            <li>Press <kbd>Ctrl+S</kbd> to save the reply in <strong>Later</strong>.
+              When you’re ready, open that tab with <kbd>Alt+L</kbd> and press <kbd>Enter</kbd> on the reply.</li>
           </ol>
           <figure>
             <img src="assets/paste-later-en.png" width="900" height="524" loading="lazy"
@@ -121,8 +121,16 @@
 
         <section id="romaji-search">
           <h2>Find a clip with the keyboard you’re using</h2>
-          <p>In the source preview, open Kopipe from your desktop’s app menu. With an empty history, choose <strong>Try a sample</strong>. Edit the meeting time, press <kbd>Ctrl+Enter</kbd> to save to Paste Later and <kbd>Shift+Enter</kbd> to copy. Press <kbd>Esc</kbd> before editing to leave without saving.</p>
-          <p>Search for the meeting time. The last-used time stays on the right of each row. On larger windows, press <kbd>Ctrl+L</kbd> to see the file type, size, usage count and hash prefix. Press it again to return to the list. To switch tabs, choose <strong>More</strong>, search for Images and press Enter.</p>
+          <p>In the source preview, open Kopipe from your desktop’s app menu. With an empty history, choose <strong>Try a sample</strong>. Edit the meeting time, press <kbd>Ctrl+Enter</kbd> to save to Later and <kbd>Shift+Enter</kbd> to copy. Press <kbd>Esc</kbd> before editing to leave without saving.</p>
+          <p>Search for the meeting time. The last-used time stays on the right of each row. On larger windows, press <kbd>Ctrl+L</kbd> to see the file type, size, usage count and hash prefix. Press it again to return to the list.</p>
+          <h3 id="tabs">Keep your search while switching tabs</h3>
+          <p>The source preview shows all 14 tabs in two rows. With the default order, try the third column.</p>
+          <ol>
+            <li>Type <code>meet</code> in History. Press <kbd>Ctrl+3</kbd> to find matching Snippets.</li>
+            <li>Add Shift and press <kbd>Ctrl+Shift+3</kbd> to see meeting URLs in the same column.</li>
+            <li>Use <kbd>Alt+H</kbd> to return to History. The search still says <code>meet</code>.</li>
+          </ol>
+          <p>Use <kbd>Alt+U</kbd> for URLs even if you move that tab. The <a href="manual.html#tabs">English initials</a> work in every display language.</p>
           <p>Try <code>kensaku</code> for <span lang="ja">検索</span>, <code>zhongwen</code> for
             <span lang="zh">中文</span> or <code>annyeong</code> for <span lang="ko">안녕하세요</span>.
             If a Japanese input method turns “hello” into <code lang="ja">へっぉ</code>,
@@ -132,14 +140,14 @@
           <p>In the source preview, search a long log for <code>failed</code> and press <kbd>Ctrl+R</kbd>.
             The reader opens at the first matching line. Use <kbd>n</kbd> and <kbd>N</kbd> to move between matches.
             Press <kbd>Esc</kbd> to return to the same search.</p>
-          <p>Clear the search to see the most recently used clips first. Find your pins in <strong>Pinned</strong>
+          <p>Clear the search to see the most recently used clips first. Find your pins in <strong>Favorites</strong>
             or turn on <strong>Show pinned clips first</strong> in <a href="manual.html#config">Tabs &amp; Layout</a>.</p>
           <p>In the <a href="manual.html#build-source">source preview</a>, search includes saved history
             beyond the first page. Even in a long list of snippets or commands, use the arrow keys
             to reach the last loaded row. On v1.1.0 the popup searches up to 500 recent clips.</p>
           <p>To add a sentence while looking at links in the source preview, press <kbd>Ctrl+Shift+A</kbd>,
             replace the search text with your sentence and save with <kbd>Ctrl+Enter</kbd>.
-            Paste Later opens with the new sentence selected. Press <kbd>Enter</kbd> to paste it.</p>
+            Later opens with the new sentence selected. Press <kbd>Enter</kbd> to paste it.</p>
           <p>On Omarchy, the source preview opens without a title bar. With the default shortcut, press <kbd>Super+Ctrl+V</kbd> to open the popup and press it again to close it.</p>
           <p>On Sway, the source preview can recognize a focused Firefox window and paste into a terminal
             such as foot. If you use v1.1.0, <a href="manual.html#install">copy the result and paste it manually</a>.</p>
@@ -221,18 +229,18 @@
 
         <section id="timeline-guide">
           <h2>Find the command next to a log</h2>
-          <p>With shell history enabled, open Timeline to see available shell commands and clips together.
+          <p>With shell history enabled, press <kbd>Alt+E</kbd> in the source preview to see commands and clips together in Events. Use <kbd>Alt+C</kbd> for Commands alone.
             Check the time and source, then use <kbd>Shift+Enter</kbd> to copy the command for inspection
             before running it.</p>
           <p>In the source preview, hold <kbd>Ctrl</kbd> for half a second to check what you can do with the command.
-            Release it, switch to Links and select a URL. Hold <kbd>Ctrl</kbd> again to see
+            Release it, press <kbd>Alt+U</kbd> and select a URL. Hold <kbd>Ctrl</kbd> again to see
             <kbd>Ctrl+I</kbd> for its page title and image, and <kbd>Ctrl+O</kbd> for opening it in your browser.</p>
           <p>You can change the order of tabs in Settings. Use <kbd>Ctrl+Shift+P</kbd> to find a tab by name.</p>
         </section>
 
         <section id="image-ocr-guard">
           <h2>Check a screenshot before pasting</h2>
-          <p>On a desktop with image capture, open Images and press <kbd>Ctrl+R</kbd> to inspect
+          <p>On a desktop with image capture, open Images (<kbd>Alt+I</kbd> in the source preview) and press <kbd>Ctrl+R</kbd> to inspect
             a screenshot. Return with <kbd>Esc</kbd> and press <kbd>Ctrl+E</kbd> to crop or mark it up.
             In the source preview, <kbd>Ctrl+Enter</kbd> asks before you paste unsaved changes. Press it again to paste once, or <kbd>Esc</kbd> to keep editing.</p>
           <p>Text recognition requires Tesseract and can miss sensitive information.
@@ -242,7 +250,7 @@
 
         <section id="jit-vault">
           <h2>Check what was saved as a secret</h2>
-          <p>Recognized keys and tokens can go to the Secret Vault. v1.1.0 stores values in plain text. The source preview encrypts Vault values on disk using a local key file. The list shows labels, so keep private values out of them.
+          <p>Recognized keys and tokens can go to the Secret Vault. v1.1.0 stores values in plain text. The source preview encrypts Vault values on disk using a local key file. Open Keyring with <kbd>Alt+K</kbd> in the source preview. The list shows labels, so keep private values out of them.
             The default expiry for an unpinned entry is 24 hours.</p>
           <p>In the source preview, a new copy of the exact value you saved manually stays out of history
             while the Vault entry is active. Older copies remain. For command-line input, use
@@ -254,12 +262,12 @@
 
         <section id="trash">
           <h2>Use a deleted clip once</h2>
-          <p>In the source preview, <kbd>Ctrl+D</kbd> moves a clip to Trash. Use <kbd>Ctrl+Z</kbd>
-            to undo. In Trash, <kbd>Enter</kbd> pastes a clip without restoring it.
+          <p>In the source preview, <kbd>Ctrl+D</kbd> moves a clip to Bin. Use <kbd>Ctrl+Z</kbd>
+            to undo. In Bin (<kbd>Alt+B</kbd>), <kbd>Enter</kbd> pastes a clip without restoring it.
             <kbd>Ctrl+Enter</kbd> restores only the selected clip and leaves the clipboard untouched.</p>
-          <p>In Trash, Snippets or Secrets, <kbd>Ctrl+D</kbd> opens a permanent deletion prompt.
+          <p>In Bin, Snippets or Keyring, <kbd>Ctrl+D</kbd> opens a permanent deletion prompt.
             Confirm with <kbd>Ctrl+Shift+D</kbd> or cancel with <kbd>Esc</kbd>.
-            Snippets and secrets skip Trash. A separate copy saved in a bundle remains there.</p>
+            Snippets and secrets skip the Bin. A separate copy saved in a bundle remains there.</p>
         </section>
         <div class="cta-row">
           <a class="btn primary" href="index.html#try">Try the sample</a>

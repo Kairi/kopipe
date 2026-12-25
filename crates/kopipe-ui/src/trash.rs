@@ -129,7 +129,7 @@ impl KopipeWindow {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let hint = self.l10n().pick(
-            "Move to Trash (Ctrl+D)",
+            "Move to Bin (Ctrl+D)",
             "ゴミ箱に移動 (Ctrl+D)",
             "移至回收站 (Ctrl+D)",
             "휴지통으로 이동 (Ctrl+D)",
@@ -261,7 +261,7 @@ impl KopipeWindow {
             PurgeTarget::Clip { id, .. } if backend::purge_history_item(id) => {
                 self.trashed_items.retain(|item| item.id != id);
                 t.pick(
-                    "Permanently deleted from Trash",
+                    "Permanently deleted from Bin",
                     "完全削除しました",
                     "已永久删除",
                     "영구 삭제했습니다",
@@ -322,7 +322,7 @@ impl KopipeWindow {
             )
         } else {
             t.pick(
-                "This skips Trash and cannot be undone.",
+                "This skips the Bin and cannot be undone.",
                 "ゴミ箱には移動しません。削除は取り消せません。",
                 "不会移至回收站，删除后无法撤销。",
                 "휴지통으로 이동하지 않으며 삭제를 취소할 수 없습니다.",
