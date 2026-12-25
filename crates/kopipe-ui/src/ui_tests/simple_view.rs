@@ -1,5 +1,6 @@
 use super::*;
 use crate::simple_view::centered_start;
+use gpui_kit::{Bounds, ElementInputHandler, test::TestInput};
 
 fn open_popup(cx: &mut TestAppContext) -> (WindowHandle<Root>, Entity<KopipeWindow>) {
     let (window, view) = open_first_view(cx, CategoryTab::All, PopupLayoutDirection::TopToBottom, 560., 480.);
@@ -112,6 +113,23 @@ fn a_space_typed_by_an_input_method_switches_too(cx: &mut TestAppContext) {
         assert_simple(w, cx, true);
         assert_eq!(view.read(cx).search_input.read(cx).value(), "会議\u{3000}");
     });
+}
+
+#[gpui_kit::test]
+fn space_converts_while_an_input_method_is_composing(cx: &mut TestAppContext) {
+    let _env = TempKopipeEnv::new("simple-composing");
+    let store = Store::open_default().unwrap();
+    record_test_clip(&store, "first");
+    record_test_clip(&store, "second");
+    let (win, view) = open_popup(cx);
+    interact(cx, win, |w, cx| {
+        // Space would switch now, but the conversion that follows needs it.
+        w.press("down", cx);
+        let search = ElementInputHandler::new(Bounds::default(), view.read(cx).search_input.clone());
+        TestInput::new(search, w).compose_text(None, "かいぎ", None, cx);
+        w.press("space", cx);
+    });
+    interact(cx, win, |w, cx| assert_simple(w, cx, true));
 }
 
 #[gpui_kit::test]
