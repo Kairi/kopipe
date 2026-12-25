@@ -27,6 +27,7 @@ pub(crate) enum PaletteCommandId {
     PromotePrompt,
     GrabScreenText,
     PickColor,
+    ToggleDetail,
     ToggleCompactMode,
     ToggleExpandPreview,
     CycleScope,
@@ -325,6 +326,16 @@ impl KopipeWindow {
             },
         ];
 
+        if matches!(self.right_mode, crate::RightPaneMode::Preview) && self.pending_approval.is_none() {
+            let (shortcut, title) = self.view_key();
+            cmds.push(PaletteCommand {
+                id: PaletteCommandId::ToggleDetail,
+                category: "View",
+                title: title.to_string(),
+                keywords: "simple detail view toggle small window シンプル 詳細 切替",
+                shortcut,
+            });
+        }
         if self.category != CategoryTab::Later {
             cmds.push(PaletteCommand {
                 id: PaletteCommandId::CycleScope,
@@ -533,6 +544,7 @@ impl KopipeWindow {
             PaletteCommandId::PickColor => {
                 self.pick_color_action(&crate::PickColor, window, cx);
             }
+            PaletteCommandId::ToggleDetail => self.switch_view(cx),
             PaletteCommandId::ToggleCompactMode => {
                 self.toggle_compact_mode(&crate::ToggleCompactMode, window, cx);
             }
@@ -573,7 +585,7 @@ impl KopipeWindow {
                 self.config.ui.height = hf;
                 self.settings_draft.ui.width = wf;
                 self.settings_draft.ui.height = hf;
-                self.set_preview_window_size(wf, hf, window, cx);
+                self.set_preview_window_size(wf, hf, cx);
                 self.save_config_toast(format!("{}: {w}×{h}", self.l10n().window_size_title()), cx);
             }
             PaletteCommandId::SwitchTab(tab) => {

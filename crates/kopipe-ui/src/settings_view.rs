@@ -222,7 +222,7 @@ impl KopipeWindow {
                     .position(|&(w, h)| (w - cw).abs() < 15.0 && (h - ch).abs() < 15.0)
                     .unwrap_or(1);
                 let (nw, nh) = presets[(pos + 1) % presets.len()];
-                self.set_draft_window_size(nw, nh, window, cx);
+                self.set_draft_window_size(nw, nh, cx);
             }
             (SettingsSection::Appearance, 3) => {
                 let steps = [1.0f32, 0.90, 0.80, 0.70, 0.60];
@@ -367,19 +367,13 @@ impl KopipeWindow {
         self.set_preview_font_size(clamped, window, cx);
     }
 
-    pub(crate) fn set_draft_window_size(
-        &mut self,
-        width: f32,
-        height: f32,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    pub(crate) fn set_draft_window_size(&mut self, width: f32, height: f32, cx: &mut Context<Self>) {
         let w = width.clamp(UiConfig::MIN_WIDTH, UiConfig::MAX_WIDTH);
         let h = height.clamp(UiConfig::MIN_HEIGHT, UiConfig::MAX_HEIGHT);
         self.settings_draft.ui.width = w;
         self.settings_draft.ui.height = h;
         self.settings_status = None;
-        self.set_preview_window_size(w, h, window, cx);
+        self.set_preview_window_size(w, h, cx);
     }
 
     fn settings_section_modified(&self, sec: SettingsSection) -> bool {
@@ -753,7 +747,6 @@ impl KopipeWindow {
                                         this.set_preview_window_size(
                                             defaults.ui.clamped_width(),
                                             defaults.ui.clamped_height(),
-                                            window,
                                             cx,
                                         );
                                         this.settings_draft = defaults;
@@ -1171,8 +1164,8 @@ impl KopipeWindow {
                                             FontWeight::NORMAL
                                         })
                                         .cursor_pointer()
-                                        .on_click(cx.listener(move |this, _, window, cx| {
-                                            this.set_draft_window_size(w, h, window, cx);
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            this.set_draft_window_size(w, h, cx);
                                         }))
                                         .child(label)
                                 },
@@ -1206,10 +1199,10 @@ impl KopipeWindow {
                                             .border_color(rgb(palette.border))
                                             .text_color(rgb(palette.foreground))
                                             .cursor_pointer()
-                                            .on_click(cx.listener(|this, _, window, cx| {
+                                            .on_click(cx.listener(|this, _, _, cx| {
                                                 let w = this.settings_draft.ui.clamped_width() - 80.0;
                                                 let h = this.settings_draft.ui.clamped_height();
-                                                this.set_draft_window_size(w, h, window, cx);
+                                                this.set_draft_window_size(w, h, cx);
                                             }))
                                             .child("-80"),
                                     )
@@ -1234,10 +1227,10 @@ impl KopipeWindow {
                                             .border_color(rgb(palette.border))
                                             .text_color(rgb(palette.foreground))
                                             .cursor_pointer()
-                                            .on_click(cx.listener(|this, _, window, cx| {
+                                            .on_click(cx.listener(|this, _, _, cx| {
                                                 let w = this.settings_draft.ui.clamped_width() + 80.0;
                                                 let h = this.settings_draft.ui.clamped_height();
-                                                this.set_draft_window_size(w, h, window, cx);
+                                                this.set_draft_window_size(w, h, cx);
                                             }))
                                             .child("+80"),
                                     ),
@@ -1263,10 +1256,10 @@ impl KopipeWindow {
                                             .border_color(rgb(palette.border))
                                             .text_color(rgb(palette.foreground))
                                             .cursor_pointer()
-                                            .on_click(cx.listener(|this, _, window, cx| {
+                                            .on_click(cx.listener(|this, _, _, cx| {
                                                 let w = this.settings_draft.ui.clamped_width();
                                                 let h = this.settings_draft.ui.clamped_height() - 60.0;
-                                                this.set_draft_window_size(w, h, window, cx);
+                                                this.set_draft_window_size(w, h, cx);
                                             }))
                                             .child("-60"),
                                     )
@@ -1291,10 +1284,10 @@ impl KopipeWindow {
                                             .border_color(rgb(palette.border))
                                             .text_color(rgb(palette.foreground))
                                             .cursor_pointer()
-                                            .on_click(cx.listener(|this, _, window, cx| {
+                                            .on_click(cx.listener(|this, _, _, cx| {
                                                 let w = this.settings_draft.ui.clamped_width();
                                                 let h = this.settings_draft.ui.clamped_height() + 60.0;
-                                                this.set_draft_window_size(w, h, window, cx);
+                                                this.set_draft_window_size(w, h, cx);
                                             }))
                                             .child("+60"),
                                     ),

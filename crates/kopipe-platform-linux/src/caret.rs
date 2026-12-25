@@ -802,7 +802,7 @@ mod tests {
         ).unwrap();
         let p = monitor.work_area().centered_popup(1600., 1400.);
         assert_eq!((p.left, p.top, p.width, p.height), (20., 40., 676., 1184.));
-        assert_eq!(p.corner, PopupAnchorCorner::TopLeft);
+        assert_eq!(p.corner, PopupAnchorCorner::Center);
     }
 
     #[test]

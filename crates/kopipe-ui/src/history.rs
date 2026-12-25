@@ -220,6 +220,7 @@ impl KopipeWindow {
     }
 
     pub(super) fn reset_search_selection(&mut self) {
+        self.row_chosen = false;
         self.pending_paste = None;
         self.one_hand_paste_armed = false;
         self.history_selection_lost = false;
@@ -234,6 +235,7 @@ impl KopipeWindow {
     }
 
     pub(super) fn anchor_history_cursor(&mut self) {
+        self.row_chosen = true;
         if self.category.is_active_history()
             && let Some(search) = &mut self.history_search
             && search.pending()
@@ -264,7 +266,7 @@ impl KopipeWindow {
         self.restore_history_cursor(cursor);
     }
 
-    fn history_cursor(&self) -> Option<Ulid> {
+    pub(super) fn history_cursor(&self) -> Option<Ulid> {
         if !self.category.is_active_history() {
             return None;
         }
@@ -331,6 +333,12 @@ impl KopipeWindow {
     }
 }
 
+/// The address of a link whose row shows the title of its page instead.
+pub(super) fn address_under_title(item: &HistoryItem) -> Option<String> {
+    item.link_title()?;
+    item.text_content.as_deref().map(compact_url)
+}
+
 pub(super) fn row_metadata(item: &HistoryItem, t: i18n::L10n) -> String {
     if item.paste_later {
         return t.tab_label("later").into();
@@ -339,6 +347,9 @@ pub(super) fn row_metadata(item: &HistoryItem, t: i18n::L10n) -> String {
         .source_app
         .as_deref()
         .unwrap_or(t.pick("Unknown", "不明", "未知", "알 수 없음"));
+    if let Some(address) = address_under_title(item) {
+        return format!("{app} · {address}");
+    }
     if item.kind == ContentKind::Url
         && let Some(title) = item
             .source_title

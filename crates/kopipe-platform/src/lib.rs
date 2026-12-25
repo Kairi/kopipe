@@ -143,6 +143,19 @@ pub fn resolve_popup_position(mode: &str, win_w: f32, win_h: f32) -> Option<Popu
     }
 }
 
+/// Moves and resizes this process's open popup. Only Hyprland can.
+pub fn move_popup(pos: PopupPlacement) -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        kopipe_platform_linux::hyprland::move_hyprland_popup(pos)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = pos;
+        false
+    }
+}
+
 pub fn is_gui_session_available() -> bool {
     #[cfg(target_os = "linux")]
     {

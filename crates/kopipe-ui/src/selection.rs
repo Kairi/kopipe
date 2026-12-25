@@ -56,7 +56,7 @@ impl Picked {
             Self::Clip(item) => match (item.kind, item.image_width, item.image_height) {
                 (ContentKind::Image, Some(w), Some(h)) => format!("{w} × {h} px"),
                 (ContentKind::Image, ..) => item.kind.label().into(),
-                _ => compact_preview(item),
+                _ => history_preview::row_title(item, None),
             },
             Self::Snippet(snippet) => snippet.title.clone(),
             Self::File(file) => file.file_name.clone(),
@@ -238,8 +238,12 @@ impl KopipeWindow {
     }
 
     pub(super) fn can_select(&self) -> bool {
-        self.category != CategoryTab::Secrets
-            && !self.settings_open
+        self.category != CategoryTab::Secrets && self.is_browsing()
+    }
+
+    /// Nothing covers the list or takes its keys.
+    pub(super) fn is_browsing(&self) -> bool {
+        !self.settings_open
             && self.pending_approval.is_none()
             && self.command_palette.is_none()
             && self.reader_view.is_none()

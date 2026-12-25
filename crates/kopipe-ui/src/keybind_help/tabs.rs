@@ -26,6 +26,9 @@ impl KopipeWindow {
         } else {
             self.item_keys(rows, &mut keys);
         }
+        if !awaiting_approval && (len > 0 || self.query.trim().is_empty()) {
+            keys.push(self.view_key());
+        }
         if len > 0 && self.category != CategoryTab::Secrets && !awaiting_approval {
             keys.push(("Ctrl+X", t.cmd_select_row()));
             if len > 1 {

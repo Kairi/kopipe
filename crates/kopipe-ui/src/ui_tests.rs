@@ -191,7 +191,23 @@ fn open_loading_window(
     open_window_at_size(cx, initial_tab, layout_direction, 960., 620.)
 }
 
+/// Opens the detailed view. `simple_view` covers the window that people see first.
 fn open_window_at_size(
+    cx: &mut TestAppContext,
+    initial_tab: CategoryTab,
+    layout_direction: PopupLayoutDirection,
+    width: f32,
+    height: f32,
+) -> (WindowHandle<Root>, Entity<KopipeWindow>) {
+    let (window, view) = open_first_view(cx, initial_tab, layout_direction, width, height);
+    view.update(cx, |state, _| {
+        state.simple = false;
+        state.fitted_size = state.view_size();
+    });
+    (window, view)
+}
+
+fn open_first_view(
     cx: &mut TestAppContext,
     initial_tab: CategoryTab,
     layout_direction: PopupLayoutDirection,
@@ -576,18 +592,14 @@ fn dictation_can_target_the_hyprland_popup_without_an_exclusive_layer() {
 
     let area = WorkAreaRect { left: 0., top: 40., right: 1440., bottom: 920. };
     let pos = area.centered_popup(840., 496.);
-    let kind = linux_popup_kind(Some(pos), |placement| {
-        assert_eq!(placement, pos);
-        true
-    });
-    assert!(matches!(kind, WindowKind::PopUp));
+    assert!(matches!(linux_popup_kind(Some(pos), true), WindowKind::PopUp));
 
     // Keep the anchored overlay if the compositor can't float a top-level window.
-    let WindowKind::LayerShell(layer) = linux_popup_kind(Some(pos), |_| false) else {
+    let WindowKind::LayerShell(layer) = linux_popup_kind(Some(pos), false) else {
         panic!("expected the Wayland overlay");
     };
     assert_eq!(layer.margin, Some((px(212.), px(0.), px(0.), px(280.))));
-    let fallback = linux_popup_kind(None, |_| panic!("no Hyprland placement"));
+    let fallback = linux_popup_kind(None, false);
     assert!(matches!(fallback, WindowKind::LayerShell(layer) if layer.margin.is_none()));
 }
 
@@ -1615,7 +1627,7 @@ fn customizes_font_size_and_window_size_live_with_discard_and_save(cx: &mut Test
 
         view.update(cx, |this, cx| {
             this.set_draft_font_size(17.0, window, cx);
-            this.set_draft_window_size(1140.0, 620.0, window, cx);
+            this.set_draft_window_size(1140.0, 620.0, cx);
         });
         window.render_frame(cx);
 
@@ -1636,7 +1648,7 @@ fn customizes_font_size_and_window_size_live_with_discard_and_save(cx: &mut Test
         window.press("ctrl-,", cx);
         view.update(cx, |this, cx| {
             this.set_draft_font_size(17.0, window, cx);
-            this.set_draft_window_size(1140.0, 680.0, window, cx);
+            this.set_draft_window_size(1140.0, 680.0, cx);
             this.save_settings_draft(window, cx);
         });
         window.render_frame(cx);
@@ -1696,7 +1708,7 @@ fn japanese_help_overlay_stays_within_window_bounds(cx: &mut TestAppContext) {
                 this.keybind_overlay_open = true;
                 this.keybind_overlay_pinned = true;
                 this.set_preview_font_size(font_sz, window, cx);
-                this.set_preview_window_size(w, h, window, cx);
+                this.set_preview_window_size(w, h, cx);
             });
             window.render_frame(cx);
 
@@ -3292,6 +3304,7 @@ fn bundle_add_more_allows_another_search_then_enter_returns(cx: &mut TestAppCont
 }
 
 mod saving;
+mod simple_view;
 mod clicks;
 mod history_workflows;
 mod drafts;

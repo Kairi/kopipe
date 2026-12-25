@@ -1,0 +1,191 @@
+use super::*;
+use crate::simple_view::centered_start;
+
+fn open_popup(cx: &mut TestAppContext) -> (WindowHandle<Root>, Entity<KopipeWindow>) {
+    let (window, view) = open_first_view(cx, CategoryTab::All, PopupLayoutDirection::TopToBottom, 560., 480.);
+    cx.run_until_parked();
+    (window, view)
+}
+
+fn assert_simple(w: &mut gpui_kit::Window, cx: &mut App, simple: bool) {
+    w.render_frame(cx);
+    assert_eq!(w.try_find("simple-hints").is_some(), simple);
+    assert_eq!(w.try_find("category-tabs").is_none(), simple);
+    let expected = if simple { size(px(560.), px(480.)) } else { size(px(1060.), px(680.)) };
+    assert_eq!(w.bounds().size, expected);
+}
+
+#[gpui_kit::test]
+fn the_popup_opens_small_and_space_switches_to_the_details_and_back(cx: &mut TestAppContext) {
+    let _env = TempKopipeEnv::new("simple-toggle");
+    let store = Store::open_default().unwrap();
+    for text in ["first", "second", "third"] {
+        record_test_clip(&store, text);
+    }
+    let (win, view) = open_popup(cx);
+    interact(cx, win, |w, cx| {
+        assert_simple(w, cx, true);
+        w.press("down", cx);
+        w.press("space", cx);
+    });
+    interact(cx, win, |w, cx| {
+        assert_simple(w, cx, false);
+        assert_eq!(view.read(cx).selected_idx, 1);
+        // Another tab has no small version. Space goes back to all copies, on the same row.
+        view.update(cx, |state, cx| state.switch_to_tab(CategoryTab::Text, w, cx));
+        w.press("down", cx);
+        w.press("down", cx);
+        w.press("space", cx);
+    });
+    interact(cx, win, |w, cx| {
+        assert_simple(w, cx, true);
+        assert_eq!(view.read(cx).category, CategoryTab::All);
+        assert_eq!(view.read(cx).selected_idx, 2);
+        w.press("tab", cx);
+    });
+    interact(cx, win, |w, cx| {
+        assert_simple(w, cx, false);
+        // Passing the first tab again must not shrink the window.
+        w.press("shift-tab", cx);
+    });
+    interact(cx, win, |w, cx| {
+        assert_eq!(view.read(cx).category, CategoryTab::All);
+        assert_simple(w, cx, false);
+    });
+}
+
+#[gpui_kit::test]
+fn space_belongs_to_the_search_until_a_row_is_chosen(cx: &mut TestAppContext) {
+    let _env = TempKopipeEnv::new("simple-space");
+    let store = Store::open_default().unwrap();
+    record_test_clip(&store, "design review");
+    record_test_clip(&store, "design draft");
+    let (win, view) = open_popup(cx);
+    interact(cx, win, |w, cx| {
+        w.input("design", cx);
+        w.press("space", cx);
+        w.input("re", cx);
+    });
+    interact(cx, win, |w, cx| {
+        assert_simple(w, cx, true);
+        assert_eq!(view.read(cx).query, "design re");
+        assert_eq!(view.read(cx).visible_len(), 1);
+        w.press("down", cx);
+        w.press("space", cx);
+    });
+    interact(cx, win, |w, cx| {
+        assert_simple(w, cx, false);
+        assert_eq!(view.read(cx).query, "design re");
+        // More typing is a search again.
+        w.input("v", cx);
+        w.press("space", cx);
+    });
+    interact(cx, win, |w, cx| {
+        assert_simple(w, cx, false);
+        assert_eq!(view.read(cx).query, "design rev ");
+    });
+}
+
+#[gpui_kit::test]
+fn a_space_typed_by_an_input_method_switches_too(cx: &mut TestAppContext) {
+    let _env = TempKopipeEnv::new("simple-ime");
+    record_test_clip(&Store::open_default().unwrap(), "会議");
+    let (win, view) = open_popup(cx);
+    interact(cx, win, |w, cx| w.input("\u{3000}", cx));
+    interact(cx, win, |w, cx| {
+        assert_simple(w, cx, false);
+        assert_eq!(view.read(cx).search_input.read(cx).value(), "");
+        w.input("会議", cx);
+        w.input("\u{3000}", cx);
+    });
+    interact(cx, win, |w, cx| {
+        assert_simple(w, cx, false);
+        assert_eq!(view.read(cx).query, "会議\u{3000}");
+        w.press("down", cx);
+        w.input(" ", cx);
+    });
+    interact(cx, win, |w, cx| {
+        assert_simple(w, cx, true);
+        assert_eq!(view.read(cx).search_input.read(cx).value(), "会議\u{3000}");
+    });
+}
+
+#[gpui_kit::test]
+fn editing_grows_the_small_window_only_while_it_lasts(cx: &mut TestAppContext) {
+    let _env = TempKopipeEnv::new("simple-edit");
+    record_test_clip(&Store::open_default().unwrap(), "draft");
+    let (win, view) = open_popup(cx);
+    interact(cx, win, |w, cx| w.press("ctrl-e", cx));
+    interact(cx, win, |w, cx| {
+        w.render_frame(cx);
+        assert!(matches!(view.read(cx).right_mode, RightPaneMode::InlineTextEdit { .. }));
+        assert_eq!(w.bounds().size, size(px(1060.), px(680.)));
+        // Space is text here.
+        w.press("space", cx);
+        assert!(matches!(view.read(cx).right_mode, RightPaneMode::InlineTextEdit { .. }));
+        w.press("backspace", cx);
+        w.press("escape", cx);
+    });
+    interact(cx, win, |w, cx| assert_simple(w, cx, true));
+}
+
+#[gpui_kit::test]
+fn a_long_row_stays_inside_the_small_window_and_can_be_selected(cx: &mut TestAppContext) {
+    let _env = TempKopipeEnv::new("simple-rows");
+    let store = Store::open_default().unwrap();
+    record_test_clip(&store, &"とても長い文章".repeat(40));
+    record_test_clip(&store, "short");
+    let (win, view) = open_popup(cx);
+    interact(cx, win, |w, cx| {
+        for idx in 0..2usize {
+            let row = w.find(("history-row-body", idx)).bounds();
+            assert!(row.right() <= w.viewport_size().width, "{row:?}");
+            assert!(row.size.height < px(40.), "one line per copy: {row:?}");
+        }
+        w.press("ctrl-x", cx);
+        w.press("ctrl-x", cx);
+        w.render_frame(cx);
+        assert_eq!(picked_rows(view.read(cx)), [0, 1]);
+        assert!(w.try_find("simple-hints").is_none());
+        let bar = w.find("selection-bar").bounds();
+        assert!(bar.right() <= w.viewport_size().width && bar.bottom() <= w.viewport_size().height, "{bar:?}");
+    });
+}
+
+#[gpui_kit::test]
+fn the_first_run_guide_fits_the_small_window(cx: &mut TestAppContext) {
+    let _env = TempKopipeEnv::new("simple-empty");
+    let (win, _) = open_popup(cx);
+    interact(cx, win, |w, cx| {
+        w.render_frame(cx);
+        let guide = w.find("first-paste-guide").bounds();
+        assert!(guide.left() >= px(0.) && guide.right() <= w.viewport_size().width, "{guide:?}");
+    });
+}
+
+#[gpui_kit::test]
+fn searching_every_app_keeps_the_small_window(cx: &mut TestAppContext) {
+    let _env = TempKopipeEnv::new("simple-broaden");
+    record_test_clip(&Store::open_default().unwrap(), "from the terminal");
+    let (win, view) = open_popup(cx);
+    interact(cx, win, |w, cx| {
+        view.update(cx, |state, _| {
+            state.target_window =
+                Some(WindowContext { address: None, app_class: "another-app".into(), title: String::new() });
+        });
+        w.press("ctrl-f", cx);
+        assert_eq!(view.read(cx).visible_len(), 0);
+        w.click("broaden-history", cx);
+    });
+    interact(cx, win, |w, cx| {
+        assert_simple(w, cx, true);
+        assert_eq!(view.read(cx).visible_len(), 1);
+    });
+}
+
+#[test]
+fn the_small_window_opens_centered_if_the_full_size_still_fits_beside_it() {
+    assert_eq!(centered_start(1920., 560., 1060.), 680.);
+    assert_eq!(centered_start(1440., 560., 1060.), 372.);
+    assert_eq!(centered_start(1000., 560., 1060.), 0.);
+}

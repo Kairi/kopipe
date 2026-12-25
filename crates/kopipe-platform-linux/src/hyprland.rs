@@ -72,6 +72,22 @@ pub fn prepare_hyprland_popup(pos: PopupPlacement) -> bool {
     hyprland_ipc_request(&rule).is_ok_and(|reply| reply.trim() == "ok")
 }
 
+/// Hyprland keeps the frame of a window that resizes itself, so ask it to do both.
+/// `pos` is relative to the monitor, like the rule above. Moves take global coordinates.
+pub fn move_hyprland_popup(pos: PopupPlacement) -> bool {
+    if Compositor::current() != Compositor::Hyprland {
+        return false;
+    }
+    let [x, y, w, h] = [pos.left, pos.top, pos.width, pos.height].map(|v| v.round() as i32);
+    let pid = std::process::id();
+    hyprland_ipc_request(&format!(
+        "eval local w = hl.get_window('pid:{pid}'); local m = w.monitor.position; \
+            hl.dispatch(hl.dsp.window.resize({{ x = {w}, y = {h}, window = w }})); \
+            hl.dispatch(hl.dsp.window.move({{ x = m.x + {x}, y = m.y + {y}, window = w }}))"
+    ))
+    .is_ok_and(|reply| reply.trim() == "ok")
+}
+
 #[derive(Debug, Deserialize)]
 struct HyprActiveWindow {
     #[serde(default)]

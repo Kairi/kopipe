@@ -656,10 +656,10 @@ impl L10n {
 
     pub fn window_size_desc(self) -> &'static str {
         self.pick(
-            "Choose a size preset or fine-tune width and height (automatically fits smaller displays).",
-            "プリセットまたは幅・高さの微調整でポップアップの大きさを設定します（画面サイズに自動収容）。",
-            "选择预设或微调弹窗宽高（在小屏幕上会自动适配）。",
-            "프리셋을 선택하거나 너비·높이를 미세 조정합니다 (작은 화면에 자동 맞춤).",
+            "Size of the detailed window; it shrinks to fit smaller displays. The simple window follows the font size.",
+            "詳細画面の大きさです（小さい画面では自動で収まります）。シンプルな画面の大きさは文字サイズで決まります。",
+            "详细视图的窗口大小（在小屏幕上会自动适配）。简洁窗口的大小取决于字号。",
+            "자세히 보기 창의 크기입니다(작은 화면에 자동 맞춤). 간단한 창의 크기는 글자 크기를 따릅니다.",
         )
     }
 

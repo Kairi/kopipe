@@ -18,6 +18,7 @@ pub trait ColorPickerBackend: Send + Sync {
 }
 
 /// Which corner of the popup window anchors closest to the user's active caret/cursor.
+/// `Center` is a popup that follows neither.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum PopupAnchorCorner {
     #[default]
@@ -25,6 +26,7 @@ pub enum PopupAnchorCorner {
     TopRight,
     BottomLeft,
     BottomRight,
+    Center,
 }
 
 impl PopupAnchorCorner {
@@ -90,6 +92,26 @@ impl PopupPlacement {
     pub fn layout_direction(self) -> PopupLayoutDirection {
         PopupLayoutDirection::from_corner(self.corner)
     }
+
+    /// The same popup at another size. The corner beside the caret stays where it is
+    /// as long as the popup fits in the work area.
+    pub fn resized(self, width: f32, height: f32) -> Self {
+        let area = self.work_area;
+        let centered = area.centered_popup(width, height);
+        if self.corner == PopupAnchorCorner::Center {
+            return centered;
+        }
+        let PopupPlacement { width, height, .. } = centered;
+        let left = if self.corner.is_right() { self.left + self.width - width } else { self.left };
+        let top = if self.corner.is_bottom() { self.top + self.height - height } else { self.top };
+        Self {
+            left: left.min(area.right - EDGE_PAD - width).max(area.left + EDGE_PAD),
+            top: top.min(area.bottom - EDGE_PAD - height).max(area.top + EDGE_PAD),
+            width,
+            height,
+            ..self
+        }
+    }
 }
 
 const EDGE_PAD: f32 = 8.0;
@@ -103,7 +125,7 @@ impl WorkAreaRect {
             top: (self.top + self.bottom - height) / 2.,
             width,
             height,
-            corner: PopupAnchorCorner::TopLeft,
+            corner: PopupAnchorCorner::Center,
             work_area: self,
         }
     }
@@ -269,5 +291,38 @@ mod tests {
         assert_eq!(br.top, 1020.0 - 500.0 - 10.0);
         assert_eq!(br.fit_resize(1600., 1200.), (800., 514.));
         assert_eq!(br.fit_resize(640., 420.), (640., 420.));
+    }
+
+    #[test]
+    fn a_popup_grows_away_from_the_caret_and_shrinks_back_to_it() {
+        for (x, y) in [(200., 150.), (1700., 150.), (200., 920.), (1700., 920.)] {
+            let small = compute_popup_placement(x, y, 20., 560., 480., HD_WORK_AREA);
+            let large = small.resized(1060., 600.);
+            assert_eq!((large.width, large.height), (1060., 600.));
+            assert_eq!(large.corner, small.corner);
+            if small.corner.is_right() {
+                assert_eq!(large.left + large.width, x);
+            } else {
+                assert_eq!(large.left, x);
+            }
+            if small.corner.is_bottom() {
+                assert_eq!(large.top + large.height, y - 10.);
+            } else {
+                assert_eq!(large.top, y + 30.);
+            }
+            assert_eq!(large.resized(560., 480.), small);
+        }
+        let centered = HD_WORK_AREA.centered_popup(560., 480.);
+        assert_eq!(centered.resized(1060., 680.), HD_WORK_AREA.centered_popup(1060., 680.));
+    }
+
+    #[test]
+    fn a_popup_without_room_to_grow_moves_instead_of_leaving_the_work_area() {
+        let small = compute_popup_placement(1300., 500., 20., 560., 480., HD_WORK_AREA);
+        assert_eq!((small.left, small.top), (1300., 530.));
+        let large = small.resized(1060., 680.);
+        assert_eq!((large.left, large.top), (1920. - 8. - 1060., 1080. - 8. - 680.));
+        let huge = small.resized(4000., 3000.);
+        assert_eq!((huge.left, huge.top, huge.width, huge.height), (8., 8., 1904., 1064.));
     }
 }

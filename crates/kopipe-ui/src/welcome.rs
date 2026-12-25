@@ -112,12 +112,12 @@ impl KopipeWindow {
             .id("history-guide")
             .v_flex()
             .flex_1()
+            .min_w_0()
             .min_h_0()
             .items_center()
-            .rounded_lg()
-            .bg(self.surface_alpha())
-            .border_1()
-            .border_color(rgb(p.border))
+            .when(!self.is_simple(), |el| {
+                el.rounded_lg().bg(self.surface_alpha()).border_1().border_color(rgb(p.border))
+            })
             .p_4()
             .overflow_y_scroll()
             .child(div().flex_1());
@@ -168,7 +168,12 @@ impl KopipeWindow {
                                     .on_click(cx.listener(move |this, _, window, cx| {
                                         this.pending_paste = None;
                                         this.scope = SearchScope::Global;
-                                        this.switch_to_tab(CategoryTab::All, window, cx);
+                                        if this.category == CategoryTab::All {
+                                            this.reset_search_selection();
+                                            cx.notify();
+                                        } else {
+                                            this.switch_to_tab(CategoryTab::All, window, cx);
+                                        }
                                         window.focus(&this.search_input.focus_handle(cx), cx);
                                     }))
                                     .test_support(),
