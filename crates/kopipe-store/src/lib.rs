@@ -764,6 +764,7 @@ impl Store {
                           ORDER BY last_used_at_ms DESC, rowid DESC LIMIT -1 OFFSET ?2)",
             [now, i64::try_from(max_items).unwrap_or(i64::MAX)],
         )?;
+        self.blobs.sweep_outboxes()?;
         Ok(expired + overflow)
     }
 

@@ -295,3 +295,14 @@ fn migration_skips_future_schemas_and_retries_failed_cleanup() -> Result<()> {
     assert_eq!(store.sync_record_count()?, 0);
     Ok(())
 }
+
+#[test]
+fn a_new_copy_clears_the_files_that_apps_got_a_day_ago() -> Result<()> {
+    let store = Store::open_in_memory()?;
+    let made = Ulid::from_parts(now_ms() as u64 - 86_400_001, 0);
+    let files = store.ephemeral_blobs_dir.as_ref().unwrap().join(format!("drag-{made}"));
+    std::fs::create_dir(&files)?;
+    store.enforce_retention(20, 30)?;
+    assert!(!files.exists());
+    Ok(())
+}

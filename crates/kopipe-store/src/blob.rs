@@ -35,6 +35,10 @@ impl BlobStore {
         Ok(dir)
     }
 
+    pub(crate) fn sweep_outboxes(&self) -> Result<()> {
+        sweep_outboxes(&self.root)
+    }
+
     pub fn put(&self, bytes: &[u8]) -> Result<String> {
         let hash = blake3::hash(bytes).to_hex().to_string();
         let path = self.blob_path(&hash);
