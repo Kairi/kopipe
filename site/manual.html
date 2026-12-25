@@ -493,6 +493,8 @@ cargo build --release --locked --bin kopipe
             The site sees a request from your computer. kopipe keeps the result in the local database and <code>blobs/</code>.
             It does not open local addresses, links in text that an AI tool wrote or
             <a href="functions.html#links">links that look like a sign-in, password reset or unsubscribe link</a>.
+            It decides by the words in the address, so it can miss a link that acts without naming what it does.
+            On the first start, it also looks up the newest 200 links in your history.
             To turn this off, run <code>kopipe config set features.link_prefetch false</code>.</p>
           <p>Text recognition runs on your computer with Tesseract. The recognized text is stored with the image,
             and tools with history search access can read it.
