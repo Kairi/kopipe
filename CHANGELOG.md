@@ -11,7 +11,9 @@
 - Sort snippets into folders. Switch folders with `←` and `→`, and move the selected snippets with `Ctrl+M`.
 - Drag images out of the list, the preview, Recent Files or the image editor into another app on Wayland and macOS.
 - Fit tall and wide images into the image editor and the previews.
-- Make `Ctrl+D`, `Ctrl+S` and `Ctrl+O` work in Events. Scroll the settings to the card that the arrow keys select.
+- Keep the list still behind Reader View, an enlarged image and the command palette. Keys such as `Tab` and `Alt+V` moved it unseen, and the next key then acted on another clip.
+- Keep the cursor on the same clip when `Ctrl+Z` brings back a deleted one.
+- Make `Ctrl+D`, `Ctrl+S` and `Ctrl+O` work in Events, and show link cards there. Scroll the settings to the card that the arrow keys select.
 - Keep all 14 tabs visible in two rows. Use `Ctrl+1` through `Ctrl+7` for the top row and add `Shift` for the bottom row. Press `Alt` plus the first letter of the English tab name in any language. Hold `Ctrl` to see both shortcuts. Tab IDs and custom orders stay the same.
 - In the default layout, `Ctrl+5` now opens Later, `Ctrl+6` opens Events (formerly Timeline) and `Ctrl+7` opens Bin (formerly Trash). The lower row replaces the old `Ctrl+8`, `Ctrl+9`, `Ctrl+0`, `Ctrl+-` and `Ctrl+=` shortcuts.
 

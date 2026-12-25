@@ -145,7 +145,7 @@ Hold `Ctrl` for half a second to see shortcuts for the current tab and selection
 | Switch between the simple and the detailed window | `Space` with an empty search, or after `↑` / `↓` |
 | Select rows, also from different searches | `Ctrl+X` selects a row and moves to the next one. Press it on a selected row to remove that row. `Ctrl+click`, `Shift+click` and `Shift+↑` / `Shift+↓` also select. `Esc` clears the search first and then the selection. |
 | Paste the selection in numbered order | `Enter` pastes [text, images and files one after another](https://kairi.github.io/kopipe/functions.html#paste-in-order). `Shift+Enter` copies a selection of only texts or only files. |
-| Act on the whole selection | The bar below the list shows the keys. `Ctrl+D` deletes, `Ctrl+S` pins, `Ctrl+O` opens links, `Ctrl+B` starts a private bundle and `Ctrl+M` moves snippets to a folder. |
+| Act on the whole selection | The bar below the list shows the keys. `Ctrl+D` deletes, `Ctrl+S` pins, `Ctrl+O` opens links, `Ctrl+Shift+S` saves each row to a file, `Ctrl+B` starts a private bundle and `Ctrl+M` moves snippets to a folder. |
 | Switch tabs or fields | `Tab` or `Shift+Tab`. Use arrows for a snippet choice. |
 | Paste a numbered row directly | `Alt+1` through `Alt+9` when nothing is selected |
 | Open a selected URL in the browser | `Ctrl+O` |
@@ -229,7 +229,7 @@ For repeated local builds, use `cargo build --profile fast --locked --bin kopipe
 
 Run `python3 scripts/test-fast.py` with Python 3.9 or later to test the workspace with the same profile. The [script](scripts/test-fast.py) splits UI tests across up to 12 processes because they share environment variables within each process. The same Cargo invocation includes documentation tests. If you pass a filter or other arguments, the script forwards them to Cargo without splitting the tests.
 
-The source preview passed all 435 Linux workspace tests locally, including 206 tests in the UI crate. The [history workflow tests](crates/kopipe-ui/src/ui_tests/history_workflows.rs) cover selecting across searches, rapid input, mixed image and text selections, reader navigation, 500 pinned clips and clearing a snippet search. On an isolated Wayland desktop, selected text and images reached another app in numbered order, without the note between them. Images dragged from the list, the preview, Recent Files and the image editor reached a GTK app.
+The source preview passed all 447 Linux workspace tests locally, including 212 tests in the UI crate. The [history workflow tests](crates/kopipe-ui/src/ui_tests/history_workflows.rs) cover selecting across searches, rapid input, mixed image and text selections, reader navigation, 500 pinned clips and clearing a snippet search. On an isolated Wayland desktop, selected text and images reached another app in numbered order, without the note between them. Images dragged from the list, the preview, Recent Files and the image editor reached a GTK app.
 
 The [tab tests](crates/kopipe-ui/src/ui_tests/layout.rs) check both rows, custom order, all four languages and search text across switches. On isolated Hyprland and X11 desktops, all 14 numeric shortcuts, 14 letters and the existing `Ctrl+Shift+L` worked with US and Japanese keyboard layouts.
 
