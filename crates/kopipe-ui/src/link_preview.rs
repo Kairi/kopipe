@@ -28,7 +28,7 @@ fn address(url: &str) -> (&str, String) {
 }
 
 impl KopipeWindow {
-    fn selected_link(&self) -> Option<&HistoryItem> {
+    pub(crate) fn selected_link(&self) -> Option<&HistoryItem> {
         if !matches!(self.right_mode, RightPaneMode::Preview) || self.settings_open {
             return None;
         }
@@ -40,6 +40,7 @@ impl KopipeWindow {
     pub(crate) fn preview_link(&mut self, _: &PreviewLink, _: &mut Window, cx: &mut Context<Self>) {
         let Some(id) = self.selected_link().map(|item| item.id) else { return };
         self.compact_mode = false;
+        self.simple = false;
         self.load_page(id, cx);
         cx.notify();
     }
@@ -79,6 +80,16 @@ impl KopipeWindow {
         let picture = page
             .and_then(|page| Some(self.blob_path_for(page.image.as_deref()?)))
             .filter(|path| path.is_file());
+        // Leave room for the address below the card.
+        let short = compact || self.view_size().1 < self.preview_font_size * 38.;
+        let button = |icon, label: &'static str, key, primary, id| {
+            let caption = if compact { String::from(key) } else { format!("{label}  {key}") };
+            action_button_with_icon(icon, &caption, primary, palette, id)
+                .flex_shrink_0()
+                .text_xs()
+                .test_support()
+                .when(compact, |el| el.px_1p5().tooltip(make_tooltip(label)))
+        };
         div()
             .id("link-card")
             .test_support()
@@ -95,7 +106,7 @@ impl KopipeWindow {
                 el.child(
                     img(path)
                         .w_full()
-                        .h(px(if compact { 72. } else { 140. }))
+                        .h(px(if short { 72. } else { 140. }))
                         .object_fit(ObjectFit::Contain),
                 )
             })
@@ -108,36 +119,35 @@ impl KopipeWindow {
             .child(
                 div()
                     .h_flex()
+                    .when(!compact, |el| el.flex_wrap())
                     .items_center()
                     .gap_2()
                     .child(icons::icon_glyph(icons::LINK, rgb(palette.accent)))
                     .child(
-                        div().flex_1().min_w_0().truncate()
+                        div().flex_1().min_w(rems(4.)).truncate()
                             .when(page.is_none(), |el| el.text_base())
                             .when(page.is_some(), |el| el.text_xs())
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(rgb(palette.accent))
                             .child(host.to_owned()),
                     )
-                    .when(page.is_none() && !loading, |el| {
-                        el.child(
-                            action_button_with_icon(
-                                icons::EYE,
-                                &format!("{}  Ctrl+I", t.preview_link()),
-                                true,
-                                palette,
-                                "preview-link",
-                            )
-                            .flex_shrink_0()
-                            .text_xs()
-                            .on_click(cx.listener(move |this, _, _, cx| this.load_page(id, cx))),
-                        )
-                    })
                     .when(loading, |el| {
                         el.child(div().flex_shrink_0().text_xs().text_color(rgb(palette.muted)).child(
                             t.pick("Loading…", "読み込み中…", "加载中…", "불러오는 중…"),
                         ))
-                    }),
+                    })
+                    .when(page.is_none() && !loading, |el| {
+                        el.child(
+                            button(icons::EYE, t.preview_link(), "Ctrl+I", false, "preview-link")
+                                .on_click(cx.listener(move |this, _, _, cx| this.load_page(id, cx))),
+                        )
+                    })
+                    .child(
+                        button(icons::OPEN_EXTERNAL, t.open_in_browser(), "Ctrl+O", true, "open-link")
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.open_selected_url(&OpenSelectedUrl, window, cx);
+                            })),
+                    ),
             )
             .when(page.is_none() && path.len() > 1, |el| {
                 el.child(div().text_xs().text_color(rgb(palette.muted)).truncate().child(path))

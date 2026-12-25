@@ -222,6 +222,7 @@ impl KopipeWindow {
     pub(super) fn simple_hints(&self, cx: &mut Context<Self>) -> AnyElement {
         let p = &self.palette;
         let t = self.l10n();
+        let is_link = self.selected_link().is_some();
         let hint = |key, label, id, run: fn(&mut Self, &mut Window, &mut Context<Self>)| {
             selection::key_button(key, label, false, p, id)
                 .test_support()
@@ -252,17 +253,24 @@ impl KopipeWindow {
                     this.select_current(cx);
                 }))
             })
+            .when(is_link, |el| {
+                el.child(hint("Ctrl+O", t.open_in_browser(), "hint-open-link", |this, window, cx| {
+                    this.open_selected_url(&OpenSelectedUrl, window, cx);
+                }))
+            })
             .when(self.visible_len() > 0 || self.query.trim().is_empty(), |el| {
                 let details = t.pick("Details", "詳細", "详情", "자세히");
                 el.child(hint(self.view_key().0, details, "hint-details", |this, _, cx| this.switch_view(cx)))
             })
             .child(div().flex_1())
-            .child(div().truncate().text_color(rgb(p.muted)).child(t.pick(
-                "Hold Ctrl for all keys",
-                "Ctrl 長押しでキー一覧",
-                "按住 Ctrl 查看全部快捷键",
-                "Ctrl을 길게 눌러 모든 키 보기",
-            )))
+            .when(!is_link, |el| {
+                el.child(div().truncate().text_color(rgb(p.muted)).child(t.pick(
+                    "Hold Ctrl for all keys",
+                    "Ctrl 長押しでキー一覧",
+                    "按住 Ctrl 查看全部快捷键",
+                    "Ctrl을 길게 눌러 모든 키 보기",
+                )))
+            })
             .into_any_element()
     }
 }

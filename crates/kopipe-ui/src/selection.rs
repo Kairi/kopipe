@@ -530,7 +530,7 @@ impl KopipeWindow {
         if rows.iter().any(|row| row.url().is_some()) {
             actions.push(BatchAction {
                 key: "Ctrl+O",
-                label: t.pick("Open links", "URL を開く", "打开链接", "링크 열기"),
+                label: t.open_in_browser(),
                 id: "selection-open",
                 run: |this, window, cx| this.open_selected_url(&OpenSelectedUrl, window, cx),
             });

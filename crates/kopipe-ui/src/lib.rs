@@ -836,7 +836,7 @@ impl KopipeWindow {
         let urls: Vec<_> = self.targets().iter().filter_map(|row| row.url().map(str::to_owned)).collect();
         if !urls.is_empty() {
             backend::open_urls(urls);
-            self.show_toast(self.l10n().pick("Opened URL in browser", "ブラウザーで開きました", "已在浏览器中打开", "브라우저에서 열었습니다"), cx);
+            self.show_toast(self.l10n().pick("Opened URL in browser", "ブラウザで開きました", "已在浏览器中打开", "브라우저에서 열었습니다"), cx);
         }
     }
 
@@ -4980,13 +4980,12 @@ impl KopipeWindow {
                         let preview = self.text_preview.as_ref().expect("selected text preview");
                         let line_count = preview.line_count;
                         let char_count = preview.char_count;
-                        let is_url = item.kind == ContentKind::Url;
                         let quick_action = |icon, label: &'static str, id| {
                             let caption = if compact_preview { "" } else { label };
                             action_button_with_icon(icon, caption, false, palette, id)
                                 .when(compact_preview, |el| el.px_1p5().tooltip(make_tooltip(label)))
                         };
-                        el.when(is_url, |el| {
+                        el.when(item.kind == ContentKind::Url, |el| {
                             el.child(self.link_card(item, compact_preview, cx))
                         })
                         .child({
@@ -5031,14 +5030,6 @@ impl KopipeWindow {
                                         .h_flex()
                                         .flex_wrap()
                                         .gap_1p5()
-                                        .when(is_url, |el| {
-                                            el.child(
-                                                quick_action(icons::OPEN_EXTERNAL, self.l10n().open_url_btn(), "quick-open-url")
-                                                .on_click(cx.listener(|this, _, window, cx| {
-                                                    this.open_selected_url(&OpenSelectedUrl, window, cx);
-                                                })),
-                                            )
-                                        })
                                         .child(
                                             quick_action(icons::READER, self.l10n().reader_btn(), "quick-reader-view")
                                             .on_click(cx.listener(|this, _, window, cx| {
@@ -7014,7 +7005,8 @@ impl Render for KopipeWindow {
                     div()
                         .absolute()
                         .when(toast_top, |el| el.top(px(54.0)))
-                        .when(!toast_top, |el| el.bottom(px(56.0)))
+                        // The selection bar takes two lines in the small window.
+                        .when(!toast_top, |el| el.bottom(if selecting { rems(5.5).into() } else { Length::from(px(56.)) }))
                         .right_3()
                         .h_flex()
                         .items_center()

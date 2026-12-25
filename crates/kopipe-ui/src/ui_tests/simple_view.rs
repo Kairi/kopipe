@@ -130,6 +130,35 @@ fn editing_grows_the_small_window_only_while_it_lasts(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn a_link_offers_the_browser_and_its_page(cx: &mut TestAppContext) {
+    let _env = TempKopipeEnv::new("simple-link");
+    let (win, view) = open_popup(cx);
+    interact(cx, win, |w, cx| {
+        view.update(cx, |state, cx| {
+            state.items = vec![
+                sample_history_item("https://example.org/guide", ContentKind::Url),
+                sample_history_item("plain", ContentKind::Text),
+            ];
+            cx.notify();
+        });
+        w.render_frame(cx);
+        let hint = w.find("hint-open-link").bounds();
+        assert!(hint.right() <= w.viewport_size().width, "{hint:?}");
+        w.press("down", cx);
+        w.render_frame(cx);
+        assert!(w.try_find("hint-open-link").is_none());
+        w.press("up", cx);
+        // The page shows in the details.
+        view.update(cx, |state, _| state.loading_pages.push(state.items[0].id));
+        w.press("ctrl-i", cx);
+    });
+    interact(cx, win, |w, cx| {
+        assert_simple(w, cx, false);
+        assert!(w.try_find("open-link").is_some());
+    });
+}
+
+#[gpui_kit::test]
 fn a_long_row_stays_inside_the_small_window_and_can_be_selected(cx: &mut TestAppContext) {
     let _env = TempKopipeEnv::new("simple-rows");
     let store = Store::open_default().unwrap();

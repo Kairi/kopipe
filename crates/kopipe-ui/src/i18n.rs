@@ -360,8 +360,8 @@ impl L10n {
     }
 
     // Right pane common action labels
-    pub fn open_url_btn(self) -> &'static str {
-        self.pick("Open URL", "URL を開く", "打开链接", "URL 열기")
+    pub fn open_in_browser(self) -> &'static str {
+        self.pick("Open in browser", "ブラウザで開く", "在浏览器中打开", "브라우저에서 열기")
     }
 
     pub fn restore_btn(self) -> &'static str {
