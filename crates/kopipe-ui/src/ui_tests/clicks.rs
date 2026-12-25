@@ -69,6 +69,31 @@ fn clicking_a_settings_card_does_the_same_as_enter(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn the_arrow_keys_scroll_the_settings_to_the_selected_card(cx: &mut TestAppContext) {
+    let _env = TempKopipeEnv::new("settings-scroll");
+    let (win, view) = open_window_at_size(cx, CategoryTab::All, PopupLayoutDirection::TopToBottom, 920., 600.);
+    interact(cx, win, |w, cx| w.press("ctrl-,", cx));
+    interact(cx, win, |w, cx| w.press("ctrl-3", cx));
+    let shown = |cx: &mut TestAppContext, card: &'static str| {
+        cx.update_window(win.into(), |_, w, cx| {
+            w.render_frame(cx);
+            let (cards, card) = (w.find("settings-cards").bounds(), w.find(card).bounds());
+            card.top() >= cards.top() && card.bottom() <= cards.bottom()
+        })
+        .unwrap()
+    };
+    assert!(shown(cx, "feat-romaji"));
+    assert!(!shown(cx, "feat-links"));
+
+    interact(cx, win, |w, cx| w.press("up", cx));
+    assert_eq!(view.read_with(cx, |view, _| view.settings_focus_idx), 6);
+    assert!(shown(cx, "feat-links"));
+
+    interact(cx, win, |w, cx| w.press("down", cx));
+    assert!(shown(cx, "feat-romaji"));
+}
+
+#[gpui_kit::test]
 fn clicking_a_row_adds_it_to_the_selection_and_drops_the_colour_adjustment(cx: &mut TestAppContext) {
     let env = TempKopipeEnv::new("row-click");
     env.seed_sample_store();

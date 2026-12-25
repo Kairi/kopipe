@@ -146,12 +146,11 @@ impl KopipeWindow {
         }
     }
 
-    pub(crate) fn settings_select_section(&mut self, idx: usize, cx: &mut Context<Self>) {
-        if let Some(&sec) = SettingsSection::ALL.get(idx) {
-            self.settings_section = sec;
-            self.settings_focus_idx = 0;
-            cx.notify();
-        }
+    pub(crate) fn settings_select_section(&mut self, section: SettingsSection, cx: &mut Context<Self>) {
+        self.settings_section = section;
+        self.settings_focus_idx = 0;
+        self.settings_scroll.scroll_to_item(0);
+        cx.notify();
     }
 
     pub(crate) fn settings_move_section(&mut self, delta: isize, cx: &mut Context<Self>) {
@@ -163,9 +162,7 @@ impl KopipeWindow {
             let step = (-delta) as usize % len;
             (cur + len - step) % len
         };
-        self.settings_section = SettingsSection::ALL[next];
-        self.settings_focus_idx = 0;
-        cx.notify();
+        self.settings_select_section(SettingsSection::ALL[next], cx);
     }
 
     pub(crate) fn settings_move_item(&mut self, delta: isize, cx: &mut Context<Self>) {
@@ -181,7 +178,24 @@ impl KopipeWindow {
             (cur + len - step) % len
         };
         self.settings_focus_idx = next;
+        self.settings_scroll.scroll_to_item(next);
         cx.notify();
+    }
+
+    /// The scrolling part of a section. Its first children are the cards that the arrow keys
+    /// reach, in the same order.
+    fn settings_cards(&self) -> impl ParentElement + Styled + IntoElement + use<> {
+        div()
+            .id("settings-cards")
+            .v_flex()
+            .flex_1()
+            .min_h_0()
+            .w_full()
+            .pr_2()
+            .pb_2()
+            .overflow_y_scroll()
+            .track_scroll(&self.settings_scroll)
+            .test_support()
     }
 
     pub(crate) fn settings_activate_focused_item(
@@ -567,11 +581,7 @@ impl KopipeWindow {
                                         rgb(palette.muted)
                                     })
                                     .cursor_pointer()
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.settings_section = sec;
-                                        this.settings_focus_idx = 0;
-                                        cx.notify();
-                                    }))
+                                    .on_click(cx.listener(move |this, _, _, cx| this.settings_select_section(sec, cx)))
                                     .child(
                                         div()
                                             .h_flex()
@@ -611,71 +621,49 @@ impl KopipeWindow {
                                     )
                             })),
                     )
-                    // Right detail scroll pane (strictly bounded so it scrolls instead of overflowing)
                     .child(
                         div()
+                            .v_flex()
                             .flex_1()
                             .min_w_0()
                             .min_h_0()
                             .h_full()
-                            .overflow_hidden()
+                            .gap_2p5()
                             .child(
                                 div()
-                                    .id("settings-detail-scroll")
-                                    .size_full()
-                                    .overflow_y_scroll()
-                                    .pr_2()
+                                    .flex_shrink_0()
+                                    .v_flex()
+                                    .gap_0p5()
+                                    .pb_1()
                                     .child(
                                         div()
-                                            .v_flex()
-                                            .w_full()
-                                            .gap_2p5()
-                                            .pb_2()
-                                            .child(
-                                                div()
-                                                    .flex_shrink_0()
-                                                    .v_flex()
-                                                    .gap_0p5()
-                                                    .pb_1()
-                                                    .child(
-                                                        div()
-                                                            .h_flex()
-                                                            .items_center()
-                                                            .gap_2()
-                                                            .text_base()
-                                                            .font_weight(FontWeight::SEMIBOLD)
-                                                            .text_color(rgb(palette.foreground))
-                                                            .child(icons::icon_glyph(
-                                                                icons::settings_section_icon(
-                                                                    section,
-                                                                ),
-                                                                rgb(palette.accent),
-                                                            ))
-                                                            .child(t.settings_section_label(
-                                                                section as usize,
-                                                            )),
-                                                    )
-                                                    .child(
-                                                        div()
-                                                            .text_xs()
-                                                            .text_color(rgb(palette.muted))
-                                                            .child(
-                                                                t.settings_section_subtitle(
-                                                                    section as usize,
-                                                                ),
-                                                            ),
-                                                    )
-                                                    .child(
-                                                        div()
-                                                            .text_xs()
-                                                            .text_color(rgb(palette.accent))
-                                                            .opacity(0.85)
-                                                            .child(t.settings_kbd_hint()),
-                                                    ),
-                                            )
-                                            .child(body_content),
+                                            .h_flex()
+                                            .items_center()
+                                            .gap_2()
+                                            .text_base()
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .text_color(rgb(palette.foreground))
+                                            .child(icons::icon_glyph(
+                                                icons::settings_section_icon(section),
+                                                rgb(palette.accent),
+                                            ))
+                                            .child(t.settings_section_label(section as usize)),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_xs()
+                                            .text_color(rgb(palette.muted))
+                                            .child(t.settings_section_subtitle(section as usize)),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_xs()
+                                            .text_color(rgb(palette.accent))
+                                            .opacity(0.85)
+                                            .child(t.settings_kbd_hint()),
                                     ),
-                            ),
+                            )
+                            .child(body_content),
                     ),
             )
             // Bottom action bar
@@ -851,10 +839,7 @@ impl KopipeWindow {
             (0.60, "60% Clear"),
         ];
 
-        div()
-            .flex_shrink_0()
-            .v_flex()
-            .w_full()
+        self.settings_cards()
             .gap_3()
             // Language selector card (EN / JA / ZH / KO + Auto)
             .child(
@@ -1381,16 +1366,15 @@ impl KopipeWindow {
             .child(
                 div()
                     .flex_shrink_0()
-                    .text_xs()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(rgb(palette.muted))
-                    .child("COLOR THEME PRESET (LIVE PREVIEW)"),
-            )
-            .child(
-                div()
-                    .flex_shrink_0()
                     .v_flex()
                     .gap_2()
+                    .child(
+                        div()
+                            .text_xs()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(rgb(palette.muted))
+                            .child("COLOR THEME PRESET (LIVE PREVIEW)"),
+                    )
                     .children(THEME_PRESETS.iter().copied().enumerate().map(
                         |(ti, (id, label))| {
                             let active = current_preset == id
@@ -1526,10 +1510,7 @@ impl KopipeWindow {
             "mouse" => t.pick("At mouse", "マウス位置", "鼠标位置", "마우스 위치"),
             _ => t.pick("At caret", "カーソル位置", "光标位置", "커서 위치"),
         };
-        div()
-            .flex_shrink_0()
-            .v_flex()
-            .w_full()
+        self.settings_cards()
             .gap_2()
             .child(self.setting_card(
                 0,
@@ -1822,10 +1803,7 @@ impl KopipeWindow {
     fn render_settings_features_section(&self, cx: &mut Context<Self>) -> AnyElement {
         let draft = &self.settings_draft;
         let t = self.l10n();
-        div()
-            .flex_shrink_0()
-            .w_full()
-            .v_flex()
+        self.settings_cards()
             .gap_2()
             .child(self.setting_card(
                 0,
@@ -1907,10 +1885,7 @@ impl KopipeWindow {
         } else {
             format!("Expire after {} hours", draft.privacy.secret_ttl_hours)
         };
-        div()
-            .flex_shrink_0()
-            .w_full()
-            .v_flex()
+        self.settings_cards()
             .gap_2()
             .child(self.setting_card(
                 0,
@@ -1948,10 +1923,7 @@ impl KopipeWindow {
             SecretAccessPolicy::AllowSession => "Allow for session",
             SecretAccessPolicy::Deny => "Always deny",
         };
-        div()
-            .flex_shrink_0()
-            .w_full()
-            .v_flex()
+        self.settings_cards()
             .gap_2()
             .child(self.setting_card(
                 0,
@@ -2043,10 +2015,7 @@ impl KopipeWindow {
             DefaultPasteAction::Paste => "Paste into active window",
             DefaultPasteAction::CopyOnly => "Copy to clipboard only",
         };
-        div()
-            .flex_shrink_0()
-            .w_full()
-            .v_flex()
+        self.settings_cards()
             .gap_2()
             .child(self.setting_card(
                 0,

@@ -431,6 +431,7 @@ pub struct KopipeWindow {
     pub(crate) settings_open: bool,
     pub(crate) settings_section: settings_view::SettingsSection,
     pub(crate) settings_focus_idx: usize,
+    settings_scroll: ScrollHandle,
     pub(crate) settings_draft: KopipeConfig,
     pub(crate) settings_status: Option<String>,
     compact_mode: bool,
@@ -689,6 +690,7 @@ impl KopipeWindow {
             settings_open: false,
             settings_section: settings_view::SettingsSection::default(),
             settings_focus_idx: 0,
+            settings_scroll: ScrollHandle::new(),
             settings_status: None,
             compact_mode,
             expanded_preview: false,
@@ -1019,9 +1021,8 @@ impl KopipeWindow {
         } else {
             self.settings_draft = self.config.clone();
             self.settings_open = true;
-            self.settings_focus_idx = 0;
             self.settings_status = None;
-            cx.notify();
+            self.settings_select_section(self.settings_section, cx);
         }
     }
 
