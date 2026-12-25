@@ -566,6 +566,30 @@ fn renders_inline_editor_new_snippet_and_secret_approval_modal(cx: &mut TestAppC
     cx.run_until_parked();
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn dictation_can_target_the_hyprland_popup_without_an_exclusive_layer() {
+    use super::linux_popup_kind;
+    use gpui_kit::WindowKind;
+    use kopipe_core::WorkAreaRect;
+
+    let area = WorkAreaRect { left: 0., top: 40., right: 1440., bottom: 920. };
+    let pos = area.centered_popup(840., 496.);
+    let kind = linux_popup_kind(Some(pos), |placement| {
+        assert_eq!(placement, pos);
+        true
+    });
+    assert!(matches!(kind, WindowKind::PopUp));
+
+    // Keep the anchored overlay if the compositor can't float a top-level window.
+    let WindowKind::LayerShell(layer) = linux_popup_kind(Some(pos), |_| false) else {
+        panic!("expected the Wayland overlay");
+    };
+    assert_eq!(layer.margin, Some((px(212.), px(0.), px(0.), px(280.))));
+    let fallback = linux_popup_kind(None, |_| panic!("no Hyprland placement"));
+    assert!(matches!(fallback, WindowKind::LayerShell(layer) if layer.margin.is_none()));
+}
+
 #[test]
 fn clamps_popup_size_to_narrow_display() {
     // On a 1024x768 display (e.g. Windows CI / small laptop), a 1040x680 popup clamps within margins.

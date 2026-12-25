@@ -336,7 +336,13 @@ cargo build --release --locked --bin kopipe
             If you press <kbd>Ctrl+Enter</kbd> with unsaved text or image changes, check the prompt and press it again to use the edit once.
             The original stays unchanged. Closing the popup or running <code>kopipe toggle</code> with unsaved changes also asks for confirmation.
             At a discard prompt, <kbd>Esc</kbd> resumes editing and <kbd>Ctrl+Shift+D</kbd> discards the changes.</p>
-          <p>For dictation, keep focus in the message body. On Linux and Windows the editor accepts
+          <h3 id="dictation">Dictate into the editor</h3>
+          <p>Put the cursor in the message body before you start Superwhisper. Keep the editor focused until the words appear.
+            Select text first to replace it. Save a new note with <kbd>Ctrl+S</kbd> or update an existing clip with <kbd>Ctrl+Alt+S</kbd>.</p>
+          <p>On Hyprland with Lua window rules, kopipe opens a focused floating window. The rule applies only to kopipe for the current session. When you paste a saved note, kopipe sends the shortcut to the original window.
+            If Superwhisper reports “A menu or panel had the keyboard”, close any open menus and refocus the editor.
+            When the compositor cannot apply the rule, kopipe uses its overlay and automatic dictation paste may be blocked.</p>
+          <p>On Linux and Windows the editor accepts
             <kbd>Ctrl+V</kbd>, <kbd>Ctrl+Shift+V</kbd> and <kbd>Shift+Insert</kbd> from paste tools. On macOS use <kbd>⌘V</kbd>.</p>
           <h3 id="external-editor">Use your external editor</h3>
           <p><kbd>Ctrl+Shift+E</kbd> opens a text item with <code>$VISUAL</code> or <code>$EDITOR</code>.

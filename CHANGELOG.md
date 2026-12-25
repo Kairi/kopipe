@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Open kopipe as a focused floating window on Hyprland with Lua window rules so Superwhisper can paste into the editor. Send the saved item back to its original window with Hyprland’s Lua shortcut dispatcher.
 - Save a reply in Paste Later with `Ctrl+Shift+A` and `Ctrl+S`. Open it with `Ctrl+Shift+L`. Searching History also finds saved replies.
 - Press `Ctrl+K` while editing to insert text from history at the cursor. Use `Ctrl+N` and `Ctrl+P` in the search results and in Saved bundles.
 - Show unsaved changes and ask before pasting an edit once. Save an existing text clip without pasting with `Ctrl+Alt+S`.

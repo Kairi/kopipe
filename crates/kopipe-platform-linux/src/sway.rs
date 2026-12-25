@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 const GET_TREE: u32 = 4;
 const MAX_TREE_BYTES: usize = 8 * 1024 * 1024;
 const TIMEOUT: Duration = Duration::from_millis(250);
-pub(super) const ADDRESS_PREFIX: &str = "sway:";
+const ADDRESS_PREFIX: &str = "sway:";
 
 pub(super) fn active_window(path: &Path) -> Result<Option<WindowContext>> {
     // Container IDs are only unique within a compositor. The popup and daemon

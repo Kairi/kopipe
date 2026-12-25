@@ -16,11 +16,10 @@ use std::sync::mpsc::Sender;
 use std::sync::{Arc, RwLock};
 
 #[cfg(target_os = "linux")]
-pub use kopipe_platform_linux::clipboard::MissingDataControl;
-#[cfg(target_os = "linux")]
 pub use kopipe_platform_linux::{
     HyprlandBackend as PlatformWindowBackend, HyprpickerBackend as PlatformColorPickerBackend,
-    WaylandClipboardBackend as PlatformClipboardBackend,
+    WaylandClipboardBackend as PlatformClipboardBackend, clipboard::MissingDataControl,
+    hyprland::prepare_hyprland_popup,
 };
 
 #[cfg(target_os = "macos")]

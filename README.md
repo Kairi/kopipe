@@ -53,7 +53,7 @@ If the binary is missing, click the bar widget to install it. Once installed, le
 | --- | --- |
 | Linux | Use a Wayland compositor with clipboard data control, such as Hyprland or Sway. Install `wl-clipboard`. Automatic paste depends on the compositor and available input tools. |
 | Sway | Install `wtype`. In v1.1.0 use Shift+Enter to copy and Ctrl+Shift+V to paste in terminals such as foot. The preview uses `SWAYSOCK` for app filters, exclusions and automatic terminal paste. Run the daemon in your Sway session. |
-| Hyprland | Try `Super+Ctrl+V`. If the popup doesn’t open, follow the [binding instructions](https://kairi.github.io/kopipe/manual.html#hotkey). |
+| Hyprland | Try `Super+Ctrl+V`. The source preview targets the original window with either the Lua or legacy shortcut dispatcher. If the popup doesn’t open, follow the [binding instructions](https://kairi.github.io/kopipe/manual.html#hotkey). |
 | macOS | Assign a shortcut to `~/.local/bin/kopipe toggle` and grant Accessibility access for automatic paste. Clipboard capture currently covers text only. |
 | Windows | Assign a shortcut to `%LOCALAPPDATA%\kopipe\bin\kopipe.exe` with the argument `toggle`. |
 
@@ -143,7 +143,9 @@ In Snippets, save `Hello {{name}}, see you on {{day|Tuesday|Friday}}.` and press
 
 Press `Ctrl+Shift+A` in History and start a message. Press `Ctrl+K`, find a meeting link and press `Enter`. This inserts the full result at the cursor or replaces your selection. The search includes older clips and saved notes. Press `Ctrl+S` to save the message to Paste Later. Your clipboard stays unchanged. Press `Ctrl+Shift+L` to find it again.
 
-With the editor focused, Linux and Windows accept `Ctrl+V`, `Ctrl+Shift+V` and `Shift+Insert` from dictation tools. On macOS use `⌘V`. To edit outside kopipe, set `$VISUAL` or `$EDITOR` to a command that waits, such as `code --wait` or `emacsclient -t -a ''`. [Recovery instructions](https://kairi.github.io/kopipe/manual.html#external-editor) cover conflicts and failed saves.
+To dictate with Superwhisper, put the cursor in the message body before recording. On Hyprland with Lua window rules, the source preview opens a focused floating window so Superwhisper can target kopipe. The original app remains the destination when you press `Enter` on a saved note. Linux and Windows accept `Ctrl+V`, `Ctrl+Shift+V` and `Shift+Insert` in the editor. On macOS use `⌘V`.
+
+To edit outside kopipe, set `$VISUAL` or `$EDITOR` to a command that waits, such as `code --wait` or `emacsclient -t -a ''`. [Recovery instructions](https://kairi.github.io/kopipe/manual.html#external-editor) cover conflicts and failed saves.
 
 An **Unsaved** indicator follows edits. When pasting unsaved changes to an existing text clip or image, press `Ctrl+Enter` again to confirm a one-time paste. At a discard prompt, `Esc` keeps editing and `Ctrl+Shift+D` discards.
 
@@ -188,9 +190,9 @@ For repeated local builds, use `cargo build --profile fast --locked --bin kopipe
 
 Run `python3 scripts/test-fast.py` with Python 3.9 or later to test the workspace with the same profile. The [script](scripts/test-fast.py) splits UI tests across up to 12 processes because they share environment variables within each process. The same Cargo invocation includes documentation tests. If you pass a filter or other arguments, the script forwards them to Cargo without splitting the tests.
 
-The source preview passed all 385 Linux workspace tests locally, including 179 tests in the UI crate. The [history workflow tests](crates/kopipe-ui/src/ui_tests/history_workflows.rs) cover picking across searches, rapid input, mixed image and text selections, reader navigation, 500 pinned clips and clearing a snippet search. Isolated Wayland checks in English and Japanese verified the two selected clips reached the clipboard in order, without the note between them.
+The source preview passed all 387 Linux workspace tests locally, including 180 tests in the UI crate. The [history workflow tests](crates/kopipe-ui/src/ui_tests/history_workflows.rs) cover picking across searches, rapid input, mixed image and text selections, reader navigation, 500 pinned clips and clearing a snippet search. Isolated Wayland checks in English and Japanese verified the two selected clips reached the clipboard in order, without the note between them.
 
-Other tests cover sample drafts, expanded previews, launcher creation, searching tabs through More, Vault migration, tamper detection and missing keys. The [keyboard guide tests](crates/kopipe-ui/src/ui_tests/keybind_help.rs) cover all 14 tabs, the 500 ms hold, custom tab order, empty results, selections, editors and confirmation screens. Isolated Wayland checks exercised the guide in all four UI languages. The [editor tests](crates/kopipe-ui/src/ui_tests/drafts.rs) cover insert, undo and unsaved changes. Isolated Wayland checks used synthetic clipboard input and a private Emacs server. Live dictation and native desktop behavior on macOS and Windows still need hands-on checks.
+Other tests cover sample drafts, expanded previews, launcher creation, searching tabs through More, Vault migration, tamper detection and missing keys. The [keyboard guide tests](crates/kopipe-ui/src/ui_tests/keybind_help.rs) cover all 14 tabs, the 500 ms hold, custom tab order, empty results, selections, editors and confirmation screens. Isolated Wayland checks exercised the guide in all four UI languages. The [editor tests](crates/kopipe-ui/src/ui_tests/drafts.rs) cover insert, undo and unsaved changes. Isolated Wayland checks used synthetic clipboard input and a private Emacs server. On Hyprland 0.57.2, synthetic Japanese text sent to the focused editor reached the original GTK app and foot only after an explicit paste. These checks reproduced Superwhisper’s focus checks and key delivery with test text. Live dictation and native desktop behavior on macOS and Windows still need hands-on checks.
 
 Run `cargo run --release -p kopipe-store --example history_bench` to measure capture, retention and search on a temporary database with 1,000, 10,000 and 50,000 synthetic entries. It reports the mean insert time per clip and the median of five timed reads per query after warmup. The popup measurement covers loading rows from SQLite. It excludes window creation and rendering.
 

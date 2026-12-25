@@ -173,7 +173,11 @@ kopipe doctor</pre></div>
             コピーのみの設定では <kbd>Ctrl+S</kbd> で保存してコピーします。
             未保存の文や画像は <kbd>Ctrl+Enter</kbd> を押すと確認が出ます。もう一度押すと元の内容を残したまま今回だけ貼れます。
             ウィンドウを閉じるときや <code>kopipe toggle</code> でも、未保存の変更があると確認が出ます。<kbd>Esc</kbd> で編集を続け、<kbd>Ctrl+Shift+D</kbd> で破棄します。</p>
-          <p>Superwhisper などで音声入力するときは、本文にカーソルを置きます。Linux と Windows では <kbd>Ctrl+V</kbd>、<kbd>Ctrl+Shift+V</kbd>、<kbd>Shift+Insert</kbd>、macOS では <kbd>⌘V</kbd> で貼り付けられます。</p>
+          <h3 id="dictation">Superwhisper で音声入力する</h3>
+          <p>本文にカーソルを置いてから録音を始め、文字が入るまで編集欄にフォーカスを残します。先に文字を選択しておくと、その部分を置き換えられます。新しい文は <kbd>Ctrl+S</kbd>、既存の文は <kbd>Ctrl+Alt+S</kbd> で保存します。</p>
+          <p>Lua のウィンドウルールが使える Hyprland では、kopipe が入力先として認識されるように独立した小窓を開きます。ルールはそのセッションの kopipe にだけ適用されます。保存した文を選んで <kbd>Enter</kbd> を押すと、元のアプリに貼り付けます。
+            「A menu or panel had the keyboard」と出たときは、開いているメニューを閉じて本文にフォーカスを戻します。ルールが使えない環境では従来のパネル表示になり、自動貼り付けが止まることがあります。</p>
+          <p>手動で貼り付けるには、Linux と Windows では <kbd>Ctrl+V</kbd>、<kbd>Ctrl+Shift+V</kbd>、<kbd>Shift+Insert</kbd>、macOS では <kbd>⌘V</kbd> を使います。</p>
           <h3>いつものエディターで編集する</h3>
           <p><kbd>Ctrl+Shift+E</kbd> で <code>$VISUAL</code> または <code>$EDITOR</code> を開きます。ファイルを保存するたびに元の項目が更新され、新規の文は「後で貼る」に入ります。
             <code>code --wait</code> や <code>emacsclient -t -a ''</code> のように、編集が終わるまで待つコマンドを指定してください。</p>

@@ -7716,6 +7716,39 @@ fn fit_popup_size_to_display(
     (w, h)
 }
 
+#[cfg(target_os = "linux")]
+fn linux_popup_kind(
+    placement: Option<kopipe_core::PopupPlacement>,
+    try_float: impl FnOnce(kopipe_core::PopupPlacement) -> bool,
+) -> WindowKind {
+    // Superwhisper targets the active xdg_toplevel and refuses to paste while
+    // an exclusive layer holds the keyboard on behalf of another window.
+    if placement.is_some_and(try_float) {
+        return WindowKind::PopUp;
+    }
+
+    let (anchor, margin, exclusive_zone) = if let Some(pos) = placement {
+        // GPUI Component draws a 20px client shadow inside the Wayland surface.
+        const INSET: f32 = 20.;
+        (
+            Anchor::TOP | Anchor::LEFT,
+            Some((px(pos.top - INSET), px(0.), px(0.), px(pos.left - INSET))),
+            Some(px(-1.0)),
+        )
+    } else {
+        (Anchor::empty(), None, None)
+    };
+    WindowKind::LayerShell(LayerShellOptions {
+        namespace: "kopipe".to_string(),
+        layer: Layer::Overlay,
+        anchor,
+        exclusive_zone,
+        exclusive_edge: None,
+        margin,
+        keyboard_interactivity: KeyboardInteractivity::Exclusive,
+    })
+}
+
 fn open_kopipe_window(
     palette: ThemePalette,
     target_window: Option<WindowContext>,
@@ -7741,28 +7774,7 @@ fn open_kopipe_window(
         .unwrap_or(PopupLayoutDirection::TopToBottom);
 
     #[cfg(target_os = "linux")]
-    let kind = {
-        let (anchor, margin, exclusive_zone) = if let Some(pos) = placement {
-            // GPUI Component draws a 20px client shadow inside the Wayland surface.
-            const INSET: f32 = 20.;
-            (
-                Anchor::TOP | Anchor::LEFT,
-                Some((px(pos.top - INSET), px(0.), px(0.), px(pos.left - INSET))),
-                Some(px(-1.0)),
-            )
-        } else {
-            (Anchor::empty(), None, None)
-        };
-        WindowKind::LayerShell(LayerShellOptions {
-            namespace: "kopipe".to_string(),
-            layer: Layer::Overlay,
-            anchor,
-            exclusive_zone,
-            exclusive_edge: None,
-            margin,
-            keyboard_interactivity: KeyboardInteractivity::Exclusive,
-        })
-    };
+    let kind = linux_popup_kind(placement, kopipe_platform::prepare_hyprland_popup);
     #[cfg(not(target_os = "linux"))]
     let kind = WindowKind::PopUp;
 
@@ -7788,6 +7800,9 @@ fn open_kopipe_window(
             }).map(|d| d.id())
         }),
         titlebar: None,
+        // Keep the transparent Wayland surface from creation through first paint.
+        #[cfg(target_os = "linux")]
+        window_decorations: Some(WindowDecorations::Client),
         window_background: WindowBackgroundAppearance::Blurred,
         focus: true,
         show: true,
@@ -7799,6 +7814,8 @@ fn open_kopipe_window(
     let fallback_palette = palette.clone();
     let fallback_target = target_window.clone();
     let open_task = gpui_kit::open_window(overlay_options, cx, move |window, cx| {
+        #[cfg(target_os = "linux")]
+        window.set_window_title("Kopipe");
         cx.new(|cx| {
             let mut popup = KopipeWindow::new(
                 palette.clone(),
