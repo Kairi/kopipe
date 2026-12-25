@@ -3,6 +3,7 @@ mod bundles;
 mod command_palette;
 mod drafts;
 mod external_editor;
+mod folders;
 mod highlight;
 mod history;
 mod history_preview;
@@ -87,6 +88,9 @@ gpui_kit::actions!(
         PickColor,
         OpenSettings,
         ToggleDetail,
+        PrevFolder,
+        NextFolder,
+        MoveToFolder,
         ToggleCompactMode,
         ToggleExpandPreview,
         OpenReaderView,
@@ -362,6 +366,13 @@ pub struct SecretApprovalPrompt {
     pub close_after: bool,
 }
 
+/// What Ctrl+Z takes back while its notice shows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Undo {
+    Trash(Vec<Ulid>),
+    Folder(Ulid),
+}
+
 pub struct KopipeWindow {
     pub(crate) palette: ThemePalette,
     pub(crate) preview_opacity: f32,
@@ -409,6 +420,8 @@ pub struct KopipeWindow {
     fitted_size: (f32, f32),
     /// Show the small search window whenever nothing needs more room.
     simple: bool,
+    folder_filter: folders::FolderFilter,
+    folder_scroll: ScrollHandle,
     /// The cursor was moved since the last change of the query.
     row_chosen: bool,
     resident: bool,
@@ -425,7 +438,7 @@ pub struct KopipeWindow {
     loading_pages: Vec<Ulid>,
     revealed_secret: Option<(Ulid, String)>,
     toast: Option<String>,
-    last_trashed: Vec<Ulid>,
+    undo: Option<Undo>,
     pending_purge: Option<trash::PurgePrompt>,
     prompt_role_filter: PromptRoleFilter,
     image_lightbox: Option<PathBuf>,
@@ -665,6 +678,8 @@ impl KopipeWindow {
             placement: None,
             fitted_size: (0., 0.),
             simple: effective_tab == CategoryTab::All,
+            folder_filter: Default::default(),
+            folder_scroll: ScrollHandle::new(),
             row_chosen: false,
             resident,
             settings_draft: config.clone(),
@@ -681,7 +696,7 @@ impl KopipeWindow {
             revealed_secret: None,
             // No timer: the path must stay readable.
             toast: external_editor::take_recovery_notice(),
-            last_trashed: Vec::new(),
+            undo: None,
             pending_purge: None,
             prompt_role_filter: PromptRoleFilter::All,
             image_lightbox: None,
@@ -761,12 +776,12 @@ impl KopipeWindow {
     }
 
     pub(crate) fn show_toast(&mut self, msg: impl Into<String>, cx: &mut Context<Self>) {
-        self.show_toast_with_undo(msg.into(), Vec::new(), cx);
+        self.show_toast_with_undo(msg.into(), None, cx);
     }
 
-    fn show_toast_with_undo(&mut self, message: String, undo: Vec<Ulid>, cx: &mut Context<Self>) {
-        self.last_trashed.clone_from(&undo);
-        let duration_secs = if undo.is_empty() { 2 } else { 4 };
+    fn show_toast_with_undo(&mut self, message: String, undo: Option<Undo>, cx: &mut Context<Self>) {
+        self.undo.clone_from(&undo);
+        let duration_secs = if undo.is_none() { 2 } else { 4 };
         self.toast = Some(message.clone());
         cx.notify();
         cx.spawn(async move |this, cx| {
@@ -774,9 +789,9 @@ impl KopipeWindow {
                 .timer(std::time::Duration::from_secs(duration_secs))
                 .await;
             let _ = this.update(cx, |this, cx| {
-                if this.last_trashed == undo && this.toast.as_deref() == Some(message.as_str()) {
+                if this.undo == undo && this.toast.as_deref() == Some(message.as_str()) {
                     this.toast = None;
-                    this.last_trashed.clear();
+                    this.undo = None;
                     cx.notify();
                 }
             });
@@ -1164,14 +1179,6 @@ impl KopipeWindow {
             .collect()
     }
 
-    fn visible_snippets(&self) -> Vec<&Snippet> {
-        filter_snippets(
-            &self.snippets,
-            &self.query,
-            self.config.features.romaji_search,
-        )
-    }
-
     fn visible_recent_files(&self) -> Vec<&RecentFile> {
         filter_recent_files(
             &self.recent_files,
@@ -1307,18 +1314,6 @@ impl KopipeWindow {
         } else if let Some(child_idx) = self.list_scroll_child_index(self.selected_idx, len) {
             self.list_scroll.scroll_to_item(child_idx);
         }
-    }
-
-    fn folder_name_for(&self, folder_id: Option<Ulid>) -> &str {
-        let Some(fid) = folder_id else {
-            return "General";
-        };
-        self.snippets
-            .folders
-            .iter()
-            .find(|f| f.id == fid)
-            .map(|f| f.name.as_str())
-            .unwrap_or("General")
     }
 
     fn quick_paste(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
@@ -1787,7 +1782,8 @@ impl KopipeWindow {
         if self.ask_discard(Destination::Snippet, window, cx) {
             return;
         }
-        self.open_new_snippet_prefilled(CategoryTab::Snippets, "General", "", "", window, cx);
+        let folder = self.open_folder_name();
+        self.open_new_snippet_prefilled(CategoryTab::Snippets, &folder, "", "", window, cx);
     }
 
     fn open_new_snippet_prefilled(
@@ -1876,7 +1872,11 @@ impl KopipeWindow {
             let id = saved.id;
             self.snippets.snippets.retain(|snippet| snippet.id != id);
             self.snippets.snippets.insert(0, saved);
-            let index = self.visible_snippets().iter().position(|s| s.id == id);
+            let find = |this: &Self| this.visible_snippets().iter().position(|s| s.id == id);
+            let index = find(self).or_else(|| {
+                self.folder_filter = folders::FolderFilter::All;
+                find(self)
+            });
             self.select_saved_row(index, window, cx);
             self.show_toast(t.pick(
                 "Snippet saved", "スニペットを保存しました", "已保存片段", "스니펫을 저장했습니다",
@@ -2386,7 +2386,7 @@ impl KopipeWindow {
         }
         self.history_changed(cx);
         let done = t.pick("Moved to Bin", "ゴミ箱に移動しました", "已移至回收站", "휴지통으로 이동했습니다");
-        self.show_toast_with_undo(done_of(done, ids.len(), total), ids, cx);
+        self.show_toast_with_undo(done_of(done, ids.len(), total), Some(Undo::Trash(ids)), cx);
         self.clamp_after_removal(cx);
     }
 
@@ -2425,7 +2425,7 @@ impl KopipeWindow {
         if ids.is_empty() {
             if total > 0 {
                 let msg = t.pick("Could not restore", "復元できませんでした", "无法恢复", "복원하지 못했습니다");
-                self.show_toast_with_undo(msg.into(), self.last_trashed.clone(), cx);
+                self.show_toast_with_undo(msg.into(), self.undo.clone(), cx);
             }
             return;
         }
@@ -2694,7 +2694,11 @@ impl KopipeWindow {
     }
 
     fn undo_last_delete(&mut self, _: &UndoDelete, _window: &mut Window, cx: &mut Context<Self>) {
-        self.restore_trashed(self.last_trashed.clone(), cx);
+        match self.undo.clone() {
+            Some(Undo::Trash(ids)) => self.restore_trashed(ids, cx),
+            Some(Undo::Folder(id)) => self.restore_folder(id, cx),
+            None => {}
+        }
     }
 
     fn quit(&mut self, _: &Quit, window: &mut Window, cx: &mut Context<Self>) {
@@ -3712,6 +3716,7 @@ impl KopipeWindow {
                         .child(div().w(px(140.0)).child(Input::new(folder_input)))
                         .child(div().flex_1().child(Input::new(title_input))),
                 )
+                .children(self.folder_suggestions(folder_input, cx))
                 .child(
                     div()
                         .flex_1()
@@ -3764,7 +3769,6 @@ impl KopipeWindow {
                             palette,
                         );
                     };
-                    let folder = self.folder_name_for(snip.folder_id).to_string();
                     let vars = extract_custom_placeholders(&snip.body);
                     let preview =
                         expand_template(&snip.body, &BTreeMap::new(), &self.builtin_context());
@@ -3795,14 +3799,11 @@ impl KopipeWindow {
                                     div()
                                         .h_flex()
                                         .items_center()
-                                        .gap_1()
+                                        .gap_2()
                                         .text_xs()
                                         .text_color(rgb(palette.muted))
-                                        .child(icons::icon_glyph(
-                                            icons::FOLDER,
-                                            rgb(palette.muted),
-                                        ))
-                                        .child(format!("{folder} · {}", self.l10n().use_count(snip.use_count))),
+                                        .children(self.folder_tag(snip))
+                                        .child(self.l10n().use_count(snip.use_count)),
                                 ),
                         )
                         .when(!vars.is_empty(), |el| {
@@ -5098,7 +5099,7 @@ impl KopipeWindow {
                                                     .unwrap_or("Snippet").trim().chars().take(36).collect();
                                                 this.open_new_snippet_prefilled(
                                                     this.category,
-                                                    "General",
+                                                    "",
                                                     &snip_title,
                                                     &snip_body,
                                                     window,
@@ -5248,7 +5249,6 @@ impl Render for KopipeWindow {
                     let Some(snip) = this.snippets.snippets.get(indices[idx]) else {
                         return div().into_any_element();
                     };
-                    let folder = this.folder_name_for(snip.folder_id).to_string();
                     let body_preview: String = snip
                         .body
                         .replace(['\n', '\r', '\t'], " ")
@@ -5299,19 +5299,7 @@ impl Render for KopipeWindow {
                                         ))
                                         .child(snip_title_el),
                                 )
-                                .child(
-                                    div()
-                                        .h_flex()
-                                        .items_center()
-                                        .gap_1()
-                                        .text_xs()
-                                        .text_color(rgb(palette.muted))
-                                        .child(icons::icon_glyph(
-                                            icons::FOLDER,
-                                            rgb(palette.muted),
-                                        ))
-                                        .child(folder),
-                                ),
+                                .children(this.folder_tag(snip)),
                         )
                         .child(
                             div()
@@ -6629,6 +6617,7 @@ impl Render for KopipeWindow {
                     .into_any_element()
             });
 
+            let folder_bar = self.folder_bar(cx);
             let shell_dir_bar: Option<AnyElement> =
                 (self.category == CategoryTab::Shell).then(|| {
                     let top_dirs = self.top_shell_dirs(6);
@@ -6811,6 +6800,7 @@ impl Render for KopipeWindow {
                 if let Some(bar) = shell_dir_bar {
                     body_sections.push(bar);
                 }
+                body_sections.extend(folder_bar);
                 body_sections.extend(category_tabs);
                 if let Some(bar) = active_filter_bar {
                     body_sections.push(bar);
@@ -6840,6 +6830,7 @@ impl Render for KopipeWindow {
                 if let Some(bar) = shell_dir_bar {
                     body_sections.push(bar);
                 }
+                body_sections.extend(folder_bar);
                 body_sections.push(main_panes);
                 body_sections.extend(key_bar);
             }
@@ -6856,6 +6847,9 @@ impl Render for KopipeWindow {
             .on_action(cx.listener(Self::extend_select_prev))
             .on_action(cx.listener(Self::select_row))
             .on_action(cx.listener(Self::toggle_detail))
+            .on_action(cx.listener(|this, _: &PrevFolder, _, cx| this.step_folder(-1, cx)))
+            .on_action(cx.listener(|this, _: &NextFolder, _, cx| this.step_folder(1, cx)))
+            .on_action(cx.listener(Self::move_to_folder))
             .on_action(cx.listener(Self::next_category))
             .on_action(cx.listener(Self::prev_category))
             .on_action(cx.listener(Self::cycle_scope))
@@ -7000,7 +6994,7 @@ impl Render for KopipeWindow {
             // Floating toast notification (positioned clear of top/bottom action bars)
             .when_some(self.toast.clone(), |el, msg| {
                 let toast_top = is_reversed && !self.settings_open;
-                let undo = !self.last_trashed.is_empty();
+                let undo = self.undo.is_some();
                 el.child(
                     div()
                         .absolute()
@@ -7267,6 +7261,10 @@ fn bind_kopipe_keys(cx: &mut App) {
         KeyBinding::new("alt-enter", SelectRow, Some("KopipeSearchInput > Input")),
         KeyBinding::new("space", ToggleDetail, Some("KopipePopup")),
         KeyBinding::new("space", ToggleDetail, Some("KopipeSearchInput > Input")),
+        KeyBinding::new("left", PrevFolder, Some("KopipeSearchInput > Input")),
+        KeyBinding::new("right", NextFolder, Some("KopipeSearchInput > Input")),
+        KeyBinding::new("ctrl-m", MoveToFolder, Some("KopipePopup")),
+        KeyBinding::new("ctrl-m", MoveToFolder, Some("KopipeSearchInput > Input")),
         KeyBinding::new("tab", NextCategory, Some("KopipePopup")),
         KeyBinding::new("shift-tab", PrevCategory, Some("KopipePopup")),
         KeyBinding::new("ctrl-f", CycleScope, Some("KopipePopup")),

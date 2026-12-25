@@ -16,13 +16,8 @@ impl Store {
             FolderEdit::Rename { id, name } => {
                 let name = name.trim();
                 ensure!(!name.is_empty(), "Enter a folder name");
-                let taken: bool = self.conn.query_row(
-                    "SELECT EXISTS(SELECT 1 FROM snippet_folders
-                     WHERE deleted_at_ms IS NULL AND LOWER(name) = LOWER(?1) AND id <> ?2)",
-                    params![name, id.to_string()],
-                    |row| row.get(0),
-                )?;
-                ensure!(!taken, "A folder named {name} already exists");
+                let same = self.find_snippet_folder(name)?;
+                ensure!(same.is_none_or(|folder| folder.id == *id), "A folder named {name} already exists");
                 let renamed = self.conn.execute(
                     "UPDATE snippet_folders SET name = ?1, updated_at_ms = ?2
                      WHERE id = ?3 AND deleted_at_ms IS NULL",
@@ -31,9 +26,20 @@ impl Store {
                 ensure!(renamed > 0, "Folder not found");
                 Ok(())
             }
+            // The snippets keep their link. It counts again when the folder comes back.
             FolderEdit::Delete { id } => {
-                self.conn.execute("UPDATE snippets SET folder_id = NULL WHERE folder_id = ?1", [id.to_string()])?;
-                self.conn.execute("DELETE FROM snippet_folders WHERE id = ?1", [id.to_string()])?;
+                self.conn.execute(
+                    "UPDATE snippet_folders SET deleted_at_ms = ?1 WHERE id = ?2 AND deleted_at_ms IS NULL",
+                    params![now_ms(), id.to_string()],
+                )?;
+                Ok(())
+            }
+            FolderEdit::Restore { id } => {
+                let id = id.to_string();
+                let name: String =
+                    self.conn.query_row("SELECT name FROM snippet_folders WHERE id = ?1", [&id], |row| row.get(0))?;
+                ensure!(self.find_snippet_folder(&name)?.is_none(), "A folder named {name} already exists");
+                self.conn.execute("UPDATE snippet_folders SET deleted_at_ms = NULL WHERE id = ?1", [&id])?;
                 Ok(())
             }
             FolderEdit::Move { snippets, folder } => {
@@ -53,10 +59,8 @@ impl Store {
         self.list_snippets("")
     }
 
-    pub(super) fn ensure_snippet_folder(&self, name: &str) -> Result<SnippetFolder> {
-        let trimmed = name.trim();
-        let target_name = if trimmed.is_empty() { "General" } else { trimmed };
-        if let Some(existing) = self
+    fn find_snippet_folder(&self, name: &str) -> Result<Option<SnippetFolder>> {
+        Ok(self
             .conn
             .query_row(
                 r#"
@@ -65,17 +69,22 @@ impl Store {
                 WHERE deleted_at_ms IS NULL AND LOWER(name) = LOWER(?1)
                 LIMIT 1
                 "#,
-                params![target_name],
+                params![name],
                 row_to_snippet_folder,
             )
-            .optional()?
-        {
+            .optional()?)
+    }
+
+    pub(super) fn ensure_snippet_folder(&self, name: &str) -> Result<SnippetFolder> {
+        let trimmed = name.trim();
+        let target_name = if trimmed.is_empty() { "General" } else { trimmed };
+        if let Some(existing) = self.find_snippet_folder(target_name)? {
             return Ok(existing);
         }
 
         let now = now_ms();
         let next_order: i64 = self.conn.query_row(
-            "SELECT COALESCE(MAX(sort_order) + 1, 0) FROM snippet_folders WHERE deleted_at_ms IS NULL",
+            "SELECT COALESCE(MAX(sort_order) + 1, 0) FROM snippet_folders",
             [],
             |row| row.get(0),
         )?;

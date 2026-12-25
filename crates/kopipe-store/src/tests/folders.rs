@@ -33,5 +33,14 @@ fn folders_hold_snippets_and_give_them_back() -> Result<()> {
     assert_eq!(names(&bundle), ["Office"]);
     assert_eq!(bundle.snippets.len(), 2);
     assert!(bundle.snippets.iter().all(|snippet| snippet.folder_id.is_none()));
+
+    let restore = || store.edit_snippet_folders(&FolderEdit::Restore { id: greetings });
+    let bundle = restore()?;
+    assert_eq!(names(&bundle), ["Office", "Greetings"]);
+    assert_eq!(bundle.snippets.iter().filter(|snippet| snippet.folder_id == Some(greetings)).count(), 1);
+    // A new folder took the name in the meantime.
+    store.edit_snippet_folders(&FolderEdit::Delete { id: greetings })?;
+    store.edit_snippet_folders(&FolderEdit::Create { name: "greetings".into() })?;
+    assert!(restore().is_err());
     Ok(())
 }

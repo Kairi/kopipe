@@ -2,6 +2,7 @@ use super::{
     modes::{clear_search, edit_image},
     *,
 };
+use crate::folders::FolderPrompt;
 
 impl KopipeWindow {
     pub(super) fn tab_help(&self, rows: &ListRows) -> Help {
@@ -136,6 +137,7 @@ impl KopipeWindow {
                             "템플릿을 파일로 저장",
                         ),
                     ),
+                    ("Ctrl+M", FolderPrompt::Move.title(t)),
                 ]);
                 if self.pending_approval.is_none() {
                     keys.push(("Ctrl+D", t.review_deletion()));
@@ -309,6 +311,9 @@ impl KopipeWindow {
                 t.pick("Next / previous tab", "次／前のタブへ", "下一标签 / 上一标签", "다음 / 이전 탭"),
             ));
         }
+        if self.category == CategoryTab::Snippets && self.query.is_empty() && !self.snippets.folders.is_empty() {
+            keys.push(("← →", t.pick("Previous / next folder", "前／次のフォルダーへ", "上一个 / 下一个文件夹", "이전 / 다음 폴더")));
+        }
         let len = rows.len();
         if len > 1 {
             keys.push(("↑ ↓ / Ctrl+P / Ctrl+N", t.pick("Move selection", "選択を移動", "移动选择", "선택 이동")));
@@ -407,16 +412,8 @@ impl KopipeWindow {
     fn tool_keys(&self) -> Vec<Row> {
         let t = self.l10n();
         let mut keys = Vec::new();
-        if !self.last_trashed.is_empty() {
-            keys.push((
-                "Ctrl+Z",
-                t.pick(
-                    "Undo last move to Bin",
-                    "直前にゴミ箱へ移した項目を戻す",
-                    "撤销上次移至回收站",
-                    "휴지통 이동 실행 취소",
-                ),
-            ));
+        if self.undo.is_some() {
+            keys.push(("Ctrl+Z", t.pick("Undo the deletion", "直前の削除を取り消す", "撤销刚才的删除", "방금 삭제 취소")));
         }
         if self.pending_approval.is_none() {
             keys.push(("Ctrl+Shift+B", t.saved_bundles()));

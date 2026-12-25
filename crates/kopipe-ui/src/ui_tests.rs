@@ -725,7 +725,7 @@ fn failed_trash_operations_leave_rows_in_place(cx: &mut TestAppContext) {
         assert!(store.soft_delete(active).unwrap());
         window.press("ctrl-d", cx);
         assert_eq!(view.read(cx).visible_history()[0].id, active);
-        assert!(view.read(cx).last_trashed.is_empty());
+        assert!(view.read(cx).undo.is_none());
         assert_eq!(view.read(cx).toast.as_deref(), Some("ゴミ箱に移動できませんでした"));
     })
     .unwrap();
@@ -1917,7 +1917,7 @@ fn excludes_prompts_from_text_and_timeline_and_supports_dir_and_search_help(
             let count_before = view.items.len();
             view.delete_selected(&super::DeleteSelected, window, cx);
             assert_eq!(view.items.len(), count_before - 1);
-            assert!(!view.last_trashed.is_empty());
+            assert!(view.undo.is_some());
             view.undo_last_delete(&super::UndoDelete, window, cx);
             assert_eq!(view.items.len(), count_before);
 
@@ -3305,6 +3305,7 @@ fn bundle_add_more_allows_another_search_then_enter_returns(cx: &mut TestAppCont
 
 mod saving;
 mod simple_view;
+mod folders;
 mod clicks;
 mod history_workflows;
 mod drafts;

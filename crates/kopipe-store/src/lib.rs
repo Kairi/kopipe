@@ -682,7 +682,9 @@ impl Store {
         let rows = stmt.query_map([], row_to_snippet)?;
         let mut snippets = Vec::new();
         for row in rows {
-            snippets.push(row?);
+            let mut snippet = row?;
+            snippet.folder_id = snippet.folder_id.filter(|id| folder_names.contains_key(id));
+            snippets.push(snippet);
         }
 
         let matcher = KopipeMatcher::with_romaji(query, romaji_search);

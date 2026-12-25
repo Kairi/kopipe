@@ -234,6 +234,7 @@ pub fn palette_command_icon(id: PaletteCommandId) -> &'static str {
         PaletteCommandId::GrabScreenText => OCR,
         PaletteCommandId::PickColor => EYEDROPPER,
         PaletteCommandId::ToggleDetail => EYE,
+        PaletteCommandId::Folder(_) => FOLDER,
         PaletteCommandId::ToggleCompactMode => LIST_VIEW,
         PaletteCommandId::ToggleExpandPreview => EXPAND,
         PaletteCommandId::CycleScope => FILTER,

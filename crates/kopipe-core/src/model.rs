@@ -184,6 +184,8 @@ pub enum FolderEdit {
     Rename { id: Ulid, name: String },
     /// Its snippets stay, without a folder.
     Delete { id: Ulid },
+    /// Undoes a deletion.
+    Restore { id: Ulid },
     /// A name that doesn't exist yet makes a new folder. None takes them out.
     Move { snippets: Vec<Ulid>, folder: Option<String> },
 }

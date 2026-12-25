@@ -1,4 +1,5 @@
 use crate::backend::{self, DaemonStatus};
+use crate::folders::{FolderPrompt, FolderStep};
 use crate::{CategoryTab, KopipeWindow, highlight, icons};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::*;
@@ -39,6 +40,7 @@ pub(crate) enum PaletteCommandId {
     SetWindowSize(u16, u16),
     SwitchTab(CategoryTab),
     SetLanguage(&'static str),
+    Folder(FolderStep),
 }
 
 #[derive(Debug, Clone)]
@@ -52,6 +54,8 @@ pub(crate) struct PaletteCommand {
 
 pub(crate) struct CommandPaletteState {
     restore: FocusHandle,
+    /// Asks for a folder instead of a command.
+    folder: Option<FolderPrompt>,
     pub(crate) input: Entity<InputState>,
     pub(crate) query: String,
     pub(crate) selected_idx: usize,
@@ -354,6 +358,7 @@ impl KopipeWindow {
                 shortcut: "Ctrl+X",
             });
         }
+        cmds.extend(self.folder_commands());
         for (tab, shortcut) in self.tabs_with_shortcuts() {
             cmds.push(PaletteCommand {
                 id: PaletteCommandId::SwitchTab(tab),
@@ -368,6 +373,9 @@ impl KopipeWindow {
     }
 
     pub(crate) fn filtered_palette_commands(&self) -> Vec<PaletteCommand> {
+        if let Some((prompt, palette)) = self.command_palette.as_ref().and_then(|p| Some((p.folder?, p))) {
+            return self.folder_choices(prompt, &palette.query);
+        }
         let all = self.build_palette_commands();
         let query = self
             .command_palette
@@ -393,14 +401,25 @@ impl KopipeWindow {
     pub(crate) fn open_command_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.command_palette.is_some() {
             self.close_command_palette(window, cx);
-            return;
+        } else {
+            self.open_palette(None, String::new(), window, cx);
         }
+    }
 
+    pub(crate) fn open_palette(
+        &mut self,
+        folder: Option<FolderPrompt>,
+        text: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let t = self.l10n();
         let input = cx.new(|cx| {
-            InputState::new(window, cx)
-                .placeholder(t.palette_placeholder())
-                .clean_on_escape()
+            let input = InputState::new(window, cx).default_value(text.clone());
+            match folder {
+                Some(_) => input.placeholder(t.pick("Folder name", "フォルダー名", "文件夹名称", "폴더 이름")),
+                None => input.placeholder(t.palette_placeholder()).clean_on_escape(),
+            }
         });
 
         let sub = cx.subscribe_in(
@@ -429,13 +448,15 @@ impl KopipeWindow {
         let fh = input.focus_handle(cx);
         self.command_palette = Some(CommandPaletteState {
             restore: window.focused(cx).unwrap_or_else(|| self.search_input.focus_handle(cx)),
-            input,
-            query: String::new(),
+            folder,
+            input: input.clone(),
+            query: text,
             selected_idx: 0,
             scroll: ScrollHandle::new(),
             _sub: sub,
         });
         window.focus(&fh, cx);
+        input.update(cx, |input, cx| input.select_all(window, cx));
         cx.notify();
     }
 
@@ -469,9 +490,15 @@ impl KopipeWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(pal) = self.command_palette.as_ref() else {
+        let Some(pal) = self.command_palette.as_mut() else {
             return;
         };
+        // InputEvent::Change may still be queued after fast typing.
+        let typed = pal.input.read(cx).value();
+        if pal.query != typed.as_ref() {
+            pal.query = typed.to_string();
+            pal.selected_idx = 0;
+        }
         let idx = pal.selected_idx;
         let cmds = self.filtered_palette_commands();
         if let Some(cmd) = cmds.get(idx) {
@@ -486,9 +513,11 @@ impl KopipeWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let typed = self.command_palette.as_ref().map(|p| p.query.trim().to_owned()).unwrap_or_default();
         self.close_command_palette(window, cx);
 
         match id {
+            PaletteCommandId::Folder(step) => self.run_folder_step(step, typed, window, cx),
             PaletteCommandId::OpenReaderView => {
                 self.open_reader_view(window, cx);
             }
@@ -674,23 +703,25 @@ impl KopipeWindow {
                                     .justify_center()
                                     .w(px(20.0))
                                     .text_sm()
-                                    .text_color(if is_sel {
-                                        rgb(palette.selection_fg)
+                                    .text_color(self.choice_color(cmd_id).unwrap_or(rgb(if is_sel {
+                                        palette.selection_fg
                                     } else {
-                                        rgb(palette.accent)
-                                    })
+                                        palette.accent
+                                    })))
                                     .child(icons::palette_command_icon(cmd_id)),
                             )
-                            .child(
-                                div()
-                                    .px_1p5()
-                                    .py_0p5()
-                                    .rounded_sm()
-                                    .bg(rgb(palette.surface))
-                                    .text_xs()
-                                    .text_color(rgb(palette.accent))
-                                    .child(cmd.category),
-                            )
+                            .when(!cmd.category.is_empty(), |el| {
+                                el.child(
+                                    div()
+                                        .px_1p5()
+                                        .py_0p5()
+                                        .rounded_sm()
+                                        .bg(rgb(palette.surface))
+                                        .text_xs()
+                                        .text_color(rgb(palette.accent))
+                                        .child(cmd.category),
+                                )
+                            })
                             .child(
                                 div()
                                     .text_sm()
@@ -773,10 +804,13 @@ impl KopipeWindow {
                                         .font_weight(FontWeight::BOLD)
                                         .text_color(rgb(palette.accent))
                                         .child(icons::icon_glyph(
-                                            icons::COMMAND,
+                                            if pal.folder.is_some() { icons::FOLDER } else { icons::COMMAND },
                                             rgb(palette.accent),
                                         ))
-                                        .child(t.palette_title()),
+                                        .child(match pal.folder {
+                                            Some(prompt) => self.folder_prompt_title(prompt),
+                                            None => t.palette_title().to_owned(),
+                                        }),
                                 )
                                 .child(
                                     div()
@@ -805,7 +839,10 @@ impl KopipeWindow {
                                         div()
                                             .text_sm()
                                             .text_color(rgb(palette.muted))
-                                            .child(t.palette_no_match()),
+                                            .child(match pal.folder {
+                                                Some(prompt) => self.folder_prompt_hint(prompt, &pal.query),
+                                                None => t.palette_no_match(),
+                                            }),
                                     )
                                 })
                                 .children(rows),

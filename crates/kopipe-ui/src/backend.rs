@@ -1,7 +1,7 @@
 use anyhow::Context as _;
 use kopipe_core::{
-    ClipboardBackend, ClipboardPayload, HistoryItem, KopipeConfig, PasteStep, PasteStrategy,
-    SecretSummary, Snippet, SnippetBundle, UiLanguage, WindowContext,
+    ClipboardBackend, ClipboardPayload, FolderEdit, HistoryItem, KopipeConfig, PasteStep,
+    PasteStrategy, SecretSummary, Snippet, SnippetBundle, UiLanguage, WindowContext,
 };
 use kopipe_ipc::{
     ClipboardWriteError, IpcRequest, IpcResponse, RecorderError, default_socket_path, send_request,
@@ -395,6 +395,14 @@ pub fn upsert_snippet(
         Ok(Some(IpcResponse::SnippetSaved { snippet })) => Some(snippet),
         Ok(None) => Store::open_default().ok()?
             .upsert_snippet(None, folder_name.as_deref(), title, body, None).ok(),
+        _ => None,
+    }
+}
+
+pub fn edit_folders(edit: FolderEdit) -> Option<SnippetBundle> {
+    match send_request_if_running(&default_socket_path(), &IpcRequest::EditSnippetFolders { edit: edit.clone() }) {
+        Ok(Some(IpcResponse::SnippetList { bundle })) => Some(bundle),
+        Ok(None) => Store::open_default().ok()?.edit_snippet_folders(&edit).ok(),
         _ => None,
     }
 }

@@ -543,6 +543,14 @@ impl KopipeWindow {
                 run: |this, window, cx| this.create_bundle_action(&CreateBundle, window, cx),
             });
         }
+        if rows.iter().any(|row| matches!(row, Picked::Snippet(_))) {
+            actions.push(BatchAction {
+                key: "Ctrl+M",
+                label: folders::FolderPrompt::Move.title(t),
+                id: "selection-move",
+                run: |this, window, cx| this.move_to_folder(&MoveToFolder, window, cx),
+            });
+        }
         if ready && rows.iter().any(|row| matches!(row, Picked::Clip(_) | Picked::Snippet(_))) {
             actions.push(BatchAction {
                 key: "Ctrl+D",
