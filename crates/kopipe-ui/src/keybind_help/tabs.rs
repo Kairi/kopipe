@@ -14,9 +14,6 @@ impl KopipeWindow {
         let selecting = !self.selection().is_empty();
         if selecting {
             keys.extend(self.selection_actions().iter().map(|action| (action.key, action.label)));
-            if self.category != CategoryTab::Files {
-                keys.push(("Ctrl+Shift+S", t.save_file()));
-            }
             note = self.selection_hint(self.default_copies());
         } else if len == 0 {
             note = Some(if self.query.trim().is_empty() {

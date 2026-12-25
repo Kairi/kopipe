@@ -32,22 +32,24 @@ impl KopipeWindow {
         if !matches!(self.right_mode, RightPaneMode::Preview) || self.settings_open {
             return None;
         }
-        let rows = self.visible_history();
-        let item = *rows.get(self.selected_idx.min(rows.len().saturating_sub(1)))?;
-        (item.kind == ContentKind::Url && item.text_content.is_some()).then_some(item)
+        let rows = self.visible_rows();
+        match self.row(&rows, self.selected_idx.min(rows.len().saturating_sub(1)))? {
+            selection::Row::Clip(item) if item.kind == ContentKind::Url && item.text_content.is_some() => Some(item),
+            _ => None,
+        }
     }
 
     pub(crate) fn preview_link(&mut self, _: &PreviewLink, _: &mut Window, cx: &mut Context<Self>) {
-        let Some(id) = self.selected_link().map(|item| item.id) else { return };
+        let Some((id, url)) = self.selected_link().and_then(|item| Some((item.id, item.text_content.clone()?))) else {
+            return;
+        };
         self.compact_mode = false;
         self.simple = false;
-        self.load_page(id, cx);
+        self.load_page(id, url, cx);
         cx.notify();
     }
 
-    fn load_page(&mut self, id: Ulid, cx: &mut Context<Self>) {
-        let rows = self.visible_history();
-        let Some(url) = rows.iter().find(|row| row.id == id).and_then(|row| row.text_content.clone()) else { return };
+    fn load_page(&mut self, id: Ulid, url: String, cx: &mut Context<Self>) {
         if self.loading_pages.contains(&id) {
             return;
         }
@@ -74,17 +76,21 @@ impl KopipeWindow {
         let palette = &self.palette;
         let t = self.l10n();
         let id = item.id;
-        let (host, path) = address(item.text_content.as_deref().unwrap_or_default().trim());
+        let url = item.text_content.clone().unwrap_or_default();
+        let (host, path) = address(url.trim());
+        let host = host.to_owned();
         let page = item.link.as_ref().filter(|page| !page.is_empty());
         let loading = self.loading_pages.contains(&id);
         let picture = page
             .and_then(|page| Some(self.blob_path_for(page.image.as_deref()?)))
             .filter(|path| path.is_file());
+        // With a selection, the key opens its links instead of this one.
+        let open_key = if self.selection().is_empty() { "Ctrl+O" } else { "" };
         // Leave room for the address below the card.
         let short = compact || self.view_size().1 < self.preview_font_size * 38.;
         let button = |icon, label: &'static str, key, primary, id| {
             let caption = if compact { String::from(key) } else { format!("{label}  {key}") };
-            action_button_with_icon(icon, &caption, primary, palette, id)
+            action_button_with_icon(icon, caption.trim_end(), primary, palette, id)
                 .flex_shrink_0()
                 .text_xs()
                 .test_support()
@@ -129,7 +135,7 @@ impl KopipeWindow {
                             .when(page.is_some(), |el| el.text_xs())
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(rgb(palette.accent))
-                            .child(host.to_owned()),
+                            .child(host),
                     )
                     .when(loading, |el| {
                         el.child(div().flex_shrink_0().text_xs().text_color(rgb(palette.muted)).child(
@@ -139,14 +145,12 @@ impl KopipeWindow {
                     .when(page.is_none() && !loading, |el| {
                         el.child(
                             button(icons::EYE, t.preview_link(), "Ctrl+I", false, "preview-link")
-                                .on_click(cx.listener(move |this, _, _, cx| this.load_page(id, cx))),
+                                .on_click(cx.listener(move |this, _, _, cx| this.load_page(id, url.clone(), cx))),
                         )
                     })
                     .child(
-                        button(icons::OPEN_EXTERNAL, t.open_in_browser(), "Ctrl+O", true, "open-link")
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.open_selected_url(&OpenSelectedUrl, window, cx);
-                            })),
+                        button(icons::OPEN_EXTERNAL, t.open_in_browser(), open_key, true, "open-link")
+                            .on_click(cx.listener(|this, _, _, cx| this.open_links(&this.shown_row(), cx))),
                     ),
             )
             .when(page.is_none() && path.len() > 1, |el| {

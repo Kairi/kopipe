@@ -166,23 +166,21 @@ impl KopipeWindow {
         cx: &mut Context<Self>,
     ) {
         let cursor = self.history_cursor();
-        if let Some(row) = self.picked.iter_mut().filter_map(selection::Picked::clip_mut).find(|row| row.id == id) {
-            patch(row);
-        }
-        let recent = self.items.iter_mut().find(|item| item.id == id);
-        if let Some(search) = self.history_search.as_mut()
-            && let Some(row) = search.rows.iter_mut().find(|row| row.id == id)
-        {
+        let picked = self.picked.iter_mut().filter_map(selection::Picked::clip_mut);
+        let found = self.history_search.iter_mut().flat_map(|search| search.rows.iter_mut());
+        let mut older = None;
+        for row in picked.chain(found).filter(|row| row.id == id) {
             let previous_use = row.last_used_at_ms;
             patch(row);
-            if let Some(item) = recent {
-                patch(item);
-            } else if row.pinned || row.last_used_at_ms != previous_use {
-                // An edited search result can be older than the loaded page.
-                self.items.insert(0, row.clone());
+            if row.pinned || row.last_used_at_ms != previous_use {
+                older = Some(row.clone());
             }
-        } else if let Some(item) = recent {
+        }
+        if let Some(item) = self.items.iter_mut().find(|item| item.id == id) {
             patch(item);
+        } else {
+            // A search can find a clip that is older than the loaded page.
+            self.items.extend(older);
         }
         self.order_recent_history();
         self.history_changed(cx);
@@ -236,6 +234,7 @@ impl KopipeWindow {
 
     pub(super) fn anchor_history_cursor(&mut self) {
         self.row_chosen = true;
+        self.extending = false;
         if self.category.is_active_history()
             && let Some(search) = &mut self.history_search
             && search.pending()
@@ -273,7 +272,7 @@ impl KopipeWindow {
         self.visible_history().get(self.selected_idx).map(|item| item.id)
     }
 
-    fn restore_history_cursor(&mut self, cursor: Option<Ulid>) {
+    pub(super) fn restore_history_cursor(&mut self, cursor: Option<Ulid>) {
         if !self.category.is_active_history() {
             return;
         }

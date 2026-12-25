@@ -1,18 +1,18 @@
 use super::*;
 
-/// The size of the small window, unless the configured size is smaller.
+/// The size of the simple window, unless the configured size is smaller.
 pub(super) fn window_size(font_size: f32, (width, height): (f32, f32)) -> (f32, f32) {
     (width.min(font_size * 35.), height.min(font_size * 30.))
 }
 
-/// Centers the small window along one axis. The window grows from the same edge, so it
+/// Centers the simple window along one axis. The window grows from the same edge, so it
 /// starts earlier if the full size would otherwise leave the display.
 pub(super) fn centered_start(display: f32, size: f32, full: f32) -> f32 {
     ((display - size) / 2.).min(display - full - 8.).max(0.)
 }
 
 impl KopipeWindow {
-    /// Whether the small search window is showing. It holds recent copies only, so
+    /// Whether the simple window is showing. It holds recent copies only, so
     /// everything else takes the detailed window.
     pub(super) fn is_simple(&self) -> bool {
         self.simple

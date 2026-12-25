@@ -36,7 +36,7 @@ impl Picked {
             (Self::Clip(a), Row::Clip(b)) => a.id == b.id,
             (Self::Snippet(a), Row::Snippet(b)) => a.id == b.id,
             (Self::File(a), Row::File(b)) => a.path == b.path,
-            (Self::Command(a), Row::Command(b)) => a.command == b.command,
+            (Self::Command(a), Row::Command(b)) => (&a.command, &a.cwd) == (&b.command, &b.cwd),
             _ => false,
         }
     }
@@ -201,16 +201,22 @@ impl KopipeWindow {
     }
 
     /// The selection. A tab that cannot show these rows hides it, so passing
-    /// through that tab on the way to another one loses nothing.
+    /// through that tab on the way to another one loses nothing. The reader and an
+    /// enlarged picture hide it too, because their keys act on what they show.
     pub(super) fn selection(&self) -> &[Picked] {
-        if self.picked.iter().all(|row| row.fits(self.category)) { &self.picked } else { &[] }
+        let hidden = self.reader_view.is_some()
+            || self.image_lightbox.is_some()
+            || !self.picked.iter().all(|row| row.fits(self.category));
+        if hidden { &[] } else { &self.picked }
     }
 
-    /// What an action applies to: the selection, or the row under the cursor.
+    /// What a key applies to: the selection, or the row under the cursor.
     pub(super) fn targets(&self) -> Vec<Picked> {
-        if !self.selection().is_empty() {
-            return self.selection().to_vec();
-        }
+        if self.selection().is_empty() { self.shown_row() } else { self.selection().to_vec() }
+    }
+
+    /// The row under the cursor, for the buttons beside its preview.
+    pub(super) fn shown_row(&self) -> Vec<Picked> {
         if self.category.is_active_history() && self.history_selection_lost {
             return Vec::new();
         }
@@ -254,10 +260,14 @@ impl KopipeWindow {
     pub(super) fn is_browsing(&self) -> bool {
         !self.settings_open
             && self.pending_approval.is_none()
-            && self.command_palette.is_none()
-            && self.reader_view.is_none()
-            && self.image_lightbox.is_none()
+            && !self.is_covered()
             && matches!(self.right_mode, RightPaneMode::Preview)
+    }
+
+    /// A prompt, the reader or an enlarged picture lies over the list. What it acts on
+    /// must not change unseen, so no key moves the list.
+    pub(super) fn is_covered(&self) -> bool {
+        self.command_palette.is_some() || self.reader_view.is_some() || self.image_lightbox.is_some()
     }
 
     pub(super) fn select_row(&mut self, _: &SelectRow, _: &mut Window, cx: &mut Context<Self>) {
@@ -287,10 +297,13 @@ impl KopipeWindow {
 
     fn select_and_advance(&mut self, cx: &mut Context<Self>) -> bool {
         let next = self.selected_idx + 1;
+        let row_chosen = self.row_chosen;
         let toggled = self.toggle_row(self.selected_idx, cx);
         if toggled && next < self.visible_len() {
             self.move_cursor(next, cx);
         }
+        // Another word of the search can follow, so Space stays what it was.
+        self.row_chosen = row_chosen;
         toggled
     }
 
@@ -332,6 +345,7 @@ impl KopipeWindow {
         self.add_to_selection(added);
         self.pending_paste = None;
         self.move_cursor(idx, cx);
+        self.extending = true;
     }
 
     pub(super) fn extend_select_next(&mut self, _: &ExtendSelectNext, _: &mut Window, cx: &mut Context<Self>) {
@@ -354,7 +368,8 @@ impl KopipeWindow {
             return;
         }
         let last = self.selection().len();
-        let back = last > 1
+        let back = self.extending
+            && last > 1
             && self.selection_number(&rows, current) == Some(last)
             && self.selection_number(&rows, next) == Some(last - 1);
         if back {
@@ -362,6 +377,7 @@ impl KopipeWindow {
             // longer a range, and Enter should follow the cursor again.
             self.picked.truncate(if last == 2 { 0 } else { last - 1 });
             self.move_cursor(next, cx);
+            self.extending = true;
         } else {
             self.select_through(next, cx);
         }
@@ -542,6 +558,14 @@ impl KopipeWindow {
                 label: t.open_in_browser(),
                 id: "selection-open",
                 run: |this, window, cx| this.open_selected_url(&OpenSelectedUrl, window, cx),
+            });
+        }
+        if rows.iter().any(|row| !matches!(row, Picked::File(_))) {
+            actions.push(BatchAction {
+                key: "Ctrl+Shift+S",
+                label: t.save_file(),
+                id: "selection-save",
+                run: |this, _, cx| this.save_current_to_file(cx),
             });
         }
         if ready && self.category.can_bundle() {

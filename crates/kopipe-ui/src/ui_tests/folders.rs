@@ -96,6 +96,29 @@ fn selected_snippets_move_together_to_a_typed_or_listed_folder(cx: &mut TestAppC
 }
 
 #[gpui_kit::test]
+fn the_move_prompt_keeps_the_snippet_it_was_opened_for(cx: &mut TestAppContext) {
+    let _env = TempKopipeEnv::new("folder-prompt");
+    let (win, view) = open_snippets(cx, &[(Some("Work"), "a"), (None, "b"), (None, "c"), (None, "d")]);
+    let mut chosen = String::new();
+    interact(cx, win, |w, cx| {
+        let rows = view.read(cx).visible_snippets();
+        let row = rows.iter().position(|snippet| snippet.folder_id.is_none()).unwrap();
+        chosen = rows[row].title.clone();
+        for _ in 0..row {
+            w.press("down", cx);
+        }
+        w.press("ctrl-m", cx);
+        for key in ["alt-v", "ctrl-f", "alt-v", "tab"] {
+            w.press(key, cx);
+        }
+        w.press("enter", cx);
+    });
+    let mut expected = ["a", chosen.as_str()];
+    expected.sort();
+    assert_eq!(stored()[0], group("Work", &expected));
+}
+
+#[gpui_kit::test]
 fn a_folder_can_be_renamed_and_its_deletion_undone(cx: &mut TestAppContext) {
     let _env = TempKopipeEnv::new("folder-edit");
     let (win, view) = open_snippets(cx, &[(Some("Work"), "a"), (Some("Hello"), "b")]);
@@ -109,7 +132,7 @@ fn a_folder_can_be_renamed_and_its_deletion_undone(cx: &mut TestAppContext) {
     // Another folder has that name.
     interact(cx, win, |w, cx| {
         assert!(view.read(cx).command_palette.is_some());
-        w.press("ctrl-a", cx);
+        w.press("secondary-a", cx);
         w.input("Office", cx);
         w.press("enter", cx);
     });

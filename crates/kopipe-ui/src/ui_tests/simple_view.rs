@@ -61,12 +61,16 @@ fn space_belongs_to_the_search_until_a_row_is_chosen(cx: &mut TestAppContext) {
     record_test_clip(&store, "design review");
     record_test_clip(&store, "design draft");
     let (win, view) = open_popup(cx);
+    interact(cx, win, |w, cx| w.input("design", cx));
     interact(cx, win, |w, cx| {
-        w.input("design", cx);
+        // Selecting a result does not end the search either.
+        w.press("ctrl-x", cx);
+        assert_eq!(view.read(cx).selection().len(), 1);
         w.press("space", cx);
         w.input("re", cx);
     });
     interact(cx, win, |w, cx| {
+        view.update(cx, |state, cx| state.clear_selection(cx));
         assert_simple(w, cx, true);
         assert_eq!(view.read(cx).query, "design re");
         assert_eq!(view.read(cx).visible_len(), 1);
@@ -111,7 +115,7 @@ fn a_space_typed_by_an_input_method_switches_too(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn editing_grows_the_small_window_only_while_it_lasts(cx: &mut TestAppContext) {
+fn editing_grows_the_simple_window_only_while_it_lasts(cx: &mut TestAppContext) {
     let _env = TempKopipeEnv::new("simple-edit");
     record_test_clip(&Store::open_default().unwrap(), "draft");
     let (win, view) = open_popup(cx);
@@ -159,7 +163,7 @@ fn a_link_offers_the_browser_and_its_page(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn a_long_row_stays_inside_the_small_window_and_can_be_selected(cx: &mut TestAppContext) {
+fn a_long_row_stays_inside_the_simple_window_and_can_be_selected(cx: &mut TestAppContext) {
     let _env = TempKopipeEnv::new("simple-rows");
     let store = Store::open_default().unwrap();
     record_test_clip(&store, &"とても長い文章".repeat(40));
@@ -182,7 +186,7 @@ fn a_long_row_stays_inside_the_small_window_and_can_be_selected(cx: &mut TestApp
 }
 
 #[gpui_kit::test]
-fn the_first_run_guide_fits_the_small_window(cx: &mut TestAppContext) {
+fn the_first_run_guide_fits_the_simple_window(cx: &mut TestAppContext) {
     let _env = TempKopipeEnv::new("simple-empty");
     let (win, _) = open_popup(cx);
     interact(cx, win, |w, cx| {
@@ -193,7 +197,7 @@ fn the_first_run_guide_fits_the_small_window(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn searching_every_app_keeps_the_small_window(cx: &mut TestAppContext) {
+fn searching_every_app_keeps_the_simple_window(cx: &mut TestAppContext) {
     let _env = TempKopipeEnv::new("simple-broaden");
     record_test_clip(&Store::open_default().unwrap(), "from the terminal");
     let (win, view) = open_popup(cx);
@@ -213,7 +217,7 @@ fn searching_every_app_keeps_the_small_window(cx: &mut TestAppContext) {
 }
 
 #[test]
-fn the_small_window_opens_centered_if_the_full_size_still_fits_beside_it() {
+fn the_simple_window_opens_centered_if_the_full_size_still_fits_beside_it() {
     assert_eq!(centered_start(1920., 560., 1060.), 680.);
     assert_eq!(centered_start(1440., 560., 1060.), 372.);
     assert_eq!(centered_start(1000., 560., 1060.), 0.);

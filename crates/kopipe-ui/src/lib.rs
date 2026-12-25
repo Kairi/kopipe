@@ -420,12 +420,14 @@ pub struct KopipeWindow {
     placement: Option<kopipe_core::PopupPlacement>,
     /// The last size this window was given.
     fitted_size: (f32, f32),
-    /// Show the small search window whenever nothing needs more room.
+    /// Show the simple window whenever nothing needs more room.
     simple: bool,
     folder_filter: folders::FolderFilter,
     folder_scroll: ScrollHandle,
     /// The cursor was moved since the last change of the query.
     row_chosen: bool,
+    /// Shift selected the last rows, so going back takes them out again.
+    extending: bool,
     resident: bool,
     pub(crate) config: KopipeConfig,
     pub(crate) settings_open: bool,
@@ -684,6 +686,7 @@ impl KopipeWindow {
             folder_filter: Default::default(),
             folder_scroll: ScrollHandle::new(),
             row_chosen: false,
+            extending: false,
             resident,
             settings_draft: config.clone(),
             config,
@@ -852,7 +855,11 @@ impl KopipeWindow {
         if self.settings_open || !matches!(self.right_mode, RightPaneMode::Preview) {
             return;
         }
-        let urls: Vec<_> = self.targets().iter().filter_map(|row| row.url().map(str::to_owned)).collect();
+        self.open_links(&self.targets(), cx);
+    }
+
+    fn open_links(&mut self, rows: &[selection::Picked], cx: &mut Context<Self>) {
+        let urls: Vec<_> = rows.iter().filter_map(|row| row.url().map(str::to_owned)).collect();
         if !urls.is_empty() {
             backend::open_urls(urls);
             self.show_toast(self.l10n().pick("Opened URL in browser", "ブラウザで開きました", "已在浏览器中打开", "브라우저에서 열었습니다"), cx);
@@ -1321,6 +1328,7 @@ impl KopipeWindow {
 
     fn quick_paste(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         if matches!(self.right_mode, RightPaneMode::Preview)
+            && !self.is_covered()
             && !self.history_pending() && self.selection().is_empty()
         {
             self.activate_index(index, PasteStrategy::Auto, window, cx);
@@ -1716,13 +1724,17 @@ impl KopipeWindow {
     }
 
     fn save_current_to_file(&mut self, cx: &mut Context<Self>) {
+        self.save_to_file(&self.targets(), cx);
+    }
+
+    fn save_to_file(&mut self, rows: &[selection::Picked], cx: &mut Context<Self>) {
         let dir = self.config.ui.resolved_export_dir();
         let saved = match &self.right_mode {
             RightPaneMode::InlineTextEdit { editor, .. } => {
                 kopipe_core::export_text_to_dir(&dir, &editor.read(cx).value()).map(|path| vec![path])
             }
             RightPaneMode::InlineImageEdit(state) => state.export_to_dir(&dir).map(|path| vec![path]),
-            _ => self.targets().iter().filter_map(|row| self.export_row(row, &dir)).collect::<anyhow::Result<Vec<_>>>(),
+            _ => rows.iter().filter_map(|row| self.export_row(row, &dir)).collect::<anyhow::Result<Vec<_>>>(),
         };
         let t = self.l10n();
         match saved {
@@ -2169,7 +2181,7 @@ impl KopipeWindow {
             self.settings_move_item(1, cx);
             return;
         }
-        if !matches!(self.right_mode, RightPaneMode::Preview) {
+        if self.is_covered() || !matches!(self.right_mode, RightPaneMode::Preview) {
             return;
         }
         let len = self.visible_len();
@@ -2200,7 +2212,7 @@ impl KopipeWindow {
             self.settings_move_item(-1, cx);
             return;
         }
-        if !matches!(self.right_mode, RightPaneMode::Preview) {
+        if self.is_covered() || !matches!(self.right_mode, RightPaneMode::Preview) {
             return;
         }
         let len = self.visible_len();
@@ -2226,7 +2238,9 @@ impl KopipeWindow {
             self.right_mode.cycle_field(false, window, cx);
             return;
         }
-        self.show_tab(self.category.next_in(&self.visible_tabs()), cx);
+        if !self.is_covered() {
+            self.show_tab(self.category.next_in(&self.visible_tabs()), cx);
+        }
     }
 
     fn prev_category(&mut self, _: &PrevCategory, window: &mut Window, cx: &mut Context<Self>) {
@@ -2238,11 +2252,16 @@ impl KopipeWindow {
             self.right_mode.cycle_field(true, window, cx);
             return;
         }
-        self.show_tab(self.category.prev_in(&self.visible_tabs()), cx);
+        if !self.is_covered() {
+            self.show_tab(self.category.prev_in(&self.visible_tabs()), cx);
+        }
     }
 
     fn cycle_scope(&mut self, _: &CycleScope, _window: &mut Window, cx: &mut Context<Self>) {
-        if self.category == CategoryTab::Later || !matches!(self.right_mode, RightPaneMode::Preview) {
+        if self.category == CategoryTab::Later
+            || self.is_covered()
+            || !matches!(self.right_mode, RightPaneMode::Preview)
+        {
             return;
         }
         self.scope = self.scope.next();
@@ -2434,6 +2453,7 @@ impl KopipeWindow {
         }
         self.cancel_trash_load();
         // Undo can restore a visible row above a different selection.
+        let cursor = self.history_cursor();
         if self.category == CategoryTab::Trash {
             self.keep_cursor_without(&ids);
         }
@@ -2446,6 +2466,7 @@ impl KopipeWindow {
         self.order_recent_history();
         self.drop_picks(&ids);
         self.history_changed(cx);
+        self.restore_history_cursor(cursor);
         self.clamp_after_removal(cx);
         let done = t.pick("Restored from Bin", "復元しました", "已从回收站恢复", "휴지통에서 복원했습니다");
         self.show_toast(done_of(done, ids.len(), total), cx);
@@ -2487,7 +2508,11 @@ impl KopipeWindow {
     }
 
     fn one_hand_cycle(&mut self, _: &OneHandCycle, _window: &mut Window, cx: &mut Context<Self>) {
-        if self.settings_open || !self.selection().is_empty() || !matches!(self.right_mode, RightPaneMode::Preview) {
+        if self.settings_open
+            || self.is_covered()
+            || !self.selection().is_empty()
+            || !matches!(self.right_mode, RightPaneMode::Preview)
+        {
             return;
         }
         let len = self.visible_len();
@@ -2515,10 +2540,13 @@ impl KopipeWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.promote_to_snippet(&self.targets(), window, cx);
+    }
+
+    fn promote_to_snippet(&mut self, rows: &[selection::Picked], window: &mut Window, cx: &mut Context<Self>) {
         if !matches!(self.right_mode, RightPaneMode::Preview) {
             return;
         }
-        let rows = self.targets();
         let Some(clip) = rows.iter().find_map(selection::Picked::clip) else {
             return;
         };
@@ -4056,6 +4084,7 @@ impl KopipeWindow {
                                         .child(self.l10n().relative_time(now, entry.timestamp_ms)),
                                 ),
                         )
+                        .children(self.selected_link().map(|link| self.link_card(link, compact_preview, cx)))
                         .child(
                             div()
                                 .flex_1()
@@ -5004,7 +5033,7 @@ impl KopipeWindow {
                                             "preview-img-save-file",
                                         )
                                         .on_click(cx.listener(|this, _, _, cx| {
-                                            this.save_current_to_file(cx);
+                                            this.save_to_file(&this.shown_row(), cx);
                                         })),
                                     )
                                     .child(
@@ -5084,8 +5113,9 @@ impl KopipeWindow {
                                         )
                                         .child(
                                             quick_action(icons::SAVE, self.l10n().save_file(), "quick-save-file")
+                                            .test_support()
                                             .on_click(cx.listener(|this, _, _, cx| {
-                                                this.save_current_to_file(cx);
+                                                this.save_to_file(&this.shown_row(), cx);
                                             })),
                                         )
                                         .when(line_count > 1, |el| {
@@ -5113,15 +5143,9 @@ impl KopipeWindow {
                                             |el| {
                                                 el.child(
                                                     quick_action(icons::SPARKLE, self.l10n().promote_template(), "quick-promote-prompt")
-                                                    .on_click(cx.listener(
-                                                        |this, _, window, cx| {
-                                                            this.promote_prompt_action(
-                                                                &PromotePrompt,
-                                                                window,
-                                                                cx,
-                                                            );
-                                                        },
-                                                    )),
+                                                    .on_click(cx.listener(|this, _, window, cx| {
+                                                        this.promote_to_snippet(&this.shown_row(), window, cx);
+                                                    })),
                                                 )
                                             },
                                         )
@@ -7047,8 +7071,8 @@ impl Render for KopipeWindow {
                     div()
                         .absolute()
                         .when(toast_top, |el| el.top(px(54.0)))
-                        // The selection bar takes two lines in the small window.
-                        .when(!toast_top, |el| el.bottom(if selecting { rems(5.5).into() } else { Length::from(px(56.)) }))
+                        // The selection bar takes up to three lines in the simple window.
+                        .when(!toast_top, |el| el.bottom(if selecting { rems(6.75).into() } else { Length::from(px(56.)) }))
                         .right_3()
                         .h_flex()
                         .items_center()

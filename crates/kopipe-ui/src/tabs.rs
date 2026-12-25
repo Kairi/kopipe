@@ -93,6 +93,9 @@ impl KopipeWindow {
             }
             return;
         }
+        if self.is_covered() {
+            return;
+        }
         let index = match *jump {
             JumpTab::Named(tab) => return self.switch_to_tab(tab, window, cx),
             JumpTab::Position(index) => index,

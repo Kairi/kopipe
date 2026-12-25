@@ -294,6 +294,7 @@ fn one_delete_moves_the_selection_and_one_undo_brings_it_back(cx: &mut TestAppCo
         w.press("ctrl-z", cx);
         assert_eq!(view.read(cx).visible_len(), 5);
         assert_eq!(store.history_count().unwrap(), 5);
+        assert_eq!(texts(view.read(cx))[view.read(cx).selected_idx], "d");
 
         w.press("ctrl-1", cx);
         w.press("ctrl-x", cx);
@@ -448,6 +449,146 @@ fn the_timeline_acts_on_the_row_it_shows(cx: &mut TestAppContext) {
         .collect();
     assert_eq!(saved.len(), 2, "{saved:?}");
     assert!(["date -u", "older"].iter().all(|text| saved.iter().any(|file| file == text)), "{saved:?}");
+}
+
+#[gpui_kit::test]
+fn a_link_on_the_timeline_has_its_card_too(cx: &mut TestAppContext) {
+    use crate::backend::OPENED_URLS;
+    let _env = TempKopipeEnv::new("timeline-link");
+    let (win, view) = open_test_kopipe_window(cx, CategoryTab::Timeline);
+    interact(cx, win, |w, cx| {
+        view.update(cx, |state, cx| {
+            state.items = vec![sample_history_item("https://example.org/a", ContentKind::Url)];
+            state.loading_pages.push(state.items[0].id);
+            cx.notify();
+        });
+        w.render_frame(cx);
+        w.click("open-link", cx);
+        assert_eq!(OPENED_URLS.take(), ["https://example.org/a"]);
+        view.update(cx, |state, cx| {
+            state.items[0].kind = ContentKind::Text;
+            cx.notify();
+        });
+        w.render_frame(cx);
+        assert!(w.try_find("link-card").is_none());
+    });
+}
+
+#[gpui_kit::test]
+fn the_same_command_in_two_folders_is_two_rows(cx: &mut TestAppContext) {
+    let _env = TempKopipeEnv::new("shell-folders");
+    let (win, view) = open_test_kopipe_window(cx, CategoryTab::Shell);
+    interact(cx, win, |w, cx| {
+        view.update(cx, |state, cx| {
+            let rows = [("cargo build", "/a"), ("cargo test", "/a"), ("cargo test", "/b"), ("git push", "/b")];
+            state.shell_history = rows
+                .map(|(command, cwd)| kopipe_platform::ShellHistoryEntry {
+                    command: command.into(),
+                    shell: "bash".into(),
+                    cwd: Some(cwd.into()),
+                    timestamp_ms: None,
+                    frequency: 1,
+                })
+                .to_vec();
+            cx.notify();
+        });
+        w.render_frame(cx);
+        for _ in 0..4 {
+            w.press("ctrl-x", cx);
+        }
+        assert_eq!(view.read(cx).selected_text().as_deref(), Some("cargo build\ncargo test\ncargo test\ngit push"));
+    });
+}
+
+#[gpui_kit::test]
+fn the_reader_and_the_link_card_act_on_the_clip_they_show(cx: &mut TestAppContext) {
+    use crate::backend::OPENED_URLS;
+    let env = TempKopipeEnv::new("shown-clip");
+    let store = Store::open_default().unwrap();
+    let link = store
+        .record_history(kopipe_core::NewHistoryEntry::text("browser", "Page", "https://example.org/shown".into()))
+        .unwrap();
+    let selected = record_test_clip(&store, "selected");
+    let (win, view) = open_test_kopipe_window(cx, CategoryTab::All);
+    interact(cx, win, |w, cx| {
+        view.update(cx, |state, _| state.config.ui.export_dir = env.root.to_string_lossy().into_owned());
+        w.press("ctrl-x", cx);
+        w.render_frame(cx);
+        assert_eq!(view.read(cx).selected_idx, 1);
+        w.click("open-link", cx);
+        assert_eq!(OPENED_URLS.take(), ["https://example.org/shown"]);
+        w.click("quick-save-file", cx);
+        // The keys belong to the selection until the reader covers it.
+        w.press("ctrl-o", cx);
+        assert!(OPENED_URLS.take().is_empty());
+        w.press("ctrl-r", cx);
+        w.press("ctrl-o", cx);
+        assert_eq!(OPENED_URLS.take(), ["https://example.org/shown"]);
+        w.press("ctrl-s", cx);
+        assert!(store.get_history_item(link.id).unwrap().unwrap().pinned);
+        assert!(!store.get_history_item(selected.id).unwrap().unwrap().pinned);
+        // Nothing moves behind the reader.
+        for key in ["alt-v", "tab", "ctrl-f"] {
+            w.press(key, cx);
+        }
+        w.press("ctrl-s", cx);
+        assert!(!store.get_history_item(link.id).unwrap().unwrap().pinned);
+        w.press("escape", cx);
+        assert_eq!(view.read(cx).selected_text().as_deref(), Some("selected"));
+        // An enlarged picture works the same way.
+        view.update(cx, |state, _| state.image_lightbox = Some(env.root.join("picture.png")));
+        w.press("up", cx);
+        assert_eq!(view.read(cx).targets()[0].clip().unwrap().id, link.id);
+    });
+    let saved = std::fs::read_dir(&env.root).unwrap().filter_map(|file| std::fs::read_to_string(file.unwrap().path()).ok());
+    assert_eq!(saved.collect::<Vec<_>>(), ["https://example.org/shown"]);
+}
+
+#[gpui_kit::test]
+fn a_selected_clip_from_an_older_search_shows_up_once_it_is_pinned(cx: &mut TestAppContext) {
+    let _env = TempKopipeEnv::new("pin-older");
+    let store = Store::open_default().unwrap();
+    let old = record_test_clip(&store, "needle").id;
+    record_test_clip(&store, "recent");
+    let (win, view) = open_test_kopipe_window(cx, CategoryTab::All);
+    interact(cx, win, |w, cx| {
+        // The popup loads only the newest clips.
+        view.update(cx, |state, _| state.items.retain(|item| item.id != old));
+        w.input("needle", cx);
+    });
+    interact(cx, win, |w, cx| {
+        w.press("ctrl-x", cx);
+        w.press("escape", cx);
+    });
+    interact(cx, win, |w, cx| {
+        assert_eq!(view.read(cx).visible_len(), 1);
+        w.press("ctrl-s", cx);
+        assert!(store.get_history_item(old).unwrap().unwrap().pinned);
+        assert!(view.read(cx).visible_history().iter().any(|item| item.id == old && item.pinned));
+    });
+}
+
+#[gpui_kit::test]
+fn shift_and_an_arrow_only_take_back_their_own_steps(cx: &mut TestAppContext) {
+    let _env = TempKopipeEnv::new("shift-back");
+    let (win, view) = open_test_kopipe_window(cx, CategoryTab::All);
+    interact(cx, win, |w, cx| {
+        view.update(cx, |state, cx| {
+            state.items = ["a", "b", "c", "d"].map(|text| sample_history_item(text, ContentKind::Text)).to_vec();
+            cx.notify();
+        });
+        w.press("ctrl-x", cx);
+        w.press("ctrl-x", cx);
+        w.press("up", cx);
+        w.press("shift-up", cx);
+        assert_eq!(view.read(cx).selected_text().as_deref(), Some("a\nb"));
+        assert_eq!(view.read(cx).selected_idx, 0);
+        w.press("escape", cx);
+        for key in ["shift-down", "shift-down", "shift-up"] {
+            w.press(key, cx);
+        }
+        assert_eq!(view.read(cx).selected_text().as_deref(), Some("a\nb"));
+    });
 }
 
 #[gpui_kit::test]
