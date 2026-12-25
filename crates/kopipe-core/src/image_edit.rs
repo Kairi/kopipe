@@ -132,7 +132,14 @@ pub fn page_thumbnail(bytes: &[u8]) -> Result<Vec<u8>> {
 pub fn enlarge_for_ocr(bytes: &[u8]) -> Result<Vec<u8>> {
     // shortcut: a very tall capture hits this limit and stays small, cut it into tiles if that matters.
     const MAX_PIXELS: f64 = 16_000_000.0;
-    let image = decode_image(bytes, image::guess_format(bytes)?)?.into_luma8();
+    let mut image = decode_image(bytes, image::guess_format(bytes)?)?;
+    if image.color().has_alpha() {
+        // Without a background, black text on nothing turns into black on black.
+        let mut white = RgbaImage::from_pixel(image.width(), image.height(), Rgba([255; 4]));
+        image::imageops::overlay(&mut white, &image, 0, 0);
+        image = white.into();
+    }
+    let image = image.into_luma8();
     let (width, height) = image.dimensions();
     // At 2.5 and above, tesseract starts to drop headings and side menus.
     let scale = (MAX_PIXELS / (f64::from(width) * f64::from(height))).sqrt().clamp(1.0, 2.0);
@@ -359,6 +366,19 @@ fn apply_arrow(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ocr_sees_dark_text_on_a_transparent_background() {
+        let mut image = RgbaImage::new(4, 4);
+        for (x, y) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+            image.put_pixel(x, y, Rgba([0, 0, 0, 255]));
+        }
+        let mut png = Cursor::new(Vec::new());
+        image.write_to(&mut png, ImageFormat::Png).unwrap();
+        let large = image::load_from_memory(&enlarge_for_ocr(png.get_ref()).unwrap()).unwrap().into_luma8();
+        assert_eq!(large.dimensions(), (8, 8));
+        assert_eq!((large.get_pixel(0, 0).0, large.get_pixel(7, 7).0), ([0], [255]));
+    }
 
     fn sample_png(w: u32, h: u32) -> Vec<u8> {
         let mut img = RgbaImage::new(w, h);

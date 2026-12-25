@@ -70,16 +70,19 @@ pub fn recorder_hint(error: RecorderError) -> &'static str {
 
 /// Images are searchable only in the languages whose data is installed.
 fn print_ocr_status(language: UiLanguage) {
-    let wanted = match language {
-        UiLanguage::En => "eng",
-        other => kopipe_platform::ocr_language_data(other),
-    };
     let installed = kopipe_platform::ocr_languages(language).unwrap_or_default();
-    if installed.split('+').any(|name| name == wanted) {
+    let missing = |name: &&str| !installed.split('+').any(|other| other == *name);
+    let data = kopipe_platform::ocr_language_data(language);
+    let english = (language == UiLanguage::En).then_some("eng");
+    let Some(wanted) = english.into_iter().chain([data]).find(missing) else {
         println!("[ OK ] OCR languages: {installed}");
         return;
+    };
+    if english.is_some() && !installed.is_empty() {
+        println!("[ OK ] OCR languages: {installed} (optional: {wanted} for Japanese text in images)");
+    } else {
+        println!("[WARN] OCR: no {wanted} data for tesseract. Image text in this language can't be searched.");
     }
-    println!("[WARN] OCR: no {wanted} data for tesseract. Image text in this language can't be searched.");
     if cfg!(target_os = "macos") {
         println!("       brew install tesseract tesseract-lang");
     } else if cfg!(target_os = "windows") {

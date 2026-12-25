@@ -31,7 +31,9 @@ pub fn ocr_languages(language: UiLanguage) -> Result<String> {
 }
 
 pub fn read_image_text(image: &[u8], languages: &str) -> Result<String> {
-    let image = enlarge_for_ocr(image)?;
+    // Tesseract reads some damaged or very large files that kopipe can't decode.
+    let enlarged = enlarge_for_ocr(image);
+    let image = enlarged.as_deref().unwrap_or(image);
     let mut child = tesseract()
         .args(["stdin", "stdout", "-l", languages, "--psm", "3"])
         // Without this, Japanese text comes back with a space after every character.
@@ -42,7 +44,7 @@ pub fn read_image_text(image: &[u8], languages: &str) -> Result<String> {
         .stderr(Stdio::piped())
         .spawn()
         .context("start tesseract")?;
-    let sent = child.stdin.take().context("tesseract input")?.write_all(&image);
+    let sent = child.stdin.take().context("tesseract input")?.write_all(image);
     let output = child.wait_with_output()?;
     if !output.status.success() {
         bail!("tesseract failed: {}", String::from_utf8_lossy(&output.stderr).trim());

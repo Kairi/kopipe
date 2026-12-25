@@ -10,8 +10,8 @@ use std::time::{Duration, Instant};
 const MAX_RESPONSE_BYTES: u64 = 4 * 1024 * 1024;
 const MAX_REDIRECTS: usize = 5;
 const TIME_LIMIT: Duration = Duration::from_secs(10);
-/// curl writes this and the next address after the body.
-const REDIRECT_MARK: &[u8] = b"\nkopipe-redirect:";
+/// curl writes this after the body, then the status and the next address.
+const RESULT_MARK: &str = "\nkopipe-result:";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LinkAccess {
@@ -23,7 +23,7 @@ pub enum LinkAccess {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PageError {
-    /// The network or the site didn't answer. Trying later can work.
+    /// The network or the site didn't answer, or only for now. Trying later can work.
     Unreachable,
     /// The site refused, or the address isn't one kopipe may open.
     Unavailable,
@@ -70,15 +70,11 @@ fn get(
             LinkAccess::Requested => None,
             LinkAccess::Automatic => Some(public_address(&url)?),
         };
-        let mut body = request(&url, address, deadline)?;
-        let Some(mark) = body.windows(REDIRECT_MARK.len()).rposition(|part| part == REDIRECT_MARK) else {
+        let (body, next) = request(&url, address, deadline)?;
+        if next.is_empty() {
             return Ok((url, body));
-        };
-        let next = body.split_off(mark);
-        match std::str::from_utf8(&next[REDIRECT_MARK.len()..]).ok().filter(|next| !next.is_empty()) {
-            Some(next) => url = Url::parse(next).map_err(|_| PageError::Unavailable)?,
-            None => return Ok((url, body)),
         }
+        url = Url::parse(&next).map_err(|_| PageError::Unavailable)?;
     }
     Err(PageError::Unavailable)
 }
@@ -96,14 +92,15 @@ fn public_address(url: &Url) -> Result<String, PageError> {
         return Err(PageError::Unreachable);
     }
     if !addresses.iter().all(|address| is_public_address(*address)) {
-        return Err(PageError::Unavailable);
+        // The sign-in page of a public Wi-Fi answers for every name until the user is online.
+        return Err(PageError::Unreachable);
     }
     let list: Vec<_> = addresses.iter().map(ToString::to_string).collect();
     Ok(format!("{host}:{port}:{}", list.join(",")))
 }
 
-fn request(url: &Url, address: Option<String>, deadline: Instant) -> Result<Vec<u8>, PageError> {
-    const HTTP_ERROR: i32 = 22;
+/// The body, and the next address when the page has moved.
+fn request(url: &Url, address: Option<String>, deadline: Instant) -> Result<(Vec<u8>, String), PageError> {
     let time_left = deadline.saturating_duration_since(Instant::now());
     if time_left.is_zero() {
         return Err(PageError::Unreachable);
@@ -114,13 +111,16 @@ fn request(url: &Url, address: Option<String>, deadline: Instant) -> Result<Vec<
         use std::os::windows::process::CommandExt;
         command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
     }
+    // Without -q, a `location` line in ~/.curlrc would make curl skip the checks on redirects.
+    command.arg("-q");
     if let Some(address) = address {
         command.args(["--resolve", &address]);
     }
     let mut child = command
         .args(["-fs", "--globoff", "--proto", "=http,https", "-A", "kopipe/1.0"])
-        .args(["--max-time", &format!("{:.1}", time_left.as_secs_f32().min(5.0))])
-        .args(["-w", "\nkopipe-redirect:%{redirect_url}", "--", url.as_str()])
+        // curl takes 0.0 for no limit at all.
+        .args(["--max-time", &format!("{:.1}", time_left.as_secs_f32().clamp(0.1, 5.0))])
+        .args(["-w", &format!("{RESULT_MARK}%{{http_code}} %{{redirect_url}}"), "--", url.as_str()])
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -133,9 +133,20 @@ fn request(url: &Url, address: Option<String>, deadline: Instant) -> Result<Vec<
         let _ = child.kill();
     }
     let status = child.wait().map_err(|_| PageError::Unreachable)?;
-    match (read, status.code()) {
-        (Some(Ok(_)), _) if cut || status.success() => Ok(body),
-        (_, Some(HTTP_ERROR)) => Err(PageError::Unavailable),
+    if !matches!(read, Some(Ok(_))) {
+        return Err(PageError::Unreachable);
+    }
+    if cut {
+        return Ok((body, String::new()));
+    }
+    let mark = RESULT_MARK.as_bytes();
+    let end = body.windows(mark.len()).rposition(|part| part == mark).ok_or(PageError::Unreachable)?;
+    let result = String::from_utf8(body.split_off(end)).map_err(|_| PageError::Unavailable)?;
+    let (code, next) = result[mark.len()..].split_once(' ').ok_or(PageError::Unavailable)?;
+    match code {
+        "408" | "425" | "429" => Err(PageError::Unreachable),
+        _ if code.starts_with('4') => Err(PageError::Unavailable),
+        _ if status.success() => Ok((body, next.to_owned())),
         _ => Err(PageError::Unreachable),
     }
 }
@@ -163,8 +174,11 @@ impl PageText {
         // ASCII case folding keeps byte offsets equal to those in `html`.
         let lower = html.to_ascii_lowercase();
         let mut meta = HashMap::new();
-        for (start, tag) in lower.match_indices("<meta") {
-            let attrs = attributes(&html[start + tag.len()..]);
+        let mut at = 0;
+        while let Some(start) = lower[at..].find("<meta") {
+            // Going on after the tag reads every byte once, also when no tag is ever closed.
+            let (attrs, rest) = attributes(&html[at + start + "<meta".len()..]);
+            at = html.len() - rest.len();
             let value = |name: &str| attrs.iter().find(|(n, _)| n == name).map(|(_, v)| v);
             if let (Some(key), Some(content)) = (value("property").or_else(|| value("name")), value("content")) {
                 meta.entry(key.to_ascii_lowercase()).or_insert_with(|| decode_entities(content));
@@ -185,8 +199,8 @@ impl PageText {
     }
 }
 
-/// Attributes of the tag whose name ends just before `rest`.
-fn attributes(rest: &str) -> Vec<(String, &str)> {
+/// Attributes of the tag whose name ends just before `rest`, and the text after them.
+fn attributes(rest: &str) -> (Vec<(String, &str)>, &str) {
     let mut out = Vec::new();
     let mut rest = rest;
     loop {
@@ -195,7 +209,7 @@ fn attributes(rest: &str) -> Vec<(String, &str)> {
             .find(|c: char| c.is_ascii_whitespace() || matches!(c, '=' | '>' | '/'))
             .unwrap_or(rest.len());
         if end == 0 {
-            return out;
+            return (out, rest);
         }
         let name = rest[..end].to_ascii_lowercase();
         rest = rest[end..].trim_start();
@@ -225,7 +239,7 @@ fn decode_entities(text: &str) -> String {
     while let Some(start) = rest.find('&') {
         out.push_str(&rest[..start]);
         rest = &rest[start..];
-        let decoded = rest.find(';').filter(|end| *end <= 10).and_then(|end| {
+        let decoded = rest.bytes().take(11).position(|b| b == b';').and_then(|end| {
             let ch = match &rest[1..end] {
                 "amp" => '&',
                 "lt" => '<',
@@ -283,6 +297,16 @@ mod tests {
     }
 
     #[test]
+    fn a_crafted_page_cannot_keep_the_reader_busy() {
+        let started = Instant::now();
+        for (start, part) in [("", "<meta a "), ("", "<meta content='"), ("<title>", "&"), ("<title>", "<title ")] {
+            let page = PageText::parse(&(start.to_owned() + &part.repeat(1024 * 1024 / part.len()) + "</title>"));
+            assert_eq!(page.description, None);
+        }
+        assert!(started.elapsed() < Duration::from_secs(20));
+    }
+
+    #[test]
     fn reads_titles_in_older_japanese_encodings() {
         for label in ["Shift_JIS", "euc-jp", "utf-8"] {
             let html = format!("<meta http-equiv=Content-Type content=\"text/html; charset={label}\"><title>買い物かご</title>");
@@ -306,6 +330,7 @@ mod tests {
                     "/big" => ("200 OK", vec![b' '; MAX_RESPONSE_BYTES as usize * 2]),
                     "/moved" => ("302 Found\r\nLocation: /page", Vec::new()),
                     "/loop" => ("302 Found\r\nLocation: /loop", Vec::new()),
+                    "/busy" => ("503 Service Unavailable", b"<title>Busy</title>".to_vec()),
                     "/page" => ("200 OK", b"<title>Room</title><meta property='og:image' content='/picture'>".to_vec()),
                     _ => ("404 Not Found", b"<title>Missing</title>".to_vec()),
                 };
@@ -325,6 +350,7 @@ mod tests {
         assert!(page.picture.is_some());
         assert!(read("/picture").unwrap().picture.is_some());
         assert_eq!(read("/none").unwrap_err(), PageError::Unavailable);
+        assert_eq!(read("/busy").unwrap_err(), PageError::Unreachable);
         assert_eq!(read("/loop").unwrap_err(), PageError::Unavailable);
         let deadline = Instant::now() + TIME_LIMIT;
         let big = get(Url::parse(&format!("{base}/big")).unwrap(), LinkAccess::Requested, deadline, |_| true).unwrap();
@@ -343,6 +369,16 @@ mod tests {
         let url = Url::parse(&format!("http://localhost:{port}/page")).unwrap();
         let deadline = Instant::now() + TIME_LIMIT;
         let result = get(url, LinkAccess::Automatic, deadline, |_| true);
-        assert_eq!(result.unwrap_err(), PageError::Unavailable);
+        assert_eq!(result.unwrap_err(), PageError::Unreachable);
+    }
+
+    #[test]
+    fn a_silent_server_never_outlasts_the_time_limit() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = Url::parse(&format!("http://{}/", listener.local_addr().unwrap())).unwrap();
+        let started = Instant::now();
+        let deadline = started + Duration::from_millis(40);
+        assert_eq!(get(url, LinkAccess::Requested, deadline, |_| true).unwrap_err(), PageError::Unreachable);
+        assert!(started.elapsed() < Duration::from_secs(5));
     }
 }

@@ -1,5 +1,5 @@
 use super::*;
-use kopipe_core::LinkInfo;
+use kopipe_core::{LinkInfo, PROGRAM_WRITE_TITLE};
 
 fn image_entry(name: &str) -> NewHistoryEntry {
     NewHistoryEntry {
@@ -86,5 +86,36 @@ fn an_older_database_gains_the_columns_once() -> Result<()> {
     store.migrate()?;
     store.migrate()?;
     assert_eq!(store.get_history_item(item.id)?.unwrap(), item);
+    Ok(())
+}
+
+#[test]
+fn only_the_newest_links_are_offered() -> Result<()> {
+    let store = Store::open_in_memory()?;
+    for page in ["old", "recent", "new"] {
+        store.record_history(make_text_entry(&format!("https://example.com/{page}"), "browser"))?;
+    }
+    store.conn.execute("UPDATE history_items SET last_used_at_ms = rowid", [])?;
+    let mut read = Vec::new();
+    while let Some(link) = store.unread_links(2)?.into_iter().next() {
+        let url = link.text_content.unwrap();
+        store.set_link_info(link.id, &url, &LinkInfo::default())?;
+        read.push(url);
+    }
+    assert_eq!(read, ["https://example.com/new", "https://example.com/recent"]);
+    Ok(())
+}
+
+#[test]
+fn text_from_a_program_stays_marked_when_the_clipboard_repeats_it() -> Result<()> {
+    let store = Store::open_in_memory()?;
+    for (app, title) in [("mcp-agent", PROGRAM_WRITE_TITLE), ("claude:response", "claude:response")] {
+        let url = format!("https://example.com/{app}");
+        let written = store.record_history(NewHistoryEntry::text(app, title, url.clone()))?;
+        let seen = store.record_history(NewHistoryEntry::text("browser", "Inbox", url))?;
+        assert_eq!(seen.id, written.id);
+        assert!(seen.written_by_program(), "{app}");
+    }
+    assert!(store.unread_links(10)?.iter().all(|item| item.written_by_program()));
     Ok(())
 }

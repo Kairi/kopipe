@@ -277,7 +277,8 @@ impl Store {
             if let Some(mut existing) = self.find_active_by_content_hash(&entry.content_hash, paste_later)? {
                 existing.last_used_at_ms = now;
                 existing.updated_at_ms = now;
-                if let Some(src) = entry.source {
+                // The watcher reports the same text again after a restart. The user did not copy it.
+                if let Some(src) = entry.source.filter(|_| !existing.written_by_program()) {
                     existing.source_app = Some(src.app_class);
                     existing.source_title = Some(src.title);
                 }

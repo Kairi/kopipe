@@ -29,17 +29,19 @@ impl Store {
         Ok(())
     }
 
-    /// Links whose page hasn't been read, newest first.
+    /// Those of the newest `limit` links whose page hasn't been read.
     pub fn unread_links(&self, limit: usize) -> Result<Vec<HistoryItem>> {
-        self.pending("kind = 'url' AND link_title IS NULL AND ?2 = ''", limit, "")
+        let mut links = self.newest("kind = 'url' AND ?2 = ''", limit, "")?;
+        links.retain(|item| item.link.is_none());
+        Ok(links)
     }
 
     /// Images whose text hasn't been read in these languages, newest first.
     pub fn unread_images(&self, langs: &str, limit: usize) -> Result<Vec<HistoryItem>> {
-        self.pending("kind = 'image' AND blob_hash IS NOT NULL AND ocr_langs IS NOT ?2", limit, langs)
+        self.newest("kind = 'image' AND blob_hash IS NOT NULL AND ocr_langs IS NOT ?2", limit, langs)
     }
 
-    fn pending(&self, condition: &str, limit: usize, value: &str) -> Result<Vec<HistoryItem>> {
+    fn newest(&self, condition: &str, limit: usize, value: &str) -> Result<Vec<HistoryItem>> {
         let mut stmt = self.conn.prepare_cached(&format!(
             "SELECT {HISTORY_COLUMNS} FROM history_items
              WHERE deleted_at_ms IS NULL AND {condition}

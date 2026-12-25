@@ -25,15 +25,27 @@ impl LinkInfo {
 
 /// Found anywhere in the address, also inside longer words.
 const RISKY_PARTS: &[&str] = &[
-    "token", "password", "passwd", "passcode", "login", "logon", "logout", "signin", "signup",
-    "signout", "oauth", "unsub", "optout", "confirm", "verif", "activat", "invit", "secret",
-    "credential", "session", "signature", "apikey", "withdraw", "onetime",
+    // Signing in, and pages that open once.
+    "token", "password", "passwd", "passcode", "login", "logon", "logout", "signin", "signon",
+    "signup", "signout", "oauth", "saml", "authent", "authoriz", "magiclink", "resetp", "verif",
+    "secret", "credential", "session", "signature", "apikey", "onetime", "pwpush", "privnote",
+    "yopass", "snappass",
+    // Doing something.
+    "subscri", "unsub", "optin", "optout", "confirm", "activat", "invit", "withdraw", "cancel",
+    "approv", "reject", "declin", "delet", "remov", "revok", "recover", "validat", "callback",
+    "respond", "://hook",
+    // The same words in the languages of the UI.
+    "ログイン", "パスワード", "認証", "承認", "確認", "招待", "停止", "解除", "解約", "退会",
+    "削除", "取消", "取り消", "キャンセル", "登录", "登錄", "登入", "密码", "密碼", "验证", "驗證",
+    "确认", "退订", "退訂", "注销", "删除", "刪除", "로그인", "비밀번호", "인증", "승인", "확인",
+    "초대", "취소", "해지", "거부", "탈퇴", "삭제",
 ];
 /// Common inside harmless words, so these count only as a whole word.
 const RISKY_WORDS: &[&str] = &[
-    "auth", "sso", "saml", "otp", "mfa", "2fa", "pwd", "sid", "sig", "key", "jwt", "magic", "reset",
-    "recover", "recovery", "delete", "remove", "cancel", "approve", "accept", "reject", "decline",
-    "validate", "authorize", "callback", "ticket", "nonce", "click", "rsvp",
+    "auth", "sso", "otp", "mfa", "2fa", "pwd", "sid", "sig", "key", "tok", "jwt", "magic", "reset",
+    "accept", "ticket", "nonce", "click", "rsvp", "vote", "survey", "webhook", "trigger", "ping",
+    "heartbeat", "kaijo", "taikai", "kaiyaku", "teishi", "ninsho", "ninshou", "shonin", "shounin",
+    "kakunin", "sakujo", "torikeshi",
 ];
 const PRIVATE_SUFFIXES: &[&str] = &[
     "local", "localhost", "internal", "intranet", "lan", "home", "corp", "private", "arpa", "test",
@@ -47,6 +59,7 @@ pub fn link_prefetch_allowed(link: &str) -> bool {
     Url::parse(link.trim()).is_ok_and(|url| {
         is_public_site(&url)
             && !url.query().is_some_and(|query| query.contains('@') || query.contains("%40"))
+            && !url.query_pairs().any(|(name, _)| name == "code")
             && !names_a_risky_action(&url)
     })
 }
@@ -73,14 +86,33 @@ fn names_a_risky_action(url: &Url) -> bool {
             let lower = text.to_ascii_lowercase();
             let joined: String = lower.chars().filter(|c| !matches!(c, '-' | '_')).collect();
             RISKY_PARTS.iter().any(|part| joined.contains(part))
-                || lower
+                || split_camel_case(text)
                     .split(|c: char| !c.is_ascii_alphanumeric())
                     .any(|word| RISKY_WORDS.contains(&word))
                 || text
                     .split(|c: char| !c.is_ascii_alphanumeric() && !matches!(c, '-' | '_'))
                     .any(is_long_random_id)
+                || contains_uuid(text)
         })
     })
+}
+
+/// `closeOrReset` becomes `close or reset`.
+fn split_camel_case(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        if c.is_ascii_uppercase() && out.ends_with(|last: char| last.is_ascii_lowercase()) {
+            out.push(' ');
+        }
+        out.push(c.to_ascii_lowercase());
+    }
+    out
+}
+
+/// Nobody can guess such an address, so opening it often acts or uses it up.
+fn contains_uuid(text: &str) -> bool {
+    let digits: Vec<_> = text.split(|c: char| !c.is_ascii_hexdigit()).map(str::len).collect();
+    digits.windows(5).any(|lengths| lengths == [8, 4, 4, 4, 12])
 }
 
 fn is_long_random_id(id: &str) -> bool {
@@ -137,6 +169,11 @@ mod tests {
             "https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=PLrAXtmErZgOeiKm4sgNOknGvNjby9efdf",
             "https://www.youtube.com/@handle/videos",
             "https://clickhouse.com/docs/keys",
+            "https://react.dev/reference/react/hooks",
+            "https://docs.github.com/en/webhooks/about-webhooks",
+            "https://example.com/theme-presets/authorship?option=1",
+            "https://zenn.dev/writer/articles/0a1b2c3d4e5f67",
+            "https://www.figma.com/design/AbCdEfGhIjKlMnOpQrStUv/Popup",
         ] {
             assert!(link_prefetch_allowed(link), "{link}");
         }
@@ -155,6 +192,25 @@ mod tests {
             "https://example.com/r?next=https%3A%2F%2Fother.example.com%2Fauth%2Fx",
             "https://example.com/?email=a%40example.com",
             "https://example.com/AbCdEfGhIjKlMnOpQrStUvWxYz0123456789AbCdEfGh",
+            "https://example.com/authenticate?id=1",
+            "https://example.com/magiclink/abc",
+            "https://example.com/resetpw/abc",
+            "https://example.com/signon/abc",
+            "https://example.com/?code=4f2a&state=9c",
+            "https://example.com/cancelOrder?id=5",
+            "https://example.com/approverequest?id=5",
+            "https://example.com/myAccount/closeOrReset",
+            "https://example.com/revoke?id=5",
+            "https://example.com/optin?id=1",
+            "https://calendar.google.com/calendar/event?action=RESPOND&eid=abc",
+            "https://example.com/%E9%85%8D%E4%BF%A1%E5%81%9C%E6%AD%A2?id=5",
+            "https://example.com/%E9%80%80%E4%BC%9A?id=5",
+            "https://example.com/mail/kaijo?id=5",
+            "https://hooks.zapier.com/hooks/catch/123456/abcdef/",
+            "https://hook.eu1.make.com/a1b2c3d4e5f6g7h8i9j0k1l2m3n4o5p6",
+            "https://example.app.n8n.cloud/webhook/my-flow",
+            "https://hc-ping.com/0b9f1c2e-1234-4abc-8def-0123456789ab",
+            "https://pwpush.com/p/a1b2c3d4",
             "https://user@example.com/",
             "https://example.com:8443/",
             "ftp://example.com/",

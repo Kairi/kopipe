@@ -75,6 +75,14 @@ pub struct NewHistoryEntry {
 /// Window title recorded for text that a program put on the clipboard.
 pub const PROGRAM_WRITE_TITLE: &str = "MCP Write";
 
+impl HistoryItem {
+    /// Whether an agent or another program wrote this, rather than the user copying it.
+    pub fn written_by_program(&self) -> bool {
+        self.source_title.as_deref() == Some(PROGRAM_WRITE_TITLE)
+            || crate::is_agent_prompt_or_response(self.source_app.as_deref())
+    }
+}
+
 impl NewHistoryEntry {
     /// Text that kopipe wrote itself, rather than observed on the clipboard.
     pub fn text(app: impl Into<String>, title: &str, text: String) -> Self {

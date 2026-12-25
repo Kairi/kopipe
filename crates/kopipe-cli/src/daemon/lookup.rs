@@ -3,7 +3,7 @@
 //! which also covers clips copied while the network or OCR was unavailable.
 use super::DaemonState;
 use anyhow::Result;
-use kopipe_core::{HistoryItem, PROGRAM_WRITE_TITLE, UiLanguage, is_agent_prompt_or_response, link_prefetch_allowed};
+use kopipe_core::{HistoryItem, UiLanguage, link_prefetch_allowed};
 use kopipe_ipc::{UiCommand, default_ui_socket_path, send_ui_command};
 use kopipe_platform::{LinkAccess, PageError, WebPage, ocr_languages, read_image_text, read_page};
 use std::collections::HashMap;
@@ -89,9 +89,7 @@ impl Attempts {
 /// An agent could write an address to send out what it has read. Only a link
 /// that the user copied may be opened without asking.
 fn may_look_up(item: &HistoryItem) -> bool {
-    item.source_title.as_deref() != Some(PROGRAM_WRITE_TITLE)
-        && !is_agent_prompt_or_response(item.source_app.as_deref())
-        && item.text_content.as_deref().is_some_and(link_prefetch_allowed)
+    !item.written_by_program() && item.text_content.as_deref().is_some_and(link_prefetch_allowed)
 }
 
 fn look_up_next_link(
@@ -153,7 +151,7 @@ fn read_next_image(
 mod tests {
     use super::super::tests::{observed_text, test_state};
     use super::*;
-    use kopipe_core::{ContentKind, NewHistoryEntry};
+    use kopipe_core::{ContentKind, NewHistoryEntry, PROGRAM_WRITE_TITLE};
     use kopipe_store::Store;
 
     fn page(title: &str) -> WebPage {
