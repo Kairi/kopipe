@@ -3305,6 +3305,7 @@ fn bundle_add_more_allows_another_search_then_enter_returns(cx: &mut TestAppCont
 
 mod saving;
 mod simple_view;
+mod drag_out;
 mod folders;
 mod clicks;
 mod history_workflows;

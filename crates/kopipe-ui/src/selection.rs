@@ -81,6 +81,15 @@ impl Picked {
         matches!(self, Self::File(_)) || self.clip().is_some_and(|item| item.kind == ContentKind::File)
     }
 
+    pub(super) fn row(&self) -> Row<'_> {
+        match self {
+            Self::Clip(item) => Row::Clip(item),
+            Self::Snippet(snippet) => Row::Snippet(snippet),
+            Self::File(file) => Row::File(file),
+            Self::Command(entry) => Row::Command(entry),
+        }
+    }
+
     pub(super) fn clip(&self) -> Option<&HistoryItem> {
         match self {
             Self::Clip(item) => Some(item),

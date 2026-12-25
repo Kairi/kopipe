@@ -2,6 +2,7 @@ mod backend;
 mod bundles;
 mod command_palette;
 mod drafts;
+mod drag_out;
 mod external_editor;
 mod folders;
 mod highlight;
@@ -26,6 +27,7 @@ mod ui_tests;
 
 use backend::{DaemonStatus, load_initial_data};
 use drafts::Destination;
+use drag_out::PictureDrag;
 use gpui_kit::base::TestSupportExt as _;
 use gpui_kit::component::input::{
     Escape as InputEscape, Input, InputEvent, InputState, RopeExt, Textarea, TextareaState,
@@ -2936,7 +2938,8 @@ impl KopipeWindow {
                     .into_any_element()
             }
             RightPaneMode::InlineImageEdit(state) => {
-                let (disp_w, disp_h) = state.fitted_display_size(840.0, 440.0);
+                let max_size = state.max_display_size();
+                let picture_size = size(DevicePixels::from(state.width), state.height.into());
                 let bounds_cell = state.canvas_bounds.clone();
                 let preview_path = state.preview_path.clone();
                 let active_tool = state.tool;
@@ -2944,7 +2947,7 @@ impl KopipeWindow {
                 let active_fmt = state.export_format;
                 let jpeg_quality = state.jpeg_quality;
                 let resize_pct = state.resize_percent;
-                let est_label = format_bytes(state.estimated_bytes);
+                let est_label = format_bytes(state.exported_size());
                 let dims_label = format!("{}x{} · {}% · ~{}", state.width, state.height, resize_pct, est_label);
                 let drag_rect = state.current_drag_rect();
                 let accent_u32 = palette.accent;
@@ -3015,6 +3018,18 @@ impl KopipeWindow {
                                         div()
                                             .h_flex()
                                             .gap_1()
+                                            .when(drag_out::is_supported(cx), |el| {
+                                                let handle = action_button_with_icon(
+                                                    icons::GRIP,
+                                                    t.pick("Drag to an app", "ドラッグで渡す", "拖到应用", "앱으로 끌기"),
+                                                    false,
+                                                    palette,
+                                                    "img-drag-out",
+                                                );
+                                                let picture = preview_path.clone();
+                                                let handle = self.drag_picture(handle, PictureDrag::Edited, picture, cx);
+                                                el.child(handle.cursor_grab().test_support())
+                                            })
                                             .child(
                                                 action_button_with_icon(
                                                     icons::UNDO,
@@ -3178,6 +3193,8 @@ impl KopipeWindow {
                     )
                     .child(
                         div()
+                            .id("img-edit-area")
+                            .test_support()
                             .flex_1()
                             .min_h_0()
                             .flex()
@@ -3190,8 +3207,9 @@ impl KopipeWindow {
                                 div()
                                     .id("img-edit-surface")
                                     .relative()
-                                    .w(px(disp_w))
-                                    .h(px(disp_h))
+                                    .size_full()
+                                    .max_w(max_size.width)
+                                    .max_h(max_size.height)
                                     .cursor_crosshair()
                                     .on_mouse_down(
                                         MouseButton::Left,
@@ -3231,27 +3249,34 @@ impl KopipeWindow {
                                             }
                                         }),
                                     )
-                                    .child(img(preview_path).size_full())
+                                    // In the normal flow the picture's own proportions would push it out of the surface.
+                                    .child(
+                                        img(preview_path)
+                                            .id("img-edit-picture")
+                                            .absolute()
+                                            .inset_0()
+                                            .size_full()
+                                            .object_fit(ObjectFit::Contain)
+                                            .test_support(),
+                                    )
                                     .child(
                                         canvas(
                                             move |bounds, _, _| {
-                                                bounds_cell.set(bounds);
+                                                let picture = ObjectFit::Contain.get_bounds(bounds, picture_size);
+                                                bounds_cell.set(picture);
+                                                picture
                                             },
-                                            |_, _, _, _| {},
+                                            move |_, picture, window, _| {
+                                                let Some(r) = drag_rect else { return };
+                                                let at = |x, y| picture.origin + point(picture.size.width * x, picture.size.height * y);
+                                                let bounds = Bounds::from_corners(at(r.x, r.y), at(r.x + r.w, r.y + r.h));
+                                                let frame = outline(bounds, rgb(accent_u32), BorderStyle::Solid);
+                                                window.paint_quad(frame.border_widths(px(2.)));
+                                            },
                                         )
                                         .absolute()
                                         .inset_0(),
-                                    )
-                                    .children(drag_rect.map(|r| {
-                                        div()
-                                            .absolute()
-                                            .left(px(r.x * disp_w))
-                                            .top(px(r.y * disp_h))
-                                            .w(px(r.w * disp_w))
-                                            .h(px(r.h * disp_h))
-                                            .border_2()
-                                            .border_color(rgb(palette.accent))
-                                    })),
+                                    ),
                             ),
                     )
                     .child(
@@ -3262,6 +3287,9 @@ impl KopipeWindow {
                             .text_xs()
                             .child(
                                 div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .truncate()
                                     .text_color(rgb(palette.muted))
                                     .child(format!(
                                         "Drag to apply {} · {dims_label} · 1-4 Tools · Ctrl+Z Undo",
@@ -3271,6 +3299,7 @@ impl KopipeWindow {
                             .child(
                                 div()
                                     .h_flex()
+                                    .flex_shrink_0()
                                     .gap_2()
                                     .child(
                                         action_button_with_icon(
@@ -3908,8 +3937,14 @@ impl KopipeWindow {
                         .when(file.is_image, |el| {
                             el.child(
                                 div()
+                                    .id("file-preview")
+                                    .map(|el| {
+                                        let drag = PictureDrag::Row(selection::Picked::File(file.clone()));
+                                        self.drag_picture(el, drag, file.path.clone(), cx)
+                                    })
                                     .flex_1()
                                     .min_h_0()
+                                    .flex()
                                     .items_center()
                                     .justify_center()
                                     .p_2()
@@ -3918,7 +3953,7 @@ impl KopipeWindow {
                                     .child(
                                         img(file.path.clone())
                                             .max_w_full()
-                                            .max_h(px(300.0))
+                                            .max_h_full()
                                             .object_fit(ObjectFit::Contain),
                                     ),
                             )
@@ -4779,6 +4814,11 @@ impl KopipeWindow {
                             .child(
                                 div()
                                     .id("img-preview-zoom")
+                                    .map(|el| {
+                                        let drag = PictureDrag::Row(selection::Picked::Clip(item.clone()));
+                                        self.drag_picture(el, drag, path.clone(), cx)
+                                    })
+                                    .test_support()
                                     .flex_1()
                                     .min_h_0()
                                     .flex()
@@ -4788,17 +4828,21 @@ impl KopipeWindow {
                                     .rounded_md()
                                     .bg(rgb(palette.background))
                                     .cursor_pointer()
-                                    .tooltip(make_tooltip("Click or Ctrl+R to zoom image"))
+                                    .tooltip(make_tooltip(if drag_out::is_supported(cx) {
+                                        t.pick(
+                                            "Click to zoom, drag to another app",
+                                            "クリックで拡大、ドラッグでほかのアプリへ",
+                                            "点击放大，拖到其他应用",
+                                            "클릭하면 확대, 끌면 다른 앱으로",
+                                        )
+                                    } else {
+                                        t.pick("Click to zoom", "クリックで拡大", "点击放大", "클릭하면 확대")
+                                    }))
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         this.image_lightbox = Some(lightbox_path.clone());
                                         cx.notify();
                                     }))
-                                    .child(
-                                        img(path)
-                                            .max_w_full()
-                                            .max_h(px(300.0))
-                                            .object_fit(ObjectFit::Contain),
-                                    ),
+                                    .child(img(path).max_w_full().max_h_full().object_fit(ObjectFit::Contain)),
                             )
                             .when_some(existing_ocr, |el, ocr| {
                                 let ocr_len = ocr.chars().count();
@@ -5340,6 +5384,7 @@ impl Render for KopipeWindow {
                     };
                     div()
                         .id(("file-row", idx))
+                        .map(|el| this.drag_row(el, &rows, idx, cx))
                         .test_support()
                         .v_flex()
                         .px_2()
@@ -5447,6 +5492,7 @@ impl Render for KopipeWindow {
                         .child(
                             div()
                                 .id(("timeline-row-body", idx))
+                                .map(|el| this.drag_row(el, &rows, idx, cx))
                                 .test_support()
                                 .v_flex()
                                 .gap_1()
@@ -5716,6 +5762,7 @@ impl Render for KopipeWindow {
                         .child(
                             div()
                                 .id(("history-row-body", idx))
+                                .map(|el| this.drag_row(el, &rows, idx, cx))
                                 .test_support()
                                 .w_full()
                                 .min_w_0()

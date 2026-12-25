@@ -93,21 +93,18 @@ pub fn export_image_format_with_quality(
     fmt: ImageExportFormat,
     jpeg_quality: u8,
 ) -> Result<Vec<u8>> {
-    let img = image::load_from_memory(png_bytes).context("decode image for export")?;
+    let img = || image::load_from_memory(png_bytes).context("decode image for export");
     let mut out = Vec::new();
     match fmt {
-        ImageExportFormat::Png => {
-            img.write_to(&mut Cursor::new(&mut out), ImageFormat::Png)
-                .context("encode PNG")?;
-        }
+        ImageExportFormat::Png => out.extend_from_slice(png_bytes),
         ImageExportFormat::Jpeg => {
-            let rgb = DynamicImage::ImageRgb8(img.to_rgb8());
+            let rgb = DynamicImage::ImageRgb8(img()?.to_rgb8());
             let mut enc =
                 image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, jpeg_quality.clamp(10, 100));
             enc.encode_image(&rgb).context("encode JPEG")?;
         }
         ImageExportFormat::Webp => {
-            img.write_to(&mut Cursor::new(&mut out), ImageFormat::WebP)
+            img()?.write_to(&mut Cursor::new(&mut out), ImageFormat::WebP)
                 .context("encode WebP")?;
         }
     }
