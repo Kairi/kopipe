@@ -27,6 +27,8 @@ kopipe search "zhongwen" --json
 kopipe search "hangugeo" --json
 kopipe search --pinned --json
 
+# For an image, text_content holds the text that kopipe recognized in it, if any.
+
 # Read full text (or blob path for images) of the latest or a specific item
 kopipe get --json
 kopipe get <ULID> --json

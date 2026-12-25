@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Open the new simple window, which shows a search field and the newest copies. Press `Space` to switch to the detailed window and back. While you type a search, press `↓` first.
+- Select any rows with `Ctrl+X`, also from different searches. `Alt+Enter`, `Ctrl+click`, `Shift+click` and `Shift+↑` / `Shift+↓` also select. A bar below the list shows the keys that act on the selection.
+- Paste selected text, images and files one after another in numbered order. Delete, restore, pin, open, bundle, move or save all selected rows at once. One `Ctrl+Z` brings back every deleted row.
+- Look up the page title, description and picture of each copied link, so that a search finds them. kopipe does not open local addresses, text from AI tools or links that look like a sign-in, password reset or unsubscribe link. `Ctrl+I` looks up a link now. Turn the feature off with **Look Up Copied Links** in the settings or `features.link_prefetch`.
+- Show links as a card with the site, a readable address and **Open in browser** (`Ctrl+O`).
+- Read the text in every saved image with Tesseract, so that a search finds it. `kopipe doctor` lists the installed languages and shows how to add one.
+- Sort snippets into folders. Switch folders with `←` and `→`, and move the selected snippets with `Ctrl+M`.
+- Drag images out of the list, the preview, Recent Files or the image editor into another app on Wayland and macOS.
+- Fit tall and wide images into the image editor and the previews.
+- Make `Ctrl+D`, `Ctrl+S` and `Ctrl+O` work in Events. Scroll the settings to the card that the arrow keys select.
 - Keep all 14 tabs visible in two rows. Use `Ctrl+1` through `Ctrl+7` for the top row and add `Shift` for the bottom row. Press `Alt` plus the first letter of the English tab name in any language. Hold `Ctrl` to see both shortcuts. Tab IDs and custom orders stay the same.
 - In the default layout, `Ctrl+5` now opens Later, `Ctrl+6` opens Events (formerly Timeline) and `Ctrl+7` opens Bin (formerly Trash). The lower row replaces the old `Ctrl+8`, `Ctrl+9`, `Ctrl+0`, `Ctrl+-` and `Ctrl+=` shortcuts.
 
@@ -14,11 +24,9 @@
 - Load recent history, pins and notes by ID. Search large histories without decoding full records for every nonmatch. Add a repeatable history benchmark and speed up local test runs.
 - Ask before closing a changed draft with `kopipe toggle`. Show the copy action on editor buttons when automatic pasting is off.
 - Keep the newest clip when timestamps tie at the history limit. Handle very large retention settings, invalid secret lifetimes and arrows on small images safely.
-- Pick clips across history searches with `Alt+Enter` or `Ctrl+click`. Preview, copy, paste or bundle them in the order you chose.
 - Open text clips at the first search hit with `Ctrl+R`. Move to the next or previous matching line with `n` or `N`.
 - Browse clips by last use even with many pins. Enable **Show pinned clips first** in **Tabs & Layout** to keep pins above the other clips.
 - Clear a search with no matches from the results panel. In Snippets, `Ctrl+Shift+A` creates a snippet even while searching.
-- Show links as a card with the site and a readable address. `Ctrl+I` fetches the page title, description and image. Nothing is requested until you ask.
 - Find katakana by typing hiragana and the other way round, so `すまほ` finds `スマホ`. This also works in Vault search and with romaji search off.
 - On Windows, open a copied URL or `config.toml` without `cmd`, which ran any text after an `&`.
 - Stop keeping an extra copy of every copied or edited text in the database. Existing copies are cleared on upgrade. History, snippets and the Vault stay.

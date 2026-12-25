@@ -291,7 +291,7 @@ body { overflow-x: clip; font-size: 17px; }
 
 .home ul.scenes { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 32px; }
 .home ul.scenes li { padding-top: 16px; border-top: 1px solid var(--border-hi); color: var(--muted); font-size: 16px; }
-.home ul.scenes strong { display: block; margin-bottom: 6px; color: var(--fg); font-size: 17px; }
+.home ul.scenes strong:first-child { display: block; margin-bottom: 6px; color: var(--fg); font-size: 17px; }
 
 .home ul.more { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 48px; border-top: 1px solid var(--border); }
 .home ul.more li { padding: 18px 0; border-bottom: 1px solid var(--border); color: var(--muted); font-size: 16px; }

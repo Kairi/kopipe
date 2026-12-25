@@ -68,6 +68,7 @@ kopipe search "app:firefox after:24h" -n 5</pre></div>
             These commands search your available shell history and add a snippet to the Shell folder.</p>
           <div class="code-box"><pre>kopipe shell-history "cargo test" -n 5
 kopipe snippet add --folder Shell --title "Test one crate" --body "cargo test -p {{crate|kopipe-core|kopipe-ui}}"</pre></div>
+          <p>In the source preview, the Shell folder appears <a href="functions.html#folders">above the list of snippets</a>.</p>
           <p>Open Snippets, choose “Test one crate” and press <kbd>Enter</kbd>. In the
             <a href="manual.html#build-source">source preview</a>, press <kbd>→</kbd> to select
             <code>kopipe-ui</code>. Read the result and use <kbd>Enter</kbd> to paste it
@@ -96,6 +97,8 @@ kopipe snippet add --folder Shell --title "Test one crate" --body "cargo test -p
             </video>
             <figcaption>A text edit, a screenshot and the available image tools.</figcaption>
           </figure>
+          <p>In the source preview, <a href="functions.html#image-text">search for a word in a screenshot</a> to find it,
+            and <a href="functions.html#drag-out">drag the edited image</a> into another app.</p>
           <p>For a local image file, install Tesseract and try the following command.
             It can put recognized text on the clipboard. Check the output before using it.</p>
           <div class="code-box"><pre>kopipe ocr --file screenshot.png --json</pre></div>
@@ -114,7 +117,7 @@ kopipe snippet add --folder Shell --title "Test one crate" --body "cargo test -p
             </video>
             <figcaption>A color preview and its alternative CSS representations.</figcaption>
           </figure>
-          <p>For several lines of text, try the <a href="functions.html#meeting">numbered selection</a>
+          <p>For several rows, try the <a href="functions.html#paste-in-order">numbered selection</a>
             in the source preview to control paste order.</p>
         </section>
 

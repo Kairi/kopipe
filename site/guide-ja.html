@@ -39,6 +39,10 @@
           <a href="#trouble">困ったとき</a>
           <a href="#paste-later">後で貼る</a>
           <a href="#shortcuts">よく使うキー</a>
+          <a href="#paste-in-order">まとめて操作</a>
+          <a href="#links">リンク</a>
+          <a href="#images">画像</a>
+          <a href="#folders">定型文</a>
           <a href="#privacy">データの扱い</a>
           <a href="#build-source">開発版を試す</a>
           <a href="#bundles">バンドル</a>
@@ -68,9 +72,9 @@
           </ol>
           <p>貼れたら、準備は終わりです。うまくいかないときは「<a href="#trouble">困ったとき</a>」をご覧ください。</p>
           <figure>
-            <img src="assets/home-search-ja.webp" width="860" height="545" loading="lazy"
-              alt="mitsumori と入力した kopipe の画面。「見積」を含む文が 2 件と、見積フォルダのリンクが並んでいる。" />
-            <figcaption>検索中の画面(開発版、架空のデータ)。<code>mitsumori</code> でも「見積」が見つかります。</figcaption>
+            <img src="assets/home-search-ja.webp" width="560" height="480" loading="lazy"
+              alt="seikyuu と入力した kopipe の画面。請求書の画像、請求書について書いた文、請求書テンプレートのリンクが並んでいる。" />
+            <figcaption>検索中の画面(開発版、架空のデータ)。<code>seikyuu</code> で「請求書」が見つかります。</figcaption>
           </figure>
 
           <h3 id="chat">AI の入力欄にログとコードを貼る</h3>
@@ -189,9 +193,22 @@ kopipe doctor</pre></div>
           <h2>よく使うキー</h2>
           <p>開発版では、カーソルやマウスの近くにポップアップ全体を表示できないときは、作業領域の中央に開きます。画面が小さいときは表示できる大きさに縮めます。</p>
           <p>最初は <kbd>↓</kbd> と <kbd>Enter</kbd> だけで十分です。ほかの操作を知りたいときは、<kbd>Ctrl</kbd> を約 0.5 秒押し続けてください。離すと案内が閉じます。表示したままにするには、キーボードのアイコンをクリックします。<kbd>Esc</kbd> で元の画面に戻れます。</p>
-          <p>開発版では、14 種類のタブに加え、選んだ項目や入力欄、バンドルの共有確認などに合わせて案内が変わります。たとえば「URL」でリンク を選ぶと、ブラウザで開くキーがわかります。下の表は開発版のものです。</p>
+          <p>開発版では、14 種類のタブに加え、選んだ項目や入力欄、バンドルの共有確認などに合わせて案内が変わります。たとえば「URL」でリンクを選ぶと、ブラウザで開くキーがわかります。下の表は開発版のものです。</p>
+          <h3 id="window">シンプルな画面と詳細画面を切り替える</h3>
+          <p>開発版で kopipe を開くと、検索欄と最近コピーしたものだけのシンプルな画面が出ます。文字を打てば履歴全体から探せます。</p>
+          <figure>
+            <img src="assets/home-simple-ja.webp" width="560" height="480" loading="lazy"
+              alt="シンプルな画面。最近コピーしたものが 1 行ずつ並び、下に Enter、Ctrl+X、Ctrl+O、Space の説明がある。" />
+          </figure>
+          <p><kbd>Space</kbd> を押すと、タブとプレビューのある詳細画面に切り替わります。もう一度押すと戻ります。</p>
+          <figure class="wide">
+            <img src="assets/home-detail-ja.webp" width="920" height="600" loading="lazy"
+              alt="詳細画面。上に 2 段のタブ、左に履歴、右に選んだリンクのページ名、説明、画像が表示されている。" />
+          </figure>
+          <p>検索語を打っている間の <kbd>Space</kbd> は空白の入力です。切り替えたいときは <kbd>↓</kbd> で行に移ってから押します。日本語の変換に使う <kbd>Space</kbd> で画面が切り替わることはありません。</p>
+          <p>最初から詳細画面で開きたいときは、最初に開くタブを「履歴」以外にします。たとえば <code>kopipe config set ui.default_tab pinned</code> を実行すると「お気に入り」で開きます。</p>
           <h3 id="tabs">番号か英字でタブを開く</h3>
-          <p>開発版の初期設定では7列×2段です。上段は <kbd>Ctrl+1</kbd>〜<kbd>Ctrl+7</kbd>、下段は <kbd>Ctrl+Shift+1</kbd>〜<kbd>Ctrl+Shift+7</kbd> で開きます。たとえば5列目は上が「後で貼る」、下が「コマンド」です。</p>
+          <p>開発版の初期設定では、詳細画面にタブが7列×2段で並びます。上段は <kbd>Ctrl+1</kbd>〜<kbd>Ctrl+7</kbd>、下段は <kbd>Ctrl+Shift+1</kbd>〜<kbd>Ctrl+Shift+7</kbd> で開きます。たとえば5列目は上が「後で貼る」、下が「コマンド」です。</p>
           <p>一覧では <kbd>Alt</kbd> と英語名の頭文字を押すと、表示言語や並び順に関係なく同じタブに移れます。文字だけ打つと検索できます。「後で貼る」は従来の <kbd>Ctrl+Shift+L</kbd> でも開けます。</p>
           <table class="tab-shortcuts" aria-labelledby="tabs">
             <thead><tr><th scope="col" aria-label="列">#</th><th scope="col">上段 · Ctrl</th><th scope="col">下段 · Ctrl+Shift</th></tr></thead>
@@ -212,17 +229,20 @@ kopipe doctor</pre></div>
             <thead><tr><th>キー</th><th>できること</th></tr></thead>
             <tbody>
               <tr><td><kbd>↑</kbd> <kbd>↓</kbd></td><td>選ぶ</td></tr>
+              <tr><td><kbd>Space</kbd></td><td><a href="#window">シンプルな画面と詳細画面</a>を切り替える</td></tr>
               <tr><td><kbd>Enter</kbd></td><td>選んだ文を貼る</td></tr>
               <tr><td><kbd>Shift</kbd> <kbd>Enter</kbd></td><td>貼らずに、コピーだけする</td></tr>
-              <tr><td><kbd>Alt</kbd> <kbd>1</kbd>〜<kbd>9</kbd></td><td>番号の文をすぐに貼る</td></tr>
-              <tr><td><kbd>Alt</kbd> <kbd>Enter</kbd></td><td>履歴の項目を選択に追加する。もう一度押すと外れる。検索語を変えても、選んだ順番を保つ</td></tr>
-              <tr><td><kbd>Shift</kbd> <kbd>↓</kbd> / <kbd>Shift</kbd> <kbd>↑</kbd></td><td>選ぶ範囲を広げる、または縮める。右側で順番を確認し、<kbd>Enter</kbd> でまとめて貼る</td></tr>
+              <tr><td><kbd>Alt</kbd> <kbd>1</kbd>〜<kbd>9</kbd></td><td>番号の文をすぐに貼る。複数選択中は使えない</td></tr>
+              <tr><td><kbd>Ctrl</kbd> <kbd>X</kbd></td><td><a href="#paste-in-order">複数選択</a>に追加して次の行に移る。選択済みの行で押すと外れる。検索語を変えても選択は残る</td></tr>
+              <tr><td><kbd>Shift</kbd> <kbd>↓</kbd> / <kbd>Shift</kbd> <kbd>↑</kbd></td><td>続いた行をまとめて選ぶ、または外す</td></tr>
               <tr><td><kbd>Ctrl</kbd> <kbd>R</kbd></td><td>長い文を閲覧モードで開く。検索語が本文にあれば、その行から読める。<kbd>n</kbd> で次、<kbd>N</kbd> で前の一致行に移動。<kbd>/</kbd> で本文を別の語で検索できる</td></tr>
               <tr><td><kbd>Tab</kbd> / <kbd>Shift</kbd> <kbd>Tab</kbd></td><td>次のタブ、前のタブに移る。入力中は次の欄、前の欄に移る</td></tr>
-              <tr><td><kbd>Ctrl</kbd> <kbd>I</kbd></td><td>選んだ URL のページ名、説明、画像を見る（開発版）。押したときだけ、そのサイトに接続する</td></tr>
-              <tr><td><kbd>Ctrl</kbd> <kbd>O</kbd></td><td>選んだ URL をブラウザで開く</td></tr>
+              <tr><td><kbd>Ctrl</kbd> <kbd>O</kbd></td><td>選んだ URL をブラウザで開く。複数選択中はすべて開く</td></tr>
+              <tr><td><kbd>Ctrl</kbd> <kbd>I</kbd></td><td><a href="#links">自動では開かないリンク</a>のページ名、説明、画像を今すぐ取得する</td></tr>
               <tr><td>「最近のファイル」で <kbd>Enter</kbd> / <kbd>Shift</kbd> <kbd>Enter</kbd></td><td>ファイルの URI を貼る。Shift を押しながらならパスをコピーする</td></tr>
               <tr><td><kbd>Ctrl</kbd> <kbd>S</kbd></td><td>ピン留めする。保存期限が過ぎても履歴に残る</td></tr>
+              <tr><td>「スニペット」で <kbd>←</kbd> / <kbd>→</kbd></td><td><a href="#folders">フォルダー</a>を切り替える（検索欄が空のとき）</td></tr>
+              <tr><td>「スニペット」で <kbd>Ctrl</kbd> <kbd>M</kbd></td><td>定型文をフォルダーに移す</td></tr>
               <tr><td><kbd>Ctrl</kbd> <kbd>D</kbd></td><td>履歴をゴミ箱に移す。直後なら <kbd>Ctrl</kbd> <kbd>Z</kbd> で戻せる。「ゴミ箱」「スニペット」「シークレット」では、完全に削除するか確認する画面が開く</td></tr>
               <tr><td><kbd>Esc</kbd></td><td>検索や選択を取り消す。何もなければ閉じる</td></tr>
             </tbody>
@@ -231,18 +251,53 @@ kopipe doctor</pre></div>
           <h3 id="paste-in-order">日時とリンクをまとめて貼る <span class="tag">開発版</span></h3>
           <p>「1 月 8 日 14 時」「別件のメモ」「meet.example.com/design-review」の順にコピーしたら、間のメモを飛ばして会議の案内を作れます。</p>
           <ol>
-            <li>「履歴」で <code>14</code> を検索し、日時の行で <kbd>Alt+Enter</kbd> を押します。日時に #1 が付きます。</li>
-            <li><kbd>Ctrl+A</kbd> で検索語を選び、<code>meet</code> に書き換えます。リンクの行で <kbd>Alt+Enter</kbd> を押すと #2 が付きます。</li>
-            <li>右側で日時とリンクの順番を確認し、<kbd>Enter</kbd> でまとめて貼ります。コピーだけなら <kbd>Shift+Enter</kbd> を押します。</li>
+            <li><code>14</code> を検索し、日時の行で <kbd>Ctrl+X</kbd> を押します。日時に番号 1 が付きます。</li>
+            <li><kbd>Ctrl+A</kbd> で検索語を選び、<code>meet</code> に書き換えます。リンクの行で <kbd>Ctrl+X</kbd> を押すと番号 2 が付きます。</li>
+            <li><kbd>Esc</kbd> で検索語を消し、一覧で番号を確認します。<kbd>Enter</kbd> で番号順に貼ります。コピーだけなら <kbd>Shift+Enter</kbd> を押します。</li>
           </ol>
-          <p>マウスなら <kbd>Ctrl</kbd> を押しながら日時をクリックします。選択中はクリックだけで追加・解除できます。「解除」で選択をすべて外せます。スニペットなど履歴以外のタブに移っても選択は解除されます。</p>
           <figure>
-            <img src="assets/meeting-order-ja.png" width="840" height="452" loading="lazy"
-              alt="日時に #1、リンクに #2 が付き、間のメモを除いた 2 行が右側に表示されています。" />
-            <figcaption><kbd>Esc</kbd> で検索語を消すと、選んだ 2 件を一覧で確認できます。もう一度押すと選択を解除します。</figcaption>
+            <img src="assets/meeting-order-ja.webp" width="560" height="480" loading="lazy"
+              alt="日時に 1、リンクに 2 の番号が付き、間のメモは選ばれていない。下の欄に、番号順に貼る、コピー、ピン留めする、バンドル、削除、解除が並んでいる。" />
+            <figcaption>下の欄に、選んだものに対して使えるキーが出ます。</figcaption>
           </figure>
+          <p>選んだ行でもう一度 <kbd>Ctrl+X</kbd> を押すと、その行だけ外れます。検索欄が空のときに <kbd>Esc</kbd> を押すと、選択をすべて解除します。マウスなら <kbd>Ctrl</kbd> を押しながらクリックします。1 件でも選んでいる間は、クリックだけで追加と解除ができます。</p>
+          <p>選んだ行を表示できないタブに移ると、選択は一時的に隠れ、元のタブに戻ると再び表示されます。移った先で新しく選び始めると、前の選択は消えます。</p>
           <p>日時とリンクが隣同士なら、リンクの下にある日時に <kbd>↓</kbd> で移り、<kbd>Shift+↑</kbd> でリンクも選べます。v1.1.0 は一覧の上から順に貼るため、リンクが先になります。</p>
-          <p>長い文は先頭だけを表示し、貼るときは全文を使います。入力欄のある定型文は 1 件ずつ貼ります。画像も含めて資料をまとめるときは、<a href="#build-source">開発版のバンドル</a>を使えます。</p>
+          <p>長い文は先頭だけを表示し、貼るときは全文を使います。入力欄のある定型文は 1 件ずつ貼ります。</p>
+
+          <h3 id="batch">選んだものをまとめて操作する <span class="tag">開発版</span></h3>
+          <p>文だけでなく、画像、ファイル、定型文、コマンドも同じ方法で選べます。文、画像、ファイルを混ぜて選ぶと、<kbd>Enter</kbd> で 1 つずつ順番に貼ります。</p>
+          <table>
+            <thead><tr><th>キー</th><th>選んだものすべてに対する操作</th></tr></thead>
+            <tbody>
+              <tr><td><kbd>Ctrl</kbd> <kbd>D</kbd></td><td>削除する。履歴なら、<kbd>Ctrl</kbd> <kbd>Z</kbd> を 1 回押すとすべて戻る</td></tr>
+              <tr><td><kbd>Ctrl</kbd> <kbd>S</kbd></td><td>ピン留めする、または外す</td></tr>
+              <tr><td><kbd>Ctrl</kbd> <kbd>O</kbd></td><td>リンクをブラウザで開く</td></tr>
+              <tr><td><kbd>Ctrl</kbd> <kbd>B</kbd></td><td><a href="#bundles">バンドル</a>にまとめる</td></tr>
+              <tr><td><kbd>Ctrl</kbd> <kbd>M</kbd></td><td>定型文を<a href="#folders">フォルダー</a>に移す</td></tr>
+              <tr><td><kbd>Ctrl</kbd> <kbd>Enter</kbd></td><td>「ゴミ箱」から履歴に戻す</td></tr>
+            </tbody>
+          </table>
+
+          <h3 id="links">リンクをページ名で探す <span class="tag">開発版</span></h3>
+          <p>リンクをコピーすると、kopipe がページ名、説明、画像を取得します。アドレスを覚えていなくても、ページ名の一部で検索できます。見つけたリンクは <kbd>Ctrl+O</kbd> でブラウザに開きます。</p>
+          <p>取得するときは、お使いのパソコンからそのサイトに接続します。次のリンクは自動では開きません。</p>
+          <ul>
+            <li>ログイン、パスワードの再設定、確認、配信停止などに使うと思われるリンク。一度開くと使えなくなるものがあるためです。</li>
+            <li>社内や自宅のネットワークのアドレス</li>
+            <li>AI ツールが書いた文の中のリンク</li>
+          </ul>
+          <p>これらのページ名も見たいときは、リンクを選んで <kbd>Ctrl+I</kbd> を押します。自動の取得をやめるには、<kbd>Ctrl+,</kbd> で設定を開き、「機能」の「リンク先の情報を自動で取得」をオフにして <kbd>Ctrl+S</kbd> で保存します。取得には <code>curl</code> を使います。</p>
+
+          <h3 id="images">画像の文字を検索し、別のアプリに渡す <span class="tag">開発版</span></h3>
+          <p>kopipe は、履歴に入った画像の文字を読み取ります。スクリーンショットの中に見えていた言葉で検索すると、その画像が見つかります。文字の読み取りはパソコンの中で行います。</p>
+          <p>読み取りには <a href="https://tesseract-ocr.github.io/tessdoc/Installation.html" hreflang="en">Tesseract</a> と日本語のデータが必要です。<code>kopipe doctor</code> を実行すると、入っている言語と、足りないときの追加方法がわかります。日本語のデータを後から入れた場合は、以前の画像も自動で読み直します。</p>
+          <p>画像を別のアプリに渡すには、一覧の行かプレビューの画像を、チャットやメールの画面までドラッグします。複数選択した画像はまとめて渡せます。<kbd>Ctrl+E</kbd> で編集した画像は「ドラッグで渡す」をつかんでドラッグします。</p>
+          <figure class="wide">
+            <img src="assets/image-editor-ja.webp" width="920" height="600" loading="lazy"
+              alt="画像の編集画面。請求書の合計が枠で囲まれ、右上に「ドラッグで渡す」「Undo」「リセット」が並んでいる。" />
+          </figure>
+          <p>ドラッグは Wayland と macOS で使えます。Windows と X11 では <kbd>Ctrl+Shift+S</kbd> で画像をファイルに保存して、そのファイルを使ってください。</p>
 
           <h3>最近使った履歴とピン留め <span class="tag">開発版</span></h3>
           <p>検索欄が空のときは、最後に使ったものが先頭です。固定した項目は「お気に入り」タブで探せます。先頭にまとめたい場合は <kbd>Ctrl+,</kbd> で設定を開き、「タブ・レイアウト」の「ピン留めを先頭に表示」をオンにして <kbd>Ctrl+S</kbd> で保存します。検索結果の順位は変わりません。</p>
@@ -253,8 +308,25 @@ kopipe doctor</pre></div>
           <p>登録した値と完全に同じ文を保管中にもう一度コピーしても、通常の履歴には入りません。その値を含む長い文は記録されることがあります。登録前の履歴も残ります。</p>
           <p>端末から登録する場合、値を直接書くとシェルの履歴やプロセス一覧に残ることがあります。開発版ではファイルや別のプログラムから UTF-8 の値を渡せます。たとえば bash では <code>kopipe secret add --label work --stdin &lt; private.txt</code> と実行します。末尾の改行を 1 つだけ除き、途中の改行と空白を保ちます。</p>
           <p>定型文の本文に <code>{{曜日|火曜|金曜}}</code> と書くと、使うたびに矢印キーで曜日を選べます。</p>
+          <figure class="wide">
+            <img src="assets/snippet-choice-ja.webp" width="920" height="600" loading="lazy"
+              alt="定型文「会議の案内」の入力画面。名前に鈴木と入力し、曜日は金曜を選んでいる。プレビューは「鈴木さん、金曜にお待ちしています。」" />
+          </figure>
           <p>「後で貼る」の文、定型文、シークレットを追加すると、保存した項目が選ばれます。たとえばリンクを探している途中で文章を追加すると、その文章が見えるタブに移り、すぐに貼り付けられます。</p>
           <p>定型文とシークレットは <kbd>Ctrl</kbd> <kbd>D</kbd> で削除の確認が開きます。<kbd>Esc</kbd> で戻れます。<kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>D</kbd> で確定するとゴミ箱を経由せずに削除されます。</p>
+
+          <h3 id="folders">定型文をフォルダーに分ける <span class="tag">開発版</span></h3>
+          <p>「スニペット」では、一覧の上にフォルダーが並びます。クリックするか、検索欄が空のときに <kbd>←</kbd> <kbd>→</kbd> を押すと、そのフォルダーの定型文だけを表示します。</p>
+          <ol>
+            <li>移したい定型文を <kbd>Ctrl+X</kbd> で選びます。</li>
+            <li><kbd>Ctrl+M</kbd> を押し、移す先のフォルダーを選びます。新しい名前を入力すると、フォルダーを作って移します。</li>
+          </ol>
+          <figure class="wide">
+            <img src="assets/snippet-folders-ja.webp" width="920" height="600" loading="lazy"
+              alt="「メール」フォルダーを開いた画面。3 件の定型文が並び、上に「問い合わせ」「コマンド」「未分類」のフォルダーもある。" />
+            <figcaption>フォルダーの列の右端にあるボタンで、名前の変更、削除、追加ができます。</figcaption>
+          </figure>
+          <p>フォルダーを削除しても、中の定型文は「未分類」に残ります。<kbd>Ctrl+Z</kbd> でフォルダーを元に戻せます。</p>
 
           <h3 id="standalone">記録を止めたまま、保存済みの文を貼る <span class="tag">開発版</span></h3>
           <p><code>kopipe ui --one-shot</code> に<a href="#hotkey">キーを割り当てます</a>。メールなどの入力欄でそのキーを押し、履歴から文を選んで <kbd>Enter</kbd> を押すと、画面が閉じてから元の欄に貼り付けます。自動で貼れない環境では <kbd>Shift</kbd> <kbd>Enter</kbd> でコピーし、元のアプリで貼り付けてください。</p>
@@ -274,7 +346,7 @@ kopipe doctor</pre></div>
 
         <section id="privacy">
           <h2>データの扱い</h2>
-          <p>履歴の保存と検索は、お使いのパソコンの中で行います。AI ツールをつなぐと、AI が読み取った内容は、その提供元に送られることがあります。</p>
+          <p>履歴の保存と検索は、お使いのパソコンの中で行います。開発版は、コピーしたリンクのページ名を取得するために<a href="#links">そのサイトに接続します</a>。設定でオフにできます。AI ツールをつなぐと、AI が読み取った内容は、その提供元に送られることがあります。</p>
           <ul>
             <li><strong>残したくないものをコピーする前</strong>　<code>kopipe pause</code> で記録を止め、終わったら <code>kopipe resume</code> で再開します。画面右上の「記録中」を押しても切り替えられます。</li>
             <li><strong>macOS と Windows の v1.1.0</strong>　再開したときに、クリップボードに残っている内容が記録されることがあります。再開する前に、残っても困らない文をコピーしてください。開発版では直っています。</li>
@@ -299,7 +371,9 @@ kopipe doctor</pre></div>
           <table>
             <thead><tr><th>機能</th><th>v1.1.0</th><th>開発版</th></tr></thead>
             <tbody>
-              <tr><td>検索の範囲</td><td>新しいものから最大 500 件</td><td>保存した履歴すべて</td></tr>
+              <tr><td>開いたときの画面</td><td>タブとプレビューのある画面</td><td><a href="#window">最近コピーしたものだけのシンプルな画面</a></td></tr>
+              <tr><td>検索の範囲</td><td>新しいものから最大 500 件</td><td>保存した履歴すべて。画像の中の文字とリンク先のページ名も含む</td></tr>
+              <tr><td>複数選択</td><td>続いた行だけ</td><td><a href="#paste-in-order">離れた行も選んで、まとめて操作</a></td></tr>
               <tr><td><kbd>Ctrl</kbd> <kbd>B</kbd></td><td>確認なしで、AI からも読める</td><td>自分だけの下書きを作る</td></tr>
               <tr><td>AI への共有</td><td>最新のまとめが対象</td><td>確認した版だけ。共有 ID が必要</td></tr>
             </tbody>

@@ -36,8 +36,10 @@
         <nav class="fn-toc" aria-label="On this page">
           <a href="#chat">AI chat</a>
           <a href="#meeting">Email</a>
+          <a href="#window">Simple window</a>
           <a href="#paste-later">Later</a>
           <a href="#romaji-search">Search</a>
+          <a href="#links">Links</a>
           <a href="#snippets">Snippets</a>
           <a href="#context-bundles">Save a task</a>
           <a href="#agent-mcp">Share with AI</a>
@@ -86,18 +88,40 @@
           <h3 id="paste-in-order">Paste both in one go <span class="tag">Source preview</span></h3>
           <p>If you copied a note between the time and the link, skip it with two searches.</p>
           <ol>
-            <li>Search for <code>fri</code>. Press <kbd>Alt+Enter</kbd> on the time to mark it as #1.</li>
-            <li>Press <kbd>Ctrl+A</kbd>, type <code>design</code> and press <kbd>Alt+Enter</kbd> on the link. The time stays in the preview even when the list shows only the link.</li>
-            <li>Check the two lines. Press <kbd>Enter</kbd> to paste or <kbd>Shift+Enter</kbd> to copy both. To remove a clip, press <kbd>Alt+Enter</kbd> on it again.</li>
+            <li>Search for <code>fri</code>. Press <kbd>Ctrl+X</kbd> to select the time. It gets the number 1.</li>
+            <li>Press <kbd>Ctrl+A</kbd>, type <code>design</code> and press <kbd>Ctrl+X</kbd> to select the link. The time stays selected even though the list shows only the link.</li>
+            <li>Press <kbd>Esc</kbd> to clear the search and check the numbers. Press <kbd>Enter</kbd> to paste both or <kbd>Shift+Enter</kbd> to copy both.</li>
           </ol>
-          <p>You can also start with <kbd>Ctrl</kbd> + click, then click rows to add or remove them. Choose <strong>Clear</strong> to start over.</p>
           <figure>
-            <img src="assets/meeting-order.png" width="840" height="452" loading="lazy"
-              alt="The time is marked #1 and the link #2. The preview skips the email between them." />
-            <figcaption>Press <kbd>Esc</kbd> once to clear the search and see both numbers. Press it again to clear the selection.</figcaption>
+            <img src="assets/meeting-order-en.webp" width="560" height="480" loading="lazy"
+              alt="The time has the number 1 and the link the number 2. The email between them is not selected. The bar at the bottom offers Paste in order, Copy, Pin, Bundle, Delete and Clear." />
+            <figcaption>The bar at the bottom shows what you can do with the selection.</figcaption>
           </figure>
+          <p>To remove a row, press <kbd>Ctrl+X</kbd> on it again. <kbd>Ctrl</kbd> + click also selects a row, and after that a plain click adds or removes one. <kbd>Esc</kbd> clears the selection when the search is empty.</p>
           <p>If the two clips are adjacent with the link on top, press <kbd>↓</kbd> for the time, then
             <kbd>Shift+↑</kbd> to include the link. In v1.1.0, clips paste from the top down.</p>
+          <h3 id="batch">Do more with a selection <span class="tag">Source preview</span></h3>
+          <p>The same selection works for text, images, files, snippets and commands. kopipe pastes text, images and files one after another.
+            Press <kbd>Ctrl+D</kbd> to delete the selected rows, <kbd>Ctrl+S</kbd> to pin them, <kbd>Ctrl+O</kbd> to open the selected links or <kbd>Ctrl+B</kbd> to start a <a href="#context-bundles">bundle</a>.
+            After a deletion from History, one <kbd>Ctrl+Z</kbd> brings all of them back.</p>
+        </section>
+
+        <section id="window">
+          <h2>Start small, then look closer <span class="tag">Source preview</span></h2>
+          <p>kopipe opens the simple window, which shows a search field and your newest copies.
+            Move with <kbd>↑</kbd> and <kbd>↓</kbd> and press <kbd>Enter</kbd> to paste.</p>
+          <figure>
+            <img src="assets/home-simple-en.webp" width="560" height="480" loading="lazy"
+              alt="The simple window. Each recent copy has one row with its age. The line at the bottom names Enter, Ctrl+X, Ctrl+O and Space." />
+          </figure>
+          <p>Press <kbd>Space</kbd> for the detailed window with tabs and a preview of the selected row. Press it again to go back.</p>
+          <figure class="wide">
+            <img src="assets/home-detail-en.webp" width="920" height="600" loading="lazy"
+              alt="The detailed window. Two rows of tabs are at the top, the history is on the left and a card with the title, description and picture of the selected link is on the right." />
+          </figure>
+          <p>While you type a search, <kbd>Space</kbd> adds a space to it. Press <kbd>↓</kbd> first, then <kbd>Space</kbd>.
+            A <a href="#tabs">tab shortcut</a> such as <kbd>Alt+S</kbd> also opens the detailed window.</p>
+          <p>To start in the detailed window, choose another <a href="manual.html#config">start tab</a>.</p>
         </section>
 
         <section id="paste-later">
@@ -153,6 +177,22 @@
             such as foot. If you use v1.1.0, <a href="manual.html#install">copy the result and paste it manually</a>.</p>
         </section>
 
+        <section id="links">
+          <h2>Find a link by its page title <span class="tag">Source preview</span></h2>
+          <p>After you copy a link, kopipe reads the title, description and picture of the page. Search for a word
+            from the title to find the link again. Press <kbd>Ctrl+O</kbd> to open it in your browser.
+            If you select several links with <kbd>Ctrl+X</kbd>, <kbd>Ctrl+O</kbd> opens all of them.</p>
+          <p>Your computer contacts the site to read the page. kopipe leaves these links alone.</p>
+          <ul>
+            <li>Links that look like a sign-in, password reset, confirmation or unsubscribe link, because opening one can use it up</li>
+            <li>Local names and private addresses</li>
+            <li>Links in text that an AI tool wrote</li>
+          </ul>
+          <p>To look up one of them anyway, select it and press <kbd>Ctrl+I</kbd>.
+            To turn the lookup off, press <kbd>Ctrl+,</kbd>, open <strong>Features</strong>, switch off <strong>Look Up Copied Links</strong> and press <kbd>Ctrl+S</kbd>.
+            The lookup needs <code>curl</code>.</p>
+        </section>
+
         <section id="snippets">
           <h2>Fill in a message you send often</h2>
           <p>In the source preview, if a search finds no snippets, choose <strong>Clear search</strong> or press <kbd>Esc</kbd> to see the list again. <kbd>Ctrl+A</kbd> selects the query so you can replace it.</p>
@@ -162,11 +202,24 @@
           <p>Save with <kbd>Ctrl+Enter</kbd>. Press <kbd>Enter</kbd> on the newly selected snippet.
             Type <code>Mina</code>, press <kbd>Tab</kbd>, then <kbd>→</kbd> to choose Friday.
             Read the preview and press <kbd>Enter</kbd> to paste.</p>
-          <figure>
-            <img src="assets/snippet-choice.png" width="860" height="510" loading="lazy"
+          <figure class="wide">
+            <img src="assets/snippet-choice-en.webp" width="920" height="600" loading="lazy"
               alt="Friday is selected. The preview reads Hello Mina, see you on Friday." />
             <figcaption>Use <kbd>Shift+Tab</kbd> to go back and change a field.</figcaption>
           </figure>
+          <h3 id="folders">Sort snippets into folders <span class="tag">Source preview</span></h3>
+          <p>In Snippets, the folders are above the list. Click a folder to see only its snippets,
+            or press <kbd>←</kbd> and <kbd>→</kbd> while the search is empty. A new snippet goes into the open folder.</p>
+          <ol>
+            <li>Press <kbd>Ctrl+X</kbd> on each snippet that you want to move.</li>
+            <li>Press <kbd>Ctrl+M</kbd> and choose a folder. To create one, type a new name.</li>
+          </ol>
+          <figure class="wide">
+            <img src="assets/snippet-folders-en.webp" width="920" height="600" loading="lazy"
+              alt="The Email folder is open and shows three snippets. The other folders are Support, Shell and Unfiled." />
+            <figcaption>The buttons at the end of the folder row rename or delete the open folder and add a new one.</figcaption>
+          </figure>
+          <p>If you delete a folder, its snippets stay and move to <strong>Unfiled</strong>. Press <kbd>Ctrl+Z</kbd> to bring the folder back.</p>
         </section>
 
         <section id="context-bundles">
@@ -234,7 +287,7 @@
             before running it.</p>
           <p>In the source preview, hold <kbd>Ctrl</kbd> for half a second to check what you can do with the command.
             Release it, press <kbd>Alt+U</kbd> and select a URL. Hold <kbd>Ctrl</kbd> again to see
-            <kbd>Ctrl+I</kbd> for its page title and image, and <kbd>Ctrl+O</kbd> for opening it in your browser.</p>
+            <kbd>Ctrl+O</kbd> for <a href="#links">opening the link in your browser</a>.</p>
           <p>You can change the order of tabs in Settings. Use <kbd>Ctrl+Shift+P</kbd> to find a tab by name.</p>
         </section>
 
@@ -243,7 +296,20 @@
           <p>On a desktop with image capture, open Images (<kbd>Alt+I</kbd> in the source preview) and press <kbd>Ctrl+R</kbd> to inspect
             a screenshot. Return with <kbd>Esc</kbd> and press <kbd>Ctrl+E</kbd> to crop or mark it up.
             In the source preview, <kbd>Ctrl+Enter</kbd> asks before you paste unsaved changes. Press it again to paste once, or <kbd>Esc</kbd> to keep editing.</p>
-          <p>Text recognition requires Tesseract and can miss sensitive information.
+          <h3 id="drag-out">Drag it into another app <span class="tag">Source preview</span></h3>
+          <p>Drag an image from the list or the preview into a chat or an email. If the row is part of a selection,
+            all selected images go along. After an edit, drag <strong>Drag to an app</strong> to hand over the edited image in the format you chose.</p>
+          <figure class="wide">
+            <img src="assets/image-editor-en.webp" width="920" height="600" loading="lazy"
+              alt="The image editor with a highlighted total on an invoice. Drag to an app is at the top right, next to Undo and Reset." />
+          </figure>
+          <p>This works on Wayland and macOS. On Windows and X11, press <kbd>Ctrl+Shift+S</kbd> to save the image to a file and use that file.</p>
+          <h3 id="image-text">Find the text in an image</h3>
+          <p>In the source preview, kopipe reads the text in each saved image. Search for a word that you see
+            in a screenshot to find it. This needs <a href="https://tesseract-ocr.github.io/tessdoc/Installation.html">Tesseract</a>.
+            Run <code>kopipe doctor</code> to check the installed languages. Depending on your display language, it shows the command that adds Japanese, Chinese or Korean.
+            After you add one, kopipe reads your older images again.</p>
+          <p>Text recognition can make mistakes and can miss sensitive information.
             Inspect the final image and remove private material before sharing.
             macOS clipboard capture currently covers text only.</p>
         </section>
@@ -265,6 +331,7 @@
           <p>In the source preview, <kbd>Ctrl+D</kbd> moves a clip to Bin. Use <kbd>Ctrl+Z</kbd>
             to undo. In Bin (<kbd>Alt+B</kbd>), <kbd>Enter</kbd> pastes a clip without restoring it.
             <kbd>Ctrl+Enter</kbd> restores only the selected clip and leaves the clipboard untouched.</p>
+          <p>To delete, restore or pin several clips at once, <a href="#batch">select them</a> with <kbd>Ctrl+X</kbd> first.</p>
           <p>In Bin, Snippets or Keyring, <kbd>Ctrl+D</kbd> opens a permanent deletion prompt.
             Confirm with <kbd>Ctrl+Shift+D</kbd> or cancel with <kbd>Esc</kbd>.
             Snippets and secrets skip the Bin. A separate copy saved in a bundle remains there.</p>

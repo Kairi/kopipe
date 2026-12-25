@@ -365,6 +365,7 @@ footer {
 .guide .tag { display: inline-block; padding: 1px 10px; border: 1px solid var(--amber); border-radius: 999px; color: var(--amber); font-size: 13px; font-weight: 600; }
 .guide figure { margin: 22px 0; }
 .guide figure img { display: block; width: 100%; max-width: 560px; height: auto; border: 1px solid var(--border-hi); border-radius: 12px; }
+.guide figure.wide img { max-width: 920px; }
 .guide video {
   display: block;
   width: 100%;

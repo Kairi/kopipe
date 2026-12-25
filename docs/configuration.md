@@ -6,6 +6,8 @@ Use `Ctrl+,` in the popup, `kopipe config set` or a text editor. The daemon watc
 
 In the source preview, history starts with the most recently used clips. The **Favorites** tab shows pins separately. Turn on **Tabs & Layout → Show pinned clips first** to group pins above the other clips when the search is empty. This does not affect search ranking or retention.
 
+With `default_tab = "all"`, the source preview opens the simple window, which shows a search field and the newest copies. `width` and `height` set the size of the detailed window that `Space` opens. The simple window follows the font size and measures 560 × 480 at the default size. With another `default_tab`, kopipe starts in the detailed window.
+
 If the file is invalid when the daemon starts, recording stays paused, because the defaults would ignore your exclusions. `kopipe doctor` shows the error. Recording resumes once the file is fixed. This applies to the source preview.
 
 For reviewed shares use `kopipe mcp --bundle-only` with the source preview. This is a server option. Setting `mcp.default_read_only` alone still allows history searches and secret requests. See the [access guide](mcp.md).
@@ -27,6 +29,9 @@ kopipe config set ui.pins_first true
 
 # Disable smart auto-paste (copy-only on Enter)
 kopipe config set features.auto_paste false
+
+# Do not look up the pages behind copied links
+kopipe config set features.link_prefetch false
 
 # Change MCP secret access policy (ask | allow_session | deny)
 kopipe config set mcp.secret_access_policy ask
@@ -91,6 +96,8 @@ shell_history = true
 recent_files = true
 color_picker = true
 image_editor = true
+# Read the title, description and picture of copied links (source preview)
+link_prefetch = true
 
 [history]
 max_history_items = 1000
