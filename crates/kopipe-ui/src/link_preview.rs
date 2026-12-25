@@ -37,13 +37,8 @@ impl KopipeWindow {
         (item.kind == ContentKind::Url && item.text_content.is_some()).then_some(item)
     }
 
-    pub(crate) fn selected_url(&self) -> Option<String> {
-        Some(self.selected_link()?.text_content.as_deref()?.trim().to_owned())
-    }
-
     pub(crate) fn preview_link(&mut self, _: &PreviewLink, _: &mut Window, cx: &mut Context<Self>) {
         let Some(id) = self.selected_link().map(|item| item.id) else { return };
-        if self.batch_active() { return; }
         self.compact_mode = false;
         self.load_page(id, cx);
         cx.notify();

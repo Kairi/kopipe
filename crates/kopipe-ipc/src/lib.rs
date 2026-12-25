@@ -1,6 +1,6 @@
 use anyhow::{Context, Result};
 use kopipe_core::{
-    FolderEdit, HistoryItem, HistoryQuery, PasteStrategy, SecretAuditRecord, SecretItem, SecretSummary, Snippet,
+    FolderEdit, HistoryItem, HistoryQuery, PasteStep, PasteStrategy, SecretAuditRecord, SecretItem, SecretSummary, Snippet,
     SnippetBundle, StatsSummary, WindowContext,
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
@@ -68,6 +68,12 @@ pub enum IpcRequest {
     },
     PasteFileUri {
         file_uri: String,
+        strategy: PasteStrategy,
+        target: Option<WindowContext>,
+    },
+    /// Pastes one step after another into the same window.
+    PasteSteps {
+        steps: Vec<PasteStep>,
         strategy: PasteStrategy,
         target: Option<WindowContext>,
     },

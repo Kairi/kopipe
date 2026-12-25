@@ -713,7 +713,7 @@ fn failed_trash_operations_leave_rows_in_place(cx: &mut TestAppContext) {
         assert!(store.soft_delete(active).unwrap());
         window.press("ctrl-d", cx);
         assert_eq!(view.read(cx).visible_history()[0].id, active);
-        assert!(view.read(cx).last_trashed_id.is_none());
+        assert!(view.read(cx).last_trashed.is_empty());
         assert_eq!(view.read(cx).toast.as_deref(), Some("ゴミ箱に移動できませんでした"));
     })
     .unwrap();
@@ -838,12 +838,21 @@ fn opening_or_canceling_a_bundle_never_shares_the_selection(cx: &mut TestAppCont
         window.press("escape", cx);
         assert!(view.read(cx).bundle_view.is_none());
         assert_eq!(view.read(cx).visible_len(), 5);
-        assert_eq!(view.read(cx).multi_selected.len(), 2);
+        assert_eq!(picked_rows(view.read(cx)), [0, 1]);
     })
     .expect("cancel bundle");
     cx.run_until_parked();
     let store = Store::open_default().unwrap();
     assert!(store.find_bundles("", true).unwrap().is_empty());
+}
+
+/// The selected rows of the current tab, in the order of the selection.
+fn picked_rows(state: &KopipeWindow) -> Vec<usize> {
+    let rows = state.visible_rows();
+    let mut picked: Vec<_> =
+        (0..rows.len()).filter_map(|i| Some((state.selection_number(&rows, i)?, i))).collect();
+    picked.sort();
+    picked.into_iter().map(|(_, i)| i).collect()
 }
 
 fn interact(
@@ -1534,11 +1543,10 @@ fn bottom_to_top_layout_renders_and_reverses_vertical_navigation(cx: &mut TestAp
         // Shift+Up extends multi-selection upward (0 -> 1 -> 2); Shift+Down walks back and clamps at 0.
         window.press("shift-up", cx);
         assert_eq!(view.read(cx).selected_idx, 1);
-        assert!(view.read(cx).multi_selected.contains(&0));
-        assert!(view.read(cx).multi_selected.contains(&1));
+        assert_eq!(picked_rows(view.read(cx)), [0, 1]);
         window.press("shift-up", cx);
         assert_eq!(view.read(cx).selected_idx, 2);
-        assert!(view.read(cx).multi_selected.contains(&2));
+        assert_eq!(picked_rows(view.read(cx)), [0, 1, 2]);
         window.press("shift-down", cx);
         assert_eq!(view.read(cx).selected_idx, 1);
         window.press("shift-down", cx);
@@ -1897,7 +1905,7 @@ fn excludes_prompts_from_text_and_timeline_and_supports_dir_and_search_help(
             let count_before = view.items.len();
             view.delete_selected(&super::DeleteSelected, window, cx);
             assert_eq!(view.items.len(), count_before - 1);
-            assert!(view.last_trashed_id.is_some());
+            assert!(!view.last_trashed.is_empty());
             view.undo_last_delete(&super::UndoDelete, window, cx);
             assert_eq!(view.items.len(), count_before);
 
@@ -2222,11 +2230,12 @@ fn snippets_with_user_fields_never_paste_blanks_in_a_batch(cx: &mut TestAppConte
     let (win, view) = open_test_kopipe_window(cx, CategoryTab::Snippets);
     interact(cx, win, |w, cx| {
         w.press("shift-down", cx);
-        assert_eq!(view.read(cx).multi_selected.len(), 2);
-        assert!(w.try_find("batch-unsupported").is_some());
+        assert_eq!(picked_rows(view.read(cx)), [0, 1]);
+        assert!(w.try_find("selection-hint").is_some());
+        assert!(w.try_find("selection-paste").is_none());
         assert!(view.read(cx).selected_text().is_none());
         w.press("enter", cx);
-        assert_eq!(view.read(cx).multi_selected.len(), 2);
+        assert_eq!(picked_rows(view.read(cx)), [0, 1]);
         assert!(view.read(cx).toast.is_some());
     });
 }
@@ -2248,7 +2257,7 @@ fn shell_and_timeline_navigation_never_select_unrendered_commands(cx: &mut TestA
                 state.select_prev(&super::SelectPrev, window, cx);
                 assert_eq!(state.selected_idx + 1, state.visible_len());
                 state.extend_select_next(&super::ExtendSelectNext, window, cx);
-                assert!(state.multi_selected.is_empty());
+                assert!(state.picked.is_empty());
                 state.one_hand_cycle(&super::OneHandCycle, window, cx);
                 assert_eq!(state.selected_idx, 0);
             }
@@ -2314,7 +2323,7 @@ fn changing_scope_or_tab_waits_for_the_best_match_of_the_same_scan(cx: &mut Test
             state.set_search_query_text("match".into(), window, cx);
             let token = state.current_search().unwrap().token.clone();
 
-            state.extend_select_next(&super::ExtendSelectNext, window, cx);
+            state.select_next(&super::SelectNext, window, cx);
             state.cycle_scope(&super::CycleScope, window, cx);
             assert!(state.waiting_for_best_match());
             state.activate_selected(super::PasteStrategy::Auto, window, cx);
@@ -2370,17 +2379,16 @@ fn timeline_pastes_all_selected_text_and_never_substitutes_ocr(cx: &mut TestAppC
         });
         w.render_frame(cx);
         w.press("shift-down", cx);
-        assert!(w.try_find("batch-text").is_some());
+        assert!(w.try_find("selection-tray").is_some());
         assert_eq!(view.read(cx).selected_text().as_deref(), Some("schedule\ndate -u"));
+        w.press("shift-up", cx);
         view.update(cx, |state, cx| {
             state.items[0].kind = ContentKind::Image;
             cx.notify();
         });
-        w.render_frame(cx);
-        assert!(w.try_find("batch-text").is_none());
-        assert!(w.try_find("batch-unsupported").is_some());
+        w.press("shift-down", cx);
         assert!(view.read(cx).selected_text().is_none());
-        w.press("enter", cx);
+        w.press("shift-enter", cx);
         assert!(view.read(cx).toast.is_some());
     });
 }
@@ -2434,8 +2442,7 @@ fn selection_follows_the_order_of_the_meeting_invitation(cx: &mut TestAppContext
         w.press("shift-up", cx);
         w.press("shift-up", cx);
         w.press("shift-down", cx);
-        assert!(w.try_find("batch-text").is_some());
-        assert_eq!(view.read(cx).multi_selected, [2, 1]);
+        assert_eq!(picked_rows(view.read(cx)), [2, 1]);
         assert_eq!(view.read(cx).selected_text().unwrap(), "Thursday at 2\nhttps://example.org/room/34");
         w.press("ctrl-b", cx);
     });
@@ -2451,26 +2458,32 @@ fn selection_follows_the_order_of_the_meeting_invitation(cx: &mut TestAppContext
 }
 
 #[gpui_kit::test]
-fn changing_query_or_tab_clears_batch_selection(cx: &mut TestAppContext) {
+fn a_selection_outlives_another_search_and_a_visit_to_another_tab(cx: &mut TestAppContext) {
     let env = TempKopipeEnv::new("batch-selection");
     env.seed_sample_store();
     let (win, view) = open_test_kopipe_window(cx, CategoryTab::All);
-    cx.update_window(win.into(), |_, window, cx| {
-        window.render_frame(cx);
-        window.press("shift-down", cx);
-        assert_eq!(view.read(cx).multi_selected.len(), 2);
-        window.input("kensaku", cx);
-    })
-    .unwrap();
-    cx.run_until_parked();
-    cx.update_window(win.into(), |_, window, cx| {
-        assert!(view.read(cx).multi_selected.is_empty());
-        window.press("escape", cx);
-        window.press("shift-down", cx);
-        window.press("tab", cx);
-        assert!(view.read(cx).multi_selected.is_empty());
-    })
-    .unwrap();
+    interact(cx, win, |w, cx| {
+        w.press("shift-down", cx);
+        w.input("kensaku", cx);
+    });
+    interact(cx, win, |w, cx| {
+        assert_eq!(view.read(cx).selection().len(), 2);
+        w.press("escape", cx);
+    });
+    interact(cx, win, |w, cx| {
+        assert_eq!(picked_rows(view.read(cx)), [0, 1]);
+        view.update(cx, |state, cx| state.switch_to_tab(CategoryTab::Snippets, w, cx));
+        assert!(view.read(cx).selection().is_empty());
+        view.update(cx, |state, cx| state.switch_to_tab(CategoryTab::All, w, cx));
+        assert_eq!(picked_rows(view.read(cx)), [0, 1]);
+
+        // Choosing where the clips cannot be shown starts a new selection.
+        view.update(cx, |state, cx| state.switch_to_tab(CategoryTab::Snippets, w, cx));
+        w.press("ctrl-x", cx);
+        assert_eq!(picked_rows(view.read(cx)), [0]);
+        view.update(cx, |state, cx| state.switch_to_tab(CategoryTab::All, w, cx));
+        assert!(view.read(cx).selection().is_empty());
+    });
 }
 
 #[gpui_kit::test]
@@ -2489,14 +2502,14 @@ fn late_results_preserve_selected_ids_and_ignore_superseded_queries(cx: &mut Tes
             state.set_search_query_text("different".into(), window, cx);
             state.set_search_query_text("match".into(), window, cx);
             let latest = state.current_search().unwrap().token.clone();
-            state.selected_idx = 1;
-            state.multi_selected.extend([0, 1]);
+            state.toggle_row(0, cx);
+            state.toggle_row(1, cx);
             state.apply_history_matches(&latest, vec![extra, a, b.clone()], Default::default());
             state.apply_history_matches(&stale, vec![], Default::default());
             let rows = state.visible_history();
             assert_eq!(rows.len(), 3);
             assert_eq!(rows[state.selected_idx].id, b.id);
-            assert_eq!(state.multi_selected, [1, 2]);
+            assert_eq!(picked_rows(state), [1, 2]);
         });
     })
     .unwrap();
@@ -2662,8 +2675,8 @@ fn a_late_ocr_update_keeps_batch_selection_and_changing_filters_disarms_paste(
             let mut image = sample_history_item("match image", ContentKind::Image);
             state.items = vec![a.clone(), b.clone(), image.clone()];
             state.set_search_query_text("match".into(), window, cx);
-            state.selected_idx = 1;
-            state.multi_selected.extend([0, 1]);
+            state.toggle_row(0, cx);
+            state.toggle_row(1, cx);
             image.text_content = Some("match from OCR".into());
             state.patch_history_item(
                 image.id,
@@ -2672,15 +2685,15 @@ fn a_late_ocr_update_keeps_batch_selection_and_changing_filters_disarms_paste(
             );
             assert!(state.history_pending());
             assert_eq!(state.visible_history()[1].id, b.id);
-            assert_eq!(state.multi_selected, [0, 1]);
+            assert_eq!(picked_rows(state), [0, 1]);
             let latest = state.current_search().unwrap().token.clone();
             state.apply_history_matches(&latest, vec![image, a, b.clone()], Default::default());
             assert_eq!(state.visible_history()[state.selected_idx].id, b.id);
-            assert_eq!(state.multi_selected, [1, 2]);
+            assert_eq!(picked_rows(state), [1, 2]);
             state.one_hand_paste_armed = true;
             state.set_search_query_text("other".into(), window, cx);
             assert!(!state.one_hand_paste_armed);
-            assert!(state.multi_selected.is_empty());
+            assert_eq!(state.selection().len(), 2);
         });
     })
     .unwrap();
@@ -3081,8 +3094,9 @@ fn mixed_bundle_selection_keeps_safe_items_in_selection_order(cx: &mut TestAppCo
                 first, sample_history_item("private-marker", ContentKind::Text),
                 second, excluded, sample_history_item("", ContentKind::Image),
             ];
-            state.multi_selected = vec![2, 1, 4, 0, 3];
-            cx.notify();
+            for row in [2, 1, 4, 0, 3] {
+                state.toggle_row(row, cx);
+            }
         });
         w.press("ctrl-b", cx);
     });
@@ -3512,10 +3526,9 @@ fn failed_copy_keeps_batch_and_inline_draft_focused(cx: &mut TestAppContext) {
     interact(cx, win, |w, cx| {
         view.update(cx, |state, _| state.config.ui.language = "ja".into());
         w.press("shift-down", cx);
-        let selected = view.read(cx).multi_selected.clone();
-        assert_eq!(selected.len(), 2);
+        assert_eq!(picked_rows(view.read(cx)), [0, 1]);
         w.press("shift-enter", cx);
-        assert_eq!(view.read(cx).multi_selected, selected);
+        assert_eq!(picked_rows(view.read(cx)), [0, 1]);
         assert_eq!(view.read(cx).toast.as_deref(), Some("コピーできませんでした。もう一度お試しください"));
         w.press("up", cx);
         w.press("ctrl-e", cx);
@@ -3559,23 +3572,24 @@ fn saved_edit_survives_failed_paste_without_a_discard_prompt(cx: &mut TestAppCon
 }
 
 #[gpui_kit::test]
-fn batch_after_unpin_keeps_the_surviving_clip_as_the_paste_target(cx: &mut TestAppContext) {
-    let _env = TempKopipeEnv::new("batch-unpin");
+fn one_key_pins_or_unpins_the_whole_selection(cx: &mut TestAppContext) {
+    let _env = TempKopipeEnv::new("batch-pin");
     let store = Store::open_default().unwrap();
     for text in ["first", "second", "third"] {
         store.toggle_pin(record_test_clip(&store, text).id).unwrap();
     }
+    let saved = || store.popup_history(10).unwrap().iter().filter(|item| item.pinned).count();
     let (win, view) = open_test_kopipe_window(cx, CategoryTab::Pinned);
     interact(cx, win, |w, cx| {
-        let survivor = view.read(cx).visible_history()[0].id;
         w.press("shift-down", cx);
-        assert_eq!(view.read(cx).multi_selected, [0, 1]);
         w.press("ctrl-s", cx);
-        let state = view.read(cx);
-        let rows = state.visible_history();
-        assert_eq!(rows.len(), 2);
-        assert_eq!(rows[state.selected_idx].id, survivor);
-        assert!(state.multi_selected.is_empty());
+        assert_eq!(view.read(cx).visible_len(), 1);
+        assert_eq!(saved(), 1);
+        // The unpinned clips left this tab, and one key still reaches both.
+        assert_eq!(view.read(cx).selection().len(), 2);
+        w.press("ctrl-s", cx);
+        assert_eq!(view.read(cx).visible_len(), 3);
+        assert_eq!(saved(), 3);
     });
 }
 
@@ -3592,7 +3606,6 @@ fn batch_after_cancelled_promotion_does_not_select_unrelated_snippets(cx: &mut T
     let (win, view) = open_test_kopipe_window(cx, CategoryTab::All);
     interact(cx, win, |w, cx| {
         w.press("shift-down", cx);
-        assert_eq!(view.read(cx).multi_selected, [0, 1]);
         let focused = view.read(cx).visible_history()[1].id;
         w.press("ctrl-t", cx);
         assert!(matches!(view.read(cx).right_mode, RightPaneMode::NewSnippetForm { .. }));
@@ -3601,11 +3614,12 @@ fn batch_after_cancelled_promotion_does_not_select_unrelated_snippets(cx: &mut T
         assert!(matches!(state.right_mode, RightPaneMode::Preview));
         assert_eq!(state.category, CategoryTab::All);
         assert_eq!(state.visible_history()[state.selected_idx].id, focused);
-        assert!(state.multi_selected.is_empty());
+        assert_eq!(picked_rows(state), [0, 1]);
         w.press("ctrl-t", cx);
         w.press("ctrl-enter", cx);
         let state = view.read(cx);
         assert_eq!(state.category, CategoryTab::Snippets);
-        assert!(!state.visible_snippets()[state.selected_idx].body.starts_with("unrelated"));
+        assert_eq!(state.visible_snippets()[state.selected_idx].body, "second\nfirst");
+        assert!(state.picked.is_empty());
     });
 }

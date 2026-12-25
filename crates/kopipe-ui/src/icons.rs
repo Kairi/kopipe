@@ -218,7 +218,7 @@ pub fn palette_command_icon(id: PaletteCommandId) -> &'static str {
         PaletteCommandId::OpenReaderView => READER,
         PaletteCommandId::PasteSelected => PASTE,
         PaletteCommandId::CopyOnlySelected => COPY,
-        PaletteCommandId::ToggleHistoryPick => MULTI_SELECT,
+        PaletteCommandId::SelectRow => MULTI_SELECT,
         PaletteCommandId::EditSelected => PENCIL,
         PaletteCommandId::OpenExternalEditor => FILE_EDIT,
         PaletteCommandId::SaveToFile => SAVE,

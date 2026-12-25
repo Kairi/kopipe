@@ -3,6 +3,7 @@ mod overlay;
 mod tabs;
 
 use super::*;
+pub(crate) use tabs::pin_label;
 
 type Row = (&'static str, &'static str);
 

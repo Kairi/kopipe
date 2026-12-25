@@ -4,50 +4,43 @@ use super::{
 };
 
 impl KopipeWindow {
-    pub(super) fn tab_help(&self, rows: &ListRows, can_paste_batch: bool) -> Help {
+    pub(super) fn tab_help(&self, rows: &ListRows) -> Help {
         let t = self.l10n();
         let len = rows.len();
         let mut keys = Vec::new();
         let mut note = None;
         let awaiting_approval = self.pending_approval.is_some();
-        if len == 0 && !self.batch_active() {
+        let selecting = !self.selection().is_empty();
+        if selecting {
+            keys.extend(self.selection_actions().iter().map(|action| (action.key, action.label)));
+            if self.category != CategoryTab::Files {
+                keys.push(("Ctrl+Shift+S", t.save_file()));
+            }
+            note = self.selection_hint(self.default_copies());
+        } else if len == 0 {
             note = Some(if self.query.trim().is_empty() {
                 t.tab_description(self.category.as_str())
             } else {
                 t.empty_no_match()
             });
-        } else if self.batch_active() {
-            if can_paste_batch {
-                keys.extend(self.activation_keys(
-                    t.pick(
-                        "Paste in selection order",
-                        "選択順にまとめて貼り付け",
-                        "按选择顺序粘贴",
-                        "선택 순서대로 붙여넣기",
-                    ),
-                    t.pick("Copy in selection order", "選択順にまとめてコピー", "按选择顺序复制", "선택 순서대로 복사"),
-                ));
-            } else {
-                note = Some(self.batch_paste_hint());
-            }
         } else {
             self.item_keys(rows, &mut keys);
         }
-        if len > 0 && self.category.is_active_history() && !awaiting_approval {
-            keys.push(("Alt+Enter", t.cmd_pick_history()));
+        if len > 0 && self.category != CategoryTab::Secrets && !awaiting_approval {
+            keys.push(("Ctrl+X", t.cmd_select_row()));
+            if len > 1 {
+                keys.push((
+                    "Shift+↑ ↓",
+                    t.pick(
+                        "Extend or shrink selection",
+                        "選択範囲を広げる・狭める",
+                        "扩大或缩小选区",
+                        "선택 범위 늘리기 또는 줄이기",
+                    ),
+                ));
+            }
         }
-        if len > 1 && self.category.can_extend_selection() {
-            keys.push((
-                "Shift+↑ ↓",
-                t.pick(
-                    "Extend or shrink selection",
-                    "選択範囲を広げる・狭める",
-                    "扩大或缩小选区",
-                    "선택 범위 늘리기 또는 줄이기",
-                ),
-            ));
-        }
-        if (len > 0 || self.batch_active()) && self.category.can_bundle() && !awaiting_approval {
+        if len > 0 && !selecting && self.category.can_bundle() && !awaiting_approval {
             keys.push(("Ctrl+B", t.cmd_agent_bundle()));
         }
         if self.category == CategoryTab::Colors {
@@ -187,10 +180,7 @@ impl KopipeWindow {
                     keys.push(("Ctrl+D", t.review_deletion()));
                 }
             }
-            ListRows::Shell(_) => {
-                keys.extend(self.command_keys(t));
-                keys.push(("Ctrl+Shift+S", t.save_file()));
-            }
+            ListRows::Shell(_) => keys.extend(self.command_keys(t)),
             ListRows::Timeline(entries) => match entries[idx].source {
                 TimelineSource::Shell => keys.extend(self.command_keys(t)),
                 TimelineSource::Clipboard => {
@@ -203,10 +193,19 @@ impl KopipeWindow {
                         ),
                         t.pick("Copy clipboard item", "履歴の項目をコピー", "复制剪贴板项目", "클립보드 항목 복사"),
                     ));
-                    keys.extend([(
+                    let item = &self.items[entries[idx].index];
+                    keys.push((
                         "Ctrl+R",
                         t.pick("Read entry text", "履歴のテキストを読む", "阅读记录文本", "기록 텍스트 읽기"),
-                    )]);
+                    ));
+                    if item.kind == ContentKind::Url {
+                        keys.push(("Ctrl+O", t.cmd_open_url()));
+                    }
+                    keys.push(("Ctrl+S", pin_label(t, item.pinned)));
+                    if self.pending_approval.is_none() {
+                        keys.push(("Ctrl+D", t.cmd_delete_item()));
+                    }
+                    keys.push(("Ctrl+Shift+S", t.save_file()));
                 }
             },
         }
@@ -285,12 +284,17 @@ impl KopipeWindow {
         }
     }
 
-    fn command_keys(&self, t: i18n::L10n) -> [Row; 3] {
+    fn command_keys(&self, t: i18n::L10n) -> [Row; 4] {
         let [enter, copy] = self.activation_keys(
             t.pick("Paste command", "コマンドを貼り付け", "粘贴命令", "명령어 붙여넣기"),
             t.pick("Copy command", "コマンドをコピー", "复制命令", "명령어 복사"),
         );
-        [enter, copy, ("Ctrl+R", t.pick("Read command", "コマンドを読む", "阅读命令", "명령어 읽기"))]
+        [
+            enter,
+            copy,
+            ("Ctrl+R", t.pick("Read command", "コマンドを読む", "阅读命令", "명령어 읽기")),
+            ("Ctrl+Shift+S", t.save_file()),
+        ]
     }
 
     fn navigation_keys(&self, rows: &ListRows, can_switch: bool) -> Vec<Row> {
@@ -306,7 +310,7 @@ impl KopipeWindow {
         if len > 1 {
             keys.push(("↑ ↓ / Ctrl+P / Ctrl+N", t.pick("Move selection", "選択を移動", "移动选择", "선택 이동")));
         }
-        if len > 0 && !self.history_pending() && self.picked_history.is_empty() {
+        if len > 0 && !self.history_pending() && self.selection().is_empty() {
             let range =
                 ["", "Alt+1", "Alt+1–2", "Alt+1–3", "Alt+1–4", "Alt+1–5", "Alt+1–6", "Alt+1–7", "Alt+1–8", "Alt+1–9"];
             let copy = self.default_copies();
@@ -361,7 +365,7 @@ impl KopipeWindow {
             t.pick("Hide search filters", "検索フィルターを閉じる", "隐藏搜索筛选", "검색 필터 숨기기")
         } else if self.expanded_preview {
             t.pick("Collapse preview", "拡大表示を終了", "收起预览", "미리 보기 축소")
-        } else if self.batch_active() {
+        } else if !self.selection().is_empty() {
             t.pick("Clear selection", "複数選択を解除", "清除多选", "다중 선택 해제")
         } else {
             t.close()
@@ -400,7 +404,7 @@ impl KopipeWindow {
     fn tool_keys(&self) -> Vec<Row> {
         let t = self.l10n();
         let mut keys = Vec::new();
-        if self.last_trashed_id.is_some() {
+        if !self.last_trashed.is_empty() {
             keys.push((
                 "Ctrl+Z",
                 t.pick(
@@ -430,7 +434,7 @@ impl KopipeWindow {
     }
 }
 
-fn pin_label(t: i18n::L10n, pinned: bool) -> &'static str {
+pub(crate) fn pin_label(t: i18n::L10n, pinned: bool) -> &'static str {
     if pinned {
         t.pick("Unpin", "ピン留めを外す", "取消置顶", "고정 해제")
     } else {

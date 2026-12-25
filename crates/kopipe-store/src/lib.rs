@@ -11,7 +11,7 @@ pub use blob::BlobStore;
 
 use anyhow::{Context, Result};
 use kopipe_core::{
-    ContentKind, HistoryFields, HistoryItem, HistoryQuery, KopipeMatcher, NewHistoryEntry, SecretAuditRecord,
+    ClipboardPayload, ContentKind, HistoryFields, HistoryItem, HistoryQuery, KopipeMatcher, NewHistoryEntry, SecretAuditRecord,
     SecretItem, SecretSummary, Snippet, SnippetBundle, SnippetFolder, SnippetImportItem,
     StatsSummary, classify_text, mask_secret, matches_snippet,
 };
@@ -382,6 +382,23 @@ impl Store {
             )
             .optional()
             .map_err(Into::into)
+    }
+
+    /// Reads a clip and what copying it again puts on the clipboard.
+    pub fn clip_for_paste(&self, id: Ulid, from_trash: bool) -> Result<(HistoryItem, ClipboardPayload)> {
+        let item = self.get_item_for_paste(id, from_trash)?.context("item not found")?;
+        let payload = match item.kind {
+            ContentKind::Image => {
+                let hash = item.blob_hash.as_deref().context("the image was not saved")?;
+                let bytes = self.blobs.get(hash)?.filter(|bytes| !bytes.is_empty()).context("the image is missing")?;
+                let mime = item.mime_types.iter().find(|mime| mime.starts_with("image/"));
+                let mime = mime.map_or("image/png", String::as_str).to_string();
+                ClipboardPayload { entries: [(mime, bytes)].into() }
+            }
+            ContentKind::File => ClipboardPayload::files(item.text_content.as_deref().context("the item is empty")?),
+            _ => ClipboardPayload::text(item.text_content.as_deref().context("the item is empty")?),
+        };
+        Ok((item, payload))
     }
 
     pub fn search_history(&self, query: &HistoryQuery) -> Result<Vec<HistoryItem>> {

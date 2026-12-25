@@ -2,7 +2,7 @@ use super::*;
 use kopipe_ipc::{IpcRequest, IpcResponse, bind_listener, default_socket_path, handle_connection};
 
 /// Answers one request like a running daemon. Join the thread to read the request.
-fn serve_once() -> std::thread::JoinHandle<IpcRequest> {
+pub(super) fn serve_once() -> std::thread::JoinHandle<IpcRequest> {
     let listener = bind_listener(&default_socket_path()).unwrap();
     std::thread::spawn(move || {
         let mut seen = None;
@@ -69,7 +69,7 @@ fn clicking_a_settings_card_does_the_same_as_enter(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn clicking_a_row_drops_the_old_selection_and_colour_adjustment(cx: &mut TestAppContext) {
+fn clicking_a_row_adds_it_to_the_selection_and_drops_the_colour_adjustment(cx: &mut TestAppContext) {
     let env = TempKopipeEnv::new("row-click");
     env.seed_sample_store();
     let store = Store::open_default().unwrap();
@@ -95,7 +95,7 @@ fn clicking_a_row_drops_the_old_selection_and_colour_adjustment(cx: &mut TestApp
             w.render_frame(cx);
             w.press("shift-down", cx);
             view.update(cx, |state, cx| {
-                assert_eq!(state.multi_selected, [0, 1], "{row}");
+                assert_eq!(picked_rows(state), [0, 1], "{row}");
                 state.color_adjust = (15.0, 0.0, 0.0);
                 cx.notify();
             });
@@ -103,8 +103,10 @@ fn clicking_a_row_drops_the_old_selection_and_colour_adjustment(cx: &mut TestApp
             w.click((row, 2usize), cx);
             let state = view.read(cx);
             assert_eq!(state.selected_idx, 2, "{row}");
-            assert!(state.multi_selected.is_empty(), "{row}");
+            assert_eq!(picked_rows(state), [0, 1, 2], "{row}");
             assert_eq!(state.color_adjust, (0.0, 0.0, 0.0), "{row}");
+            w.press("escape", cx);
+            assert!(view.read(cx).picked.is_empty(), "{row}");
         }
 
         view.update(cx, |state, cx| {

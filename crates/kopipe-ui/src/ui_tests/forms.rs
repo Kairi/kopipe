@@ -64,7 +64,7 @@ fn saved_secret_is_selected_even_if_an_older_label_was_filtered(cx: &mut TestApp
         assert_eq!(selected.label, "Today");
         assert_eq!(store.get_secret_item(selected.id).unwrap().unwrap().secret_value, "fresh");
         assert!(state.query.is_empty());
-        assert!(state.multi_selected.is_empty());
+        assert!(state.picked.is_empty());
     });
 }
 
@@ -161,7 +161,7 @@ fn saved_history_is_selected_through_filters_and_late_ranking(cx: &mut TestAppCo
             let selected = state.visible_history()[state.selected_idx];
             assert_eq!(selected.text_content.as_deref(), Some(text));
             assert_eq!(state.query, query);
-            assert!(state.multi_selected.is_empty());
+            assert!(state.picked.is_empty());
         });
     }
 }

@@ -44,11 +44,6 @@ impl HistorySearch {
     }
 }
 
-struct HistorySelection {
-    cursor: Option<Ulid>,
-    selected: Vec<Ulid>,
-}
-
 impl KopipeWindow {
     /// The bootstrap may come from a daemon that still groups pins first.
     /// Only reorder the popup's browse list, never a ranked search.
@@ -60,9 +55,9 @@ impl KopipeWindow {
     }
 
     pub(super) fn update_pin_order(&mut self) {
-        let selection = self.history_selection();
+        let cursor = self.history_cursor();
         self.order_recent_history();
-        self.restore_history_selection(selection);
+        self.restore_history_cursor(cursor);
     }
 
     pub(super) fn current_search(&self) -> Option<&HistorySearch> {
@@ -170,8 +165,8 @@ impl KopipeWindow {
         patch: impl Fn(&mut HistoryItem),
         cx: &mut Context<Self>,
     ) {
-        let selection = self.history_selection();
-        if let Some(row) = self.picked_history.iter_mut().find(|row| row.id == id) {
+        let cursor = self.history_cursor();
+        if let Some(row) = self.picked.iter_mut().filter_map(selection::Picked::clip_mut).find(|row| row.id == id) {
             patch(row);
         }
         let recent = self.items.iter_mut().find(|item| item.id == id);
@@ -191,13 +186,14 @@ impl KopipeWindow {
         }
         self.order_recent_history();
         self.history_changed(cx);
-        self.restore_history_selection(selection);
+        self.restore_history_cursor(cursor);
     }
 
     /// Details that arrive later neither move rows nor restart a search.
     pub(super) fn update_details(&mut self, fresh: &HistoryItem, cx: &mut Context<Self>) {
         let found = self.history_search.iter_mut().flat_map(|search| search.rows.iter_mut());
-        for row in self.items.iter_mut().chain(found).chain(&mut self.picked_history) {
+        let picked = self.picked.iter_mut().filter_map(selection::Picked::clip_mut);
+        for row in self.items.iter_mut().chain(found).chain(picked) {
             if row.id == fresh.id {
                 row.link.clone_from(&fresh.link);
                 if row.kind == ContentKind::Image {
@@ -218,7 +214,6 @@ impl KopipeWindow {
     pub(super) fn waiting_for_best_match(&self) -> bool {
         self.history_pending()
             && self.selected_idx == 0
-            && self.multi_selected.is_empty()
             && self
                 .current_search()
                 .is_none_or(|search| search.phase == SearchPhase::Provisional)
@@ -228,10 +223,6 @@ impl KopipeWindow {
         self.pending_paste = None;
         self.one_hand_paste_armed = false;
         self.history_selection_lost = false;
-        self.multi_selected.clear();
-        if !self.category.is_active_history() {
-            self.picked_history.clear();
-        }
         self.color_adjust = (0.0, 0.0, 0.0);
         self.selected_idx = 0;
         // Filters reuse the scan, but its old cursor no longer selects a specific item.
@@ -263,72 +254,36 @@ impl KopipeWindow {
         {
             return;
         }
-        let selection = if self.waiting_for_best_match() {
-            None
-        } else {
-            self.history_selection()
-        };
+        let cursor = if self.waiting_for_best_match() { None } else { self.history_cursor() };
         let Some(search) = self.history_search.as_mut() else {
             return;
         };
         search.rows = rows;
         search.hits = hits;
         search.phase = SearchPhase::Ready;
-        if selection.is_some() {
-            self.restore_history_selection(selection);
-        } else if self.category.is_active_history() {
-            self.scroll_list_to_selected();
-        }
+        self.restore_history_cursor(cursor);
     }
 
-    fn history_selection(&self) -> Option<HistorySelection> {
+    fn history_cursor(&self) -> Option<Ulid> {
         if !self.category.is_active_history() {
             return None;
         }
-        let visible = self.visible_history();
-        let cursor = visible.get(self.selected_idx).map(|item| item.id);
-        let selected = self
-            .multi_selected
-            .iter()
-            .filter_map(|&idx| visible.get(idx).map(|item| item.id))
-            .collect();
-        Some(HistorySelection { cursor, selected })
+        self.visible_history().get(self.selected_idx).map(|item| item.id)
     }
 
-    fn restore_history_selection(&mut self, selection: Option<HistorySelection>) {
-        let Some(HistorySelection { cursor, selected }) = selection else {
+    fn restore_history_cursor(&mut self, cursor: Option<Ulid>) {
+        if !self.category.is_active_history() {
             return;
-        };
+        }
         let visible = self.visible_history();
         let next = visible.iter().position(|item| Some(item.id) == cursor);
-        let lost = cursor.is_some() && next.is_none();
         let fallback = self.selected_idx.min(visible.len().saturating_sub(1));
-        self.multi_selected = if selected.is_empty() {
-            Vec::new()
-        } else {
-            let positions: HashMap<_, _> = visible
-                .iter()
-                .enumerate()
-                .map(|(idx, item)| (item.id, idx))
-                .collect();
-            selected
-                .iter()
-                .filter_map(|id| positions.get(id).copied())
-                .collect()
-        };
-        if lost || self.multi_selected.len() != selected.len() {
+        if cursor.is_some() && next.is_none() {
             self.pending_paste = None;
             self.one_hand_paste_armed = false;
             self.history_selection_lost = true;
         }
-        // Unpinning can remove the cursor from Pinned without removing
-        // earlier choices. Keep Enter on one of those surviving clips.
-        self.selected_idx = next
-            .or_else(|| self.multi_selected.last().copied())
-            .unwrap_or(fallback);
-        if self.multi_selected.len() == 1 {
-            self.multi_selected.clear();
-        }
+        self.selected_idx = next.unwrap_or(fallback);
         self.scroll_list_to_selected();
     }
 }

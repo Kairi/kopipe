@@ -11,7 +11,7 @@ pub(crate) enum PaletteCommandId {
     OpenReaderView,
     PasteSelected,
     CopyOnlySelected,
-    ToggleHistoryPick,
+    SelectRow,
     EditSelected,
     OpenExternalEditor,
     SaveToFile,
@@ -334,13 +334,13 @@ impl KopipeWindow {
                 shortcut: "Ctrl+F",
             });
         }
-        if self.category.is_active_history() && self.visible_len() > 0 && self.pending_approval.is_none() {
+        if self.category != CategoryTab::Secrets && self.visible_len() > 0 && self.pending_approval.is_none() {
             cmds.push(PaletteCommand {
-                id: PaletteCommandId::ToggleHistoryPick,
+                id: PaletteCommandId::SelectRow,
                 category: "Action",
-                title: t.cmd_pick_history().to_owned(),
+                title: t.cmd_select_row().to_owned(),
                 keywords: "select multi batch pick across searches 選択 複数 追加 解除",
-                shortcut: "Alt+Enter",
+                shortcut: "Ctrl+X",
             });
         }
         for (tab, shortcut) in self.tabs_with_shortcuts() {
@@ -487,9 +487,7 @@ impl KopipeWindow {
             PaletteCommandId::CopyOnlySelected => {
                 self.activate_selected(PasteStrategy::CopyOnly, window, cx);
             }
-            PaletteCommandId::ToggleHistoryPick => {
-                self.toggle_history_pick(&crate::ToggleHistoryPick, window, cx);
-            }
+            PaletteCommandId::SelectRow => self.select_current(cx),
             PaletteCommandId::EditSelected => {
                 self.edit_selected(&crate::EditSelected, window, cx);
             }

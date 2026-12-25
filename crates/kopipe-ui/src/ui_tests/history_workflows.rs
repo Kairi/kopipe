@@ -1,7 +1,7 @@
 use super::*;
 
 #[gpui_kit::test]
-fn picks_survive_cursor_movement_but_clear_on_escape_or_leaving_history(cx: &mut TestAppContext) {
+fn ctrl_x_selects_rows_that_are_not_next_to_each_other(cx: &mut TestAppContext) {
     use crate::backend::CLIPBOARD_WRITES;
     let _env = TempKopipeEnv::new("picked-clips");
     let (win, view) = open_test_kopipe_window(cx, CategoryTab::All);
@@ -16,12 +16,12 @@ fn picks_survive_cursor_movement_but_clear_on_escape_or_leaving_history(cx: &mut
         });
         CLIPBOARD_WRITES.set(0);
         w.render_frame(cx);
-        w.press("alt-enter", cx);
+        w.press("ctrl-x", cx);
+        assert_eq!(view.read(cx).selected_idx, 1);
         w.press("down", cx);
-        w.press("down", cx);
-        w.press("alt-enter", cx);
+        w.press("ctrl-x", cx);
         assert_eq!(view.read(cx).selected_text().unwrap(), "date\nurl");
-        w.press("alt-enter", cx);
+        w.press("ctrl-x", cx);
         assert_eq!(view.read(cx).selected_text().unwrap(), "date");
         w.press("alt-enter", cx);
         w.press("alt-2", cx);
@@ -30,16 +30,37 @@ fn picks_survive_cursor_movement_but_clear_on_escape_or_leaving_history(cx: &mut
         assert_eq!(CLIPBOARD_WRITES.get(), 1);
         assert_eq!(view.read(cx).selected_text().unwrap(), "date\nurl");
         w.press("escape", cx);
-        assert!(w.try_find("batch-text").is_none());
+        assert!(w.try_find("selection-bar").is_none());
         w.click("history-pick", cx);
         w.press("ctrl-2", cx);
         assert_eq!(view.read(cx).visible_len(), 0);
-        assert!(w.try_find("batch-text").is_some());
+        assert!(w.try_find("selection-tray").is_some());
         w.press("ctrl-3", cx);
         assert_eq!(view.read(cx).category, CategoryTab::Snippets);
-        assert!(w.try_find("batch-text").is_none());
+        assert!(w.try_find("selection-bar").is_none());
         w.press("ctrl-1", cx);
-        assert!(w.try_find("batch-text").is_none());
+        assert_eq!(picked_rows(view.read(cx)), [2]);
+        w.click(("tray-row", 0usize), cx);
+        assert!(view.read(cx).picked.is_empty());
+    });
+}
+
+#[cfg(not(target_os = "macos"))]
+#[gpui_kit::test]
+fn ctrl_x_still_cuts_highlighted_search_text(cx: &mut TestAppContext) {
+    let env = TempKopipeEnv::new("cut-query");
+    env.seed_sample_store();
+    let (win, view) = open_test_kopipe_window(cx, CategoryTab::All);
+    interact(cx, win, |w, cx| w.input("kensaku", cx));
+    interact(cx, win, |w, cx| {
+        w.press("ctrl-a", cx);
+        w.press("ctrl-x", cx);
+    });
+    interact(cx, win, |w, cx| {
+        assert_eq!(view.read(cx).query, "");
+        assert!(view.read(cx).picked.is_empty());
+        w.press("ctrl-x", cx);
+        assert_eq!(picked_rows(view.read(cx)), [0]);
     });
 }
 
@@ -56,22 +77,29 @@ fn picks_use_the_final_search_and_cancel_if_the_query_changes(cx: &mut TestAppCo
     interact(cx, win, |w, cx| {
         CLIPBOARD_WRITES.set(0);
         w.input("date", cx);
-        w.press("alt-enter", cx);
+        w.press("ctrl-x", cx);
     });
     interact(cx, win, |w, cx| {
         assert_eq!(view.read(cx).selected_text().unwrap(), "date");
         w.press("ctrl-a", cx);
         w.input("unrelated", cx);
-        w.press("alt-enter", cx);
+        w.press("ctrl-x", cx);
         w.input("x", cx);
     });
     interact(cx, win, |w, cx| {
         assert_eq!(view.read(cx).visible_len(), 0);
         assert_eq!(view.read(cx).selected_text().unwrap(), "date");
-        assert!(w.try_find("batch-text").is_some());
+        assert!(w.try_find("selection-tray").is_some());
+        // The earlier choice must not be sent without the row that was asked for.
+        w.input("y", cx);
+        w.press("ctrl-x", cx);
+        w.press("shift-enter", cx);
+    });
+    interact(cx, win, |w, cx| {
+        assert_eq!(CLIPBOARD_WRITES.get(), 0);
         w.press("ctrl-a", cx);
         w.input("room", cx);
-        w.press("alt-enter", cx);
+        w.press("ctrl-x", cx);
         w.press("shift-enter", cx);
     });
     interact(cx, win, |_, cx| {
@@ -94,19 +122,17 @@ fn selecting_across_searches_keeps_only_the_requested_clips_in_order(cx: &mut Te
     let (win, view) = open_test_kopipe_window(cx, CategoryTab::All);
     interact(cx, win, |w, cx| w.input("friday", cx));
     interact(cx, win, |w, cx| {
-        w.press("alt-enter", cx);
+        w.press("ctrl-x", cx);
         w.press("ctrl-a", cx);
         w.input("meet", cx);
     });
     interact(cx, win, |w, cx| {
         assert_eq!(view.read(cx).visible_len(), 1);
-        w.press("alt-enter", cx);
+        w.press("ctrl-x", cx);
         assert_eq!(
             view.read(cx).selected_text().as_deref(),
             Some("Friday at 2\nhttps://meet.example.org/review")
         );
-        w.render_frame(cx);
-        assert!(w.try_find("batch-text").is_some());
         w.press("ctrl-b", cx);
     });
     interact(cx, win, |w, cx| w.press("ctrl-s", cx));
@@ -217,12 +243,11 @@ fn reordering_pins_and_deleting_a_pick_keep_the_other_clip_selected(cx: &mut Tes
     let store = Store::open_default().unwrap();
     let pin = record_test_clip(&store, "old pin").id;
     store.toggle_pin(pin).unwrap();
-    let recent = record_test_clip(&store, "latest").id;
+    record_test_clip(&store, "latest");
     let (win, view) = open_test_kopipe_window(cx, CategoryTab::All);
     interact(cx, win, |w, cx| {
-        w.press("alt-enter", cx);
-        w.press("down", cx);
-        w.press("alt-enter", cx);
+        w.press("ctrl-x", cx);
+        w.press("ctrl-x", cx);
         view.update(cx, |state, cx| {
             state.settings_draft.ui.pins_first = true;
             state.save_settings_draft(w, cx);
@@ -231,43 +256,215 @@ fn reordering_pins_and_deleting_a_pick_keep_the_other_clip_selected(cx: &mut Tes
             assert_eq!(state.selected_idx, 0);
             assert_eq!(state.selected_text().as_deref(), Some("latest\nold pin"));
         });
-        w.press("ctrl-d", cx);
-        assert_eq!(view.read(cx).picked_history.len(), 1);
-        assert_eq!(view.read(cx).picked_history[0].id, recent);
+        w.render_frame(cx);
+        // This button belongs to the clip in the preview, not to the selection.
+        w.click("history-trash-btn", cx);
+        assert_eq!(view.read(cx).selected_text().as_deref(), Some("latest"));
+        assert_eq!(view.read(cx).visible_len(), 1);
         w.press("ctrl-z", cx);
         assert_eq!(view.read(cx).selected_text().as_deref(), Some("latest"));
         w.render_frame(cx);
         w.click("selection-clear", cx);
-        assert!(!view.read(cx).batch_active());
+        assert!(view.read(cx).picked.is_empty());
     });
     assert!(kopipe_core::KopipeConfig::load().unwrap().ui.pins_first);
 }
 
 #[gpui_kit::test]
-fn an_image_pick_never_pastes_its_ocr_or_the_remaining_text(cx: &mut TestAppContext) {
-    use crate::backend::CLIPBOARD_WRITES;
+fn one_delete_moves_the_selection_and_one_undo_brings_it_back(cx: &mut TestAppContext) {
+    let _env = TempKopipeEnv::new("batch-delete");
+    let store = Store::open_default().unwrap();
+    for text in ["e", "d", "c", "b", "a"] {
+        record_test_clip(&store, text);
+    }
+    let texts = |state: &KopipeWindow| -> Vec<String> {
+        state.visible_history().iter().filter_map(|item| item.text_content.clone()).collect()
+    };
+    let (win, view) = open_test_kopipe_window(cx, CategoryTab::All);
+    interact(cx, win, |w, cx| {
+        w.press("ctrl-x", cx);
+        w.press("down", cx);
+        w.press("ctrl-x", cx);
+        // The cursor is on "d" now, below both selected rows.
+        w.press("ctrl-d", cx);
+        assert_eq!(texts(view.read(cx)), ["b", "d", "e"]);
+        assert_eq!(view.read(cx).selected_idx, 1);
+        assert!(view.read(cx).picked.is_empty());
+        assert_eq!(store.history_count().unwrap(), 3);
+        w.press("ctrl-z", cx);
+        assert_eq!(view.read(cx).visible_len(), 5);
+        assert_eq!(store.history_count().unwrap(), 5);
+
+        w.press("ctrl-1", cx);
+        w.press("ctrl-x", cx);
+        w.press("ctrl-x", cx);
+        w.press("ctrl-d", cx);
+        view.update(cx, |state, cx| {
+            state.config.ui.tabs = CategoryTab::ALL.map(|tab| tab.as_str().to_owned()).to_vec();
+            state.switch_to_tab(CategoryTab::Trash, w, cx);
+        });
+    });
+    interact(cx, win, |w, cx| {
+        assert_eq!(view.read(cx).visible_len(), 2);
+        w.press("ctrl-x", cx);
+        w.press("ctrl-x", cx);
+        w.press("ctrl-enter", cx);
+        assert_eq!(store.history_count().unwrap(), 5);
+        assert_eq!(view.read(cx).visible_len(), 0);
+    });
+}
+
+#[gpui_kit::test]
+fn deleting_selected_snippets_asks_once_and_keeps_the_others(cx: &mut TestAppContext) {
+    let _env = TempKopipeEnv::new("batch-snippets");
+    let store = Store::open_default().unwrap();
+    for title in ["one", "two", "three"] {
+        store.upsert_snippet(None, None, title.into(), title.into(), None).unwrap();
+    }
+    let (win, view) = open_test_kopipe_window(cx, CategoryTab::Snippets);
+    interact(cx, win, |w, cx| {
+        let kept = view.read(cx).visible_snippets()[1].title.clone();
+        w.press("ctrl-x", cx);
+        w.press("down", cx);
+        w.press("ctrl-x", cx);
+        w.press("ctrl-d", cx);
+        w.press("escape", cx);
+        assert_eq!(view.read(cx).visible_len(), 3);
+        assert_eq!(view.read(cx).selection().len(), 2);
+        w.press("ctrl-d", cx);
+        w.press("ctrl-shift-d", cx);
+        assert!(view.read(cx).pending_purge.is_none());
+        assert_eq!(view.read(cx).visible_snippets()[0].title, kept);
+        assert_eq!(store.list_snippets("").unwrap().snippets.len(), 1);
+        assert!(view.read(cx).picked.is_empty());
+    });
+}
+
+#[gpui_kit::test]
+fn ctrl_o_opens_every_selected_link(cx: &mut TestAppContext) {
+    use crate::backend::OPENED_URLS;
+    let _env = TempKopipeEnv::new("batch-links");
+    let (win, view) = open_test_kopipe_window(cx, CategoryTab::All);
+    interact(cx, win, |w, cx| {
+        view.update(cx, |state, _| {
+            state.items = vec![
+                sample_history_item("https://example.org/a", ContentKind::Url),
+                sample_history_item("https://not-an-item.example", ContentKind::Text),
+                sample_history_item("https://example.org/b\n", ContentKind::Url),
+            ];
+        });
+        w.press("ctrl-o", cx);
+        assert_eq!(OPENED_URLS.take(), ["https://example.org/a"]);
+        for _ in 0..3 {
+            w.press("ctrl-x", cx);
+        }
+        w.press("ctrl-o", cx);
+        assert_eq!(OPENED_URLS.take(), ["https://example.org/a", "https://example.org/b"]);
+        assert_eq!(picked_rows(view.read(cx)), [0, 1, 2]);
+    });
+}
+
+#[gpui_kit::test]
+fn a_selection_with_images_is_pasted_step_by_step_but_never_as_ocr_text(cx: &mut TestAppContext) {
+    use kopipe_core::PasteStep;
     let _env = TempKopipeEnv::new("mixed-picked-clips");
     let (win, view) = open_test_kopipe_window(cx, CategoryTab::All);
+    let image = sample_history_item("extracted words", ContentKind::Image);
+    let id = image.id;
     interact(cx, win, |w, cx| {
         view.update(cx, |state, cx| {
             state.items = vec![
                 sample_history_item("message", ContentKind::Text),
-                sample_history_item("extracted words", ContentKind::Image),
+                sample_history_item("https://example.org", ContentKind::Url),
+                image,
+                sample_history_item("file:///a.txt", ContentKind::File),
+                sample_history_item("file:///b.txt", ContentKind::File),
+                sample_history_item("bye", ContentKind::Text),
             ];
             cx.notify();
         });
-        CLIPBOARD_WRITES.set(0);
         w.render_frame(cx);
-        w.press("alt-enter", cx);
-        w.press("shift-down", cx);
-        assert!(w.try_find("batch-unsupported").is_some());
-        assert!(w.try_find("selection-paste").is_none());
-        assert!(w.try_find("selection-bundle").is_some());
+        for _ in 0..6 {
+            w.press("ctrl-x", cx);
+        }
         assert!(view.read(cx).selected_text().is_none());
-        w.press("enter", cx);
-        assert_eq!(CLIPBOARD_WRITES.get(), 0);
-        w.press("shift-up", cx);
-        assert_eq!(view.read(cx).selected_text().as_deref(), Some("message"));
+        assert!(w.try_find("selection-paste").is_some());
+        assert!(w.try_find("selection-copy").is_none());
+        w.press("shift-enter", cx);
+        assert_eq!(view.read(cx).toast.as_deref(), view.read(cx).selection_hint(true));
+    });
+    let daemon = clicks::serve_once();
+    interact(cx, win, |w, cx| w.press("enter", cx));
+    let kopipe_ipc::IpcRequest::PasteSteps { steps, .. } = daemon.join().unwrap() else {
+        panic!("expected one request for the whole selection")
+    };
+    assert_eq!(
+        steps,
+        [
+            PasteStep::Text { text: "message\nhttps://example.org".into() },
+            PasteStep::Item { id, from_trash: false },
+            PasteStep::Files { uris: "file:///a.txt\r\nfile:///b.txt".into() },
+            PasteStep::Text { text: "\nbye".into() },
+        ]
+    );
+}
+
+#[gpui_kit::test]
+fn the_timeline_acts_on_the_row_it_shows(cx: &mut TestAppContext) {
+    let env = TempKopipeEnv::new("timeline-actions");
+    let store = Store::open_default().unwrap();
+    let older = record_test_clip(&store, "older").id;
+    let newer = record_test_clip(&store, "newer").id;
+    let (win, view) = open_test_kopipe_window(cx, CategoryTab::Timeline);
+    interact(cx, win, |w, cx| {
+        view.update(cx, |state, cx| {
+            state.config.ui.export_dir = env.root.to_string_lossy().into_owned();
+            state.shell_history = vec![kopipe_platform::ShellHistoryEntry {
+                command: "date -u".into(),
+                shell: "bash".into(),
+                cwd: None,
+                timestamp_ms: Some(now_ms() + 1000),
+                frequency: 1,
+            }];
+            cx.notify();
+        });
+        w.render_frame(cx);
+        w.press("ctrl-d", cx);
+        assert_eq!(store.history_count().unwrap(), 2, "a command cannot be deleted");
+        w.press("down", cx);
+        w.press("ctrl-s", cx);
+        assert!(store.get_history_item(newer).unwrap().unwrap().pinned);
+        w.press("ctrl-d", cx);
+        assert!(store.get_history_item(newer).unwrap().is_none());
+        assert!(store.get_history_item(older).unwrap().is_some());
+        w.press("up", cx);
+        w.press("ctrl-x", cx);
+        w.press("ctrl-x", cx);
+        w.press("ctrl-shift-s", cx);
+    });
+    let saved: Vec<_> = std::fs::read_dir(&env.root)
+        .unwrap()
+        .filter_map(|file| std::fs::read_to_string(file.unwrap().path()).ok())
+        .collect();
+    assert_eq!(saved.len(), 2, "{saved:?}");
+    assert!(["date -u", "older"].iter().all(|text| saved.iter().any(|file| file == text)), "{saved:?}");
+}
+
+#[gpui_kit::test]
+fn shift_click_selects_up_to_the_clicked_row(cx: &mut TestAppContext) {
+    let _env = TempKopipeEnv::new("shift-click");
+    let (win, view) = open_test_kopipe_window(cx, CategoryTab::All);
+    interact(cx, win, |w, cx| {
+        view.update(cx, |state, cx| {
+            state.items = ["a", "b", "c", "d"].map(|text| sample_history_item(text, ContentKind::Text)).to_vec();
+            cx.notify();
+        });
+        w.render_frame(cx);
+        w.click(("history-row-body", 3usize), cx);
+        w.click_with_modifiers(("history-row-body", 1usize), gpui_kit::Modifiers::shift(), cx);
+        assert_eq!(view.read(cx).selected_text().as_deref(), Some("d\nc\nb"));
+        w.press("shift-down", cx);
+        assert_eq!(view.read(cx).selected_text().as_deref(), Some("d\nc"));
     });
 }
 

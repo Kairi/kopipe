@@ -238,6 +238,11 @@ impl ClipboardPayload {
         Self { entries }
     }
 
+    /// File URIs, one per line.
+    pub fn files(uris: impl Into<String>) -> Self {
+        Self { entries: BTreeMap::from([("text/uri-list".to_string(), uris.into().into_bytes())]) }
+    }
+
     pub fn content_hash(&self) -> String {
         let mut hasher = blake3::Hasher::new();
         for (mime, bytes) in &self.entries {
@@ -257,6 +262,16 @@ pub enum PasteStrategy {
     CtrlV,
     CtrlShiftV,
     CopyOnly,
+}
+
+/// One of several pastes for a selection that a single clipboard write cannot hold.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum PasteStep {
+    Text { text: String },
+    /// File URIs, one per line.
+    Files { uris: String },
+    Item { id: Ulid, from_trash: bool },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

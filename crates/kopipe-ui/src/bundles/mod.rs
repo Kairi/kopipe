@@ -4,7 +4,7 @@ mod images;
 mod related;
 mod view;
 
-use crate::{CategoryTab, CreateBundle, KopipeWindow, OpenBundles, RightPaneMode, i18n::L10n};
+use crate::{CreateBundle, KopipeWindow, OpenBundles, RightPaneMode, i18n::L10n, selection::Picked};
 use gpui_kit::component::input::{InputEvent, InputState, TextareaState};
 use gpui_kit::*;
 use kopipe_core::{BundleDraft, BundleSummary, KopipeConfig, SharedBundle, ThemePalette};
@@ -17,42 +17,15 @@ pub(super) use actions::bind_keys;
 
 impl KopipeWindow {
     fn selected_sources(&self) -> Vec<Source> {
-        if self.category.is_active_history() && !self.picked_history.is_empty() {
-            return self.picked_history.iter().map(Source::history).collect();
-        }
-        if self.category.is_active_history() && self.history_selection_lost {
+        if !self.category.can_bundle() {
             return Vec::new();
         }
-        let indices = if self.multi_selected.is_empty() {
-            std::slice::from_ref(&self.selected_idx)
-        } else {
-            &self.multi_selected
+        let source = |row| match row {
+            Picked::Clip(item) => Some(Source::history(&item)),
+            Picked::Command(entry) => Some(Source::Command(entry)),
+            _ => None,
         };
-        match self.category {
-            CategoryTab::Secrets | CategoryTab::Trash | CategoryTab::Files | CategoryTab::Snippets => vec![],
-            CategoryTab::Shell => {
-                let rows = self.visible_shell_history();
-                indices.iter().filter_map(|&i| rows.get(i).map(|e| Source::Command((*e).clone()))).collect()
-            }
-            CategoryTab::Timeline => {
-                let rows = self.visible_timeline();
-                indices.iter().filter_map(|&i| {
-                    let row = rows.get(i)?;
-                    if let Some(index) = row.history_idx {
-                        self.items.get(index).map(Source::history)
-                    } else {
-                        Some(Source::Command(ShellHistoryEntry {
-                            shell: row.origin.clone(), command: row.text.clone(), cwd: None,
-                            timestamp_ms: Some(row.timestamp_ms), frequency: 1,
-                        }))
-                    }
-                }).collect()
-            }
-            _ => {
-                let rows = self.visible_history();
-                indices.iter().filter_map(|&i| rows.get(i).map(|item| Source::history(item))).collect()
-            }
-        }
+        self.targets().into_iter().filter_map(source).collect()
     }
 
     pub(super) fn create_bundle_action(&mut self, _: &CreateBundle, window: &mut Window, cx: &mut Context<Self>) {

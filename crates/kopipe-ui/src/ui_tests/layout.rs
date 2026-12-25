@@ -248,7 +248,7 @@ fn narrow_popup_keeps_the_query_selection_and_preview_readable(cx: &mut TestAppC
         let search = w.find("kopipe-search-input").bounds();
         let status = w.find("daemon-status-pill").bounds();
         assert!(w.try_find(single.clone()).is_none());
-        let preview = w.find("batch-text").bounds();
+        let preview = w.find("selection-tray").bounds();
         assert!(
             search.size.width >= px(170.),
             "No room to type a query: {search:?}, status={status:?}"
@@ -272,7 +272,7 @@ fn narrow_popup_keeps_the_query_selection_and_preview_readable(cx: &mut TestAppC
             assert!(row.right() < preview.left());
         }
         w.press("escape", cx);
-        assert!(w.try_find("batch-text").is_none());
+        assert!(w.try_find("selection-tray").is_none());
         let focused = view.read(cx).text_preview.as_ref().unwrap().scroll_id.clone();
         assert_ne!(single, focused);
         assert!(w.try_find(focused).is_some());

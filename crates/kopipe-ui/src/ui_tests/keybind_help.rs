@@ -86,10 +86,7 @@ fn ctrl_help_does_not_rearm_when_shift_is_released_first(cx: &mut TestAppContext
 }
 
 fn guide(state: &KopipeWindow, w: &gpui_kit::Window, cx: &App) -> Help {
-    let rows = state.visible_rows();
-    let batch = state.batch_active()
-        && matches!(state.batch_preview(&rows), crate::selection::BatchPreview::Text { .. });
-    state.keyboard_help(&rows, batch, w, cx)
+    state.keyboard_help(&state.visible_rows(), w, cx)
 }
 
 fn check_keys(help: &Help, present: &[&str], absent: &[&str]) {
@@ -187,7 +184,7 @@ fn ctrl_help_follows_every_tab_and_never_exposes_unavailable_actions(cx: &mut Te
                     check_keys(&help, &["Ctrl+D", "Ctrl+Shift+S"], &["Ctrl+B", "Ctrl+E", "Ctrl+S", "Ctrl+F"]);
                     assert!(label(&help, "Enter").contains("変数"));
                 }
-                Timeline => check_keys(&help, &["Ctrl+B"], &["Ctrl+S", "Ctrl+E", "Ctrl+O", "Ctrl+D", "Ctrl+Shift+S"]),
+                Timeline => check_keys(&help, &["Ctrl+B", "Ctrl+S", "Ctrl+D", "Ctrl+Shift+S"], &["Ctrl+E", "Ctrl+O"]),
                 Images => {
                     check_keys(&help, &["Ctrl+E", "Ctrl+Shift+O", "Ctrl+B"], &["Ctrl+T", "Ctrl+Shift+E", "Ctrl+O"])
                 }
@@ -234,22 +231,21 @@ fn ctrl_help_uses_the_selected_row_batch_and_configured_tab_order(cx: &mut TestA
             check_keys(&custom, &["Ctrl+1", "Ctrl+2", "Alt+H", "Alt+T"], &["Ctrl+3", "Ctrl+Shift+1", "Alt+K"]);
             assert_eq!(label(&custom, "Ctrl+2"), "テキスト");
             state.selected_idx = 1;
-            check_keys(&guide(state, w, cx), &["Ctrl+O", "Alt+Enter"], &[]);
-            state.picked_history = vec![state.items[0].clone()];
+            check_keys(&guide(state, w, cx), &["Ctrl+O", "Ctrl+X"], &[]);
+            state.toggle_row(0, cx);
             let picked = guide(state, w, cx);
-            check_keys(&picked, &["Alt+Enter", "Ctrl+B", "Enter"], &["Alt+V", "Ctrl+O"]);
+            check_keys(&picked, &["Ctrl+X", "Ctrl+B", "Enter", "Ctrl+D"], &["Alt+V", "Ctrl+O"]);
             assert!(label(&picked, "Esc").contains("解除"));
             state.query = "no-match-for-this-query".into();
-            check_keys(&guide(state, w, cx), &["Ctrl+B", "Enter", "Shift+Enter"], &["Alt+Enter"]);
+            check_keys(&guide(state, w, cx), &["Ctrl+B", "Enter", "Shift+Enter"], &["Ctrl+X"]);
             state.query.clear();
-            state.picked_history.clear();
-            state.multi_selected = vec![0, 1];
+            state.toggle_row(1, cx);
             let help = guide(state, w, cx);
-            check_keys(&help, &["Enter", "Shift+Enter", "Ctrl+B"], &["Ctrl+O", "Ctrl+D"]);
-            assert!(label(&help, "Enter").contains("選択順"));
-            state.multi_selected.push(2);
-            check_keys(&guide(state, w, cx), &["Ctrl+B"], &["Enter", "Shift+Enter"]);
-            state.multi_selected.clear();
+            check_keys(&help, &["Enter", "Shift+Enter", "Ctrl+B", "Ctrl+O", "Ctrl+D"], &["Ctrl+E"]);
+            assert!(label(&help, "Enter").contains("番号順"));
+            state.toggle_row(2, cx);
+            check_keys(&guide(state, w, cx), &["Enter", "Ctrl+B"], &["Shift+Enter"]);
+            state.clear_selection(cx);
             state.selected_idx = 2;
             state.config.features.image_editor = false;
             check_keys(&guide(state, w, cx), &["Ctrl+R"], &["Ctrl+E", "Ctrl+O"]);

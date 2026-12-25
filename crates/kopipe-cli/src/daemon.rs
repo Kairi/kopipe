@@ -1,7 +1,7 @@
 use anyhow::{Context, Result};
 use kopipe_core::{
     ClipboardBackend, ClipboardPayload, ContentKind, HistoryItem, KopipeConfig, NewHistoryEntry,
-    PasswordManagerPolicy, PasteBackend, PasteStrategy, SecretAccessPolicy, WindowContext,
+    PasswordManagerPolicy, PasteStep, PasteStrategy, SecretAccessPolicy, WindowContext,
     PROGRAM_WRITE_TITLE, detect_secret_with_policy, has_sensitive_mime_hint,
 };
 use kopipe_ipc::{
@@ -10,7 +10,7 @@ use kopipe_ipc::{
 };
 use kopipe_platform::{
     ClipboardRecording, PlatformClipboardBackend, PlatformWindowBackend, is_gui_session_available,
-    run_clipboard_watcher,
+    paste_in_order, run_clipboard_watcher,
 };
 use kopipe_store::Store;
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
@@ -35,6 +35,14 @@ impl ClipboardEcho {
             Self::Paste(expected) | Self::Vault(expected) => expected == hash,
         }
     }
+}
+
+/// One paste, read in full before the first keystroke.
+struct Paste {
+    payload: ClipboardPayload,
+    echo: String,
+    /// The saved clip whose use this counts.
+    clip: Option<ulid::Ulid>,
 }
 
 struct DaemonState {
@@ -76,6 +84,41 @@ impl DaemonState {
                 let oldest = pending.iter().position(|old| !old.is_vault()).unwrap_or(0);
                 pending.remove(oldest);
             }
+        }
+        Ok(())
+    }
+
+    fn prepare(&self, step: PasteStep) -> Result<Paste> {
+        Ok(match step {
+            PasteStep::Text { text } => Paste {
+                echo: kopipe_core::history_text_hash(&text),
+                payload: ClipboardPayload::text(text),
+                clip: None,
+            },
+            PasteStep::Files { uris } => Paste {
+                echo: blake3::hash(uris.as_bytes()).to_hex().to_string(),
+                payload: ClipboardPayload::files(uris),
+                clip: None,
+            },
+            PasteStep::Item { id, from_trash } => {
+                let (item, payload) = self.store()?.clip_for_paste(id, from_trash)?;
+                let echo = match (item.kind, item.text_content) {
+                    (ContentKind::Image | ContentKind::File, _) | (_, None) => item.content_hash,
+                    // Older manual entries included MIME metadata in their stored hash.
+                    (_, Some(text)) => kopipe_core::history_text_hash(&text),
+                };
+                Paste { payload, echo, clip: (!from_trash).then_some(id) }
+            }
+        })
+    }
+
+    fn copy(&self, paste: Paste) -> Result<()> {
+        self.write_clipboard(&paste.payload, ClipboardEcho::Paste(paste.echo))?;
+        // A usage update must neither precede the write nor turn a successful write into a retry.
+        if let Some(id) = paste.clip
+            && let Ok(store) = self.store()
+        {
+            let _ = store.mark_used(id);
         }
         Ok(())
     }
@@ -288,19 +331,26 @@ fn with_store(state: &DaemonState, run: impl FnOnce(&Store) -> Result<IpcRespons
     })
 }
 
-fn auto_paste(state: &DaemonState, strategy: PasteStrategy, target: Option<WindowContext>) {
+/// Pastes what the clipboard holds now, then each of `rest`.
+fn auto_paste(
+    state: &Arc<DaemonState>,
+    strategy: PasteStrategy,
+    target: Option<WindowContext>,
+    rest: impl IntoIterator<Item = Paste> + Send + 'static,
+) {
     if strategy == PasteStrategy::CopyOnly {
         return;
     }
-    let window = PlatformWindowBackend::new(state.current_config());
+    let state = state.clone();
     thread::spawn(move || {
-        if let Err(err) = window.paste_into(target.as_ref(), strategy) {
+        let window = PlatformWindowBackend::new(state.current_config());
+        if let Err(err) = paste_in_order(&window, target.as_ref(), strategy, rest, |paste| state.copy(paste)) {
             tracing::warn!("auto-paste failed: {err:#}");
         }
     });
 }
 
-fn dispatch_request(state: &DaemonState, req: IpcRequest) -> IpcResponse {
+fn dispatch_request(state: &Arc<DaemonState>, req: IpcRequest) -> IpcResponse {
     match req {
         IpcRequest::Ping => IpcResponse::Pong,
         IpcRequest::Pause => {
@@ -474,7 +524,7 @@ fn dispatch_request(state: &DaemonState, req: IpcRequest) -> IpcResponse {
                     message: format!("failed to set clipboard: {err}"),
                 };
             }
-            auto_paste(state, strategy, target);
+            auto_paste(state, strategy, target, None);
             IpcResponse::Ok
         }
         IpcRequest::SubmitSecretApproval {
@@ -501,17 +551,22 @@ fn dispatch_request(state: &DaemonState, req: IpcRequest) -> IpcResponse {
             from_trash,
             strategy,
             target,
-        } => handle_paste_item(state, id, from_trash, strategy, target),
+        } => handle_paste(state, vec![PasteStep::Item { id, from_trash }], strategy, target),
         IpcRequest::PasteText {
             text,
             strategy,
             target,
-        } => handle_paste_text(state, text, strategy, target),
+        } => handle_paste(state, vec![PasteStep::Text { text }], strategy, target),
         IpcRequest::PasteFileUri {
             file_uri,
             strategy,
             target,
-        } => handle_paste_file_uri(state, file_uri, strategy, target),
+        } => handle_paste(state, vec![PasteStep::Files { uris: file_uri }], strategy, target),
+        IpcRequest::PasteSteps {
+            steps,
+            strategy,
+            target,
+        } => handle_paste(state, steps, strategy, target),
         IpcRequest::PasteImageFile {
             png_path,
             strategy,
@@ -655,44 +710,36 @@ fn handle_write_clipboard(
     IpcResponse::Ok
 }
 
-fn handle_paste_text(
-    state: &DaemonState,
-    text: String,
+fn handle_paste(
+    state: &Arc<DaemonState>,
+    steps: Vec<PasteStep>,
     strategy: PasteStrategy,
     target: Option<WindowContext>,
 ) -> IpcResponse {
-    let payload = ClipboardPayload::text(&text);
-    let text_hash = kopipe_core::history_text_hash(&text);
-    if let Err(err) = state.write_clipboard(&payload, ClipboardEcho::Paste(text_hash)) {
-        return IpcResponse::Error {
-            message: format!("failed to set clipboard: {err}"),
-        };
+    let app = target.as_ref().map(|window| window.app_class.as_str());
+    let strategy = match strategy {
+        PasteStrategy::Auto => state.current_config().effective_paste_strategy(app),
+        chosen => chosen,
+    };
+    let copy_first = || {
+        anyhow::ensure!(
+            steps.len() == 1 || strategy != PasteStrategy::CopyOnly,
+            "the clipboard holds one of these at a time"
+        );
+        // Read everything first. A missing image must not leave half of a selection pasted.
+        let mut pastes = steps.into_iter().map(|step| state.prepare(step)).collect::<Result<Vec<_>>>()?.into_iter();
+        state.copy(pastes.next().context("nothing to paste")?).context("failed to set clipboard")?;
+        Ok(pastes)
+    };
+    match copy_first() {
+        Ok(rest) => auto_paste(state, strategy, target, rest),
+        Err(err) => return IpcResponse::Error { message: format!("{err:#}") },
     }
-    auto_paste(state, strategy, target);
-    IpcResponse::Ok
-}
-
-fn handle_paste_file_uri(
-    state: &DaemonState,
-    file_uri: String,
-    strategy: PasteStrategy,
-    target: Option<WindowContext>,
-) -> IpcResponse {
-    let mut entries = BTreeMap::new();
-    entries.insert("text/uri-list".to_string(), file_uri.as_bytes().to_vec());
-    let payload = ClipboardPayload { entries };
-    let uri_hash = blake3::hash(file_uri.as_bytes()).to_hex().to_string();
-    if let Err(err) = state.write_clipboard(&payload, ClipboardEcho::Paste(uri_hash)) {
-        return IpcResponse::Error {
-            message: format!("failed to set file clipboard: {err}"),
-        };
-    }
-    auto_paste(state, strategy, target);
     IpcResponse::Ok
 }
 
 fn handle_paste_image_file(
-    state: &DaemonState,
+    state: &Arc<DaemonState>,
     png_path: String,
     strategy: PasteStrategy,
     target: Option<WindowContext>,
@@ -750,7 +797,7 @@ fn handle_paste_image_file(
         };
     }
 
-    auto_paste(state, strategy, target);
+    auto_paste(state, strategy, target, None);
     IpcResponse::Ok
 }
 
@@ -760,100 +807,6 @@ pub(crate) fn color_entry(hex: String) -> NewHistoryEntry {
         kind: ContentKind::Color,
         ..NewHistoryEntry::text(app, "Color Picker", hex)
     }
-}
-
-fn handle_paste_item(
-    state: &DaemonState,
-    id: ulid::Ulid,
-    from_trash: bool,
-    strategy: PasteStrategy,
-    target: Option<WindowContext>,
-) -> IpcResponse {
-    let (item, blob_bytes) = {
-        let Ok(store) = state.store.lock() else {
-            return IpcResponse::Error {
-                message: "store lock poisoned".to_string(),
-            };
-        };
-        let item = match store.get_item_for_paste(id, from_trash) {
-            Ok(Some(it)) => it,
-            Ok(None) => {
-                return IpcResponse::Error {
-                    message: "item not found".to_string(),
-                };
-            }
-            Err(err) => {
-                return IpcResponse::Error {
-                    message: err.to_string(),
-                };
-            }
-        };
-        let blob_bytes = if let Some(hash) = item.blob_hash.as_deref() {
-            match store.blobs().get(hash) {
-                Ok(b) => b,
-                Err(err) => {
-                    return IpcResponse::Error {
-                        message: format!("failed to load blob: {err}"),
-                    };
-                }
-            }
-        } else {
-            None
-        };
-        (item, blob_bytes)
-    };
-
-    let Some((payload, echo)) = item_to_clipboard_payload(item, blob_bytes) else {
-        return IpcResponse::Error {
-            message: "item has no clipboard payload".to_string(),
-        };
-    };
-
-    if let Err(err) = state.write_clipboard(&payload, echo) {
-        return IpcResponse::Error {
-            message: format!("failed to set clipboard: {err}"),
-        };
-    }
-
-    // A usage update must neither precede the write nor turn a successful write into a retry.
-    if !from_trash && let Ok(store) = state.store.lock() {
-        let _ = store.mark_used(id);
-    }
-
-    auto_paste(state, strategy, target);
-
-    IpcResponse::Ok
-}
-
-fn item_to_clipboard_payload(
-    item: HistoryItem,
-    blob: Option<Vec<u8>>,
-) -> Option<(ClipboardPayload, ClipboardEcho)> {
-    let mut entries = BTreeMap::new();
-    match item.kind {
-        ContentKind::Image => {
-            let bytes = blob.filter(|bytes| !bytes.is_empty())?;
-            let mime = item
-                .mime_types
-                .into_iter()
-                .find(|m| m.starts_with("image/"))
-                .unwrap_or_else(|| "image/png".to_string());
-            entries.insert(mime, bytes);
-        }
-        ContentKind::File => {
-            entries.insert("text/uri-list".to_string(), item.text_content?.into_bytes());
-        }
-        _ => {
-            // Older manual entries included MIME metadata in their stored hash.
-            let text = item.text_content?;
-            let echo = ClipboardEcho::Paste(kopipe_core::history_text_hash(&text));
-            return Some((ClipboardPayload::text(text), echo));
-        }
-    }
-    Some((
-        ClipboardPayload { entries },
-        ClipboardEcho::Paste(item.content_hash),
-    ))
 }
 
 fn handle_request_secret_access(
@@ -1078,8 +1031,8 @@ mod tests {
         }
     }
 
-    pub(super) fn test_state(store: Store) -> DaemonState {
-        DaemonState {
+    pub(super) fn test_state(store: Store) -> Arc<DaemonState> {
+        Arc::new(DaemonState {
             store: Mutex::new(store),
             config: Default::default(),
             recording: Default::default(),
@@ -1092,7 +1045,11 @@ mod tests {
             command_secret_grants: Default::default(),
             clipboard: Box::new(TestClipboard),
             new_work: Default::default(),
-        }
+        })
+    }
+
+    fn copy_only(state: &Arc<DaemonState>, step: PasteStep) -> IpcResponse {
+        handle_paste(state, vec![step], PasteStrategy::CopyOnly, None)
     }
 
     fn echo(state: &DaemonState, text: &str) -> bool {
@@ -1158,7 +1115,7 @@ mod tests {
     #[test]
     fn failed_write_does_not_hide_a_subsequent_copy() {
         let state = test_state(Store::open_in_memory().unwrap());
-        let response = handle_paste_text(&state, "blocked".into(), PasteStrategy::CopyOnly, None);
+        let response = copy_only(&state, PasteStep::Text { text: "blocked".into() });
         assert!(matches!(response, IpcResponse::Error { .. }));
         assert!(
             !echo(&state, "blocked"),
@@ -1196,7 +1153,7 @@ mod tests {
     fn coalesced_writes_expire_when_the_latest_echo_arrives() {
         let state = test_state(Store::open_in_memory().unwrap());
         for text in ["first", "second"] {
-            let result = handle_paste_text(&state, text.into(), PasteStrategy::CopyOnly, None);
+            let result = copy_only(&state, PasteStep::Text { text: text.into() });
             assert!(matches!(result, IpcResponse::Ok));
         }
         assert!(echo(&state, "second"));
@@ -1274,7 +1231,7 @@ mod tests {
             .unwrap();
         assert!(store.soft_delete(item.id).unwrap());
         let state = test_state(store);
-        let result = handle_paste_item(&state, item.id, true, PasteStrategy::CopyOnly, None);
+        let result = copy_only(&state, PasteStep::Item { id: item.id, from_trash: true });
         assert!(matches!(result, IpcResponse::Ok));
         assert!(echo(&state, text), "Trash copy would enter active history");
         assert!(!echo(&state, text), "later independent copy was suppressed");
@@ -1295,10 +1252,26 @@ mod tests {
             byte_size: 0,
         }).unwrap();
         let state = test_state(store);
-        let result = handle_paste_item(&state, item.id, false, PasteStrategy::CopyOnly, None);
+        let result = copy_only(&state, PasteStep::Item { id: item.id, from_trash: false });
         assert!(matches!(result, IpcResponse::Error { .. }));
         let current = state.store.lock().unwrap().get_history_item(item.id).unwrap().unwrap();
         assert_eq!(current.use_count, item.use_count);
+    }
+
+    #[test]
+    fn a_selection_that_cannot_be_pasted_in_full_writes_nothing() {
+        let state = test_state(Store::open_in_memory().unwrap());
+        let text = |text: &str| PasteStep::Text { text: text.into() };
+        let deleted = PasteStep::Item { id: ulid::Ulid::new(), from_trash: false };
+        for (steps, strategy) in [
+            (vec![text("first"), deleted], PasteStrategy::CtrlV),
+            (vec![text("first"), text("second")], PasteStrategy::CopyOnly),
+            (vec![], PasteStrategy::CtrlV),
+        ] {
+            let result = handle_paste(&state, steps, strategy, None);
+            assert!(matches!(result, IpcResponse::Error { .. }));
+            assert!(!echo(&state, "first"), "half of the selection reached the clipboard");
+        }
     }
 
     pub(super) fn observed_text(text: &str) -> NewHistoryEntry {

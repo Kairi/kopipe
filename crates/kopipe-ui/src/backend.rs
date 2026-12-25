@@ -1,21 +1,20 @@
 use anyhow::Context as _;
 use kopipe_core::{
-    ClipboardBackend, ClipboardPayload, ContentKind, HistoryItem, KopipeConfig, PasteBackend,
-    PasteStrategy, SecretSummary, Snippet, SnippetBundle, UiLanguage, WindowContext,
+    ClipboardBackend, ClipboardPayload, HistoryItem, KopipeConfig, PasteStep, PasteStrategy,
+    SecretSummary, Snippet, SnippetBundle, UiLanguage, WindowContext,
 };
 use kopipe_ipc::{
     ClipboardWriteError, IpcRequest, IpcResponse, RecorderError, default_socket_path, send_request,
     send_request_if_running, write_clipboard_or_local,
 };
 use kopipe_platform::{
-    PlatformWindowBackend, RecentFile, ShellHistoryEntry,
+    PlatformWindowBackend, RecentFile, ShellHistoryEntry, paste_in_order,
     scan_recent_files, scan_shell_history,
 };
 #[cfg(not(test))]
 use kopipe_platform::PlatformClipboardBackend;
-use kopipe_store::{BlobStore, Store};
-use std::collections::BTreeMap;
-use std::process::Command;
+use kopipe_store::Store;
+use std::process::{Child, Command};
 use ulid::Ulid;
 
 // No headless test may alter the desktop clipboard or send a paste keystroke.
@@ -25,6 +24,7 @@ struct PlatformClipboardBackend;
 #[cfg(test)]
 thread_local! {
     pub(super) static CLIPBOARD_WRITES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    pub(super) static OPENED_URLS: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
 #[cfg(test)]
@@ -150,12 +150,14 @@ pub type ClipboardResult = Result<Option<LocalPaste>, ClipboardWriteError>;
 pub(super) struct LocalPaste {
     target: Option<WindowContext>,
     strategy: PasteStrategy,
+    rest: Vec<ClipboardPayload>,
 }
 
 impl LocalPaste {
     pub(super) fn send(self) {
-        let backend = PlatformWindowBackend::new(KopipeConfig::load_or_default());
-        if backend.paste_into(self.target.as_ref(), self.strategy).is_err() {
+        let window = PlatformWindowBackend::new(KopipeConfig::load_or_default());
+        let write = |payload| PlatformClipboardBackend.set_content(&payload);
+        if paste_in_order(&window, self.target.as_ref(), self.strategy, self.rest, write).is_err() {
             eprintln!("kopipe: copied to the clipboard, but auto-paste failed");
         }
     }
@@ -202,20 +204,36 @@ pub fn open_config_file() {
     if !path.exists() {
         let _ = KopipeConfig::default().save();
     }
-    open_url(path);
+    let _ = open_url(path);
 }
 
-pub fn open_url(url: impl AsRef<std::ffi::OsStr>) {
+fn open_url(url: impl AsRef<std::ffi::OsStr>) -> std::io::Result<Child> {
     let url = url.as_ref();
     #[cfg(target_os = "macos")]
-    let _ = Command::new("open").arg(url).spawn();
+    return Command::new("open").arg(url).spawn();
+    // Not `cmd /C start`: cmd would run whatever follows an `&` in the URL.
     #[cfg(target_os = "windows")]
-    {
-        // Not `cmd /C start`: cmd would run whatever follows an `&` in the URL.
-        let _ = Command::new("rundll32").arg("url.dll,FileProtocolHandler").arg(url).spawn();
-    }
+    return Command::new("rundll32").arg("url.dll,FileProtocolHandler").arg(url).spawn();
     #[cfg(all(not(target_os = "macos"), not(target_os = "windows")))]
-    let _ = Command::new("xdg-open").arg(url).spawn();
+    return Command::new("xdg-open").arg(url).spawn();
+}
+
+pub fn open_urls(urls: Vec<String>) {
+    #[cfg(test)]
+    OPENED_URLS.set(urls);
+    #[cfg(not(test))]
+    std::thread::spawn(move || {
+        use std::time::{Duration, Instant};
+        for url in urls {
+            let Ok(mut opener) = open_url(url) else { return };
+            // A browser that is still starting can refuse the next address. The
+            // opener itself can run as long as that browser, so stop waiting then.
+            let started = Instant::now();
+            while started.elapsed() < Duration::from_secs(1) && matches!(opener.try_wait(), Ok(None)) {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        }
+    });
 }
 
 pub fn recording_status() -> DaemonStatus {
@@ -412,22 +430,28 @@ pub fn mark_snippet_used(id: Ulid) {
     }
 }
 
+/// `write_local` puts the first paste on the clipboard and returns the others.
 fn write_for_paste(
     request: &IpcRequest,
     strategy: PasteStrategy,
     target: Option<WindowContext>,
-    write_local: impl FnOnce() -> anyhow::Result<()>,
+    write_local: impl FnOnce() -> anyhow::Result<Vec<ClipboardPayload>>,
 ) -> ClipboardResult {
     // The daemon sends its own shortcut. Only its pre-send fallback can schedule one here.
     let mut paste = None;
     write_clipboard_or_local(&default_socket_path(), request, || {
-        write_local()?;
+        let rest = write_local()?;
         if strategy != PasteStrategy::CopyOnly {
-            paste = Some(LocalPaste { target, strategy });
+            paste = Some(LocalPaste { target, strategy, rest });
         }
         Ok(())
     })?;
     Ok(paste)
+}
+
+fn write_one(payload: ClipboardPayload) -> anyhow::Result<Vec<ClipboardPayload>> {
+    PlatformClipboardBackend.set_content(&payload)?;
+    Ok(Vec::new())
 }
 
 pub fn paste_item(
@@ -435,48 +459,10 @@ pub fn paste_item(
     strategy: PasteStrategy,
     target: Option<WindowContext>,
 ) -> ClipboardResult {
-    let req = IpcRequest::PasteItem {
-        id: item.id,
-        from_trash: item.deleted_at_ms.is_some(),
-        strategy,
-        target: target.clone(),
-    };
+    let (id, from_trash) = (item.id, item.deleted_at_ms.is_some());
+    let req = IpcRequest::PasteItem { id, from_trash, strategy, target: target.clone() };
     write_for_paste(&req, strategy, target, || {
-        let mut entries = BTreeMap::new();
-        match item.kind {
-            ContentKind::Image => {
-                if let Some(hash) = item.blob_hash.as_deref()
-                    && let Ok(blobs) = BlobStore::open(kopipe_core::default_data_dir().join("blobs"))
-                    && let Ok(Some(bytes)) = blobs.get(hash)
-                    && !bytes.is_empty()
-                {
-                    let mime = item
-                        .mime_types
-                        .iter()
-                        .find(|m| m.starts_with("image/"))
-                        .cloned()
-                        .unwrap_or_else(|| "image/png".to_string());
-                    entries.insert(mime, bytes);
-                }
-            }
-            ContentKind::File => {
-                if let Some(text) = item.text_content.as_deref() {
-                    entries.insert("text/uri-list".to_string(), text.as_bytes().to_vec());
-                }
-            }
-            _ => {
-                if let Some(text) = item.text_content.as_deref() {
-                    entries.insert(
-                        "text/plain;charset=utf-8".to_string(),
-                        text.as_bytes().to_vec(),
-                    );
-                }
-            }
-        }
-        if entries.is_empty() {
-            anyhow::bail!("clipboard payload unavailable");
-        }
-        PlatformClipboardBackend.set_content(&ClipboardPayload { entries })
+        write_one(Store::open_default()?.clip_for_paste(id, from_trash)?.1)
     })
 }
 
@@ -490,9 +476,7 @@ pub fn paste_text(
         strategy,
         target: target.clone(),
     };
-    write_for_paste(&req, strategy, target, || {
-        PlatformClipboardBackend.set_content(&ClipboardPayload::text(text))
-    })
+    write_for_paste(&req, strategy, target, || write_one(ClipboardPayload::text(text)))
 }
 
 pub fn paste_file_uri(
@@ -505,10 +489,29 @@ pub fn paste_file_uri(
         strategy,
         target: target.clone(),
     };
+    write_for_paste(&req, strategy, target, || write_one(ClipboardPayload::files(file_uri)))
+}
+
+/// Pastes a selection that needs more than one clipboard write.
+pub fn paste_steps(
+    steps: Vec<PasteStep>,
+    strategy: PasteStrategy,
+    target: Option<WindowContext>,
+) -> ClipboardResult {
+    let req = IpcRequest::PasteSteps { steps: steps.clone(), strategy, target: target.clone() };
     write_for_paste(&req, strategy, target, || {
-        let mut entries = BTreeMap::new();
-        entries.insert("text/uri-list".to_string(), file_uri.as_bytes().to_vec());
-        PlatformClipboardBackend.set_content(&ClipboardPayload { entries })
+        let store = Store::open_default()?;
+        let mut payloads = steps
+            .into_iter()
+            .map(|step| match step {
+                PasteStep::Text { text } => Ok(ClipboardPayload::text(text)),
+                PasteStep::Files { uris } => Ok(ClipboardPayload::files(uris)),
+                PasteStep::Item { id, from_trash } => Ok(store.clip_for_paste(id, from_trash)?.1),
+            })
+            .collect::<anyhow::Result<Vec<_>>>()?
+            .into_iter();
+        write_one(payloads.next().context("nothing to paste")?)?;
+        Ok(payloads.collect())
     })
 }
 
@@ -569,9 +572,7 @@ pub fn paste_image_file(
     write_for_paste(&req, strategy, target, || {
         let bytes = std::fs::read(&png_path)?;
         anyhow::ensure!(!bytes.is_empty(), "empty image");
-        let mut entries = BTreeMap::new();
-        entries.insert("image/png".to_string(), bytes);
-        PlatformClipboardBackend.set_content(&ClipboardPayload { entries })
+        write_one(ClipboardPayload { entries: [("image/png".to_string(), bytes)].into() })
     })
 }
 
@@ -597,7 +598,7 @@ mod tests {
             };
             write_for_paste(&request, strategy, target.clone(), || {
                 writes += 1;
-                Ok(())
+                Ok(Vec::new())
             })
         };
         let paste = write(PasteStrategy::CtrlShiftV).unwrap().unwrap();

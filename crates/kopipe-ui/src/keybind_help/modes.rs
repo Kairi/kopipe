@@ -2,7 +2,7 @@ use super::*;
 
 impl KopipeWindow {
     // Mirror the order of the rendered layers. Only the frontmost mode owns the guide.
-    pub(crate) fn keyboard_help(&self, rows: &ListRows, can_paste_batch: bool, window: &Window, cx: &App) -> Help {
+    pub(crate) fn keyboard_help(&self, rows: &ListRows, window: &Window, cx: &App) -> Help {
         let t = self.l10n();
         if let Some(palette) = &self.command_palette {
             let mut keys = Vec::new();
@@ -62,7 +62,7 @@ impl KopipeWindow {
             .note(t.settings_section_label(self.settings_section as usize));
         }
         if matches!(self.right_mode, RightPaneMode::Preview) {
-            self.tab_help(rows, can_paste_batch)
+            self.tab_help(rows)
         } else {
             self.form_help(window, cx)
         }

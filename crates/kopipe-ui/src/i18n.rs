@@ -817,12 +817,12 @@ impl L10n {
         self.pick("Paste Selected Item", "選択アイテムをペースト", "粘贴所选项目", "선택 항목 붙여넣기")
     }
 
-    pub fn cmd_pick_history(self) -> &'static str {
+    pub fn cmd_select_row(self) -> &'static str {
         self.pick(
-            "Add or remove a clip across searches",
-            "検索をまたいで選択に追加・解除",
-            "跨搜索添加或取消选择",
-            "검색을 바꿔도 선택 유지 · 추가 또는 해제",
+            "Select or deselect this row",
+            "この行を選択に追加・解除",
+            "选择或取消选择此行",
+            "이 행 선택 또는 해제",
         )
     }
 
