@@ -246,6 +246,7 @@ fn sample_history_item(text: &str, kind: ContentKind) -> HistoryItem {
         last_used_at_ms: now,
         updated_at_ms: now,
         deleted_at_ms: None,
+        link: None,
     }
 }
 
@@ -1801,6 +1802,7 @@ fn excludes_prompts_from_text_and_timeline_and_supports_dir_and_search_help(
             last_used_at_ms: ts,
             updated_at_ms: ts,
             deleted_at_ms: None,
+            link: None,
         };
         let clip = record_test_clip(&Store::open_default().unwrap(), "plain clipboard note");
         let prompt = make_item(
@@ -2520,7 +2522,7 @@ fn distinguishes_links_locally_without_fetching_them(cx: &mut TestAppContext) {
             cx.notify();
         });
         window.render_frame(cx);
-        assert!(view.read(cx).link_previews.is_empty());
+        assert!(view.read(cx).loading_pages.is_empty());
     })
     .unwrap();
 }
@@ -2542,10 +2544,11 @@ fn ctrl_i_requests_only_the_selected_link_and_shows_the_page(cx: &mut TestAppCon
         window.render_frame(cx);
         assert!(window.try_find("link-card").is_some());
         window.press("ctrl-i", cx);
-        assert!(matches!(view.read(cx).link_previews.get(url), Some(None)));
+        let link = view.read(cx).items[0].id;
+        assert_eq!(view.read(cx).loading_pages, [link]);
         window.press("down", cx);
         window.press("ctrl-i", cx);
-        assert_eq!(view.read(cx).link_previews.len(), 1);
+        assert_eq!(view.read(cx).loading_pages, [link]);
         window.render_frame(cx);
         assert!(window.try_find("link-card").is_none());
     })

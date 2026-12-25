@@ -1,0 +1,120 @@
+//! Snippet folders. There is one level, and a snippet can have no folder.
+use super::{Store, now_ms, row_to_snippet_folder};
+use anyhow::{Result, ensure};
+use kopipe_core::{FolderEdit, SnippetBundle, SnippetFolder};
+use rusqlite::{OptionalExtension, params};
+use ulid::Ulid;
+
+impl Store {
+    /// Applies one change and returns the folders and snippets as they are now.
+    pub fn edit_snippet_folders(&self, edit: &FolderEdit) -> Result<SnippetBundle> {
+        self.with_immediate_tx(|| match edit {
+            FolderEdit::Create { name } => {
+                ensure!(!name.trim().is_empty(), "Enter a folder name");
+                self.ensure_snippet_folder(name).map(|_| ())
+            }
+            FolderEdit::Rename { id, name } => {
+                let name = name.trim();
+                ensure!(!name.is_empty(), "Enter a folder name");
+                let taken: bool = self.conn.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM snippet_folders
+                     WHERE deleted_at_ms IS NULL AND LOWER(name) = LOWER(?1) AND id <> ?2)",
+                    params![name, id.to_string()],
+                    |row| row.get(0),
+                )?;
+                ensure!(!taken, "A folder named {name} already exists");
+                let renamed = self.conn.execute(
+                    "UPDATE snippet_folders SET name = ?1, updated_at_ms = ?2
+                     WHERE id = ?3 AND deleted_at_ms IS NULL",
+                    params![name, now_ms(), id.to_string()],
+                )?;
+                ensure!(renamed > 0, "Folder not found");
+                Ok(())
+            }
+            FolderEdit::Delete { id } => {
+                self.conn.execute("UPDATE snippets SET folder_id = NULL WHERE folder_id = ?1", [id.to_string()])?;
+                self.conn.execute("DELETE FROM snippet_folders WHERE id = ?1", [id.to_string()])?;
+                Ok(())
+            }
+            FolderEdit::Move { snippets, folder } => {
+                let folder = match folder.as_deref().map(str::trim).filter(|name| !name.is_empty()) {
+                    Some(name) => Some(self.ensure_snippet_folder(name)?.id.to_string()),
+                    None => None,
+                };
+                let mut update = self
+                    .conn
+                    .prepare("UPDATE snippets SET folder_id = ?1 WHERE id = ?2 AND deleted_at_ms IS NULL")?;
+                for id in snippets {
+                    update.execute(params![folder, id.to_string()])?;
+                }
+                Ok(())
+            }
+        })?;
+        self.list_snippets("")
+    }
+
+    pub(super) fn ensure_snippet_folder(&self, name: &str) -> Result<SnippetFolder> {
+        let trimmed = name.trim();
+        let target_name = if trimmed.is_empty() { "General" } else { trimmed };
+        if let Some(existing) = self
+            .conn
+            .query_row(
+                r#"
+                SELECT id, name, sort_order, updated_at_ms, deleted_at_ms
+                FROM snippet_folders
+                WHERE deleted_at_ms IS NULL AND LOWER(name) = LOWER(?1)
+                LIMIT 1
+                "#,
+                params![target_name],
+                row_to_snippet_folder,
+            )
+            .optional()?
+        {
+            return Ok(existing);
+        }
+
+        let now = now_ms();
+        let next_order: i64 = self.conn.query_row(
+            "SELECT COALESCE(MAX(sort_order) + 1, 0) FROM snippet_folders WHERE deleted_at_ms IS NULL",
+            [],
+            |row| row.get(0),
+        )?;
+        let folder = SnippetFolder {
+            id: Ulid::new(),
+            name: target_name.to_string(),
+            sort_order: next_order as i32,
+            updated_at_ms: now,
+            deleted_at_ms: None,
+        };
+        self.conn.execute(
+            r#"
+            INSERT INTO snippet_folders (id, name, sort_order, updated_at_ms, deleted_at_ms)
+            VALUES (?1, ?2, ?3, ?4, NULL)
+            "#,
+            params![
+                folder.id.to_string(),
+                folder.name,
+                folder.sort_order,
+                folder.updated_at_ms,
+            ],
+        )?;
+        Ok(folder)
+    }
+
+    pub fn list_snippet_folders(&self) -> Result<Vec<SnippetFolder>> {
+        let mut stmt = self.conn.prepare(
+            r#"
+            SELECT id, name, sort_order, updated_at_ms, deleted_at_ms
+            FROM snippet_folders
+            WHERE deleted_at_ms IS NULL
+            ORDER BY sort_order ASC, name ASC
+            "#,
+        )?;
+        let rows = stmt.query_map([], row_to_snippet_folder)?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row?);
+        }
+        Ok(out)
+    }
+}

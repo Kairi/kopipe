@@ -1,3 +1,4 @@
+use crate::LinkInfo;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use ulid::Ulid;
@@ -71,6 +72,9 @@ pub struct NewHistoryEntry {
     pub byte_size: u64,
 }
 
+/// Window title recorded for text that a program put on the clipboard.
+pub const PROGRAM_WRITE_TITLE: &str = "MCP Write";
+
 impl NewHistoryEntry {
     /// Text that kopipe wrote itself, rather than observed on the clipboard.
     pub fn text(app: impl Into<String>, title: &str, text: String) -> Self {
@@ -142,6 +146,26 @@ pub struct HistoryItem {
     pub last_used_at_ms: i64,
     pub updated_at_ms: i64,
     pub deleted_at_ms: Option<i64>,
+    /// What the page behind a link says. None until kopipe has read it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link: Option<LinkInfo>,
+}
+
+impl HistoryItem {
+    /// Text read from an image. Until then the text holds a label such as
+    /// `Image 640x480 (image/png)`.
+    pub fn image_text(&self) -> Option<&str> {
+        let text = self.text_content.as_deref().map(str::trim)?;
+        let label = (text.starts_with("Image ") || text.starts_with("Edited Image "))
+            && text.ends_with(')')
+            && text.contains("(image/")
+            && !text.contains('\n');
+        (self.kind == ContentKind::Image && !label && !text.is_empty()).then_some(text)
+    }
+
+    pub fn link_title(&self) -> Option<&str> {
+        self.link.as_ref()?.title.as_deref()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -151,6 +175,17 @@ pub struct SnippetFolder {
     pub sort_order: i32,
     pub updated_at_ms: i64,
     pub deleted_at_ms: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum FolderEdit {
+    Create { name: String },
+    Rename { id: Ulid, name: String },
+    /// Its snippets stay, without a folder.
+    Delete { id: Ulid },
+    /// A name that doesn't exist yet makes a new folder. None takes them out.
+    Move { snippets: Vec<Ulid>, folder: Option<String> },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

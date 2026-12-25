@@ -1,6 +1,7 @@
+use anyhow::Context as _;
 use kopipe_core::{
-    ClipboardBackend, ClipboardPayload, ContentKind, HistoryItem, KopipeConfig,
-    PasteBackend, PasteStrategy, SecretSummary, Snippet, SnippetBundle, WindowContext,
+    ClipboardBackend, ClipboardPayload, ContentKind, HistoryItem, KopipeConfig, PasteBackend,
+    PasteStrategy, SecretSummary, Snippet, SnippetBundle, UiLanguage, WindowContext,
 };
 use kopipe_ipc::{
     ClipboardWriteError, IpcRequest, IpcResponse, RecorderError, default_socket_path, send_request,
@@ -251,25 +252,20 @@ pub fn reveal_secret_value(id: Ulid) -> Option<String> {
         .map(|item| item.secret_value)
 }
 
-pub fn ocr_image_file(path: &std::path::Path) -> anyhow::Result<String> {
-    let try_run = |lang: &str| {
-        Command::new("tesseract")
-            .arg(path)
-            .arg("stdout")
-            .args(["-l", lang])
-            .output()
-    };
-    let out = match try_run("jpn+eng") {
-        Ok(o) if o.status.success() => o,
-        _ => try_run("eng").map_err(|e| {
-            anyhow::anyhow!("tesseract not found (install tesseract-ocr to enable OCR): {e}")
-        })?,
-    };
-    if !out.status.success() {
-        let err = String::from_utf8_lossy(&out.stderr);
-        anyhow::bail!("tesseract failed: {}", err.trim());
-    }
-    Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
+/// Reads the text of a saved image now, instead of waiting for the daemon.
+pub fn read_image_text(id: Ulid, path: &std::path::Path, language: UiLanguage) -> anyhow::Result<HistoryItem> {
+    let languages = kopipe_platform::ocr_languages(language)?;
+    let text = kopipe_platform::read_image_text(&std::fs::read(path)?, &languages)?;
+    Store::open_default()?.set_image_text(id, &text, &languages)?.context("the image was deleted")
+}
+
+/// Opens a page that the user asked for and keeps what it says.
+pub fn load_page(id: Ulid, url: &str) -> Option<HistoryItem> {
+    let page = kopipe_platform::read_page(url, kopipe_platform::LinkAccess::Requested).ok()?;
+    let item = Store::open_default()
+        .and_then(|store| store.save_page(id, url, page.title, page.description, page.picture.as_deref()))
+        .ok()??;
+    item.link.as_ref().is_some_and(|link| !link.is_empty()).then_some(item)
 }
 
 pub fn toggle_pin(id: Ulid) -> Option<bool> {
@@ -528,20 +524,6 @@ pub fn spawn_color_picker_and_reopen() {
 pub fn spawn_unselectable_text_grabber() {
     if let Ok(exe) = std::env::current_exe() {
         let _ = Command::new(exe).arg("ocr").spawn();
-    }
-}
-
-
-pub fn save_image_ocr_text(id: Ulid, ocr_text: String) {
-    let sock = default_socket_path();
-    let req = IpcRequest::SetImageOcrText {
-        id,
-        ocr_text: ocr_text.clone(),
-    };
-    if let Ok(None) = send_request_if_running(&sock, &req)
-        && let Ok(store) = Store::open_default()
-    {
-        let _ = store.set_image_ocr_text(id, &ocr_text);
     }
 }
 

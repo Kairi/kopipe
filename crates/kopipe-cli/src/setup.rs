@@ -1,5 +1,5 @@
 use anyhow::{Context, Result};
-use kopipe_core::KopipeConfig;
+use kopipe_core::{KopipeConfig, UiLanguage};
 use kopipe_ipc::{
     IpcRequest, IpcResponse, RecorderError, UiCommand, UiResponse, default_socket_path, default_ui_socket_path,
     send_request, send_ui_command,
@@ -66,6 +66,30 @@ pub fn recorder_hint(error: RecorderError) -> &'static str {
             "The clipboard watcher stopped. Check your desktop session and restart the kopipe daemon."
         }
     }
+}
+
+/// Images are searchable only in the languages whose data is installed.
+fn print_ocr_status(language: UiLanguage) {
+    let wanted = match language {
+        UiLanguage::En => "eng",
+        other => kopipe_platform::ocr_language_data(other),
+    };
+    let installed = kopipe_platform::ocr_languages(language).unwrap_or_default();
+    if installed.split('+').any(|name| name == wanted) {
+        println!("[ OK ] OCR languages: {installed}");
+        return;
+    }
+    println!("[WARN] OCR: no {wanted} data for tesseract. Image text in this language can't be searched.");
+    if cfg!(target_os = "macos") {
+        println!("       brew install tesseract tesseract-lang");
+    } else if cfg!(target_os = "windows") {
+        println!("       Run the Tesseract installer and select {wanted} under \"Additional language data\".");
+    } else {
+        println!("       Arch:   sudo pacman -S tesseract-data-{wanted}");
+        println!("       Debian: sudo apt install tesseract-ocr-{}", wanted.replace('_', "-"));
+        println!("       Fedora: sudo dnf install tesseract-langpack-{wanted}");
+    }
+    println!("       After that, kopipe reads the saved images again by itself.");
 }
 
 pub fn run_doctor() -> Result<()> {
@@ -142,6 +166,8 @@ pub fn run_doctor() -> Result<()> {
             println!("[FAIL] Config: {} ({err:#})", cfg_path.display());
         }
     }
+
+    print_ocr_status(UiLanguage::resolve(&KopipeConfig::load_or_default().ui.language));
 
     // 3. Data dir & DB
     let data_dir = kopipe_core::default_data_dir();

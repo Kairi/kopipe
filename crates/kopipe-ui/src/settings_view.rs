@@ -139,7 +139,7 @@ impl KopipeWindow {
         match self.settings_section {
             SettingsSection::Appearance => 5,
             SettingsSection::TabsAndLayout => 3,
-            SettingsSection::Features => 6,
+            SettingsSection::Features => 7,
             SettingsSection::PrivacyAndSecrets => 3,
             SettingsSection::AgentAndMcp => 5,
             SettingsSection::HistoryAndPaste => 4,
@@ -285,6 +285,10 @@ impl KopipeWindow {
             (SettingsSection::Features, 5) => {
                 self.settings_draft.features.image_editor =
                     !self.settings_draft.features.image_editor;
+            }
+            (SettingsSection::Features, 6) => {
+                self.settings_draft.features.link_prefetch =
+                    !self.settings_draft.features.link_prefetch;
             }
             (SettingsSection::PrivacyAndSecrets, 0) => {
                 self.settings_draft.privacy.secret_detection =
@@ -1824,6 +1828,7 @@ impl KopipeWindow {
 
     fn render_settings_features_section(&self, cx: &mut Context<Self>) -> AnyElement {
         let draft = &self.settings_draft;
+        let t = self.l10n();
         div()
             .flex_shrink_0()
             .w_full()
@@ -1875,6 +1880,24 @@ impl KopipeWindow {
                 "Inline Image Editor",
                 "Crop, highlight, mosaic-redact, and resize copied images directly inside kopipe (Ctrl+E).",
                 SettingValue::Toggle(draft.features.image_editor),
+                cx,
+            ))
+            .child(self.setting_card(
+                6,
+                "feat-links",
+                t.pick(
+                    "Look Up Copied Links",
+                    "リンク先の情報を自動で取得",
+                    "自动获取链接信息",
+                    "링크 정보 자동으로 가져오기",
+                ),
+                t.pick(
+                    "Read the title, description, and picture of a copied link for the list and search. Local addresses and links for signing in or unsubscribing stay unopened.",
+                    "コピーしたリンクのタイトル・説明・画像を取得し、一覧と検索に使います。社内や自宅のアドレスと、ログインや配信停止などのリンクは開きません。",
+                    "获取所复制链接的标题、说明和图片，用于列表和搜索。不会打开本地地址以及登录、退订等链接。",
+                    "복사한 링크의 제목, 설명, 이미지를 가져와 목록과 검색에 사용합니다. 내부 주소와 로그인·수신 거부 링크는 열지 않습니다.",
+                ),
+                SettingValue::Toggle(draft.features.link_prefetch),
                 cx,
             ))
             .into_any_element()

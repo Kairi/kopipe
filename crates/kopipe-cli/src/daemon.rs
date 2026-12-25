@@ -2,7 +2,7 @@ use anyhow::{Context, Result};
 use kopipe_core::{
     ClipboardBackend, ClipboardPayload, ContentKind, HistoryItem, KopipeConfig, NewHistoryEntry,
     PasswordManagerPolicy, PasteBackend, PasteStrategy, SecretAccessPolicy, WindowContext,
-    detect_secret_with_policy, has_sensitive_mime_hint,
+    PROGRAM_WRITE_TITLE, detect_secret_with_policy, has_sensitive_mime_hint,
 };
 use kopipe_ipc::{
     IpcRequest, IpcResponse, RecorderError, UiCommand, bind_listener, default_socket_path,
@@ -14,9 +14,11 @@ use kopipe_platform::{
 };
 use kopipe_store::Store;
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
-use std::sync::{Arc, Mutex, OnceLock, RwLock, mpsc};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, RwLock, mpsc};
 use std::time::{Duration, Instant, SystemTime};
 use std::thread;
+
+mod lookup;
 
 enum ClipboardEcho {
     Paste(String),
@@ -48,9 +50,14 @@ struct DaemonState {
     timed_secret_grants: Mutex<HashMap<String, Instant>>,
     command_secret_grants: Mutex<HashSet<String>>,
     clipboard: Box<dyn ClipboardBackend>,
+    new_work: lookup::NewWork,
 }
 
 impl DaemonState {
+    fn store(&self) -> Result<MutexGuard<'_, Store>> {
+        self.store.lock().ok().context("store lock poisoned")
+    }
+
     fn write_clipboard(&self, payload: &ClipboardPayload, echo: ClipboardEcho) -> Result<()> {
         // Serialize only writers and echo checks. A watcher can publish before
         // set_content returns, so don't let it decide until we know the result.
@@ -109,6 +116,7 @@ impl DaemonState {
         {
             self.recording.resume()?;
         }
+        self.new_work.notify();
         Ok(())
     }
 
@@ -152,7 +160,9 @@ pub fn run_daemon() -> Result<()> {
         timed_secret_grants: Mutex::new(HashMap::new()),
         command_secret_grants: Mutex::new(HashSet::new()),
         clipboard: Box::new(PlatformClipboardBackend),
+        new_work: Default::default(),
     });
+    lookup::spawn_workers(&state);
 
     // Watch config.toml mtime so manual edits take effect automatically in daemon & resident UI.
     let cfg_watch_state = state.clone();
@@ -210,23 +220,7 @@ pub fn run_daemon() -> Result<()> {
                             app = item.source_app.as_deref().unwrap_or("unknown"),
                             "recorded clipboard item"
                         );
-                        if item.kind == ContentKind::Image
-                            && let Some(hash) = item.blob_hash.clone()
-                        {
-                            let blob_path = kopipe_store::BlobStore::blob_path_in(
-                                &kopipe_core::default_data_dir().join("blobs"),
-                                &hash,
-                            );
-                            let item_id = item.id;
-                            let ocr_state = ingest_state.clone();
-                            thread::spawn(move || {
-                                if let Some(text) = run_background_tesseract(&blob_path)
-                                    && let Ok(st) = ocr_state.store.lock()
-                                {
-                                    let _ = st.set_image_ocr_text(item_id, &text);
-                                }
-                            });
-                        }
+                        ingest_state.new_work.notify();
                         let _ = store.enforce_retention(
                             cfg.history.max_history_items,
                             cfg.history.retention_days,
@@ -289,12 +283,7 @@ fn spawn_warm_ui_server() {
 }
 
 fn with_store(state: &DaemonState, run: impl FnOnce(&Store) -> Result<IpcResponse>) -> IpcResponse {
-    let Ok(store) = state.store.lock() else {
-        return IpcResponse::Error {
-            message: "store lock poisoned".to_string(),
-        };
-    };
-    run(&store).unwrap_or_else(|err| IpcResponse::Error {
+    state.store().and_then(|store| run(&store)).unwrap_or_else(|err| IpcResponse::Error {
         message: err.to_string(),
     })
 }
@@ -504,10 +493,6 @@ fn dispatch_request(state: &DaemonState, req: IpcRequest) -> IpcResponse {
             requester,
             reason,
         } => handle_request_secret_access(state, id, requester, reason),
-        IpcRequest::SetImageOcrText { id, ocr_text } => with_store(state, |store| {
-            store.set_image_ocr_text(id, &ocr_text)?;
-            Ok(IpcResponse::Ok)
-        }),
         IpcRequest::ListSecretAudits { limit } => with_store(state, |store| {
             Ok(IpcResponse::SecretAuditList { records: store.list_secret_audits(limit)? })
         }),
@@ -540,6 +525,7 @@ fn dispatch_request(state: &DaemonState, req: IpcRequest) -> IpcResponse {
         IpcRequest::UpdateHistoryText { id, text, expected_hash } => with_store(state, |store| {
             let item = store.update_history_text_if_current(id, text, expected_hash.as_deref())?
                 .context("item changed or missing")?;
+            state.new_work.notify();
             Ok(IpcResponse::HistoryUpdated { item })
         }),
         IpcRequest::ListSnippets { query } => {
@@ -559,6 +545,9 @@ fn dispatch_request(state: &DaemonState, req: IpcRequest) -> IpcResponse {
             let folder = folder_name.as_deref();
             let snippet = store.upsert_snippet(id, folder, title, body, shortcut_keyword)?;
             Ok(IpcResponse::SnippetSaved { snippet })
+        }),
+        IpcRequest::EditSnippetFolders { edit } => with_store(state, |store| {
+            Ok(IpcResponse::SnippetList { bundle: store.edit_snippet_folders(&edit)? })
         }),
         IpcRequest::DeleteSnippet { id } => with_store(state, |store| {
             Ok(IpcResponse::Deleted { deleted: store.delete_snippet(id)? })
@@ -650,7 +639,7 @@ fn handle_write_clipboard(
     if record && !state.config_invalid() {
         let cfg = state.current_config();
         let app = source_app.unwrap_or_else(|| "mcp-agent".to_string());
-        let entry = NewHistoryEntry::text(app, "MCP Write", text);
+        let entry = NewHistoryEntry::text(app, PROGRAM_WRITE_TITLE, text);
         if let Ok(store) = state.store.lock()
             && let Ok(Some(_)) = record_entry(&store, &cfg, entry)
         {
@@ -749,6 +738,7 @@ fn handle_paste_image_file(
             image_height: height,
             content_hash: hash.clone(),
         });
+        state.new_work.notify();
     }
 
     let mut entries = BTreeMap::new();
@@ -1072,27 +1062,6 @@ fn handle_request_secret_access(
     }
 }
 
-fn run_background_tesseract(path: &std::path::Path) -> Option<String> {
-    // Several images copied in a row must not start as many processes.
-    static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
-    let _guard = ONE_AT_A_TIME.lock();
-    for lang in ["jpn+eng", "eng"] {
-        if let Ok(out) = std::process::Command::new("tesseract")
-            .arg(path)
-            .arg("stdout")
-            .args(["-l", lang, "--psm", "6"])
-            .output()
-            && out.status.success()
-        {
-            let text = String::from_utf8_lossy(&out.stdout).trim().to_string();
-            if !text.is_empty() {
-                return Some(text);
-            }
-        }
-    }
-    None
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1109,7 +1078,7 @@ mod tests {
         }
     }
 
-    fn test_state(store: Store) -> DaemonState {
+    pub(super) fn test_state(store: Store) -> DaemonState {
         DaemonState {
             store: Mutex::new(store),
             config: Default::default(),
@@ -1122,6 +1091,7 @@ mod tests {
             timed_secret_grants: Default::default(),
             command_secret_grants: Default::default(),
             clipboard: Box::new(TestClipboard),
+            new_work: Default::default(),
         }
     }
 
@@ -1331,7 +1301,7 @@ mod tests {
         assert_eq!(current.use_count, item.use_count);
     }
 
-    fn observed_text(text: &str) -> NewHistoryEntry {
+    pub(super) fn observed_text(text: &str) -> NewHistoryEntry {
         NewHistoryEntry {
             source: Some(WindowContext {
                 address: None,

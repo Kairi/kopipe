@@ -4246,6 +4246,7 @@ dependencies = [
  "sys-locale",
  "toml 0.8.23",
  "ulid",
+ "url",
 ]
 
 [[package]]
@@ -4264,6 +4265,7 @@ name = "kopipe-platform"
 version = "1.1.0"
 dependencies = [
  "anyhow",
+ "encoding_rs",
  "kopipe-core",
  "kopipe-platform-linux",
  "kopipe-platform-macos",

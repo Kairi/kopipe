@@ -19,7 +19,7 @@ pub(super) fn search_hits(
         if cancelled() {
             break;
         }
-        if !matches!(item.kind, ContentKind::Text | ContentKind::Code)
+        if !matches!(item.kind, ContentKind::Text | ContentKind::Code | ContentKind::Image)
             || item.text_content.as_ref().is_none_or(|s| s.len() <= 42)
         {
             continue;

@@ -1,3 +1,4 @@
+use crate::bundle::decode_image;
 use anyhow::{Context, Result};
 use image::imageops::FilterType;
 use image::{DynamicImage, GenericImageView, ImageFormat, Rgba, RgbaImage};
@@ -111,6 +112,38 @@ pub fn export_image_format_with_quality(
         }
     }
     Ok(out)
+}
+
+/// A small copy of a page's picture. Photos don't need lossless storage.
+pub fn page_thumbnail(bytes: &[u8]) -> Result<Vec<u8>> {
+    const WIDTH: u32 = 720;
+    const HEIGHT: u32 = 400;
+    let mut image = decode_image(bytes, image::guess_format(bytes)?)?;
+    if image.width() > WIDTH || image.height() > HEIGHT {
+        image = image.thumbnail(WIDTH, HEIGHT);
+    }
+    let mut out = Cursor::new(Vec::new());
+    if image.color().has_alpha() {
+        image.write_to(&mut out, ImageFormat::Png)?;
+    } else {
+        image.to_rgb8().write_to(&mut out, ImageFormat::Jpeg)?;
+    }
+    Ok(out.into_inner())
+}
+
+/// Text on a screen is too small for OCR, which expects a 300 dpi scan.
+pub fn enlarge_for_ocr(bytes: &[u8]) -> Result<Vec<u8>> {
+    // shortcut: a very tall capture hits this limit and stays small, cut it into tiles if that matters.
+    const MAX_PIXELS: f64 = 16_000_000.0;
+    let image = decode_image(bytes, image::guess_format(bytes)?)?.into_luma8();
+    let (width, height) = image.dimensions();
+    // At 2.5 and above, tesseract starts to drop headings and side menus.
+    let scale = (MAX_PIXELS / (f64::from(width) * f64::from(height))).sqrt().clamp(1.0, 2.0);
+    let size = |length: u32| (f64::from(length) * scale) as u32;
+    let image = image::imageops::resize(&image, size(width), size(height), FilterType::Triangle);
+    let mut out = Cursor::new(Vec::new());
+    image.write_to(&mut out, ImageFormat::Bmp)?;
+    Ok(out.into_inner())
 }
 
 #[derive(Debug, Clone)]

@@ -3,6 +3,8 @@ pub use history_search::{load_trashed_history, search_active_history};
 pub mod blob;
 mod bundle;
 mod deletion;
+mod enrichment;
+mod folders;
 mod vault;
 
 pub use blob::BlobStore;
@@ -30,7 +32,8 @@ const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 const HISTORY_COLUMNS: &str = "id, host_id, hostname, source_app, source_title, kind, mime_types,
     text_content, blob_hash, byte_size, image_width, image_height,
     content_hash, pinned, use_count, created_at_ms, last_used_at_ms,
-    updated_at_ms, deleted_at_ms, paste_later";
+    updated_at_ms, deleted_at_ms, paste_later,
+    link_title, link_description, link_image";
 
 pub struct Store {
     vault_key: std::sync::OnceLock<vault::VaultKey>,
@@ -245,6 +248,7 @@ impl Store {
             "#,
         )?;
         self.migrate_paste_later()?;
+        self.migrate_enrichment()?;
         self.migrate_bundles()?;
         self.clean_on_open()?;
         self.encrypt_legacy_values()
@@ -316,6 +320,7 @@ impl Store {
                 last_used_at_ms: now,
                 updated_at_ms: now,
                 deleted_at_ms: None,
+                link: None,
             };
 
             let mime_json = serde_json::to_string(&item.mime_types)?;
@@ -563,12 +568,14 @@ impl Store {
             item.content_hash = new_hash;
             item.updated_at_ms = now;
             item.last_used_at_ms = now;
+            item.link = None;
 
             self.conn.execute(
                 r#"
                 UPDATE history_items
                 SET kind = ?1, text_content = ?2, byte_size = ?3, content_hash = ?4,
-                    updated_at_ms = ?5, last_used_at_ms = ?6
+                    updated_at_ms = ?5, last_used_at_ms = ?6,
+                    link_title = NULL, link_description = NULL, link_image = NULL
                 WHERE id = ?7
                 "#,
                 params![
@@ -583,71 +590,6 @@ impl Store {
             )?;
             Ok(Some(item))
         })
-    }
-
-    fn ensure_snippet_folder(&self, name: &str) -> Result<SnippetFolder> {
-        let trimmed = name.trim();
-        let target_name = if trimmed.is_empty() { "General" } else { trimmed };
-        if let Some(existing) = self
-            .conn
-            .query_row(
-                r#"
-                SELECT id, name, sort_order, updated_at_ms, deleted_at_ms
-                FROM snippet_folders
-                WHERE deleted_at_ms IS NULL AND LOWER(name) = LOWER(?1)
-                LIMIT 1
-                "#,
-                params![target_name],
-                row_to_snippet_folder,
-            )
-            .optional()?
-        {
-            return Ok(existing);
-        }
-
-        let now = now_ms();
-        let next_order: i64 = self.conn.query_row(
-            "SELECT COALESCE(MAX(sort_order) + 1, 0) FROM snippet_folders WHERE deleted_at_ms IS NULL",
-            [],
-            |row| row.get(0),
-        )?;
-        let folder = SnippetFolder {
-            id: Ulid::new(),
-            name: target_name.to_string(),
-            sort_order: next_order as i32,
-            updated_at_ms: now,
-            deleted_at_ms: None,
-        };
-        self.conn.execute(
-            r#"
-            INSERT INTO snippet_folders (id, name, sort_order, updated_at_ms, deleted_at_ms)
-            VALUES (?1, ?2, ?3, ?4, NULL)
-            "#,
-            params![
-                folder.id.to_string(),
-                folder.name,
-                folder.sort_order,
-                folder.updated_at_ms,
-            ],
-        )?;
-        Ok(folder)
-    }
-
-    pub fn list_snippet_folders(&self) -> Result<Vec<SnippetFolder>> {
-        let mut stmt = self.conn.prepare(
-            r#"
-            SELECT id, name, sort_order, updated_at_ms, deleted_at_ms
-            FROM snippet_folders
-            WHERE deleted_at_ms IS NULL
-            ORDER BY sort_order ASC, name ASC
-            "#,
-        )?;
-        let rows = stmt.query_map([], row_to_snippet_folder)?;
-        let mut out = Vec::new();
-        for row in rows {
-            out.push(row?);
-        }
-        Ok(out)
     }
 
     pub fn upsert_snippet(
@@ -808,7 +750,8 @@ impl Store {
 
     pub fn gc_blobs(&self) -> Result<usize> {
         let mut stmt = self.conn.prepare(
-            "SELECT DISTINCT blob_hash FROM history_items WHERE blob_hash IS NOT NULL",
+            "SELECT blob_hash FROM history_items WHERE blob_hash IS NOT NULL
+             UNION SELECT link_image FROM history_items WHERE link_image IS NOT NULL",
         )?;
         let hashes: HashSet<String> = stmt
             .query_map([], |row| row.get(0))?
@@ -1124,23 +1067,6 @@ impl Store {
         Ok(rows)
     }
 
-    pub fn set_image_ocr_text(&self, id: Ulid, ocr_text: &str) -> Result<bool> {
-        let trimmed = ocr_text.trim();
-        if trimmed.is_empty() {
-            return Ok(false);
-        }
-        let now = now_ms();
-        let updated = self.conn.execute(
-            r#"
-            UPDATE history_items
-            SET text_content = ?1, updated_at_ms = ?2
-            WHERE id = ?3 AND kind = 'image' AND deleted_at_ms IS NULL
-            "#,
-            params![trimmed, now, id.to_string()],
-        )?;
-        Ok(updated > 0)
-    }
-
     fn find_active_by_content_hash(&self, hash: &str, paste_later: bool) -> Result<Option<HistoryItem>> {
         self.conn
             .prepare_cached(&format!(r#"
@@ -1175,6 +1101,8 @@ fn history_fields<'a>(row: &'a rusqlite::Row<'_>) -> rusqlite::Result<HistoryFie
         source_title: row.get_ref(4)?.as_str_or_null()?,
         kind: ContentKind::parse(row.get_ref(5)?.as_str()?),
         text_content: row.get_ref(7)?.as_str_or_null()?,
+        link_title: row.get_ref(20)?.as_str_or_null()?,
+        link_description: row.get_ref(21)?.as_str_or_null()?,
         pinned: row.get(13)?,
         use_count: row.get::<_, i64>(14)? as u64,
         last_used_at_ms: row.get(16)?,
@@ -1212,6 +1140,7 @@ fn read_history_item(
         last_used_at_ms: fields.last_used_at_ms,
         updated_at_ms: row.get(17)?,
         deleted_at_ms: row.get(18)?,
+        link: enrichment::read_link(row)?,
     })
 }
 
@@ -1314,6 +1243,8 @@ pub fn now_ms() -> i64 {
 #[cfg(test)]
 mod tests {
     mod deletion;
+    mod enrichment;
+    mod folders;
     mod vault;
     mod history_queries;
     use super::*;

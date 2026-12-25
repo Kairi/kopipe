@@ -22,7 +22,6 @@ mod welcome;
 #[cfg(test)]
 mod ui_tests;
 
-pub use backend::ocr_image_file;
 use backend::{DaemonStatus, load_initial_data};
 use drafts::Destination;
 use gpui_kit::base::TestSupportExt as _;
@@ -38,7 +37,7 @@ use image_editor::{ImageEditTool, ImageEditorState};
 use kopipe_core::{
     BuiltinContext, ColorFormat, ContentKind, CustomPlaceholder, HistoryItem,
     ImageExportFormat, KopipeConfig, KopipeMatcher, PasteStrategy, PlaceholderKind,
-    PopupLayoutDirection, SecretSummary, Snippet, SnippetBundle, ThemePalette, UiConfig,
+    PopupLayoutDirection, SecretSummary, Snippet, SnippetBundle, ThemePalette, UiConfig, UiLanguage,
     WindowContext, WindowContextBackend, expand_template, extract_custom_placeholders,
     matches_snippet, parse_color,
 };
@@ -417,7 +416,7 @@ pub struct KopipeWindow {
     picked_history: Vec<HistoryItem>,
     color_adjust: (f64, f64, f64),
     /// `None` while the page is loading.
-    link_previews: HashMap<String, Option<link_preview::LinkPreview>>,
+    loading_pages: Vec<Ulid>,
     revealed_secret: Option<(Ulid, String)>,
     toast: Option<String>,
     last_trashed_id: Option<Ulid>,
@@ -664,7 +663,7 @@ impl KopipeWindow {
             multi_selected: Vec::new(),
             picked_history: Vec::new(),
             color_adjust: (0.0, 0.0, 0.0),
-            link_previews: HashMap::new(),
+            loading_pages: Vec::new(),
             revealed_secret: None,
             // No timer: the path must stay readable.
             toast: external_editor::take_recovery_notice(),
@@ -4738,12 +4737,7 @@ impl KopipeWindow {
                         let ocr_path = path.clone();
                         let lightbox_path = path.clone();
                         let img_item_id = item.id;
-                        let existing_ocr = item
-                            .text_content
-                            .as_deref()
-                            .map(str::trim)
-                            .filter(|s| !s.is_empty())
-                            .map(str::to_string);
+                        let existing_ocr = item.image_text().map(str::to_string);
                         let sensitive_findings = existing_ocr
                             .as_deref()
                             .map(kopipe_core::detect_sensitive_in_ocr)
@@ -4941,26 +4935,20 @@ impl KopipeWindow {
                                         .on_click(cx.listener(move |this, _, _, cx| {
                                             let p = ocr_path.clone();
                                             let target = this.target_window.clone();
+                                            let language = UiLanguage::resolve(&this.config.ui.language);
                                             this.show_toast(t.pick("Running OCR...", "文字を抽出しています…", "正在识别文字…", "텍스트를 추출하는 중…"), cx);
                                             cx.spawn(async move |this, cx| {
                                                 let res = cx
                                                     .background_executor()
-                                                    .spawn(async move { backend::ocr_image_file(&p) })
+                                                    .spawn(async move { backend::read_image_text(img_item_id, &p, language) })
                                                     .await;
                                                 let _ = this.update(cx, |this, cx| match res {
-                                                    Ok(text) if !text.is_empty() => {
+                                                    Ok(item) if item.image_text().is_some() => {
+                                                        this.update_details(&item, cx);
+                                                        let text = item.image_text().unwrap_or_default();
                                                         let n = text.chars().count();
-                                                        backend::save_image_ocr_text(
-                                                            img_item_id,
-                                                            text.clone(),
-                                                        );
-                                                        this.patch_history_item(
-                                                            img_item_id,
-                                                            |item| item.text_content = Some(text.clone()),
-                                                            cx,
-                                                        );
                                                         let write = backend::paste_text(
-                                                            text,
+                                                            text.to_owned(),
                                                             PasteStrategy::CopyOnly,
                                                             target,
                                                         );
@@ -5015,18 +5003,13 @@ impl KopipeWindow {
                         let line_count = preview.line_count;
                         let char_count = preview.char_count;
                         let is_url = item.kind == ContentKind::Url;
-                        let url_to_open = if is_url {
-                            item.text_content.as_deref().unwrap_or_default().trim().to_owned()
-                        } else {
-                            String::new()
-                        };
                         let quick_action = |icon, label: &'static str, id| {
                             let caption = if compact_preview { "" } else { label };
                             action_button_with_icon(icon, caption, false, palette, id)
                                 .when(compact_preview, |el| el.px_1p5().tooltip(make_tooltip(label)))
                         };
                         el.when(is_url, |el| {
-                            el.child(self.link_card(&url_to_open, compact_preview, cx))
+                            el.child(self.link_card(item, compact_preview, cx))
                         })
                         .child({
                             div()
@@ -8046,6 +8029,7 @@ mod tests {
             last_used_at_ms: 1_000,
             updated_at_ms: 1_000,
             deleted_at_ms: None,
+            link: None,
         }
     }
 

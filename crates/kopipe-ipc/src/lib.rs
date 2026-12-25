@@ -1,6 +1,6 @@
 use anyhow::{Context, Result};
 use kopipe_core::{
-    HistoryItem, HistoryQuery, PasteStrategy, SecretAuditRecord, SecretItem, SecretSummary, Snippet,
+    FolderEdit, HistoryItem, HistoryQuery, PasteStrategy, SecretAuditRecord, SecretItem, SecretSummary, Snippet,
     SnippetBundle, StatsSummary, WindowContext,
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
@@ -99,6 +99,9 @@ pub enum IpcRequest {
     DeleteSnippet {
         id: Ulid,
     },
+    EditSnippetFolders {
+        edit: FolderEdit,
+    },
     MarkSnippetUsed {
         id: Ulid,
     },
@@ -134,10 +137,6 @@ pub enum IpcRequest {
     },
     ListSecretAudits {
         limit: usize,
-    },
-    SetImageOcrText {
-        id: Ulid,
-        ocr_text: String,
     },
 }
 
@@ -236,6 +235,10 @@ pub enum UiCommand {
     ReloadConfig,
     DaemonStarted,
     RecorderStopped,
+    /// The daemon added details to a saved clip.
+    HistoryUpdated {
+        item: HistoryItem,
+    },
     PromptSecretApproval {
         request_id: String,
         secret_id: Ulid,

@@ -24,7 +24,7 @@ fn clicking_a_settings_card_does_the_same_as_enter(cx: &mut TestAppContext) {
         (SettingsSection::TabsAndLayout, &["layout-position", "layout-compact", "layout-pins-first"]),
         (
             SettingsSection::Features,
-            &["feat-romaji", "feat-autopaste", "feat-shell", "feat-files", "feat-color", "feat-imgedit"],
+            &["feat-romaji", "feat-autopaste", "feat-shell", "feat-files", "feat-color", "feat-imgedit", "feat-links"],
         ),
         (SettingsSection::PrivacyAndSecrets, &["priv-secret-detect", "priv-pw-mgr", "priv-secret-ttl"]),
         (

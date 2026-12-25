@@ -275,7 +275,7 @@ fn find_kana_romaji_match(haystack: &str, pat_lower: &str) -> Option<std::ops::R
         // Only start a kana-romaji match at a kana char or an ASCII char matching the first byte.
         let ch = tokens[start_idx].2;
         let is_kana = is_hiragana_or_prolonged(ch);
-        if !is_kana && !ch.to_ascii_lowercase().eq(&pat_lower.as_bytes()[0].into()) {
+        if !is_kana && !ch.to_ascii_lowercase().eq(&char::from(pat_lower.as_bytes()[0])) {
             continue;
         }
         if let Some(end_idx) = match_kana_at(&tokens, start_idx, pat_lower, 0)
@@ -1212,6 +1212,8 @@ fn parse_before_filter_ms(token: &str) -> Option<i64> {
 #[derive(Clone, Copy)]
 pub struct HistoryFields<'a> {
     pub text_content: Option<&'a str>,
+    pub link_title: Option<&'a str>,
+    pub link_description: Option<&'a str>,
     pub source_app: Option<&'a str>,
     pub source_title: Option<&'a str>,
     pub hostname: &'a str,
@@ -1225,6 +1227,8 @@ impl<'a> From<&'a HistoryItem> for HistoryFields<'a> {
     fn from(item: &'a HistoryItem) -> Self {
         Self {
             text_content: item.text_content.as_deref(),
+            link_title: item.link.as_ref().and_then(|link| link.title.as_deref()),
+            link_description: item.link.as_ref().and_then(|link| link.description.as_deref()),
             source_app: item.source_app.as_deref(),
             source_title: item.source_title.as_deref(),
             hostname: &item.hostname,
@@ -1497,13 +1501,15 @@ impl<'a> KopipeMatcher<'a> {
         if self.terms.is_empty() {
             return true;
         }
+        let texts = [
+            item.text_content,
+            item.link_title,
+            item.link_description,
+            item.source_app,
+            item.source_title,
+        ];
         self.terms.iter().all(|matcher| {
-            item.text_content
-                .is_some_and(|t| matcher.is_match(t))
-                || item.source_app
-                    .is_some_and(|a| matcher.is_match(a))
-                || item.source_title
-                    .is_some_and(|t| matcher.is_match(t))
+            texts.iter().flatten().any(|text| matcher.is_match(text))
                 || matcher.is_match(item.hostname)
                 || matcher.is_match(item.kind.label())
         })
@@ -1522,8 +1528,11 @@ impl<'a> KopipeMatcher<'a> {
             score += 3_600 * 24;
         }
         if let Some(first) = self.terms.first()
-            && let Some(text) = item.text_content
-            && let Some(pos) = first.find_start(text)
+            && let Some(pos) = [item.text_content, item.link_title]
+                .into_iter()
+                .flatten()
+                .filter_map(|text| first.find_start(text))
+                .min()
         {
             if pos == 0 {
                 score += 7_200;

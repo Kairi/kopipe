@@ -9,7 +9,7 @@ use clap::{CommandFactory, Parser, Subcommand, ValueEnum};
 use clap_complete::Shell;
 use kopipe_core::{
     ClipboardBackend, ClipboardPayload, ColorFormat, ColorPickerBackend, HistoryQuery,
-    KopipeConfig, WindowContextBackend,
+    KopipeConfig, UiLanguage, WindowContextBackend,
 };
 use kopipe_ipc::{
     IpcRequest, IpcResponse, UiCommand, UiResponse, default_socket_path, default_ui_socket_path,
@@ -1387,7 +1387,10 @@ fn handle_ocr(
         (tmp, true)
     };
 
-    let text = kopipe_ui::ocr_image_file(&img_path);
+    let text = fs::read(&img_path).map_err(Into::into).and_then(|image| {
+        let language = UiLanguage::resolve(&KopipeConfig::load_or_default().ui.language);
+        kopipe_platform::read_image_text(&image, &kopipe_platform::ocr_languages(language)?)
+    });
     if cleanup_tmp {
         let _ = fs::remove_file(&img_path);
     }

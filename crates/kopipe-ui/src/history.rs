@@ -194,6 +194,20 @@ impl KopipeWindow {
         self.restore_history_selection(selection);
     }
 
+    /// Details that arrive later neither move rows nor restart a search.
+    pub(super) fn update_details(&mut self, fresh: &HistoryItem, cx: &mut Context<Self>) {
+        let found = self.history_search.iter_mut().flat_map(|search| search.rows.iter_mut());
+        for row in self.items.iter_mut().chain(found).chain(&mut self.picked_history) {
+            if row.id == fresh.id {
+                row.link.clone_from(&fresh.link);
+                if row.kind == ContentKind::Image {
+                    row.text_content.clone_from(&fresh.text_content);
+                }
+            }
+        }
+        cx.notify();
+    }
+
     pub(super) fn history_pending(&self) -> bool {
         self.category.is_active_history()
             && (!self.history_loaded

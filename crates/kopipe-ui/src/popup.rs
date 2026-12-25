@@ -120,6 +120,12 @@ pub(super) fn dispatch(
             }
             return None;
         }
+        UiCommand::HistoryUpdated { item } => {
+            if let Some(popup) = active {
+                popup.update(cx, |view, _, cx| view.update_details(&item, cx));
+            }
+            return None;
+        }
         UiCommand::ReloadConfig => {
             if let Some(popup) = active
                 && let Ok(config) = KopipeConfig::load()
