@@ -117,7 +117,7 @@ impl KopipeWindow {
         }
     }
 
-    pub(super) fn category_tabs(&self, width: f32, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(super) fn category_tabs(&self, width: f32, alt_held: bool, cx: &mut Context<Self>) -> impl IntoElement {
         let t = self.l10n();
         let p = &self.palette;
         let width_rem = width / self.preview_font_size;
@@ -138,8 +138,7 @@ impl KopipeWindow {
                 let active = self.category == tab;
                 let label = t.tab_label(tab.as_str());
                 let alt = tab.mnemonic().1;
-                let fg = rgb(if active { p.background } else { p.foreground });
-                let muted = if active { fg } else { rgb(p.muted) };
+                let fg = rgb(if active { p.background } else { p.muted });
                 div()
                     .id(("cat-tab", tab as usize))
                     .test_support()
@@ -155,7 +154,7 @@ impl KopipeWindow {
                         |el| el.justify_center(),
                     )
                     .rounded_md()
-                    .bg(rgb(if active { p.accent } else { p.surface }))
+                    .when(active, |el| el.bg(rgb(p.accent)).font_weight(FontWeight::SEMIBOLD))
                     .when(!active, |el| el.hover(move |s| s.bg(hover)))
                     .text_color(fg)
                     .cursor_pointer()
@@ -170,13 +169,15 @@ impl KopipeWindow {
                     })
                     .on_click(cx.listener(move |this, _, window, cx| this.switch_to_tab(tab, window, cx)))
                     .when(icons, |el| {
-                        el.child(icons::icon_glyph(icons::category_icon(tab), muted))
+                        el.child(icons::icon_glyph(icons::category_icon(tab), fg))
                     })
                     .child(label)
                     .when(hints, |el| {
                         el.child(div().flex_1()).child(
                             div()
-                                .text_color(muted)
+                                .text_color(rgb(if active { p.background } else { p.foreground }))
+                                // Kept in the layout, so that the names stay in place when Alt goes down.
+                                .when(!alt_held, |el| el.opacity(0.))
                                 .rounded_sm()
                                 .px_1()
                                 .bg(hex_alpha(if active { p.background } else { p.foreground }, 0.10))

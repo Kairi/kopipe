@@ -51,12 +51,12 @@ impl Picked {
         }
     }
 
-    pub(super) fn title(&self) -> String {
+    pub(super) fn title(&self, t: i18n::L10n) -> String {
         match self {
             Self::Clip(item) => match (item.kind, item.image_width, item.image_height) {
                 (ContentKind::Image, Some(w), Some(h)) => format!("{w} × {h} px"),
                 (ContentKind::Image, ..) => item.kind.label().into(),
-                _ => history_preview::row_title(item, None),
+                _ => history_preview::row_title(item, None, t),
             },
             Self::Snippet(snippet) => snippet.title.clone(),
             Self::File(file) => file.file_name.clone(),
@@ -749,7 +749,7 @@ impl KopipeWindow {
                         Some(path) => img(path).w(rems(2.)).h(rems(1.25)).object_fit(ObjectFit::Cover).into_any_element(),
                         None => icons::icon_glyph(icon, color).into_any_element(),
                     })
-                    .child(div().flex_1().min_w_0().truncate().child(row.title()))
+                    .child(div().flex_1().min_w_0().truncate().child(row.title(self.l10n())))
                     .child(icons::icon_glyph(icons::CLOSE, rgb(p.muted)))
             }))
             .children(self.selection_hint(self.default_copies()).map(|hint| {

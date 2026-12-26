@@ -41,6 +41,7 @@ pub const SPLIT_PANE: &str = "\u{EB56}"; // nf-cod-split_horizontal
 pub const LIST_VIEW: &str = "\u{F0572}"; // nf-md-view_list
 pub const OCR: &str = "\u{F113D}"; // nf-md-text_recognition
 pub const COMMAND: &str = "\u{F0633}"; // nf-md-apple_keyboard_command
+pub const MORE: &str = "\u{F01D8}"; // nf-md-dots_horizontal
 pub const KEYBOARD: &str = "\u{F030C}"; // nf-md-keyboard
 pub const SETTINGS: &str = "\u{F0493}"; // nf-md-cog
 pub const DOT_SOLID: &str = "\u{F111}"; // nf-fa-circle

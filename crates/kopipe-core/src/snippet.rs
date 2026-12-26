@@ -226,7 +226,7 @@ fn local_civil_now() -> (i64, u32, u32, u32, u32, u32) {
 
 /// Milliseconds that local time is currently ahead of UTC.
 // shortcut: uses today's offset, dates across a DST change are off by an hour
-pub(crate) fn local_utc_offset_ms() -> i64 {
+pub fn local_utc_offset_ms() -> i64 {
     let (y, m, d, hh, mm, ss) = local_civil_now();
     let local = days_from_civil(y, m.into(), d.into()) * 86_400
         + i64::from(hh * 3600 + mm * 60 + ss);

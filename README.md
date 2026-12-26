@@ -94,6 +94,7 @@ You can also type the same keys with the input method off. `rjator` finds 검색
 The source preview below adds these features.
 
 - A simple window with a search field and your newest copies. `Space` opens the detailed window, and `kopipe toggle --details` starts there.
+- On Hyprland, hold `Super+Ctrl` and press `V` repeatedly to pick a recent copy. Release the keys to paste it.
 - Search across the whole saved history, including the text inside images and the page titles of copied links.
 - A numbered selection of any rows. Paste, delete, pin or move them together.
 - Folders for snippets.
@@ -153,6 +154,7 @@ Hold `Ctrl` for half a second to see shortcuts for the current tab and selection
 | Return to the list after a search misses | Choose **Clear search** or press `Esc`. In Snippets, use `Ctrl+Shift+A` to create one even while searching. |
 | Move, paste, copy only, go back | `↑` / `↓`, `Enter`, `Shift+Enter`, `Esc` |
 | Switch between the simple and the detailed window | `Space` with an empty search, or after `↑` / `↓` |
+| Pick a recent copy and paste it with one hand (Hyprland) | Hold `Super+Ctrl` and press `V` twice or more. Release the keys to paste, or press `Esc` to cancel. `Shift` steps back. |
 | Open the detailed window at once (Hyprland, after `kopipe setup`) | `Super+Ctrl+Shift+V` |
 | Select rows, also from different searches | `Ctrl+X` selects a row and moves to the next one. Press it on a selected row to remove that row. `Ctrl+click`, `Shift+click` and `Shift+↑` / `Shift+↓` also select. `Esc` clears the search first and then the selection. |
 | Paste the selection in numbered order | `Enter` pastes [text, images and files one after another](https://kairi.github.io/kopipe/functions.html#paste-in-order). `Shift+Enter` copies a selection of only texts or only files. |
@@ -240,7 +242,7 @@ For repeated local builds, use `cargo build --profile fast --locked --bin kopipe
 
 Run `python3 scripts/test-fast.py` with Python 3.9 or later to test the workspace with the same profile. The [script](scripts/test-fast.py) splits UI tests across up to 12 processes because they share environment variables within each process. The same Cargo invocation includes documentation tests. If you pass a filter or other arguments, the script forwards them to Cargo without splitting the tests.
 
-The source preview passed all 466 Linux workspace tests locally, including 219 tests in the UI crate. The [history workflow tests](crates/kopipe-ui/src/ui_tests/history_workflows.rs) cover selecting across searches, rapid input, mixed image and text selections, reader navigation, 500 pinned clips and clearing a snippet search. On an isolated Wayland desktop, selected text and images reached another app in numbered order, without the note between them. Images dragged from the list, the preview, Recent Files and the image editor reached a GTK app.
+The source preview passed all 471 Linux workspace tests locally, including 224 tests in the UI crate. The [history workflow tests](crates/kopipe-ui/src/ui_tests/history_workflows.rs) cover selecting across searches, rapid input, mixed image and text selections, reader navigation, 500 pinned clips and clearing a snippet search. On an isolated Wayland desktop, selected text and images reached another app in numbered order, without the note between them. Images dragged from the list, the preview, Recent Files and the image editor reached a GTK app.
 
 The [tab tests](crates/kopipe-ui/src/ui_tests/layout.rs) check both rows, custom order, all four languages and search text across switches. On isolated Hyprland and X11 desktops, all 14 numeric shortcuts, 14 letters and the existing `Ctrl+Shift+L` worked with US and Japanese keyboard layouts.
 

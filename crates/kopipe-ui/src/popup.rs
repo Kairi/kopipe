@@ -31,6 +31,37 @@ impl ResidentPopup {
 }
 
 impl KopipeWindow {
+    /// The shortcut opened the popup and its modifier keys are still down, so pressing the
+    /// letter again picks the next row, as Alt+Tab does. Returns false for a new shortcut.
+    fn cycle_held(&mut self, back: bool, pressed: Instant, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let held = match self.keys_released_at {
+            // The command needs a moment to arrive.
+            Some(released) => pressed < released + Duration::from_millis(60),
+            None => holds_shortcut(window.modifiers()) || self.opening_until.is_some_and(|until| pressed < until),
+        };
+        let can_cycle = self.pending_approval.is_none()
+            && !self.settings_open
+            && !self.is_covered()
+            && self.bundle_view.is_none()
+            && self.selection().is_empty()
+            && matches!(self.right_mode, RightPaneMode::Preview);
+        // The first press with Shift asks for the details. After that, Shift goes back.
+        if !held || !can_cycle || back && self.is_simple() && !self.one_hand_paste_armed {
+            return false;
+        }
+        self.cycle_rows(if back && self.is_simple() { -1 } else { 1 }, cx);
+        if self.keys_released_at.is_some() {
+            self.paste_cycled(window, cx);
+        }
+        true
+    }
+
+    pub(super) fn paste_cycled(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if std::mem::take(&mut self.one_hand_paste_armed) {
+            self.activate_selected(PasteStrategy::Auto, window, cx);
+        }
+    }
+
     pub(super) fn allow_popup_close(
         &mut self,
         window: &mut Window,
@@ -92,6 +123,11 @@ impl KopipeWindow {
         })
         .detach();
     }
+}
+
+/// Any of the keys that can hold a shortcut down. Shift alone cannot.
+pub(super) fn holds_shortcut(keys: Modifiers) -> bool {
+    keys.control || keys.alt || keys.platform
 }
 
 pub(super) fn dispatch(
@@ -167,6 +203,9 @@ pub(super) fn dispatch(
         UiCommand::Quit | UiCommand::Close | UiCommand::Open { .. } | UiCommand::Toggle { .. } => {
             if let Some(popup) = active {
                 let closed = popup.update(cx, |view, window, cx| {
+                    if matches!(cmd, UiCommand::Toggle { .. }) && view.cycle_held(open_details, received, window, cx) {
+                        return false;
+                    }
                     if open_details && view.is_simple() {
                         view.switch_view(cx);
                         window.activate_window();

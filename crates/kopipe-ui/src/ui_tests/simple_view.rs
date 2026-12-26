@@ -10,7 +10,7 @@ fn open_popup(cx: &mut TestAppContext) -> (WindowHandle<Root>, Entity<KopipeWind
 
 fn assert_simple(w: &mut gpui_kit::Window, cx: &mut App, simple: bool) {
     w.render_frame(cx);
-    assert_eq!(w.try_find("simple-hints").is_some(), simple);
+    assert_eq!(w.try_find("simple-search").is_some(), simple);
     assert_eq!(w.try_find("category-tabs").is_none(), simple);
     let expected = if simple { size(px(640.), px(512.)) } else { size(px(1060.), px(680.)) };
     assert_eq!(w.bounds().size, expected);
@@ -197,7 +197,7 @@ fn a_long_row_stays_inside_the_simple_window_and_can_be_selected(cx: &mut TestAp
         w.press("ctrl-x", cx);
         w.render_frame(cx);
         assert_eq!(picked_rows(view.read(cx)), [0, 1]);
-        assert!(w.try_find("simple-hints").is_none());
+        assert!(w.try_find("key-hints").is_none());
         let bar = w.find("selection-bar").bounds();
         assert!(bar.right() <= w.viewport_size().width && bar.bottom() <= w.viewport_size().height, "{bar:?}");
     });
@@ -303,4 +303,123 @@ fn the_details_shortcut_opens_the_detailed_window(cx: &mut TestAppContext) {
         })
         .unwrap();
     }
+}
+
+#[gpui_kit::test]
+fn holding_the_shortcut_steps_through_the_rows_and_releasing_it_pastes(cx: &mut TestAppContext) {
+    use crate::popup::{ResidentPopup, dispatch};
+    use gpui_kit::{Modifiers, ModifiersChangedEvent, PlatformInput};
+    let _env = TempKopipeEnv::new("hold-shortcut");
+    let store = Store::open_default().unwrap();
+    for text in ["third", "second", "first"] {
+        record_test_clip(&store, text);
+    }
+    let held = Modifiers { control: true, platform: true, ..Default::default() };
+    let keys = |w: &mut gpui_kit::Window, modifiers, cx: &mut App| {
+        w.dispatch_event(
+            PlatformInput::ModifiersChanged(ModifiersChangedEvent { modifiers, capslock: Default::default() }),
+            cx,
+        );
+    };
+    for (release_first, back) in [(false, false), (false, true), (true, false)] {
+        let (win, view) = open_popup(cx);
+        let mut active = Some(ResidentPopup::new(win.into(), &view));
+        let mut toggle = |details, cx: &mut TestAppContext| {
+            let cmd = kopipe_ipc::UiCommand::Toggle { details };
+            // A press is never this close to the release of the one that opened the popup.
+            let pressed = std::time::Instant::now() + std::time::Duration::from_secs(1);
+            cx.update(|cx| assert!(dispatch(&mut active, cmd, pressed, cx).is_none()));
+        };
+        interact(cx, win, |w, cx| {
+            w.render_frame(cx);
+            keys(w, held, cx);
+            if release_first {
+                keys(w, Modifiers::default(), cx);
+                keys(w, held, cx);
+            }
+        });
+        toggle(false, cx);
+        if release_first {
+            cx.update(|cx| assert!(!cx.windows().contains(&win.into()), "a new press closes the popup"));
+            continue;
+        }
+        toggle(false, cx);
+        toggle(back, cx);
+        let row = if back { 1 } else { 0 };
+        interact(cx, win, |w, cx| {
+            assert_eq!(view.read(cx).selected_idx, row, "wraps after the third row, and Shift goes back");
+            assert!(view.read(cx).one_hand_paste_armed);
+            // Letting go of one key is not enough.
+            keys(w, Modifiers { control: true, ..Default::default() }, cx);
+            assert!(view.read(cx).one_hand_paste_armed);
+            keys(w, Modifiers::default(), cx);
+            assert!(!view.read(cx).one_hand_paste_armed);
+        });
+        cx.update(|cx| cx.windows().into_iter().for_each(|w| drop(w.update(cx, |_, w, _| w.remove_window()))));
+    }
+}
+
+#[gpui_kit::test]
+fn holding_alt_shows_the_row_numbers(cx: &mut TestAppContext) {
+    use gpui_kit::{Modifiers, ModifiersChangedEvent, PlatformInput};
+    let env = TempKopipeEnv::new("alt-numbers");
+    env.seed_sample_store();
+    let (win, _) = open_popup(cx);
+    for alt in [false, true, false] {
+        interact(cx, win, |w, cx| {
+            let modifiers = Modifiers { alt, ..Default::default() };
+            w.dispatch_event(
+                PlatformInput::ModifiersChanged(ModifiersChangedEvent { modifiers, capslock: Default::default() }),
+                cx,
+            );
+        });
+        interact(cx, win, |w, cx| {
+            w.render_frame(cx);
+            assert_eq!(w.try_find(("row-number", 0usize)).is_some(), alt);
+        });
+    }
+}
+
+#[gpui_kit::test]
+fn few_results_show_the_text_that_the_row_cannot(cx: &mut TestAppContext) {
+    let _env = TempKopipeEnv::new("simple-preview");
+    let store = Store::open_default().unwrap();
+    record_test_clip(&store, "short");
+    record_test_clip(&store, "first line\nsecond line");
+    let (win, view) = open_popup(cx);
+    interact(cx, win, |w, cx| {
+        w.render_frame(cx);
+        let preview = w.find("simple-preview").bounds();
+        assert!(preview.bottom() <= w.find("key-hints").bounds().top(), "{preview:?}");
+        w.press("down", cx);
+        w.render_frame(cx);
+        assert_eq!(view.read(cx).selected_idx, 1);
+        assert!(w.try_find("simple-preview").is_none(), "the row already shows all of it");
+    });
+}
+
+#[test]
+fn yesterday_starts_at_midnight() {
+    use crate::{DateBucket, date_bucket};
+    let hour = 3_600_000;
+    let one_am = 100 * 24 * hour + hour;
+    for (ago, expected) in [
+        (0, DateBucket::Today), (1, DateBucket::Today), (2, DateBucket::Yesterday), (25, DateBucket::Yesterday),
+        (26, DateBucket::ThisWeek), (145, DateBucket::ThisWeek), (146, DateBucket::Earlier),
+    ] {
+        assert!(date_bucket(one_am, one_am - ago * hour) == expected, "{ago} hours ago");
+    }
+}
+
+#[test]
+fn names_that_kopipe_records_are_shown_in_plain_words() {
+    let ja = crate::i18n::L10n(kopipe_core::UiLanguage::Ja);
+    for (app, shown) in [("unknown", ""), ("mcp-agent", "AI エージェント"), ("claude:response", "claude の回答"), ("firefox", "firefox")] {
+        assert_eq!(crate::history::source_name(app, ja), shown);
+    }
+    let mut item = crate::ui_tests::sample_history_item("Image 64x40 (image/png)", ContentKind::Image);
+    (item.image_width, item.image_height) = (Some(64), Some(40));
+    assert_eq!(crate::history_preview::row_title(&item, None, ja), "画像 64×40");
+    item.text_content = Some("合計 12,300円".into());
+    assert_eq!(crate::history_preview::row_title(&item, None, ja), "合計 12,300円");
 }
