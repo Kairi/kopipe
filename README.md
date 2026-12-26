@@ -75,7 +75,17 @@ In the source preview, a shortcut bound to `kopipe ui --one-shot` lets you paste
 
 In the [source preview](#build-the-source-preview) you can paste both in one visit, even if you copied other notes in between. Search for `fri` and press `Ctrl+X` on the time. Then press `Ctrl+A`, type `design` and press `Ctrl+X` on the link. Press `Esc` to clear the search and check the numbers. `Enter` pastes both.
 
-Search with `kensaku` for 検索, `ほぞん` for 保存 (Japanese yomigana readings), `zhongwen` for 中文 or `annyeong` for 안녕하세요. If a Japanese input method turns “hello” into `へっぉ`, that can still find “hello”. Use `app:firefox after:24h` when the source app is available. A local matcher handles these queries.
+Search with `kensaku` for 検索, `zhongwen` for 中文 or `annyeong` for 안녕하세요. If a Japanese input method turns “hello” into `へっぉ`, that can still find “hello”. Use `app:firefox after:24h` when the source app is available. A local matcher handles these queries.
+
+With an input method on, the source preview changes the list with each key, before you confirm the word. It also finds these spellings.
+
+| Language | Type | To find |
+|---|---|---|
+| Japanese | `ほぞん` (yomigana), `すまほ` | 保存, スマホ |
+| Chinese | `ㄓㄨㄥㄨㄣˊ` (Zhuyin), `剪贴簿` (the other script), `zhg` (first letters) | 中文, 剪貼簿, 中国 |
+| Korean | `검ㅅ` (incomplete), `ㄱㅅ` (first consonants) | 검색 |
+
+You can also type the same keys with the input method off. `rjator` finds 검색 and `5j/ jp6` finds 中文.
 
 ## Which build am I using?
 
@@ -172,7 +182,7 @@ The folders are above the list of snippets. `Ctrl+M` moves the selected snippets
 
 ### Find images and links
 
-If [Tesseract](https://tesseract-ocr.github.io/tessdoc/Installation.html) is installed, the daemon reads the text in each saved image, and a search finds it. Run `kopipe doctor` to see the installed languages and the command that adds a missing one.
+If [Tesseract](https://tesseract-ocr.github.io/tessdoc/Installation.html) is installed, the daemon reads the text in each saved image, and a search finds it. Run `kopipe doctor` to see the installed languages and the command that adds a missing one. With Chinese as the display language, install `chi_sim` and `chi_tra` to read simplified and traditional text.
 
 The daemon also looks up the page title, description and picture of each link that you copy. You can then search for the title instead of the address. See [which links it opens](#where-your-data-goes) and how to turn this off.
 
@@ -229,9 +239,11 @@ For repeated local builds, use `cargo build --profile fast --locked --bin kopipe
 
 Run `python3 scripts/test-fast.py` with Python 3.9 or later to test the workspace with the same profile. The [script](scripts/test-fast.py) splits UI tests across up to 12 processes because they share environment variables within each process. The same Cargo invocation includes documentation tests. If you pass a filter or other arguments, the script forwards them to Cargo without splitting the tests.
 
-The source preview passed all 450 Linux workspace tests locally, including 213 tests in the UI crate. The [history workflow tests](crates/kopipe-ui/src/ui_tests/history_workflows.rs) cover selecting across searches, rapid input, mixed image and text selections, reader navigation, 500 pinned clips and clearing a snippet search. On an isolated Wayland desktop, selected text and images reached another app in numbered order, without the note between them. Images dragged from the list, the preview, Recent Files and the image editor reached a GTK app.
+The source preview passed all 463 Linux workspace tests locally, including 216 tests in the UI crate. The [history workflow tests](crates/kopipe-ui/src/ui_tests/history_workflows.rs) cover selecting across searches, rapid input, mixed image and text selections, reader navigation, 500 pinned clips and clearing a snippet search. On an isolated Wayland desktop, selected text and images reached another app in numbered order, without the note between them. Images dragged from the list, the preview, Recent Files and the image editor reached a GTK app.
 
 The [tab tests](crates/kopipe-ui/src/ui_tests/layout.rs) check both rows, custom order, all four languages and search text across switches. On isolated Hyprland and X11 desktops, all 14 numeric shortcuts, 14 letters and the existing `Ctrl+Shift+L` worked with US and Japanese keyboard layouts.
+
+The [input method tests](crates/kopipe-ui/src/ui_tests/composing.rs) check that each search field follows text that is not confirmed yet. On an isolated Wayland desktop, Mozc, Pinyin, Chewing and Hangul in Fcitx 5 changed the list with each key.
 
 Other tests cover the [simple window](crates/kopipe-ui/src/ui_tests/simple_view.rs), [snippet folders](crates/kopipe-ui/src/ui_tests/folders.rs), [dragged images](crates/kopipe-ui/src/ui_tests/drag_out.rs), sample drafts, expanded previews, launcher creation, finding tabs in the command palette, Vault migration, tamper detection and missing keys. The [keyboard guide tests](crates/kopipe-ui/src/ui_tests/keybind_help.rs) cover all 14 tabs, the 500 ms hold, custom tab order, empty results, selections, editors and confirmation screens. Isolated Wayland checks exercised the guide in all four UI languages. The [editor tests](crates/kopipe-ui/src/ui_tests/drafts.rs) cover insert, undo and unsaved changes. Isolated Wayland checks used synthetic clipboard input and a private Emacs server. On Hyprland 0.57.2, synthetic Japanese text sent to the focused editor reached the original GTK app and foot only after an explicit paste. These checks reproduced Superwhisper’s focus checks and key delivery with test text. Live dictation and native desktop behavior on macOS and Windows still need hands-on checks.
 
@@ -244,4 +256,4 @@ Run `cargo run --release -p kopipe-store --example history_bench` to measure cap
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE). The [table of Chinese characters](crates/kopipe-core/src/search/simplified.txt) comes from OpenCC under the [Apache License 2.0](crates/kopipe-core/src/search/LICENSE-OpenCC.txt).
