@@ -4,12 +4,13 @@ use kopipe_core::{UiLanguage, enlarge_for_ocr};
 use std::io::Write;
 use std::process::{Command, Stdio};
 
-/// Tesseract's name for the language data that this UI language needs.
-pub fn ocr_language_data(language: UiLanguage) -> &'static str {
+/// Tesseract's names for the data that this UI language needs besides English. One of them is enough.
+pub fn ocr_language_data(language: UiLanguage) -> &'static [&'static str] {
     match language {
-        UiLanguage::Zh => "chi_sim",
-        UiLanguage::Ko => "kor",
-        UiLanguage::Ja | UiLanguage::En => "jpn",
+        UiLanguage::En => &[],
+        UiLanguage::Ja => &["jpn"],
+        UiLanguage::Zh => &["chi_sim", "chi_tra"],
+        UiLanguage::Ko => &["kor"],
     }
 }
 
@@ -19,23 +20,37 @@ pub fn ocr_languages(language: UiLanguage) -> Result<String> {
         .arg("--list-langs")
         .output()
         .context("tesseract not found (install tesseract-ocr to enable OCR)")?;
-    let listed = [output.stdout, output.stderr].map(|out| String::from_utf8_lossy(&out).into_owned());
-    let usable: Vec<_> = [ocr_language_data(language), "eng"]
-        .into_iter()
-        .filter(|name| listed.iter().any(|out| out.lines().any(|line| line.trim() == *name)))
-        .collect();
+    let listed = [output.stdout, output.stderr].map(|out| String::from_utf8_lossy(&out).into_owned()).join("\n");
+    let usable = choose_languages(&listed, language);
     if usable.is_empty() {
         bail!("tesseract has no language data (run `kopipe doctor`)");
     }
     Ok(usable.join("+"))
 }
 
+/// English, and the language of the interface. If its data is missing, another language that someone
+/// has installed. Every further one would make the reading slower and less exact.
+fn choose_languages(listed: &str, language: UiLanguage) -> Vec<&'static str> {
+    let installed = |names: &[&'static str]| -> Vec<_> {
+        names.iter().copied().filter(|name| listed.lines().any(|line| line.trim() == *name)).collect()
+    };
+    let mut usable = [language, UiLanguage::Ja, UiLanguage::Zh, UiLanguage::Ko]
+        .into_iter()
+        .map(|language| installed(ocr_language_data(language)))
+        .find(|names| !names.is_empty())
+        .unwrap_or_default();
+    usable.extend(installed(&["eng"]));
+    usable
+}
+
 pub fn read_image_text(image: &[u8], languages: &str) -> Result<String> {
     // Tesseract reads some damaged or very large files that kopipe can't decode.
     let enlarged = enlarge_for_ocr(image);
     let image = enlarged.as_deref().unwrap_or(image);
+    // Automatic layout (3) keeps columns apart, but takes large Korean letters for pictures and drops them.
+    let layout = if languages.contains("kor") { "4" } else { "3" };
     let mut child = tesseract()
-        .args(["stdin", "stdout", "-l", languages, "--psm", "3"])
+        .args(["stdin", "stdout", "-l", languages, "--psm", layout])
         // Without this, Japanese text comes back with a space after every character.
         .args(["-c", "preserve_interword_spaces=1"])
         .env("OMP_THREAD_LIMIT", "1")
@@ -85,6 +100,23 @@ fn tidy(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_with_the_language_of_the_interface_or_another_installed_one() {
+        let all = "List of available languages (6):\nchi_sim\nchi_tra\neng\njpn\nkor\nosd\n";
+        for (listed, language, usable) in [
+            (all, UiLanguage::Ja, "jpn+eng"),
+            (all, UiLanguage::Zh, "chi_sim+chi_tra+eng"),
+            (all, UiLanguage::Ko, "kor+eng"),
+            (all, UiLanguage::En, "jpn+eng"),
+            ("chi_tra\r\neng\r\n", UiLanguage::Zh, "chi_tra+eng"),
+            ("eng\nkor", UiLanguage::En, "kor+eng"),
+            ("eng\nosd", UiLanguage::Ko, "eng"),
+            ("jpn_vert", UiLanguage::Ja, ""),
+        ] {
+            assert_eq!(choose_languages(listed, language).join("+"), usable, "{language:?} {listed}");
+        }
+    }
 
     #[test]
     fn restores_digits_and_drops_blank_lines() {
