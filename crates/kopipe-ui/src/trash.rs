@@ -293,7 +293,7 @@ impl KopipeWindow {
         let (names, clip, in_bin) = match &prompt.target {
             PurgeTarget::Secret { label, .. } => (vec![label.clone()], None, false),
             PurgeTarget::Rows(rows) => (
-                rows.iter().map(Picked::title).collect(),
+                rows.iter().map(|row| row.title(t)).collect(),
                 rows[0].clip().filter(|_| rows.len() == 1),
                 rows[0].clip().is_some(),
             ),

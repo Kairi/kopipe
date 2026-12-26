@@ -226,7 +226,7 @@ impl KopipeWindow {
             .into_any_element()
     }
 
-    pub(super) fn simple_hints(&self, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn key_hints(&self, cx: &mut Context<Self>) -> AnyElement {
         let p = &self.palette;
         let t = self.l10n();
         let is_link = self.selected_link().is_some();
@@ -239,7 +239,7 @@ impl KopipeWindow {
                 }))
         };
         div()
-            .id("simple-hints")
+            .id("key-hints")
             .test_support()
             .h_flex()
             .flex_shrink_0()
@@ -264,9 +264,11 @@ impl KopipeWindow {
                 el.child(hint("Enter", paste, "hint-paste", |this, window, cx| {
                     this.activate_selected(PasteStrategy::Auto, window, cx);
                 }))
-                .child(hint("Ctrl+X", t.pick("Select", "選択", "选择", "선택"), "hint-select", |this, window, cx| {
-                    this.select_current(window, cx);
-                }))
+                .when(self.can_select(), |el| {
+                    el.child(hint("Ctrl+X", t.pick("Select", "選択", "选择", "선택"), "hint-select", |this, window, cx| {
+                        this.select_current(window, cx);
+                    }))
+                })
             })
             .when(is_link && !self.one_hand_paste_armed, |el| {
                 el.child(hint("Ctrl+O", t.open_in_browser(), "hint-open-link", |this, window, cx| {
@@ -274,7 +276,11 @@ impl KopipeWindow {
                 }))
             })
             .when(!self.one_hand_paste_armed && (self.visible_len() > 0 || self.query.trim().is_empty()), |el| {
-                let details = t.pick("Details", "詳細", "详情", "자세히");
+                let details = if self.is_simple() {
+                    t.pick("Details", "詳細", "详情", "자세히")
+                } else {
+                    t.pick("Simple window", "シンプルな画面", "简洁窗口", "간단한 창")
+                };
                 el.child(hint(self.view_key().0, details, "hint-details", |this, _, cx| this.switch_view(cx)))
             })
             .child(div().flex_1())

@@ -4666,15 +4666,13 @@ impl KopipeWindow {
                                     .text_xs()
                                     .text_color(rgb(palette.muted))
                                     .child({
-                                        let source = if item.paste_later {
-                                            t.tab_label("later")
-                                        } else {
-                                            item.source_app.as_deref().unwrap_or_default()
-                                        };
+                                        let source = history::row_metadata(item, t);
                                         if !self.expanded_preview || compact_preview {
-                                            source.to_owned()
+                                            source
                                         } else {
-                                            format!("{source} · {} · {}", self.l10n().use_count(item.use_count), format_bytes(item.byte_size))
+                                            let uses = self.l10n().use_count(item.use_count);
+                                            [source, uses, format_bytes(item.byte_size)].into_iter()
+                                                .filter(|part| !part.is_empty()).collect::<Vec<_>>().join(" · ")
                                         }
                                     }),
                             )
@@ -5332,6 +5330,7 @@ impl Render for KopipeWindow {
         let hover_row_bg = hex_alpha(palette.selection_bg, 0.42);
         let hover_btn_bg = hex_alpha(palette.selection_bg, 0.60);
         let simple = self.is_simple();
+        let alt_held = window.modifiers().alt;
         let history_idx = match &rows {
             ListRows::History(indices) => indices.get(selected_idx).copied(),
             _ => None,
@@ -5352,15 +5351,17 @@ impl Render for KopipeWindow {
 
         let is_reversed = self.layout_direction.is_reversed();
         let use_virtual_list = visible_len > history::STATIC_ROWS;
-        let show_dates = visible_len > 1 && !simple && match &rows {
+        let offset = kopipe_core::local_utc_offset_ms();
+        let date_of = move |ts: i64| date_bucket(now + offset, ts + offset);
+        let show_dates = visible_len > 1 && (!simple || self.query.trim().is_empty()) && match &rows {
             ListRows::History(indices) => {
                 let source = self.active_history_slice();
-                let first = date_bucket(now, source[indices[0]].last_used_at_ms);
-                indices.iter().skip(1).any(|&i| date_bucket(now, source[i].last_used_at_ms) != first)
+                let first = date_of(source[indices[0]].last_used_at_ms);
+                indices.iter().skip(1).any(|&i| date_of(source[i].last_used_at_ms) != first)
             }
             ListRows::Timeline(entries) => {
-                let first = date_bucket(now, entries[0].timestamp_ms);
-                entries.iter().skip(1).any(|e| date_bucket(now, e.timestamp_ms) != first)
+                let first = date_of(entries[0].timestamp_ms);
+                entries.iter().skip(1).any(|e| date_of(e.timestamp_ms) != first)
             }
             _ => false,
         };
@@ -5369,7 +5370,7 @@ impl Render for KopipeWindow {
             let number = this.selection_number(&rows, idx);
             let is_selected = idx == selected_idx;
             let row_bg = match number {
-                _ if is_selected => this.selection_alpha(),
+                _ if is_selected => simple_view::selected_row_bg(this.selection_alpha(), palette),
                 Some(_) => hover_row_bg,
                 None => this.row_idle_alpha(),
             };
@@ -5534,13 +5535,13 @@ impl Render for KopipeWindow {
                 }
                 ListRows::Timeline(timeline) => {
                     let entry = &timeline[idx];
-                    let bucket = date_bucket(now, entry.timestamp_ms);
+                    let bucket = date_of(entry.timestamp_ms);
                     let sep_label = if show_dates {
                         let neighbor_bucket = if is_reversed {
                             (idx + 1 < visible_len)
-                                .then(|| date_bucket(now, timeline[idx + 1].timestamp_ms))
+                                .then(|| date_of(timeline[idx + 1].timestamp_ms))
                         } else {
-                            (idx > 0).then(|| date_bucket(now, timeline[idx - 1].timestamp_ms))
+                            (idx > 0).then(|| date_of(timeline[idx - 1].timestamp_ms))
                         };
                         (neighbor_bucket != Some(bucket)).then(|| date_bucket_label(bucket, t))
                     } else {
@@ -5772,18 +5773,19 @@ impl Render for KopipeWindow {
                     let Some(item) = source.get(history_indices[idx]) else {
                         return div().into_any_element();
                     };
-                    let bucket = date_bucket(now, item.last_used_at_ms);
+                    let bucket = date_of(item.last_used_at_ms);
                     let sep_label = if show_dates {
                         let neighbor_bucket = if is_reversed {
                             (idx + 1 < visible_len).then(|| {
-                                date_bucket(now, source[history_indices[idx + 1]].last_used_at_ms)
+                                date_of(source[history_indices[idx + 1]].last_used_at_ms)
                             })
                         } else {
                             (idx > 0).then(|| {
-                                date_bucket(now, source[history_indices[idx - 1]].last_used_at_ms)
+                                date_of(source[history_indices[idx - 1]].last_used_at_ms)
                             })
                         };
-                        (neighbor_bucket != Some(bucket)).then(|| date_bucket_label(bucket, t))
+                        (neighbor_bucket != Some(bucket) && !(simple && neighbor_bucket.is_none()))
+                            .then(|| date_bucket_label(bucket, t))
                     } else {
                         None
                     };
@@ -5822,28 +5824,23 @@ impl Render for KopipeWindow {
                         )
                     };
                     let item_id = item.id;
-                    let meta = history::row_metadata(item, t);
-                    let row_bg = match number {
-                        _ if !simple => row_bg,
-                        _ if is_selected => simple_view::selected_row_bg(row_bg, palette),
-                        Some(_) => row_bg,
-                        None => transparent_black().into(),
-                    };
-                    let address = history::address_under_title(item).filter(|_| simple).map(|address| {
+                    let row_bg = if number.is_none() && !is_selected { transparent_black().into() } else { row_bg };
+                    let address = history::address_under_title(item).map(|address| {
                         highlight::styled_text_with_romaji(
                             address, false, &this.query, palette, this.config.features.romaji_search,
                         )
                     });
+                    let show_number = alt_held && idx < 9 && !this.history_pending() && !selecting;
                     let ago = || {
                         div()
                             .flex_shrink_0()
                             .text_xs()
-                            .text_color(rgb(if simple && is_selected { palette.selection_fg } else { palette.muted }))
+                            .text_color(rgb(if is_selected { palette.selection_fg } else { palette.muted }))
                             .child(t.relative_time(now, item.last_used_at_ms))
                     };
                     // Icons and colours share one column, so that the titles start at the same place.
-                    let lead = if simple { rems(1.5) } else { rems(1.25) };
-                    let (thumb_w, thumb_h) = if simple { (64., 40.) } else { (32., 22.) };
+                    let lead = rems(1.5);
+                    let (thumb_w, thumb_h) = if simple { (64., 40.) } else { (48., 30.) };
                     div()
                         .id(("history-row", idx))
                         .w_full()
@@ -5868,7 +5865,7 @@ impl Render for KopipeWindow {
                                 .rounded_md()
                                 .bg(row_bg)
                                 .when(!is_selected, |el| el.hover(move |s| s.bg(hover_row_bg)))
-                                .when(simple, |el| el.border_1())
+                                .border_1()
                                 .border_l_2()
                                 .border_color(if is_selected {
                                     rgb(palette.accent)
@@ -5889,8 +5886,7 @@ impl Render for KopipeWindow {
                                         .justify_between()
                                         .items_center()
                                         .gap_2()
-                                        .text_sm()
-                                        .when(simple, |el| el.text_base())
+                                        .text_base()
                                         .child(
                                             div()
                                                 .h_flex()
@@ -5903,7 +5899,7 @@ impl Render for KopipeWindow {
                                                 .children(color_dot.map(|hex| {
                                                     div().flex().flex_shrink_0().justify_center().w(lead).child(
                                                         div()
-                                                            .size(rems(if simple { 1.1 } else { 0.75 }))
+                                                            .size(rems(1.1))
                                                             .rounded_full()
                                                             .border_1()
                                                             .border_color(rgb(palette.border))
@@ -5936,8 +5932,7 @@ impl Render for KopipeWindow {
                                                                 .justify_center()
                                                                 .size(lead)
                                                                 .text_color(kind_color)
-                                                                .text_xs()
-                                                                .when(simple, |el| el.text_lg())
+                                                                .text_lg()
                                                                 .child(kind_icon),
                                                         )
                                                     },
@@ -5970,13 +5965,15 @@ impl Render for KopipeWindow {
                                                 .when(item.pinned, |el| {
                                                     el.child(pin_icon(rgb(palette.accent)))
                                                 })
-                                                .when(simple, |el| el.child(ago()))
-                                                .when(idx < 9 && !this.history_pending() && !selecting && !simple, |el| {
+                                                .when(!show_number, |el| el.child(ago()))
+                                                .when(show_number, |el| {
                                                     el.child(
                                                         div()
+                                                            .id(("row-number", idx))
+                                                            .test_support()
                                                             .px_1()
                                                             .text_xs()
-                                                            .text_color(rgb(palette.muted))
+                                                            .text_color(rgb(if is_selected { palette.selection_fg } else { palette.accent }))
                                                             .child(if cfg!(target_os = "macos") {
                                                                 format!("⌥{}", idx + 1)
                                                             } else {
@@ -5985,13 +5982,7 @@ impl Render for KopipeWindow {
                                                     )
                                                 }),
                                         ),
-                                )
-                                .when(!simple, |el| el.child(
-                                    div().h_flex().items_center().gap_2().text_xs()
-                                        .text_color(rgb(palette.muted))
-                                        .child(div().flex_1().min_w_0().truncate().child(meta))
-                                        .child(ago()),
-                                )),
+                                ),
                         )
                         .into_any_element()
                 }
@@ -6075,7 +6066,7 @@ impl Render for KopipeWindow {
                         } else {
                             rgb(palette.muted)
                         },
-                    )),
+                    ).text_base()),
             )
             .when(
                 !matches!(self.category, CategoryTab::Snippets | CategoryTab::Files | CategoryTab::Later)
@@ -6166,7 +6157,7 @@ impl Render for KopipeWindow {
                             .opacity(0.6),
                     )
             ))
-            .child(
+            .when(self.expanded_preview, |el| el.child(
                 div()
                     .id("toggle-expand-btn")
                     .flex_shrink_0()
@@ -6198,8 +6189,8 @@ impl Render for KopipeWindow {
                     } else {
                         icons::EXPAND
                     }),
-            )
-            .child(
+            ))
+            .when(self.compact_mode, |el| el.child(
                 div()
                     .id("toggle-compact-btn")
                     .flex_shrink_0()
@@ -6231,16 +6222,7 @@ impl Render for KopipeWindow {
                     } else {
                         icons::SPLIT_PANE
                     }),
-            )
-            .child(
-                div()
-                    .flex_shrink_0()
-                    .when(tight_toolbar, |el| el.hidden())
-                    .w(px(1.0))
-                    .h(px(14.0))
-                    .bg(rgb(palette.border))
-                    .opacity(0.6),
-            )
+            ))
             .when(self.one_hand_paste_armed, |el| {
                 el.child(
                     div()
@@ -6261,29 +6243,6 @@ impl Render for KopipeWindow {
             })
             .child(
                 div()
-                    .id("grab-screen-text-btn")
-                    .flex_shrink_0()
-                    .h_flex()
-                    .items_center()
-                    .gap_1()
-                    .px_2()
-                    .py_1()
-                    .rounded_md()
-                    .bg(rgb(palette.surface))
-                    .hover(move |s| s.bg(hover_btn_bg))
-                    .text_color(rgb(palette.muted))
-                    .text_xs()
-                    .when(tight_toolbar, |el| el.hidden())
-                    .cursor_pointer()
-                    .tooltip(make_tooltip(t.tip_ocr()))
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.grab_screen_text_action(&GrabScreenText, window, cx);
-                    }))
-                    .child(icons::icon_glyph(icons::OCR, rgb(palette.muted)))
-                    .when(!compact_toolbar, |el| el.child("OCR")),
-            )
-            .child(
-                div()
                     .id("saved-bundles-btn")
                     .flex_shrink_0()
                     .px_2()
@@ -6297,7 +6256,7 @@ impl Render for KopipeWindow {
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.open_bundles(&OpenBundles, window, cx);
                     }))
-                    .child(icons::icon_glyph(icons::PACKAGE, rgb(palette.muted))).test_support(),
+                    .child(icons::icon_glyph(icons::PACKAGE, rgb(palette.muted)).text_base()).test_support(),
             )
             .child(
                 div()
@@ -6325,36 +6284,7 @@ impl Render for KopipeWindow {
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.open_command_palette(window, cx);
                     }))
-                    .child(icons::COMMAND),
-            )
-            .child(
-                div()
-                    .id("open-help-btn")
-                    .flex_shrink_0()
-                    .px_2()
-                    .py_1()
-                    .rounded_md()
-                    .bg(if self.keybind_overlay_open {
-                        rgb(palette.accent)
-                    } else {
-                        rgb(palette.surface)
-                    })
-                    .when(!self.keybind_overlay_open, |el| {
-                        el.hover(move |s| s.bg(hover_btn_bg))
-                    })
-                    .text_color(if self.keybind_overlay_open {
-                        rgb(palette.background)
-                    } else {
-                        rgb(palette.muted)
-                    })
-                    .text_xs()
-                    .when(tight_toolbar, |el| el.hidden())
-                    .cursor_pointer()
-                    .tooltip(make_tooltip(t.tip_help()))
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.toggle_keybind_overlay(cx);
-                    }))
-                    .child(icons::KEYBOARD),
+                    .child(icons::icon_glyph(icons::MORE, rgb(if self.command_palette.is_some() { palette.background } else { palette.foreground })).text_base()),
             )
             .child(
                 div()
@@ -6382,7 +6312,7 @@ impl Render for KopipeWindow {
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.toggle_settings(&OpenSettings, window, cx);
                     }))
-                    .child(icons::SETTINGS),
+                    .child(icons::icon_glyph(icons::SETTINGS, rgb(if self.settings_open { palette.background } else { palette.muted })).text_base()),
             )
             .child(self.recording_pill(cx))
             .into_any_element() };
@@ -6564,12 +6494,15 @@ impl Render for KopipeWindow {
                 body_sections.push(settings_panel);
             }
         } else {
-            let category_tabs = (!simple).then(|| self.category_tabs(width, cx).into_any_element());
+            let category_tabs = (!simple).then(|| self.category_tabs(width, alt_held, cx).into_any_element());
 
             let key_bar = if selecting {
                 Some(self.selection_bar(cx))
             } else {
-                simple.then(|| self.simple_hints(cx))
+                let shown = !compact_preview
+                    && matches!(self.right_mode, RightPaneMode::Preview)
+                    && self.category != CategoryTab::Trash;
+                (simple || shown).then(|| self.key_hints(cx))
             };
 
             let hide_right =
@@ -6654,10 +6587,15 @@ impl Render for KopipeWindow {
                                     render_empty_state(icon, msg, loading, &palette),
                                 )
                             })
-                            .when(visible_len > 0 && is_reversed && !use_virtual_list, |el| {
-                                el.child(div().flex_1().min_h_0())
-                            })
-                            .children(left_rows),
+                            .map(|el| {
+                                let room = simple.then(|| self.simple_preview(self.active_history_slice().get(history_idx?)?)).flatten();
+                                if !is_reversed {
+                                    return el.children(left_rows).children(room);
+                                }
+                                let spacer = visible_len > 0 && !use_virtual_list;
+                                el.children(room.or_else(|| spacer.then(|| div().flex_1().min_h_0().into_any_element())))
+                                    .children(left_rows)
+                            }),
                     )
                 })
                 // Right preview / edit / variable pane
@@ -7251,17 +7189,14 @@ enum DateBucket {
     Earlier,
 }
 
+/// Both times are local, so that yesterday starts at midnight.
 fn date_bucket(now_ms: i64, ts_ms: i64) -> DateBucket {
-    let diff_ms = (now_ms - ts_ms).max(0);
     const DAY_MS: i64 = 86_400_000;
-    if diff_ms < DAY_MS {
-        DateBucket::Today
-    } else if diff_ms < 2 * DAY_MS {
-        DateBucket::Yesterday
-    } else if diff_ms < 7 * DAY_MS {
-        DateBucket::ThisWeek
-    } else {
-        DateBucket::Earlier
+    match now_ms.div_euclid(DAY_MS) - ts_ms.div_euclid(DAY_MS) {
+        ..=0 => DateBucket::Today,
+        1 => DateBucket::Yesterday,
+        2..=6 => DateBucket::ThisWeek,
+        _ => DateBucket::Earlier,
     }
 }
 

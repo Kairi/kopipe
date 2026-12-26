@@ -197,7 +197,7 @@ impl KopipeWindow {
         let p = &self.palette;
         let active = picker.selected == index;
         let query = picker.query.as_deref().unwrap_or_default();
-        let title = history_preview::row_title(item, picker.hits.get(&id).copied());
+        let title = history_preview::row_title(item, picker.hits.get(&id).copied(), self.l10n());
         let title =
             highlight::styled_text_with_romaji(title, false, query, p, self.config.features.romaji_search);
         let hover = hex_alpha(p.selection_bg, 0.45);

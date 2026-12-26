@@ -65,6 +65,8 @@ impl KopipeWindow {
         let m = event.modifiers;
         let was_down = self.ctrl_pressed;
         self.ctrl_pressed = m.control;
+        // Holding Alt shows the numbers and letters that go with it.
+        cx.notify();
         if !m.control || m.alt || m.shift || m.platform || m.function {
             self.cancel_ctrl_hold(cx);
         } else if !was_down && !self.keybind_overlay_pinned {

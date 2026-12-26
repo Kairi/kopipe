@@ -342,23 +342,38 @@ pub(super) fn row_metadata(item: &HistoryItem, t: i18n::L10n) -> String {
     if item.paste_later {
         return t.tab_label("later").into();
     }
-    let app = item
-        .source_app
-        .as_deref()
-        .unwrap_or(t.pick("Unknown", "不明", "未知", "알 수 없음"));
-    if let Some(address) = address_under_title(item) {
-        return format!("{app} · {address}");
+    let app = item.source_app.as_deref().map(|app| source_name(app, t)).unwrap_or_default();
+    let detail = address_under_title(item).or_else(|| {
+        item.source_title.as_deref().filter(|title| {
+            item.kind == ContentKind::Url && !title.trim().is_empty() && !item.written_by_program()
+        })
+        .map(Into::into)
+    });
+    match detail {
+        Some(detail) if app.is_empty() => detail.into(),
+        Some(detail) => format!("{app} · {detail}"),
+        None => app,
     }
-    if item.kind == ContentKind::Url
-        && let Some(title) = item
-            .source_title
-            .as_deref()
-            .filter(|t| !t.trim().is_empty())
-    {
-        format!("{app} · {title}")
-    } else {
-        app.to_owned()
+}
+
+/// The names that kopipe itself records, in words that a reader knows. Empty if the app is not known.
+pub(super) fn source_name(app: &str, t: i18n::L10n) -> String {
+    if let Some((agent, role)) = app.rsplit_once(':') {
+        let role = match role.to_ascii_lowercase().as_str() {
+            "prompt" => t.pick(" prompt", " への指示", " 提示词", " 프롬프트"),
+            "response" => t.pick(" reply", " の回答", " 回复", " 답변"),
+            _ => return app.into(),
+        };
+        return format!("{agent}{role}");
     }
+    match app {
+        "unknown" | "clipboard" => "",
+        "mcp-agent" => t.pick("AI agent", "AI エージェント", "AI 智能体", "AI 에이전트"),
+        "kopipe-ui" => "kopipe",
+        "kopipe-cli" => t.pick("kopipe command", "kopipe コマンド", "kopipe 命令", "kopipe 명령"),
+        _ => app,
+    }
+    .into()
 }
 
 pub(super) fn compact_url(url: &str) -> String {

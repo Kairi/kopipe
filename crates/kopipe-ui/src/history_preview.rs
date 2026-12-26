@@ -34,7 +34,14 @@ pub(super) fn search_hits(
     hits
 }
 
-pub(super) fn row_title(item: &HistoryItem, offset: Option<usize>) -> String {
+pub(super) fn row_title(item: &HistoryItem, offset: Option<usize>, t: i18n::L10n) -> String {
+    if item.kind == ContentKind::Image && item.image_text().is_none() {
+        let name = t.pick("Image", "画像", "图片", "이미지");
+        return match (item.image_width, item.image_height) {
+            (Some(w), Some(h)) => format!("{name} {w}×{h}"),
+            _ => name.into(),
+        };
+    }
     match offset {
         Some(offset) => excerpt(&display_text(item), offset, 12, 100).replace(['\r', '\n', '\t'], " "),
         None => item.link_title().map_or_else(|| compact_preview(item), str::to_owned),
@@ -101,7 +108,44 @@ impl KopipeWindow {
     }
 
     pub(super) fn history_row_title(&self, item: &HistoryItem) -> String {
-        row_title(item, self.history_hit(item))
+        row_title(item, self.history_hit(item), self.l10n())
+    }
+
+    /// A few results leave room under the list for the part of the clip that its row cannot show.
+    pub(super) fn simple_preview(&self, item: &HistoryItem) -> Option<AnyElement> {
+        if self.visible_len() > 4 {
+            return None;
+        }
+        let body = if let Some(hash) = item.blob_hash.as_deref().filter(|_| item.kind == ContentKind::Image) {
+            let path = self.blob_path_for(hash);
+            path.exists().then(|| img(path).size_full().object_fit(ObjectFit::Contain).into_any_element())?
+        } else {
+            let text = display_text(item);
+            if item.kind == ContentKind::Color || text.trim().chars().count() <= 50 && text.trim().lines().count() < 2 {
+                return None;
+            }
+            let shown = excerpt(&text, self.history_hit(item).unwrap_or_default(), 40, 600);
+            highlight::styled_text_with_romaji(
+                shown, false, &self.query, &self.palette, self.config.features.romaji_search,
+            )
+        };
+        Some(
+            div()
+                .id("simple-preview")
+                .test_support()
+                .flex_1()
+                .min_h_0()
+                .overflow_hidden()
+                .mx_1()
+                .my_2()
+                .p_3()
+                .rounded_md()
+                .bg(rgb(self.palette.surface))
+                .text_sm()
+                .text_color(rgb(self.palette.foreground))
+                .child(body)
+                .into_any_element(),
+        )
     }
 
     pub(super) fn prepare_text_preview(&mut self, index: Option<usize>) {
