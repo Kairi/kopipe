@@ -361,7 +361,7 @@ enum SecretAction {
 
 #[derive(Debug, Subcommand)]
 enum SnippetAction {
-    /// List snippets (optionally filtered by query, supports Romaji)
+    /// List snippets (optionally filtered by query, supports CJK Romaji / Pinyin / Romaja)
     List {
         #[arg(default_value = "")]
         query: String,

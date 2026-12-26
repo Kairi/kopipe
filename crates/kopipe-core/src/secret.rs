@@ -28,10 +28,10 @@ pub struct SecretSummary {
 
 impl SecretSummary {
     pub fn matches(&self, query: &str) -> bool {
-        let query = crate::search::fold_search_text(query.trim());
+        let query = crate::search::TermQuery::new(query.trim(), false);
         [&self.label, &self.detector, self.source_app.as_ref().unwrap_or(&self.detector)]
             .iter()
-            .any(|field| crate::search::fold_search_text(field).contains(&query))
+            .any(|field| query.is_match(field))
     }
 }
 
@@ -409,6 +409,32 @@ pub fn detect_sensitive_in_ocr(text: &str) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn labels_match_the_same_word_in_either_script_or_half_typed() {
+        for (label, queries) in [
+            ("密碼：郵箱", &["密码", "密碼", "邮箱"][..]),
+            ("은행 비밀번호", &["ㅂ", "비ㅁ", "비미", "비밀버", "행 비밀"]),
+            ("スマホの暗証番号", &["すまほ", "暗証"]),
+            ("AWS access key", &["aws access", " KEY ", ""]),
+            ("ΚΩΔΙΚΟΣ", &["ΚΩΔΙΚΟΣ"]),
+        ] {
+            let secret = SecretSummary {
+                id: Ulid::new(),
+                label: label.into(),
+                detector: "manual".into(),
+                masked_preview: String::new(),
+                source_app: None,
+                pinned: false,
+                created_at_ms: 0,
+                expires_at_ms: None,
+            };
+            for query in queries {
+                assert!(secret.matches(query), "{query} in {label}");
+            }
+            assert!(!secret.matches("access aws"));
+        }
+    }
 
     #[test]
     fn detects_common_api_keys_and_masks_them() {
