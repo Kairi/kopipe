@@ -179,8 +179,8 @@ cargo build --release --locked --bin kopipe
           <p class="section-sub">These shortcuts describe the source preview. Hold <kbd>Ctrl</kbd> for half a second
             to see what you can do with the selected item. The guide follows all 14 tabs, selections,
             form fields, settings and confirmation screens. Release <kbd>Ctrl</kbd> to close it.</p>
-          <p>To keep the guide open, click the keyboard icon. Press <kbd>Esc</kbd> to return to your work.
-            On a narrow display, the command palette also contains actions hidden from the toolbar.</p>
+          <p>To keep the guide open, click <strong>…</strong> and choose <strong>Open Keyboard Guide</strong>. Press <kbd>Esc</kbd> to return to your work.
+            The <strong>…</strong> menu also lists every other action. Hold <kbd>Alt</kbd> to see the letters of the tabs and the numbers of the rows.</p>
           <h3 id="simple-window">Switch between the simple and the detailed window</h3>
           <p>In the source preview, kopipe opens the simple window, which shows a search field and your newest copies. Press <kbd>Space</kbd> to <a href="functions.html#window">open the detailed window</a> with tabs, a preview and editing. Press it again to go back.</p>
           <p>While you type a search, <kbd>Space</kbd> adds a space to it. Press <kbd>↓</kbd> or <kbd>↑</kbd> first to switch. A space that an input method uses to convert text never switches the window.</p>
@@ -213,6 +213,10 @@ cargo build --release --locked --bin kopipe
               <tr>
                 <td><code>Super+Ctrl+V</code></td>
                 <td>Toggle the popup after setting up the <a href="#hotkey">Hyprland binding</a>.</td>
+              </tr>
+              <tr id="hold">
+                <td>Hold <code>Super+Ctrl</code>, press <code>V</code> repeatedly</td>
+                <td>Step through the newest copies. Release the keys to paste the selected one, or press <kbd>Esc</kbd> to cancel. Add <kbd>Shift</kbd> to step back. Works on Hyprland in the source preview.</td>
               </tr>
               <tr>
                 <td><code>Super+Ctrl+Shift+V</code></td>

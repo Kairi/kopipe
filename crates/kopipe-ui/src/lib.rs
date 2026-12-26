@@ -5825,7 +5825,7 @@ impl Render for KopipeWindow {
                     };
                     let item_id = item.id;
                     let row_bg = if number.is_none() && !is_selected { transparent_black().into() } else { row_bg };
-                    let address = history::address_under_title(item).map(|address| {
+                    let address = history::address_under_title(item).filter(|_| simple).map(|address| {
                         highlight::styled_text_with_romaji(
                             address, false, &this.query, palette, this.config.features.romaji_search,
                         )

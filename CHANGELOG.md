@@ -4,6 +4,10 @@
 
 - Open the new simple window, which shows a search field and the newest copies. Press `Space` to switch to the detailed window and back. While you type a search, press `↓` first.
 - Skip the simple window with `kopipe toggle --details`. On Hyprland, `kopipe setup` binds it to `Super+Ctrl+Shift+V` if the key is free.
+- Hold the keys of the shortcut and press its letter again to step through the newest copies. On Hyprland, hold `Super+Ctrl` and press `V` until the clip you want is selected. Release the keys to paste it, or press `Esc` to cancel. Add `Shift` to step back.
+- Make the detailed window easier to read. Each clip takes one line with larger text, the selected row has a clear colour and an outline, and the main keys are shown at the bottom. Hold `Alt` to see the tab letters and row numbers. The **…** button lists every action, including the ones that had small icons before.
+- Show part of the text or the picture of the selected clip in the simple window when a search leaves four rows or fewer. A line marks where yesterday's copies begin, counted from midnight.
+- Name images by their size in your language. Show no source instead of an unknown one, and call text from MCP tools **AI agent**.
 - Make the simple window easier to read. The selected row has a clear colour and an outline in every theme, the text and icons are larger, the titles start at the same place, and each key has a frame.
 - Select any rows with `Ctrl+X`, also from different searches. `Alt+Enter`, `Ctrl+click`, `Shift+click` and `Shift+↑` / `Shift+↓` also select. A bar below the list shows the keys that act on the selection.
 - Paste selected text, images and files one after another in numbered order. Delete, restore, pin, open, bundle, move or save all selected rows at once. One `Ctrl+Z` brings back every deleted row.
