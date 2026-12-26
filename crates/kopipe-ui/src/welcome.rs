@@ -16,7 +16,7 @@ impl KopipeWindow {
         }
         self.recording_refresh_pending = false;
         let toggle = clicked.filter(|state| state.can_toggle());
-        let first_copies = self.items.is_empty();
+        let first_copies = self.items.iter().all(|item| item.paste_later);
         // A previous status read must not overwrite a newer pause/resume.
         self.recording_refresh = None;
         self.changing_recording = toggle.is_some();
@@ -37,8 +37,9 @@ impl KopipeWindow {
                 this.recording_refresh = None;
                 this.daemon_status = status;
                 // A draft may be open, or a new entry saved, while the read is in flight.
-                if this.items.is_empty() && !items.is_empty() {
-                    this.items = items;
+                if this.items.iter().all(|item| item.paste_later) && !items.is_empty() {
+                    merge_initial_rows(&mut this.items, items, |item| item.id);
+                    this.order_recent_history();
                     this.history_changed(cx);
                 }
                 let t = this.l10n();
@@ -85,28 +86,50 @@ impl KopipeWindow {
         cx.notify();
     }
 
-    pub(super) fn empty_history(&self, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn show_empty_guide(&self) -> bool {
+        if self.category.is_active_history() {
+            return !self.history_pending();
+        }
+        // Keep loading and failed reads distinct from a completed search.
+        !self.query.trim().is_empty() && match self.category {
+            CategoryTab::Snippets => self.history_loaded,
+            CategoryTab::Files => self.files_loaded,
+            CategoryTab::Shell => self.shell_loaded,
+            CategoryTab::Timeline => self.history_loaded && self.shell_loaded,
+            CategoryTab::Secrets => self.secrets_loaded,
+            CategoryTab::Trash => matches!(self.trash_load, trash::Load::Ready),
+            _ => false,
+        }
+    }
+
+    pub(super) fn empty_results(&self, cx: &mut Context<Self>) -> AnyElement {
         let p = &self.palette;
         let t = self.l10n();
-        let all = self
-            .visible_tabs()
-            .iter()
-            .position(|&tab| tab == CategoryTab::All);
-        let can_broaden = self.category != CategoryTab::All || self.scope != SearchScope::Global;
+        let all = self.visible_tabs().contains(&CategoryTab::All);
+        let can_broaden = self.category.is_active_history()
+            && (self.category != CategoryTab::All || self.scope != SearchScope::Global);
         let mut panel = div()
             .id("history-guide")
             .v_flex()
             .flex_1()
+            .min_w_0()
             .min_h_0()
             .items_center()
-            .rounded_lg()
-            .bg(self.surface_alpha())
-            .border_1()
-            .border_color(rgb(p.border))
+            .when(!self.is_simple(), |el| {
+                el.rounded_lg().bg(self.surface_alpha()).border_1().border_color(rgb(p.border))
+            })
             .p_4()
             .overflow_y_scroll()
             .child(div().flex_1());
-        if !can_broaden && self.query.trim().is_empty() {
+        if self.category == CategoryTab::Later && self.query.trim().is_empty() {
+            panel = panel
+                .child(div().text_sm().child(t.tab_description("later")))
+                .child(div().mt_3().text_xs().child(
+                    action_button_with_icon(icons::PLUS, &format!("{}  Ctrl+Shift+A", t.new_text_label(self.category)), true, p, "new-later")
+                        .on_click(cx.listener(|this, _, w, cx| this.open_new_history_form(w, cx)))
+                        .test_support(),
+                ));
+        } else if !can_broaden && self.query.trim().is_empty() {
             panel = panel.child(self.first_paste_guide(cx));
         } else {
             panel = panel.child(
@@ -129,7 +152,7 @@ impl KopipeWindow {
                             .justify_center()
                             .gap_2()
                             .text_xs()
-                            .when_some(all.filter(|_| can_broaden), |el, index| {
+                            .when(all && can_broaden, |el| {
                                 el.child(
                                     action_button(
                                         t.pick(
@@ -145,7 +168,12 @@ impl KopipeWindow {
                                     .on_click(cx.listener(move |this, _, window, cx| {
                                         this.pending_paste = None;
                                         this.scope = SearchScope::Global;
-                                        this.switch_to_tab_index(index, window, cx);
+                                        if this.category == CategoryTab::All {
+                                            this.reset_search_selection();
+                                            cx.notify();
+                                        } else {
+                                            this.switch_to_tab(CategoryTab::All, window, cx);
+                                        }
                                         window.focus(&this.search_input.focus_handle(cx), cx);
                                     }))
                                     .test_support(),
@@ -203,7 +231,8 @@ impl KopipeWindow {
                 "첫 문장의 단어를 검색하고 Enter로 붙여넣으세요.",
             ),
         ];
-        let steps = if failure.is_some() { &[][..] } else { &steps[..] };
+        let live = self.daemon_status == DaemonStatus::Live;
+        let steps = if live { &steps[..] } else { &[][..] };
         div()
             .id("first-paste-guide")
             .v_flex()
@@ -220,7 +249,7 @@ impl KopipeWindow {
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_lg()
                     .child(icons::icon_glyph(icons::CLIPBOARD, rgb(p.accent)))
-                    .child(if failure.is_some() {
+                    .child(if !live {
                         t.recording_status(self.daemon_status)
                     } else {
                         t.pick(
@@ -283,6 +312,35 @@ impl KopipeWindow {
                         ),
                 )
             })
+            .child(
+                div()
+                    .h_flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        action_button(
+                            t.pick("Try a sample", "例文で試す", "试用示例", "예문으로 체험"),
+                            true, p, "first-sample",
+                        )
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            let sample = this.l10n().pick(
+                                "Design review · Friday at 2 pm",
+                                "デザイン会議　金曜日 14:00",
+                                "设计评审会　周五 14:00",
+                                "디자인 회의　금요일 14:00",
+                            );
+                            this.open_history_draft(sample.to_owned(), window, cx);
+                        }))
+                        .test_support(),
+                    )
+                    .child(div().text_xs().text_color(rgb(p.muted)).child(t.pick(
+                        "Ctrl+Enter to save, then Shift+Enter to copy. Esc cancels.",
+                        "Ctrl+Enter で保存、Shift+Enter でコピー。Esc でキャンセル。",
+                        "Ctrl+Enter 保存，Shift+Enter 复制。Esc 取消。",
+                        "Ctrl+Enter로 저장한 뒤 Shift+Enter로 복사하세요. Esc로 취소합니다.",
+                    ))),
+            )
             .children(steps.iter().copied().enumerate().map(|(i, text)| {
                 div()
                     .h_flex()
@@ -320,12 +378,7 @@ impl KopipeWindow {
                     .child(
                         action_button_with_icon(
                             icons::PLUS,
-                            t.pick(
-                                "Add text manually  Ctrl+Shift+A",
-                                "手入力で追加  Ctrl+Shift+A",
-                                "手动添加文字  Ctrl+Shift+A",
-                                "직접 추가  Ctrl+Shift+A",
-                            ),
+                            &format!("{}  Ctrl+Shift+A", t.new_text_label(self.category)),
                             false,
                             p,
                             "first-add",

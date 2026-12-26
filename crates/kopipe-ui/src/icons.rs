@@ -53,6 +53,7 @@ pub const PENCIL: &str = "\u{F03EB}"; // nf-md-pencil
 pub const FILE_EDIT: &str = "\u{F11E7}"; // nf-md-file_edit
 pub const OPEN_EXTERNAL: &str = "\u{F03CC}"; // nf-md-open_in_new
 pub const SAVE: &str = "\u{F0193}"; // nf-md-content_save
+pub const GRIP: &str = "\u{F01DD}"; // nf-md-drag_vertical
 pub const COPY: &str = "\u{F018F}"; // nf-md-content_copy
 pub const PASTE: &str = "\u{F0192}"; // nf-md-content_paste
 pub const READER: &str = "\u{F00BD}"; // nf-md-book_open_page_variant
@@ -117,6 +118,7 @@ pub fn icon_glyph(glyph: &'static str, color: Rgba) -> Div {
 pub fn category_icon(tab: CategoryTab) -> &'static str {
     match tab {
         CategoryTab::All => GRID,
+        CategoryTab::Later => CLIPBOARD,
         CategoryTab::Pinned => PIN,
         CategoryTab::Snippets => SNIPPET,
         CategoryTab::Prompts => SPARKLE,
@@ -217,6 +219,7 @@ pub fn palette_command_icon(id: PaletteCommandId) -> &'static str {
         PaletteCommandId::OpenReaderView => READER,
         PaletteCommandId::PasteSelected => PASTE,
         PaletteCommandId::CopyOnlySelected => COPY,
+        PaletteCommandId::SelectRow => MULTI_SELECT,
         PaletteCommandId::EditSelected => PENCIL,
         PaletteCommandId::OpenExternalEditor => FILE_EDIT,
         PaletteCommandId::SaveToFile => SAVE,
@@ -231,6 +234,8 @@ pub fn palette_command_icon(id: PaletteCommandId) -> &'static str {
         PaletteCommandId::PromotePrompt => SPARKLE,
         PaletteCommandId::GrabScreenText => OCR,
         PaletteCommandId::PickColor => EYEDROPPER,
+        PaletteCommandId::ToggleDetail => EYE,
+        PaletteCommandId::Folder(_) => FOLDER,
         PaletteCommandId::ToggleCompactMode => LIST_VIEW,
         PaletteCommandId::ToggleExpandPreview => EXPAND,
         PaletteCommandId::CycleScope => FILTER,
@@ -291,6 +296,7 @@ mod tests {
         ("FILE_EDIT", FILE_EDIT),
         ("OPEN_EXTERNAL", OPEN_EXTERNAL),
         ("SAVE", SAVE),
+        ("GRIP", GRIP),
         ("COPY", COPY),
         ("PASTE", PASTE),
         ("READER", READER),

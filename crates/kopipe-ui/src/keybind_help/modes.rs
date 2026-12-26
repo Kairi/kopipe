@@ -2,7 +2,7 @@ use super::*;
 
 impl KopipeWindow {
     // Mirror the order of the rendered layers. Only the frontmost mode owns the guide.
-    pub(crate) fn keyboard_help(&self, rows: &ListRows, can_paste_batch: bool, window: &Window, cx: &App) -> Help {
+    pub(crate) fn keyboard_help(&self, rows: &ListRows, window: &Window, cx: &App) -> Help {
         let t = self.l10n();
         if let Some(palette) = &self.command_palette {
             let mut keys = Vec::new();
@@ -62,20 +62,24 @@ impl KopipeWindow {
             .note(t.settings_section_label(self.settings_section as usize));
         }
         if matches!(self.right_mode, RightPaneMode::Preview) {
-            self.tab_help(rows, can_paste_batch)
+            self.tab_help(rows)
         } else {
             self.form_help(window, cx)
         }
     }
 
-    pub(crate) fn discard_help(&self) -> Help {
+    pub(crate) fn discard_help(&self, prompt: &drafts::DiscardPrompt) -> Help {
         let t = self.l10n();
         Help::new(
             icons::PENCIL,
             t.unsaved_changes(),
             vec![
                 ("Esc", t.pick("Keep editing", "編集を続ける", "继续编辑", "계속 편집")),
-                ("Ctrl+Shift+D", t.pick("Discard changes", "変更を破棄する", "放弃更改", "변경 사항 버리기")),
+                if prompt.paste_once() {
+                    ("Ctrl+Enter", self.paste_once_label())
+                } else {
+                    ("Ctrl+Shift+D", t.pick("Discard changes", "変更を破棄する", "放弃更改", "변경 사항 버리기"))
+                },
             ],
         )
     }
@@ -167,7 +171,8 @@ impl KopipeWindow {
         let newline = ("Enter", t.pick("Insert line break", "改行", "换行", "줄 바꿈"));
         let (icon, title, mut keys) = match &self.right_mode {
             RightPaneMode::Preview => unreachable!(),
-            RightPaneMode::NewHistoryForm { .. } => (icons::CLIPBOARD, t.add_history_header(), vec![save, newline]),
+            RightPaneMode::NewHistoryForm { .. } => (icons::CLIPBOARD, t.new_text_label(self.category),
+                vec![save, newline, ("Ctrl+Shift+E", t.cmd_external_editor())]),
             RightPaneMode::NewSecretForm { .. } => (
                 icons::LOCK,
                 t.cmd_new_secret(),
@@ -176,10 +181,10 @@ impl KopipeWindow {
                     (
                         save.0,
                         t.pick(
-                            "Save locally in plain text",
-                            "この端末に平文で保存",
-                            "在本机以明文保存",
-                            "이 기기에 평문으로 저장",
+                            "Encrypt and save locally",
+                            "この端末に暗号化して保存",
+                            "在本机加密保存",
+                            "이 기기에 암호화되어 저장",
                         ),
                     ),
                 ],
@@ -218,24 +223,9 @@ impl KopipeWindow {
                 )
             }
             RightPaneMode::InlineTextEdit { .. } | RightPaneMode::InlineImageEdit(_) => {
-                let copy = self.default_copies();
                 let mut keys = vec![
-                    (
-                        "Ctrl+Enter",
-                        if copy {
-                            t.pick("Copy edits", "編集結果をコピー", "复制编辑结果", "수정본 복사")
-                        } else {
-                            t.paste_edited_btn()
-                        },
-                    ),
-                    (
-                        "Ctrl+S",
-                        if copy {
-                            t.pick("Save and copy", "保存してコピー", "保存并复制", "저장하고 복사")
-                        } else {
-                            t.save_and_paste_btn()
-                        },
-                    ),
+                    ("Ctrl+Enter", self.paste_once_label()),
+                    ("Ctrl+S", self.save_edit_label()),
                     ("Ctrl+Shift+S", t.save_file()),
                 ];
                 if let RightPaneMode::InlineImageEdit(state) = &self.right_mode {
@@ -253,12 +243,18 @@ impl KopipeWindow {
                     }
                     (icons::IMAGE, edit_image(t), keys)
                 } else {
+                    keys.push(("Ctrl+Alt+S", t.save_only()));
                     keys.push(newline);
                     keys.push(("Ctrl+Shift+E", t.cmd_external_editor()));
                     (icons::PENCIL, t.inline_edit_title(), keys)
                 }
             }
         };
+        if let Some(editor) = self.right_mode.text_editor()
+            && editor.focus_handle(cx).is_focused(window)
+        {
+            keys.push(("Ctrl+K", t.insert_history()));
+        }
         keys.push((
             "Esc",
             if self.right_mode.changed(cx) {

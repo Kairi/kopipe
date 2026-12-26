@@ -1,7 +1,13 @@
 pub mod files;
+mod ocr;
+mod page;
+mod paste;
 pub mod shell_history;
 
 pub use files::{RecentFile, scan_recent_files};
+pub use ocr::{ocr_language_data, ocr_languages, read_image_text};
+pub use page::{LinkAccess, PageError, WebPage, read_page};
+pub use paste::paste_in_order;
 pub use shell_history::{
     ShellHistoryEntry, record_shell_command, scan_shell_history, shell_init_script,
     shorten_display_dir,
@@ -16,11 +22,10 @@ use std::sync::mpsc::Sender;
 use std::sync::{Arc, RwLock};
 
 #[cfg(target_os = "linux")]
-pub use kopipe_platform_linux::clipboard::MissingDataControl;
-#[cfg(target_os = "linux")]
 pub use kopipe_platform_linux::{
     HyprlandBackend as PlatformWindowBackend, HyprpickerBackend as PlatformColorPickerBackend,
-    WaylandClipboardBackend as PlatformClipboardBackend,
+    WaylandClipboardBackend as PlatformClipboardBackend, clipboard::MissingDataControl,
+    hyprland::prepare_hyprland_popup,
 };
 
 #[cfg(target_os = "macos")]
@@ -135,6 +140,19 @@ pub fn resolve_popup_position(mode: &str, win_w: f32, win_h: f32) -> Option<Popu
     #[cfg(target_os = "windows")]
     {
         kopipe_platform_windows::resolve_popup_position(mode, win_w, win_h)
+    }
+}
+
+/// Moves and resizes this process's open popup. Only Hyprland can.
+pub fn move_popup(pos: PopupPlacement) -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        kopipe_platform_linux::hyprland::move_hyprland_popup(pos)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = pos;
+        false
     }
 }
 

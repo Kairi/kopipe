@@ -9,11 +9,11 @@ use clap::{CommandFactory, Parser, Subcommand, ValueEnum};
 use clap_complete::Shell;
 use kopipe_core::{
     ClipboardBackend, ClipboardPayload, ColorFormat, ColorPickerBackend, HistoryQuery,
-    KopipeConfig, WindowContextBackend,
+    KopipeConfig, UiLanguage, WindowContextBackend,
 };
 use kopipe_ipc::{
-    IpcRequest, IpcResponse, UiCommand, UiResponse, default_socket_path, default_ui_pid_path,
-    default_ui_socket_path, send_request, send_request_if_running, send_request_with_timeout,
+    IpcRequest, IpcResponse, UiCommand, UiResponse, default_socket_path, default_ui_socket_path,
+    one_shot_socket_path, send_request, send_request_if_running, send_request_with_timeout,
     send_ui_command,
 };
 use kopipe_platform::{
@@ -59,48 +59,13 @@ impl From<CliColorFormat> for ColorFormat {
     }
 }
 
-#[derive(Debug, Clone, Copy, ValueEnum)]
-enum CliInitialTab {
-    All,
-    Pinned,
-    Snippets,
-    Prompts,
-    Text,
-    Images,
-    Links,
-    Files,
-    Shell,
-    Colors,
-    Secrets,
-    Trash,
-}
-
-impl From<CliInitialTab> for CategoryTab {
-    fn from(v: CliInitialTab) -> Self {
-        match v {
-            CliInitialTab::All => CategoryTab::All,
-            CliInitialTab::Pinned => CategoryTab::Pinned,
-            CliInitialTab::Snippets => CategoryTab::Snippets,
-            CliInitialTab::Prompts => CategoryTab::Prompts,
-            CliInitialTab::Text => CategoryTab::Text,
-            CliInitialTab::Images => CategoryTab::Images,
-            CliInitialTab::Links => CategoryTab::Links,
-            CliInitialTab::Files => CategoryTab::Files,
-            CliInitialTab::Shell => CategoryTab::Shell,
-            CliInitialTab::Colors => CategoryTab::Colors,
-            CliInitialTab::Secrets => CategoryTab::Secrets,
-            CliInitialTab::Trash => CategoryTab::Trash,
-        }
-    }
-}
-
 #[derive(Debug, Subcommand)]
 enum CommandArg {
     /// Launch the GPUI overlay popup (stays resident by default for instant toggle)
     Ui {
-        /// Initial category tab to open
-        #[arg(long, value_enum, default_value_t = CliInitialTab::All)]
-        tab: CliInitialTab,
+        /// Initial tab ID (e.g. pinned for Favorites, timeline for Events, secrets for Keyring)
+        #[arg(long, value_parser = kopipe_core::ALL_TAB_IDS, default_value = "all")]
+        tab: String,
         /// Start the resident UI server in the background without opening a window yet
         #[arg(long)]
         background: bool,
@@ -123,7 +88,7 @@ enum CommandArg {
         /// Output & clipboard format
         #[arg(long, value_enum, default_value_t = CliColorFormat::Hex)]
         format: CliColorFormat,
-        /// Reopen the kopipe UI on the Colors tab after picking
+        /// Reopen the kopipe UI on the Palette tab after picking
         #[arg(long)]
         reopen_ui: bool,
     },
@@ -205,7 +170,7 @@ enum CommandArg {
     },
     /// Show Atuin-style clipboard statistics
     Stats,
-    /// Move all unpinned history items to Trash
+    /// Move unpinned clips to the Bin, keeping notes in Later
     Clear,
     /// Manage reusable snippets (supports JSON and Clipy XML import)
     Snippet {
@@ -451,14 +416,11 @@ fn main() -> Result<()> {
             background,
             one_shot,
         } => {
-            let tab: CategoryTab = tab.into();
+            let tab = CategoryTab::from_str_name(&tab);
             if one_shot {
                 let hypr = PlatformWindowBackend::new(KopipeConfig::load_or_default());
                 let target_window = hypr.active_window().ok().flatten();
-                let pid_path = default_ui_pid_path();
-                let _ = fs::write(&pid_path, std::process::id().to_string());
-                kopipe_ui::run_ui(target_window, tab);
-                let _ = fs::remove_file(&pid_path);
+                kopipe_ui::run_ui(target_window, tab)?;
             } else if background {
                 if send_ui_command(&default_ui_socket_path(), &UiCommand::Ping).is_ok() {
                     return Ok(());
@@ -849,7 +811,7 @@ fn main() -> Result<()> {
                 },
                 |store| Ok((store.clear_unpinned()?, " (offline store)")),
             )?;
-            println!("kopipe: moved {count} unpinned items to Trash{note}");
+            println!("kopipe: moved {count} unpinned items to the Bin{note}");
         }
         CommandArg::Snippet { action } => handle_snippet_cli(&sock, action, as_json)?,
         CommandArg::Bundle {
@@ -1222,13 +1184,7 @@ fn handle_config_cli(sock: &std::path::Path, action: ConfigAction, as_json: bool
             } else {
                 "vi"
             };
-            let editor = std::env::var("VISUAL")
-                .or_else(|_| std::env::var("EDITOR"))
-                .unwrap_or_else(|_| default_editor.to_string());
-            let mut parts = editor.split_whitespace();
-            let bin = parts.next().unwrap_or(default_editor);
-            let args: Vec<&str> = parts.collect();
-            let status = Command::new(bin).args(args).arg(&path).status()?;
+            let status = kopipe_core::editor_command(default_editor)?.arg(&path).status()?;
             if !status.success() {
                 anyhow::bail!("editor exited with status {status}");
             }
@@ -1310,47 +1266,11 @@ fn handle_snippet_cli(sock: &std::path::Path, action: SnippetAction, as_json: bo
 }
 
 fn toggle_ui() -> Result<()> {
-    let ui_sock = default_ui_socket_path();
-    if matches!(send_ui_command(&ui_sock, &UiCommand::Toggle), Ok(UiResponse::Ok)) {
-        return Ok(());
-    }
-
-    // Legacy fallback: close any one-shot UI process tracked by PID file.
-    let pid_path = default_ui_pid_path();
-    if let Ok(raw) = fs::read_to_string(&pid_path)
-        && let Ok(pid) = raw.trim().parse::<u32>()
+    // Let the window handle unsaved edits, including in standalone mode.
+    if matches!(send_ui_command(&one_shot_socket_path(), &UiCommand::Close), Ok(UiResponse::Ok))
+        || matches!(send_ui_command(&default_ui_socket_path(), &UiCommand::Toggle), Ok(UiResponse::Ok))
     {
-        #[cfg(unix)]
-        {
-            // A crashed popup leaves its file behind, and the system can reuse the PID.
-            if fs::read_to_string(format!("/proc/{pid}/comm")).is_ok_and(|name| name.trim() == "kopipe") {
-                let _ = Command::new("kill").arg(pid.to_string()).status();
-                let _ = fs::remove_file(&pid_path);
-                return Ok(());
-            }
-        }
-        #[cfg(windows)]
-        {
-            // A crashed popup leaves its file behind, and Windows can reuse the PID.
-            let is_kopipe = Command::new("tasklist")
-                .args(["/NH", "/FI", &format!("PID eq {pid}"), "/FI", "IMAGENAME eq kopipe.exe"])
-                .stdin(std::process::Stdio::null())
-                .stderr(std::process::Stdio::null())
-                .output()
-                .is_ok_and(|out| String::from_utf8_lossy(&out.stdout).contains("kopipe.exe"));
-            let _ = fs::remove_file(&pid_path);
-            if is_kopipe
-                && Command::new("taskkill")
-                    .args(["/PID", &pid.to_string(), "/F"])
-                    .stdin(std::process::Stdio::null())
-                    .stdout(std::process::Stdio::null())
-                    .stderr(std::process::Stdio::null())
-                    .status()
-                    .is_ok_and(|s| s.success())
-            {
-                return Ok(());
-            }
-        }
+        return Ok(());
     }
 
     // Cold start: spawn `kopipe ui` which opens immediately and stays resident.
@@ -1467,7 +1387,10 @@ fn handle_ocr(
         (tmp, true)
     };
 
-    let text = kopipe_ui::ocr_image_file(&img_path);
+    let text = fs::read(&img_path).map_err(Into::into).and_then(|image| {
+        let language = UiLanguage::resolve(&KopipeConfig::load_or_default().ui.language);
+        kopipe_platform::read_image_text(&image, &kopipe_platform::ocr_languages(language)?)
+    });
     if cleanup_tmp {
         let _ = fs::remove_file(&img_path);
     }
@@ -1508,6 +1431,16 @@ fn handle_ocr(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ui_accepts_every_configured_tab_and_rejects_typos() {
+        assert_eq!(CategoryTab::ALL.map(CategoryTab::as_str), kopipe_core::ALL_TAB_IDS);
+        for name in kopipe_core::ALL_TAB_IDS {
+            assert!(Cli::try_parse_from(["kopipe", "ui", "--tab", name]).is_ok(), "{name}");
+            assert_eq!(CategoryTab::from_str_name(name).as_str(), name);
+        }
+        assert!(Cli::try_parse_from(["kopipe", "ui", "--tab", "lateer"]).is_err());
+    }
 
     #[test]
     fn command_approval_scope_always_names_the_command() {

@@ -96,30 +96,35 @@ impl L10n {
         }
     }
 
+    pub fn insert_history(self) -> &'static str {
+        self.pick("Insert from history", "履歴から挿入", "从历史插入", "기록에서 삽입")
+    }
+
     pub fn search_placeholder(self) -> &'static str {
         self.pick(
-            "Search history…",
-            "履歴を検索…",
-            "搜索历史…",
-            "기록 검색…",
+            "Search History and Later…",
+            "履歴・後で貼るを検索…",
+            "搜索历史和稍后粘贴…",
+            "기록 및 나중에 붙여넣기 검색…",
         )
     }
 
     pub fn tab_label(self, id: &str) -> &'static str {
         match id {
-            "all" => self.pick("All", "すべて", "全部", "전체"),
-            "pinned" => self.pick("Pinned", "ピン留め", "置顶", "고정"),
+            "all" => self.pick("History", "履歴", "历史", "기록"),
+            "later" => self.pick("Later", "後で貼る", "稍后粘贴", "나중에"),
+            "pinned" => self.pick("Favorites", "お気に入り", "收藏", "즐겨찾기"),
             "snippets" => self.pick("Snippets", "スニペット", "片段", "스니펫"),
-            "prompts" => self.pick("Prompts", "プロンプト", "提示词", "프롬프트"),
-            "timeline" => self.pick("Timeline", "タイムライン", "时间线", "타임라인"),
+            "prompts" => "AI",
+            "timeline" => self.pick("Events", "タイムライン", "时间线", "타임라인"),
             "text" => self.pick("Text", "テキスト", "文本", "텍스트"),
             "images" => self.pick("Images", "画像", "图片", "이미지"),
-            "links" => self.pick("Links", "リンク", "链接", "링크"),
-            "files" => self.pick("Files", "ファイル", "文件", "파일"),
-            "shell" => self.pick("Shell", "シェル", "终端", "셸"),
-            "colors" => self.pick("Colors", "カラー", "颜色", "색상"),
-            "secrets" => self.pick("Secrets", "シークレット", "密钥", "시크릿"),
-            "trash" => self.pick("Trash", "ゴミ箱", "回收站", "휴지통"),
+            "links" => self.pick("URLs", "URL", "链接", "URL"),
+            "files" => self.pick("Recent Files", "最近のファイル", "最近文件", "최근 파일"),
+            "shell" => self.pick("Commands", "コマンド", "命令", "명령어"),
+            "colors" => self.pick("Palette", "パレット", "调色板", "팔레트"),
+            "secrets" => self.pick("Keyring", "シークレット", "密钥", "시크릿"),
+            "trash" => self.pick("Bin", "ゴミ箱", "回收站", "휴지통"),
             _ => self.pick("Tab", "タブ", "标签", "탭"),
         }
     }
@@ -263,7 +268,7 @@ impl L10n {
 
     pub fn loading_secrets(self) -> &'static str {
         self.pick(
-            "Loading Secrets Vault...",
+            "Loading Keyring…",
             "シークレットを読み込み中...",
             "正在加载密钥保险库...",
             "시크릿 볼트 불러오는 중...",
@@ -272,10 +277,10 @@ impl L10n {
 
     pub fn empty_snippets(self) -> &'static str {
         self.pick(
-            "No snippets yet. Press Ctrl+A to create one.",
-            "スニペットがありません。Ctrl+A で新規作成できます。",
-            "暂无片段。按 Ctrl+A 新建一个。",
-            "스니펫이 없습니다. Ctrl+A로 새로 만드세요.",
+            "No snippets yet. Press Ctrl+Shift+A to create one.",
+            "スニペットがありません。Ctrl+Shift+A で新規作成できます。",
+            "暂无片段。按 Ctrl+Shift+A 新建一个。",
+            "스니펫이 없습니다. Ctrl+Shift+A로 새로 만드세요.",
         )
     }
 
@@ -338,10 +343,10 @@ impl L10n {
 
     pub fn empty_secrets(self) -> &'static str {
         self.pick(
-            "No secrets. Detected keys can be saved here in plain text. Previews are masked.",
-            "シークレットはありません。検出した鍵は平文で保存され、一覧には伏せ字で表示されます。",
-            "暂无密钥。检测到的密钥可在此以明文保存，预览会隐藏密钥值。",
-            "시크릿이 없습니다. 감지된 키는 평문으로 저장되며 미리보기에서는 가려집니다.",
+            "No secrets. Detected keys can be encrypted here. Previews are masked.",
+            "シークレットはありません。検出した鍵は暗号化して保存され、一覧には伏せ字で表示されます。",
+            "暂无密钥。检测到的密钥可在此加密保存，预览会隐藏密钥值。",
+            "시크릿이 없습니다. 감지된 키는 암호화되어 저장되며 미리보기에서는 가려집니다.",
         )
     }
 
@@ -355,8 +360,8 @@ impl L10n {
     }
 
     // Right pane common action labels
-    pub fn open_url_btn(self) -> &'static str {
-        self.pick("Open URL", "URL を開く", "打开链接", "URL 열기")
+    pub fn open_in_browser(self) -> &'static str {
+        self.pick("Open in browser", "ブラウザで開く", "在浏览器中打开", "브라우저에서 열기")
     }
 
     pub fn restore_btn(self) -> &'static str {
@@ -393,7 +398,11 @@ impl L10n {
     }
 
     pub fn paste_edited_btn(self) -> &'static str {
-        self.pick("Paste Edited", "編集結果を貼付", "粘贴修改内容", "수정본 붙여넣기")
+        self.pick("Paste once", "今回だけ貼付", "仅粘贴一次", "한 번만 붙여넣기")
+    }
+
+    pub fn save_only(self) -> &'static str {
+        self.pick("Save only", "保存のみ", "仅保存", "저장만")
     }
 
     pub fn save_and_paste_btn(self) -> &'static str {
@@ -499,10 +508,16 @@ impl L10n {
     pub fn tab_description(self, id: &str) -> &'static str {
         match id {
             "all" => self.pick(
-                "Unified timeline of all non-secret clipboard items",
-                "シークレット以外の全クリップボード履歴一覧",
-                "所有非密钥剪贴板记录汇总",
-                "시크릿을 제외한 모든 클립보드 기록",
+                "Recent clips. Search here to include notes from Later.",
+                "コピーした履歴です。検索すると「後で貼る」も一緒に探せます。",
+                "最近复制的内容。搜索时也会包含稍后粘贴。",
+                "최근 복사 내역입니다. 검색하면 나중에 붙여넣기도 포함됩니다.",
+            ),
+            "later" => self.pick(
+                "Write a note now and paste it whenever you need it.",
+                "ここに文章を保存して、必要なときに貼り付けられます。",
+                "先保存文字，需要时再粘贴。",
+                "글을 저장해 두고 필요할 때 붙여넣으세요.",
             ),
             "pinned" => self.pick(
                 "Favorite items that never expire",
@@ -641,10 +656,10 @@ impl L10n {
 
     pub fn window_size_desc(self) -> &'static str {
         self.pick(
-            "Choose a size preset or fine-tune width and height (automatically fits smaller displays).",
-            "プリセットまたは幅・高さの微調整でポップアップの大きさを設定します（画面サイズに自動収容）。",
-            "选择预设或微调弹窗宽高（在小屏幕上会自动适配）。",
-            "프리셋을 선택하거나 너비·높이를 미세 조정합니다 (작은 화면에 자동 맞춤).",
+            "Size of the detailed window; it shrinks to fit smaller displays. The simple window follows the font size.",
+            "詳細画面の大きさです（小さい画面では自動で収まります）。シンプルな画面の大きさは文字サイズで決まります。",
+            "详细视图的窗口大小（在小屏幕上会自动适配）。简洁窗口的大小取决于字号。",
+            "자세히 보기 창의 크기입니다(작은 화면에 자동 맞춤). 간단한 창의 크기는 글자 크기를 따릅니다.",
         )
     }
 
@@ -694,13 +709,12 @@ impl L10n {
         )
     }
 
-    pub fn add_history_header(self) -> &'static str {
-        self.pick(
-            "Add to history",
-            "履歴に追加",
-            "添加到历史记录",
-            "기록에 추가",
-        )
+    pub fn new_text_label(self, tab: crate::CategoryTab) -> &'static str {
+        if tab == crate::CategoryTab::Prompts {
+            self.pick("New prompt", "プロンプトを追加", "新建提示词", "새 프롬프트")
+        } else {
+            self.pick("Write for later", "後で貼る文章を作成", "新建稍后粘贴内容", "나중에 붙여넣을 글 작성")
+        }
     }
 
     pub fn save_record(self) -> &'static str {
@@ -803,6 +817,15 @@ impl L10n {
         self.pick("Paste Selected Item", "選択アイテムをペースト", "粘贴所选项目", "선택 항목 붙여넣기")
     }
 
+    pub fn cmd_select_row(self) -> &'static str {
+        self.pick(
+            "Select or deselect this row",
+            "この行を選択に追加・解除",
+            "选择或取消选择此行",
+            "이 행 선택 또는 해제",
+        )
+    }
+
     pub fn cmd_copy_only(self) -> &'static str {
         self.pick("Copy Selected Item (No Paste)", "選択アイテムをコピーのみ", "仅复制所选项目", "선택 항목 복사만 하기")
     }
@@ -824,7 +847,7 @@ impl L10n {
     }
 
     pub fn cmd_delete_item(self) -> &'static str {
-        self.pick("Move Selected to Trash", "選択アイテムをゴミ箱へ", "移至回收站", "선택 항목 휴지통으로 이동")
+        self.pick("Move Selected to Bin", "選択アイテムをゴミ箱へ", "移至回收站", "선택 항목 휴지통으로 이동")
     }
 
     pub fn review_deletion(self) -> &'static str {
@@ -837,10 +860,6 @@ impl L10n {
 
     pub fn cmd_open_url(self) -> &'static str {
         self.pick("Open Selected URL in Browser", "選択 URL をブラウザで開く", "在浏览器中打开链接", "선택 URL 브라우저로 열기")
-    }
-
-    pub fn cmd_new_history(self) -> &'static str {
-        self.pick("Add New History Record (Multi-line)", "履歴レコードを追加（複数行）", "添加新历史记录（多行）", "새 기록 추가 (여러 줄)")
     }
 
     pub fn cmd_new_snippet(self) -> &'static str {

@@ -1,20 +1,20 @@
+use anyhow::Context as _;
 use kopipe_core::{
-    ClipboardBackend, ClipboardPayload, ContentKind, HistoryItem, HistoryQuery, KopipeConfig,
-    PasteBackend, PasteStrategy, SecretSummary, Snippet, SnippetBundle, WindowContext,
+    ClipboardBackend, ClipboardPayload, FolderEdit, HistoryItem, KopipeConfig, PasteStep,
+    PasteStrategy, SecretSummary, Snippet, SnippetBundle, UiLanguage, WindowContext,
 };
 use kopipe_ipc::{
     ClipboardWriteError, IpcRequest, IpcResponse, RecorderError, default_socket_path, send_request,
     send_request_if_running, write_clipboard_or_local,
 };
 use kopipe_platform::{
-    PlatformWindowBackend, RecentFile, ShellHistoryEntry,
+    PlatformWindowBackend, RecentFile, ShellHistoryEntry, paste_in_order,
     scan_recent_files, scan_shell_history,
 };
 #[cfg(not(test))]
 use kopipe_platform::PlatformClipboardBackend;
-use kopipe_store::{BlobStore, Store};
-use std::collections::BTreeMap;
-use std::process::Command;
+use kopipe_store::Store;
+use std::process::{Child, Command};
 use ulid::Ulid;
 
 // No headless test may alter the desktop clipboard or send a paste keystroke.
@@ -24,6 +24,7 @@ struct PlatformClipboardBackend;
 #[cfg(test)]
 thread_local! {
     pub(super) static CLIPBOARD_WRITES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    pub(super) static OPENED_URLS: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
 #[cfg(test)]
@@ -63,6 +64,8 @@ pub struct InitialData {
     pub snippets: SnippetBundle,
 }
 
+pub(super) const HISTORY_PAGE: usize = 500;
+
 pub fn load_initial_data() -> InitialData {
     let sock = default_socket_path();
     if let Ok(IpcResponse::Bootstrap {
@@ -73,7 +76,7 @@ pub fn load_initial_data() -> InitialData {
         items,
         trashed_items: _, // Older daemons include only the newest deletions.
         snippets,
-    }) = send_request(&sock, &IpcRequest::Bootstrap { history_limit: 500 })
+    }) = send_request(&sock, &IpcRequest::Bootstrap { history_limit: HISTORY_PAGE })
     {
         return InitialData {
             status: DaemonStatus::from_daemon(paused, recorder_error),
@@ -84,13 +87,9 @@ pub fn load_initial_data() -> InitialData {
     }
 
     // Fallback: open local SQLite store once if daemon is offline or older.
-    let query = HistoryQuery {
-        limit: 500,
-        ..Default::default()
-    };
     if let Ok(store) = Store::open_default() {
         let hostname = store.hostname().to_string();
-        let items = store.search_history(&query).unwrap_or_default();
+        let items = store.popup_history(HISTORY_PAGE).unwrap_or_default();
         let snippets = store.list_snippets("").unwrap_or(SnippetBundle {
             folders: Vec::new(),
             snippets: Vec::new(),
@@ -151,12 +150,14 @@ pub type ClipboardResult = Result<Option<LocalPaste>, ClipboardWriteError>;
 pub(super) struct LocalPaste {
     target: Option<WindowContext>,
     strategy: PasteStrategy,
+    rest: Vec<ClipboardPayload>,
 }
 
 impl LocalPaste {
     pub(super) fn send(self) {
-        let backend = PlatformWindowBackend::new(KopipeConfig::load_or_default());
-        if backend.paste_into(self.target.as_ref(), self.strategy).is_err() {
+        let window = PlatformWindowBackend::new(KopipeConfig::load_or_default());
+        let write = |payload| PlatformClipboardBackend.set_content(&payload);
+        if paste_in_order(&window, self.target.as_ref(), self.strategy, self.rest, write).is_err() {
             eprintln!("kopipe: copied to the clipboard, but auto-paste failed");
         }
     }
@@ -203,20 +204,36 @@ pub fn open_config_file() {
     if !path.exists() {
         let _ = KopipeConfig::default().save();
     }
-    open_url(path);
+    let _ = open_url(path);
 }
 
-pub fn open_url(url: impl AsRef<std::ffi::OsStr>) {
+fn open_url(url: impl AsRef<std::ffi::OsStr>) -> std::io::Result<Child> {
     let url = url.as_ref();
     #[cfg(target_os = "macos")]
-    let _ = Command::new("open").arg(url).spawn();
+    return Command::new("open").arg(url).spawn();
+    // Not `cmd /C start`: cmd would run whatever follows an `&` in the URL.
     #[cfg(target_os = "windows")]
-    {
-        // Not `cmd /C start`: cmd would run whatever follows an `&` in the URL.
-        let _ = Command::new("rundll32").arg("url.dll,FileProtocolHandler").arg(url).spawn();
-    }
+    return Command::new("rundll32").arg("url.dll,FileProtocolHandler").arg(url).spawn();
     #[cfg(all(not(target_os = "macos"), not(target_os = "windows")))]
-    let _ = Command::new("xdg-open").arg(url).spawn();
+    return Command::new("xdg-open").arg(url).spawn();
+}
+
+pub fn open_urls(urls: Vec<String>) {
+    #[cfg(test)]
+    OPENED_URLS.set(urls);
+    #[cfg(not(test))]
+    std::thread::spawn(move || {
+        use std::time::{Duration, Instant};
+        for url in urls {
+            let Ok(mut opener) = open_url(url) else { return };
+            // A browser that is still starting can refuse the next address. The
+            // opener itself can run as long as that browser, so stop waiting then.
+            let started = Instant::now();
+            while started.elapsed() < Duration::from_secs(1) && matches!(opener.try_wait(), Ok(None)) {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        }
+    });
 }
 
 pub fn recording_status() -> DaemonStatus {
@@ -230,7 +247,7 @@ pub fn recording_status() -> DaemonStatus {
 
 pub fn recent_history() -> Vec<HistoryItem> {
     Store::open_default()
-        .and_then(|store| store.search_history(&HistoryQuery { limit: 500, ..Default::default() }))
+        .and_then(|store| store.popup_history(HISTORY_PAGE))
         .unwrap_or_default()
 }
 
@@ -253,25 +270,20 @@ pub fn reveal_secret_value(id: Ulid) -> Option<String> {
         .map(|item| item.secret_value)
 }
 
-pub fn ocr_image_file(path: &std::path::Path) -> anyhow::Result<String> {
-    let try_run = |lang: &str| {
-        Command::new("tesseract")
-            .arg(path)
-            .arg("stdout")
-            .args(["-l", lang])
-            .output()
-    };
-    let out = match try_run("jpn+eng") {
-        Ok(o) if o.status.success() => o,
-        _ => try_run("eng").map_err(|e| {
-            anyhow::anyhow!("tesseract not found (install tesseract-ocr to enable OCR): {e}")
-        })?,
-    };
-    if !out.status.success() {
-        let err = String::from_utf8_lossy(&out.stderr);
-        anyhow::bail!("tesseract failed: {}", err.trim());
-    }
-    Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
+/// Reads the text of a saved image now, instead of waiting for the daemon.
+pub fn read_image_text(id: Ulid, path: &std::path::Path, language: UiLanguage) -> anyhow::Result<HistoryItem> {
+    let languages = kopipe_platform::ocr_languages(language)?;
+    let text = kopipe_platform::read_image_text(&std::fs::read(path)?, &languages)?;
+    Store::open_default()?.set_image_text(id, &text, &languages)?.context("the image was deleted")
+}
+
+/// Opens a page that the user asked for and keeps what it says.
+pub fn load_page(id: Ulid, url: &str) -> Option<HistoryItem> {
+    let page = kopipe_platform::read_page(url, kopipe_platform::LinkAccess::Requested).ok()?;
+    let item = Store::open_default()
+        .and_then(|store| store.save_page(id, url, page.title, page.description, page.picture.as_deref()))
+        .ok()??;
+    item.link.as_ref().is_some_and(|link| !link.is_empty()).then_some(item)
 }
 
 pub fn toggle_pin(id: Ulid) -> Option<bool> {
@@ -315,13 +327,14 @@ pub fn purge_history_item(id: Ulid) -> bool {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HistorySaveError {
     Empty,
+    Changed,
     BundleReference,
     Sensitive,
     Excluded,
     Unavailable,
 }
 
-fn validate_history_text(text: &str) -> Result<(KopipeConfig, Store, String), HistorySaveError> {
+fn validate_history_text(text: &str) -> Result<(KopipeConfig, Store), HistorySaveError> {
     if text.trim().is_empty() {
         return Err(HistorySaveError::Empty);
     }
@@ -339,11 +352,11 @@ fn validate_history_text(text: &str) -> Result<(KopipeConfig, Store, String), Hi
     {
         return Err(HistorySaveError::Sensitive);
     }
-    Ok((config, store, hash))
+    Ok((config, store))
 }
 
-pub fn update_history_text(id: Ulid, text: String) -> Result<HistoryItem, HistorySaveError> {
-    let (config, store, _) = validate_history_text(&text)?;
+pub fn update_history_text(id: Ulid, text: String, expected_hash: &str) -> Result<HistoryItem, HistorySaveError> {
+    let (config, store) = validate_history_text(&text)?;
     let original = store.get_history_item(id)
         .map_err(|_| HistorySaveError::Unavailable)?
         .ok_or(HistorySaveError::Unavailable)?;
@@ -352,10 +365,13 @@ pub fn update_history_text(id: Ulid, text: String) -> Result<HistoryItem, Histor
     {
         return Err(HistorySaveError::Excluded);
     }
-    let request = IpcRequest::UpdateHistoryText { id, text: text.clone() };
+    if original.content_hash != expected_hash {
+        return Err(HistorySaveError::Changed);
+    }
+    let request = IpcRequest::UpdateHistoryText { id, text: text.clone(), expected_hash: Some(expected_hash.into()) };
     match send_request_if_running(&default_socket_path(), &request) {
         Ok(Some(IpcResponse::HistoryUpdated { item })) => Ok(item),
-        Ok(None) => store.update_history_text(id, text)
+        Ok(None) => store.update_history_text_if_current(id, text, Some(expected_hash))
             .map_err(|_| HistorySaveError::Unavailable)?
             .ok_or(HistorySaveError::Unavailable),
         _ => Err(HistorySaveError::Unavailable),
@@ -379,6 +395,14 @@ pub fn upsert_snippet(
         Ok(Some(IpcResponse::SnippetSaved { snippet })) => Some(snippet),
         Ok(None) => Store::open_default().ok()?
             .upsert_snippet(None, folder_name.as_deref(), title, body, None).ok(),
+        _ => None,
+    }
+}
+
+pub fn edit_folders(edit: FolderEdit) -> Option<SnippetBundle> {
+    match send_request_if_running(&default_socket_path(), &IpcRequest::EditSnippetFolders { edit: edit.clone() }) {
+        Ok(Some(IpcResponse::SnippetList { bundle })) => Some(bundle),
+        Ok(None) => Store::open_default().ok()?.edit_snippet_folders(&edit).ok(),
         _ => None,
     }
 }
@@ -414,22 +438,28 @@ pub fn mark_snippet_used(id: Ulid) {
     }
 }
 
+/// `write_local` puts the first paste on the clipboard and returns the others.
 fn write_for_paste(
     request: &IpcRequest,
     strategy: PasteStrategy,
     target: Option<WindowContext>,
-    write_local: impl FnOnce() -> anyhow::Result<()>,
+    write_local: impl FnOnce() -> anyhow::Result<Vec<ClipboardPayload>>,
 ) -> ClipboardResult {
     // The daemon sends its own shortcut. Only its pre-send fallback can schedule one here.
     let mut paste = None;
     write_clipboard_or_local(&default_socket_path(), request, || {
-        write_local()?;
+        let rest = write_local()?;
         if strategy != PasteStrategy::CopyOnly {
-            paste = Some(LocalPaste { target, strategy });
+            paste = Some(LocalPaste { target, strategy, rest });
         }
         Ok(())
     })?;
     Ok(paste)
+}
+
+fn write_one(payload: ClipboardPayload) -> anyhow::Result<Vec<ClipboardPayload>> {
+    PlatformClipboardBackend.set_content(&payload)?;
+    Ok(Vec::new())
 }
 
 pub fn paste_item(
@@ -437,48 +467,10 @@ pub fn paste_item(
     strategy: PasteStrategy,
     target: Option<WindowContext>,
 ) -> ClipboardResult {
-    let req = IpcRequest::PasteItem {
-        id: item.id,
-        from_trash: item.deleted_at_ms.is_some(),
-        strategy,
-        target: target.clone(),
-    };
+    let (id, from_trash) = (item.id, item.deleted_at_ms.is_some());
+    let req = IpcRequest::PasteItem { id, from_trash, strategy, target: target.clone() };
     write_for_paste(&req, strategy, target, || {
-        let mut entries = BTreeMap::new();
-        match item.kind {
-            ContentKind::Image => {
-                if let Some(hash) = item.blob_hash.as_deref()
-                    && let Ok(blobs) = BlobStore::open(kopipe_core::default_data_dir().join("blobs"))
-                    && let Ok(Some(bytes)) = blobs.get(hash)
-                    && !bytes.is_empty()
-                {
-                    let mime = item
-                        .mime_types
-                        .iter()
-                        .find(|m| m.starts_with("image/"))
-                        .cloned()
-                        .unwrap_or_else(|| "image/png".to_string());
-                    entries.insert(mime, bytes);
-                }
-            }
-            ContentKind::File => {
-                if let Some(text) = item.text_content.as_deref() {
-                    entries.insert("text/uri-list".to_string(), text.as_bytes().to_vec());
-                }
-            }
-            _ => {
-                if let Some(text) = item.text_content.as_deref() {
-                    entries.insert(
-                        "text/plain;charset=utf-8".to_string(),
-                        text.as_bytes().to_vec(),
-                    );
-                }
-            }
-        }
-        if entries.is_empty() {
-            anyhow::bail!("clipboard payload unavailable");
-        }
-        PlatformClipboardBackend.set_content(&ClipboardPayload { entries })
+        write_one(Store::open_default()?.clip_for_paste(id, from_trash)?.1)
     })
 }
 
@@ -492,9 +484,7 @@ pub fn paste_text(
         strategy,
         target: target.clone(),
     };
-    write_for_paste(&req, strategy, target, || {
-        PlatformClipboardBackend.set_content(&ClipboardPayload::text(text))
-    })
+    write_for_paste(&req, strategy, target, || write_one(ClipboardPayload::text(text)))
 }
 
 pub fn paste_file_uri(
@@ -507,10 +497,29 @@ pub fn paste_file_uri(
         strategy,
         target: target.clone(),
     };
+    write_for_paste(&req, strategy, target, || write_one(ClipboardPayload::files(file_uri)))
+}
+
+/// Pastes a selection that needs more than one clipboard write.
+pub fn paste_steps(
+    steps: Vec<PasteStep>,
+    strategy: PasteStrategy,
+    target: Option<WindowContext>,
+) -> ClipboardResult {
+    let req = IpcRequest::PasteSteps { steps: steps.clone(), strategy, target: target.clone() };
     write_for_paste(&req, strategy, target, || {
-        let mut entries = BTreeMap::new();
-        entries.insert("text/uri-list".to_string(), file_uri.as_bytes().to_vec());
-        PlatformClipboardBackend.set_content(&ClipboardPayload { entries })
+        let store = Store::open_default()?;
+        let mut payloads = steps
+            .into_iter()
+            .map(|step| match step {
+                PasteStep::Text { text } => Ok(ClipboardPayload::text(text)),
+                PasteStep::Files { uris } => Ok(ClipboardPayload::files(uris)),
+                PasteStep::Item { id, from_trash } => Ok(store.clip_for_paste(id, from_trash)?.1),
+            })
+            .collect::<anyhow::Result<Vec<_>>>()?
+            .into_iter();
+        write_one(payloads.next().context("nothing to paste")?)?;
+        Ok(payloads.collect())
     })
 }
 
@@ -529,28 +538,12 @@ pub fn spawn_unselectable_text_grabber() {
     }
 }
 
-
-pub fn save_image_ocr_text(id: Ulid, ocr_text: String) {
-    let sock = default_socket_path();
-    let req = IpcRequest::SetImageOcrText {
-        id,
-        ocr_text: ocr_text.clone(),
-    };
-    if let Ok(None) = send_request_if_running(&sock, &req)
-        && let Ok(store) = Store::open_default()
-    {
-        let _ = store.set_image_ocr_text(id, &ocr_text);
-    }
-}
-
-pub fn add_history_text(text: String, source_app: &str) -> Result<HistoryItem, HistorySaveError> {
-    let (config, store, _) = validate_history_text(&text)?;
+pub fn add_history_text(text: String, source_app: &str) -> Result<(HistoryItem, bool), HistorySaveError> {
+    let (config, store) = validate_history_text(&text)?;
     if config.is_app_excluded(source_app) {
         return Err(HistorySaveError::Excluded);
     }
-    let entry = kopipe_core::NewHistoryEntry::text(source_app, "Manual Entry", text);
-    store.record_history(entry)
-        .map_err(|_| HistorySaveError::Unavailable)
+    store.record_manual_text(source_app, text).map_err(|_| HistorySaveError::Unavailable)
 }
 
 pub fn add_secret(label: String, value: String) -> Option<SecretSummary> {
@@ -587,9 +580,7 @@ pub fn paste_image_file(
     write_for_paste(&req, strategy, target, || {
         let bytes = std::fs::read(&png_path)?;
         anyhow::ensure!(!bytes.is_empty(), "empty image");
-        let mut entries = BTreeMap::new();
-        entries.insert("image/png".to_string(), bytes);
-        PlatformClipboardBackend.set_content(&ClipboardPayload { entries })
+        write_one(ClipboardPayload { entries: [("image/png".to_string(), bytes)].into() })
     })
 }
 
@@ -615,7 +606,7 @@ mod tests {
             };
             write_for_paste(&request, strategy, target.clone(), || {
                 writes += 1;
-                Ok(())
+                Ok(Vec::new())
             })
         };
         let paste = write(PasteStrategy::CtrlShiftV).unwrap().unwrap();

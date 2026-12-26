@@ -1,5 +1,5 @@
 use anyhow::{Context, Result};
-use kopipe_core::KopipeConfig;
+use kopipe_core::{KopipeConfig, UiLanguage};
 use kopipe_ipc::{
     IpcRequest, IpcResponse, RecorderError, UiCommand, UiResponse, default_socket_path, default_ui_socket_path,
     send_request, send_ui_command,
@@ -66,6 +66,33 @@ pub fn recorder_hint(error: RecorderError) -> &'static str {
             "The clipboard watcher stopped. Check your desktop session and restart the kopipe daemon."
         }
     }
+}
+
+/// Images are searchable only in the languages whose data is installed.
+fn print_ocr_status(language: UiLanguage) {
+    let installed = kopipe_platform::ocr_languages(language).unwrap_or_default();
+    let missing = |name: &&str| !installed.split('+').any(|other| other == *name);
+    let data = kopipe_platform::ocr_language_data(language);
+    let english = (language == UiLanguage::En).then_some("eng");
+    let Some(wanted) = english.into_iter().chain([data]).find(missing) else {
+        println!("[ OK ] OCR languages: {installed}");
+        return;
+    };
+    if english.is_some() && !installed.is_empty() {
+        println!("[ OK ] OCR languages: {installed} (optional: {wanted} for Japanese text in images)");
+    } else {
+        println!("[WARN] OCR: no {wanted} data for tesseract. Image text in this language can't be searched.");
+    }
+    if cfg!(target_os = "macos") {
+        println!("       brew install tesseract tesseract-lang");
+    } else if cfg!(target_os = "windows") {
+        println!("       Run the Tesseract installer and select {wanted} under \"Additional language data\".");
+    } else {
+        println!("       Arch:   sudo pacman -S tesseract-data-{wanted}");
+        println!("       Debian: sudo apt install tesseract-ocr-{}", wanted.replace('_', "-"));
+        println!("       Fedora: sudo dnf install tesseract-langpack-{wanted}");
+    }
+    println!("       After that, kopipe reads the saved images again by itself.");
 }
 
 pub fn run_doctor() -> Result<()> {
@@ -143,6 +170,8 @@ pub fn run_doctor() -> Result<()> {
         }
     }
 
+    print_ocr_status(UiLanguage::resolve(&KopipeConfig::load_or_default().ui.language));
+
     // 3. Data dir & DB
     let data_dir = kopipe_core::default_data_dir();
     let db_path = data_dir.join("kopipe.db");
@@ -215,6 +244,8 @@ pub fn run_doctor() -> Result<()> {
     Ok(())
 }
 
+mod launcher;
+
 pub fn run_setup(install_mcp: bool, no_service: bool, no_bindings: bool) -> Result<()> {
     let exe = std::env::current_exe().context("resolve current kopipe binary path")?;
     let home = kopipe_core::user_home_dir().unwrap_or_else(std::env::temp_dir);
@@ -259,14 +290,29 @@ pub fn run_setup(install_mcp: bool, no_service: bool, no_bindings: bool) -> Resu
 
     #[cfg(target_os = "linux")]
     check_linux_clipboard(false);
-    println!("==> Check the daemon with `kopipe doctor`.");
-    println!("    If it isn't running, keep `kopipe daemon` open in another terminal.");
+    match launcher::install(&exe, &home) {
+        Ok(()) => println!("==> Open Kopipe from your application menu or Spotlight."),
+        Err(err) => println!("[WARN] {err:#}. Run \"{}\" toggle instead.", exe.display()),
+    }
+    let mut status = send_request(&default_socket_path(), &IpcRequest::Status);
+    if !no_service {
+        for _ in 0..8 {
+            if status.is_ok() { break; }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            status = send_request(&default_socket_path(), &IpcRequest::Status);
+        }
+    }
+    match status {
+        Ok(IpcResponse::Status { recorder_error: Some(err), .. }) => println!("[WARN] {}", recorder_hint(err)),
+        Ok(IpcResponse::Status { paused: true, .. }) => println!("Recording paused. Run kopipe resume when ready."),
+        Ok(IpcResponse::Status { .. }) => println!("==> Recording is on."),
+        _ => println!("[WARN] Recorder offline. Start kopipe daemon in a terminal. Run kopipe doctor for details."),
+    }
     println!("==> Try your first paste");
     println!("    1. Copy two different lines, one at a time.");
-    println!("    2. Focus your editor and use a shortcut bound to `kopipe toggle`.");
-    println!("    3. Type a word from the first line and press Enter to paste it.");
-    println!("    No shortcut? Run `kopipe toggle` in a terminal, search, then press");
-    println!("    Shift+Enter to copy the result and paste it manually in your editor.");
+    println!("    2. Open Kopipe and search for a word from the first line.");
+    println!("    3. Press Shift+Enter to copy it, then paste in your editor.");
+    println!("    With a shortcut bound to kopipe toggle, press Enter to paste directly.");
     Ok(())
 }
 

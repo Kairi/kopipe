@@ -1,4 +1,5 @@
 use crate::{KopipeWindow, backend, highlight, icons};
+use gpui_kit::base::TestSupportExt as _;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::*;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -34,7 +35,7 @@ pub(crate) struct ReaderState {
 }
 
 impl ReaderState {
-    pub(crate) fn recompute_matches(&mut self, romaji: bool) {
+    fn recompute_matches(&mut self, romaji: bool, from_history: bool) {
         self.match_lines.clear();
         self.active_match = 0;
         let q = self.search_query.trim();
@@ -42,14 +43,36 @@ impl ReaderState {
             return;
         }
         let matcher = kopipe_core::KopipeMatcher::with_romaji(q, romaji);
+        // History filters apply to the whole clip. The words can occur on
+        // different lines, or partly in metadata. Follow the preview's hit.
+        let start = if from_history {
+            let Some(hit) = matcher.first_match_range(&self.text) else {
+                self.search_query.clear();
+                return;
+            };
+            self.text[..hit.start].bytes().filter(|&b| b == b'\n').count()
+        } else {
+            0
+        };
         for (idx, line) in self.lines.iter().enumerate() {
-            if matcher.matches_text(line) {
+            let matched = if from_history {
+                matcher.first_match_range(line).is_some()
+            } else {
+                matcher.matches_text(line)
+            };
+            if matched {
                 self.match_lines.push(idx);
             }
         }
-        if let Some(&first_line) = self.match_lines.first() {
-            self.current_line = first_line;
-            self.scroll.scroll_to_item(first_line);
+        self.active_match = self.match_lines.binary_search(&start).unwrap_or(0);
+        self.show_match();
+    }
+
+    fn show_match(&mut self) {
+        if let Some(&line) = self.match_lines.get(self.active_match) {
+            self.current_line = line;
+            // Leave room for the lines following a log hit, even on the first frame.
+            self.scroll.scroll_to_top_of_item(line);
         }
     }
 
@@ -82,9 +105,7 @@ impl ReaderState {
         } else {
             (self.active_match + len - 1) % len
         };
-        let line = self.match_lines[self.active_match];
-        self.current_line = line;
-        self.scroll.scroll_to_item(line);
+        self.show_match();
     }
 }
 
@@ -204,7 +225,7 @@ impl KopipeWindow {
                     let q = state.read(cx).value().to_string();
                     if let Some(reader) = &mut this.reader_view {
                         reader.search_query = q;
-                        reader.recompute_matches(this.config.features.romaji_search);
+                        reader.recompute_matches(this.config.features.romaji_search, false);
                         cx.notify();
                     }
                 }
@@ -229,7 +250,7 @@ impl KopipeWindow {
             self.category,
             crate::CategoryTab::Shell | crate::CategoryTab::Snippets
         ) || highlight::looks_like_code(&text);
-        self.reader_view = Some(ReaderState {
+        let mut reader = ReaderState {
             source,
             title,
             subtitle,
@@ -248,7 +269,12 @@ impl KopipeWindow {
             match_lines: Vec::new(),
             active_match: 0,
             _search_sub: search_sub,
-        });
+        };
+        if matches!(source, ReaderSource::Clip(_)) && !self.query.trim().is_empty() {
+            reader.search_query.clone_from(&self.query);
+            reader.recompute_matches(self.config.features.romaji_search, true);
+        }
+        self.reader_view = Some(reader);
 
         window.focus(&focus_clone, cx);
         cx.notify();
@@ -310,6 +336,11 @@ impl KopipeWindow {
             }
             ("/", false, _) => {
                 reader.search_open = true;
+                // A new reader search is independent of the popup's filters.
+                if reader.search_input.read(cx).value().is_empty() {
+                    reader.search_query.clear();
+                    reader.match_lines.clear();
+                }
                 let si = reader.search_input.focus_handle(cx);
                 window.focus(&si, cx);
             }
@@ -376,6 +407,7 @@ impl KopipeWindow {
         let palette = &self.palette;
         let t = self.l10n();
         let total_lines = reader.lines.len().max(1);
+        let narrow = f32::from(window.viewport_size().width) < self.preview_font_size * 50.;
         let current_1 = (reader.current_line + 1).min(total_lines);
         let pct = ((current_1 * 100) / total_lines).min(100);
         let wrap = reader.wrap;
@@ -487,17 +519,22 @@ impl KopipeWindow {
                         .h_flex()
                         .items_center()
                         .justify_between()
+                        .gap_2()
                         .pb_2()
                         .border_b_1()
                         .border_color(rgb(palette.border))
                         .child(
                             div()
                                 .h_flex()
+                                .flex_1()
+                                .min_w_0()
+                                .overflow_hidden()
                                 .items_center()
                                 .gap_2()
                                 .child(
                                     div()
                                         .h_flex()
+                                        .flex_shrink_0()
                                         .items_center()
                                         .gap_1()
                                         .px_2()
@@ -516,19 +553,23 @@ impl KopipeWindow {
                                 .child(
                                     div()
                                         .text_sm()
+                                        .min_w_0()
+                                        .truncate()
                                         .font_weight(FontWeight::SEMIBOLD)
                                         .child(reader.title.clone()),
                                 )
-                                .child(
+                                .when(!narrow, |el| el.child(
                                     div()
+                                        .flex_shrink_0()
                                         .text_xs()
                                         .text_color(rgb(palette.muted))
                                         .child(reader.subtitle.clone()),
-                                ),
+                                )),
                         )
                         .child(
                             div()
                                 .h_flex()
+                                .flex_shrink_0()
                                 .items_center()
                                 .gap_1p5()
                                 .text_xs()
@@ -542,7 +583,7 @@ impl KopipeWindow {
                                         .font_weight(FontWeight::SEMIBOLD)
                                         .child(format!("L{current_1}/{total_lines} · {pct}%")),
                                 )
-                                .child(
+                                .when(!narrow, |el| el.child(
                                     div()
                                         .h_flex()
                                         .items_center()
@@ -560,11 +601,12 @@ impl KopipeWindow {
                                             if show_ln { "LN" } else { "NoLN" },
                                             font_sz as u32
                                         )),
-                                )
+                                ))
                                 .child({
                                     let hover_bg = crate::hex_alpha(palette.selection_bg, 0.55);
                                     div()
                                         .id("reader-close-btn")
+                                        .test_support()
                                         .h_flex()
                                         .items_center()
                                         .gap_1()
@@ -654,6 +696,11 @@ impl KopipeWindow {
                         .pt_1()
                         .text_xs()
                         .text_color(rgb(palette.muted))
+                        .when(!reader.search_open && !reader.match_lines.is_empty(), |el| {
+                            el.child(div().text_color(rgb(palette.accent)).child(format!(
+                                "n/N  {}/{}", reader.active_match + 1, reader.match_lines.len(),
+                            )))
+                        })
                         .child(if reader.search_open && reader.search_input.focus_handle(cx).is_focused(window) {
                             t.pick("Enter  Return to text", "Enter  本文に戻る", "Enter  返回正文", "Enter  본문으로 돌아가기")
                         } else {

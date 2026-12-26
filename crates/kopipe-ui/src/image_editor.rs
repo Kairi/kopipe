@@ -44,7 +44,9 @@ pub struct ImageEditorState {
     pub export_format: ImageExportFormat,
     pub jpeg_quality: u8,
     pub resize_percent: u8,
-    pub estimated_bytes: u64,
+    /// The picture in the chosen format, encoded with every change. An app gets nothing
+    /// from a drag if the button goes up before the file is ready.
+    exported: anyhow::Result<Vec<u8>>,
 }
 
 impl Drop for ImageEditorState {
@@ -58,7 +60,6 @@ impl ImageEditorState {
         let session_id = Ulid::new();
         let initial = apply_image_edits(&bytes, &[])?;
         let preview_path = Self::path_for(session_id, 0);
-        let estimated_bytes = initial.png_bytes.len() as u64;
         std::fs::write(&preview_path, &initial.png_bytes)?;
 
         Ok(Self {
@@ -76,7 +77,7 @@ impl ImageEditorState {
             export_format: ImageExportFormat::Png,
             jpeg_quality: 85,
             resize_percent: 100,
-            estimated_bytes,
+            exported: Ok(initial.png_bytes),
         })
     }
 
@@ -84,18 +85,10 @@ impl ImageEditorState {
         std::env::temp_dir().join(format!("kopipe-edit-{session_id}-{rev}.png"))
     }
 
-    pub fn fitted_display_size(&self, max_w: f32, max_h: f32) -> (f32, f32) {
-        if self.width == 0 || self.height == 0 {
-            return (max_w, max_h);
-        }
-        // Allow gentle upscaling up to 2.0x for small screenshots while fitting large ones cleanly.
-        let scale = (max_w / self.width as f32)
-            .min(max_h / self.height as f32)
-            .min(2.0);
-        (
-            (self.width as f32 * scale).max(60.0),
-            (self.height as f32 * scale).max(60.0),
-        )
+    /// Small pictures grow to twice their size at most.
+    pub fn max_display_size(&self) -> Size<Pixels> {
+        let grown = |length: u32| px((length as f32 * 2.0).max(60.0));
+        size(grown(self.width), grown(self.height))
     }
 
     pub fn normalized_point(&self, pos: Point<Pixels>) -> Option<(f32, f32)> {
@@ -148,24 +141,22 @@ impl ImageEditorState {
 
     pub fn set_export_format(&mut self, fmt: ImageExportFormat) {
         self.export_format = fmt;
-        self.refresh_estimated_bytes();
+        self.refresh_export();
     }
 
     pub fn set_jpeg_quality(&mut self, quality: u8) {
         self.jpeg_quality = quality.clamp(30, 100);
-        self.refresh_estimated_bytes();
+        self.refresh_export();
     }
 
-    fn refresh_estimated_bytes(&mut self) {
-        if let Ok(png_bytes) = std::fs::read(&self.preview_path) {
-            if self.export_format == ImageExportFormat::Png {
-                self.estimated_bytes = png_bytes.len() as u64;
-            } else if let Ok(encoded) =
-                export_image_format_with_quality(&png_bytes, self.export_format, self.jpeg_quality)
-            {
-                self.estimated_bytes = encoded.len() as u64;
-            }
-        }
+    fn refresh_export(&mut self) {
+        self.exported = std::fs::read(&self.preview_path)
+            .map_err(Into::into)
+            .and_then(|png| export_image_format_with_quality(&png, self.export_format, self.jpeg_quality));
+    }
+
+    pub fn exported_size(&self) -> u64 {
+        self.exported.as_ref().map_or(0, |bytes| bytes.len() as u64)
     }
 
     pub fn commit_drag(&mut self, accent_rgb: u32) {
@@ -213,9 +204,8 @@ impl ImageEditorState {
     }
 
     pub fn export_to_dir(&self, dir: &std::path::Path) -> anyhow::Result<PathBuf> {
-        let png_bytes = std::fs::read(&self.preview_path)?;
-        let encoded = export_image_format_with_quality(&png_bytes, self.export_format, self.jpeg_quality)?;
-        kopipe_core::export_bytes_to_dir(dir, self.export_format.ext(), &encoded)
+        let bytes = self.exported.as_ref().map_err(|err| anyhow::anyhow!("{err:#}"))?;
+        kopipe_core::export_bytes_to_dir(dir, self.export_format.ext(), bytes)
     }
 
     fn rebuild_preview(&mut self) -> anyhow::Result<()> {
@@ -227,7 +217,7 @@ impl ImageEditorState {
         self.preview_path = next_path;
         self.width = edited.width;
         self.height = edited.height;
-        self.refresh_estimated_bytes();
+        self.refresh_export();
         Ok(())
     }
 }

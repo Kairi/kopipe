@@ -1,3 +1,4 @@
+use crate::bundle::decode_image;
 use anyhow::{Context, Result};
 use image::imageops::FilterType;
 use image::{DynamicImage, GenericImageView, ImageFormat, Rgba, RgbaImage};
@@ -92,25 +93,61 @@ pub fn export_image_format_with_quality(
     fmt: ImageExportFormat,
     jpeg_quality: u8,
 ) -> Result<Vec<u8>> {
-    let img = image::load_from_memory(png_bytes).context("decode image for export")?;
+    let img = || image::load_from_memory(png_bytes).context("decode image for export");
     let mut out = Vec::new();
     match fmt {
-        ImageExportFormat::Png => {
-            img.write_to(&mut Cursor::new(&mut out), ImageFormat::Png)
-                .context("encode PNG")?;
-        }
+        ImageExportFormat::Png => out.extend_from_slice(png_bytes),
         ImageExportFormat::Jpeg => {
-            let rgb = DynamicImage::ImageRgb8(img.to_rgb8());
+            let rgb = DynamicImage::ImageRgb8(img()?.to_rgb8());
             let mut enc =
                 image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, jpeg_quality.clamp(10, 100));
             enc.encode_image(&rgb).context("encode JPEG")?;
         }
         ImageExportFormat::Webp => {
-            img.write_to(&mut Cursor::new(&mut out), ImageFormat::WebP)
+            img()?.write_to(&mut Cursor::new(&mut out), ImageFormat::WebP)
                 .context("encode WebP")?;
         }
     }
     Ok(out)
+}
+
+/// A small copy of a page's picture. Photos don't need lossless storage.
+pub fn page_thumbnail(bytes: &[u8]) -> Result<Vec<u8>> {
+    const WIDTH: u32 = 720;
+    const HEIGHT: u32 = 400;
+    let mut image = decode_image(bytes, image::guess_format(bytes)?)?;
+    if image.width() > WIDTH || image.height() > HEIGHT {
+        image = image.thumbnail(WIDTH, HEIGHT);
+    }
+    let mut out = Cursor::new(Vec::new());
+    if image.color().has_alpha() {
+        image.write_to(&mut out, ImageFormat::Png)?;
+    } else {
+        image.to_rgb8().write_to(&mut out, ImageFormat::Jpeg)?;
+    }
+    Ok(out.into_inner())
+}
+
+/// Text on a screen is too small for OCR, which expects a 300 dpi scan.
+pub fn enlarge_for_ocr(bytes: &[u8]) -> Result<Vec<u8>> {
+    // shortcut: a very tall capture hits this limit and stays small, cut it into tiles if that matters.
+    const MAX_PIXELS: f64 = 16_000_000.0;
+    let mut image = decode_image(bytes, image::guess_format(bytes)?)?;
+    if image.color().has_alpha() {
+        // Without a background, black text on nothing turns into black on black.
+        let mut white = RgbaImage::from_pixel(image.width(), image.height(), Rgba([255; 4]));
+        image::imageops::overlay(&mut white, &image, 0, 0);
+        image = white.into();
+    }
+    let image = image.into_luma8();
+    let (width, height) = image.dimensions();
+    // At 2.5 and above, tesseract starts to drop headings and side menus.
+    let scale = (MAX_PIXELS / (f64::from(width) * f64::from(height))).sqrt().clamp(1.0, 2.0);
+    let size = |length: u32| (f64::from(length) * scale) as u32;
+    let image = image::imageops::resize(&image, size(width), size(height), FilterType::Triangle);
+    let mut out = Cursor::new(Vec::new());
+    image.write_to(&mut out, ImageFormat::Bmp)?;
+    Ok(out.into_inner())
 }
 
 #[derive(Debug, Clone)]
@@ -223,40 +260,27 @@ fn apply_mosaic(rgba: &mut RgbaImage, rect: NormalizedRect, block_size: u32) {
         return;
     };
 
-    let mut by = ry;
-    while by < ry + rh {
+    for by in (ry..ry + rh).step_by(block_size as usize) {
         let block_h = block_size.min(ry + rh - by);
-        let mut bx = rx;
-        while bx < rx + rw {
+        for bx in (rx..rx + rw).step_by(block_size as usize) {
             let block_w = block_size.min(rx + rw - bx);
             let mut sum = [0u64; 4];
-            let mut count = 0u64;
+            let count = u64::from(block_w) * u64::from(block_h);
             for y in by..(by + block_h) {
                 for x in bx..(bx + block_w) {
                     let p = rgba.get_pixel(x, y);
-                    sum[0] += p[0] as u64;
-                    sum[1] += p[1] as u64;
-                    sum[2] += p[2] as u64;
-                    sum[3] += p[3] as u64;
-                    count += 1;
-                }
-            }
-            if count > 0 {
-                let avg = Rgba([
-                    (sum[0] / count) as u8,
-                    (sum[1] / count) as u8,
-                    (sum[2] / count) as u8,
-                    (sum[3] / count) as u8,
-                ]);
-                for y in by..(by + block_h) {
-                    for x in bx..(bx + block_w) {
-                        rgba.put_pixel(x, y, avg);
+                    for (total, channel) in sum.iter_mut().zip(p.0) {
+                        *total += u64::from(channel);
                     }
                 }
             }
-            bx += block_size;
+            let avg = Rgba(sum.map(|channel| (channel / count) as u8));
+            for y in by..(by + block_h) {
+                for x in bx..(bx + block_w) {
+                    rgba.put_pixel(x, y, avg);
+                }
+            }
         }
-        by += block_size;
     }
 }
 
@@ -328,7 +352,7 @@ fn apply_arrow(
     let radius = (stroke_px as f32 / 2.0).max(1.5);
     draw_thick_segment(rgba, x0, y0, x1, y1, radius, color);
 
-    let head_len = (stroke_px as f32 * 4.5).clamp(14.0, len * 0.45);
+    let head_len = (stroke_px as f32 * 4.5).max(14.0).min(len * 0.45);
     let angle = dy.atan2(dx);
     let spread = 0.52_f32; // ~30 deg
     let lx = x1 - head_len * (angle - spread).cos();
@@ -342,6 +366,19 @@ fn apply_arrow(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ocr_sees_dark_text_on_a_transparent_background() {
+        let mut image = RgbaImage::new(4, 4);
+        for (x, y) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+            image.put_pixel(x, y, Rgba([0, 0, 0, 255]));
+        }
+        let mut png = Cursor::new(Vec::new());
+        image.write_to(&mut png, ImageFormat::Png).unwrap();
+        let large = image::load_from_memory(&enlarge_for_ocr(png.get_ref()).unwrap()).unwrap().into_luma8();
+        assert_eq!(large.dimensions(), (8, 8));
+        assert_eq!((large.get_pixel(0, 0).0, large.get_pixel(7, 7).0), ([0], [255]));
+    }
 
     fn sample_png(w: u32, h: u32) -> Vec<u8> {
         let mut img = RgbaImage::new(w, h);
@@ -415,6 +452,17 @@ mod tests {
         // Inside a 16x16 mosaic block spanning x=[16..32), y=[16..32), pixels are uniform
         assert_eq!(decoded_mos.get_pixel(16, 16), decoded_mos.get_pixel(31, 31));
         assert_eq!(*decoded_mos.get_pixel(0, 0), Rgba([200, 100, 50, 255]));
+    }
+
+    #[test]
+    fn short_arrow_and_partial_mosaic_fit_small_crops() {
+        let mut img = RgbaImage::from_pixel(16, 16, Rgba([10, 20, 30, 255]));
+        apply_arrow(&mut img, 0.2, 0.5, 0.8, 0.5, 0xFF2222, 2);
+        assert_eq!(*img.get_pixel(12, 8), Rgba([255, 34, 34, 255]));
+        let rect = NormalizedRect { x: 0.25, y: 0.25, w: 0.5, h: 0.5 };
+        apply_mosaic(&mut img, rect, u32::MAX);
+        assert_eq!(img.get_pixel(4, 4), img.get_pixel(11, 11));
+        assert_ne!(img.get_pixel(4, 4), img.get_pixel(0, 0));
     }
 
     #[test]

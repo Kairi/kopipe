@@ -3,8 +3,15 @@ mod overlay;
 mod tabs;
 
 use super::*;
+pub(crate) use tabs::pin_label;
 
 type Row = (&'static str, &'static str);
+
+struct TabKey {
+    number: &'static str,
+    initial: &'static str,
+    label: &'static str,
+}
 
 struct Section {
     icon: &'static str,
@@ -16,7 +23,7 @@ pub(crate) struct Help {
     context: Section,
     note: Option<&'static str>,
     sections: Vec<Section>,
-    tabs: Vec<Row>,
+    tabs: Vec<TabKey>,
 }
 
 impl Help {
@@ -43,7 +50,8 @@ impl Help {
 
     #[cfg(test)]
     pub(super) fn rows(&self) -> impl Iterator<Item = Row> + '_ {
-        self.context.rows.iter().chain(self.sections.iter().flat_map(|s| &s.rows)).chain(&self.tabs).copied()
+        self.context.rows.iter().chain(self.sections.iter().flat_map(|s| &s.rows)).copied()
+            .chain(self.tabs.iter().flat_map(|t| [(t.number, t.label), (t.initial, t.label)]))
     }
 }
 

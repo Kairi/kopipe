@@ -356,6 +356,8 @@ footer {
 .guide .code-box pre { font-size: 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .guide kbd { padding: 2px 7px; border: 1px solid #61759c; border-radius: 6px; background: var(--surface-2); color: var(--fg); font: 500 0.86em var(--mono); white-space: nowrap; }
 .guide th { text-transform: none; }
+.guide .tab-shortcuts th:first-child { width: 3em; text-align: center; }
+.guide .tab-shortcuts kbd { display: inline-block; white-space: nowrap; }
 .guide :is(th, td) { font-size: 15px; vertical-align: top; }
 .guide td:first-child { min-width: 9.5em; }
 .guide .notice { margin: 20px 0; padding: 16px 20px; border: 1px solid var(--amber); border-radius: 12px; background: var(--surface); }
@@ -363,6 +365,7 @@ footer {
 .guide .tag { display: inline-block; padding: 1px 10px; border: 1px solid var(--amber); border-radius: 999px; color: var(--amber); font-size: 13px; font-weight: 600; }
 .guide figure { margin: 22px 0; }
 .guide figure img { display: block; width: 100%; max-width: 560px; height: auto; border: 1px solid var(--border-hi); border-radius: 12px; }
+.guide figure.wide img { max-width: 920px; }
 .guide video {
   display: block;
   width: 100%;

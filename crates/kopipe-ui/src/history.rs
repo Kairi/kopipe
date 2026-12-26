@@ -1,6 +1,25 @@
 use super::*;
 use std::sync::Arc;
 
+/// The list and the editor search the same snapshot and show the same
+/// excerpt for a match, including clips older than the popup's first page.
+pub(super) fn search(
+    query: &str,
+    romaji: bool,
+    cancelled: impl Fn() -> bool,
+) -> anyhow::Result<(Vec<HistoryItem>, history_preview::HitOffsets)> {
+    if cancelled() {
+        return Ok(Default::default());
+    }
+    let rows = if query.trim().is_empty() {
+        kopipe_store::Store::open_default()?.popup_history(backend::HISTORY_PAGE)?
+    } else {
+        kopipe_store::search_active_history(&kopipe_core::default_data_dir(), query, romaji, &cancelled)?
+    };
+    let hits = history_preview::search_hits(&rows, query, romaji, cancelled);
+    Ok((rows, hits))
+}
+
 /// One token per request, including repeated queries after a backspace.
 /// Dropping the last strong reference stops the reader when the popup closes.
 pub(super) struct HistorySearch {
@@ -8,7 +27,7 @@ pub(super) struct HistorySearch {
     romaji: bool,
     pub(super) token: Arc<()>,
     pub(super) rows: Vec<HistoryItem>,
-    pub(super) hits: HashMap<Ulid, history_preview::Hit>,
+    pub(super) hits: history_preview::HitOffsets,
     phase: SearchPhase,
 }
 
@@ -25,12 +44,22 @@ impl HistorySearch {
     }
 }
 
-struct HistorySelection {
-    cursor: Option<Ulid>,
-    selected: Vec<Ulid>,
-}
-
 impl KopipeWindow {
+    /// The bootstrap may come from a daemon that still groups pins first.
+    /// Only reorder the popup's browse list, never a ranked search.
+    pub(super) fn order_recent_history(&mut self) {
+        let pins_first = self.config.ui.pins_first;
+        self.items.sort_by_key(|row| {
+            std::cmp::Reverse((pins_first && row.pinned, row.last_used_at_ms))
+        });
+    }
+
+    pub(super) fn update_pin_order(&mut self) {
+        let cursor = self.history_cursor();
+        self.order_recent_history();
+        self.restore_history_cursor(cursor);
+    }
+
     pub(super) fn current_search(&self) -> Option<&HistorySearch> {
         self.history_search.as_ref().filter(|search| {
             search.query == self.query && search.romaji == self.config.features.romaji_search
@@ -68,7 +97,7 @@ impl KopipeWindow {
     fn start_history_scan(
         &mut self,
         rows: Vec<HistoryItem>,
-        hits: HashMap<Ulid, history_preview::Hit>,
+        hits: history_preview::HitOffsets,
         phase: SearchPhase,
         cx: &mut Context<Self>,
     ) {
@@ -89,19 +118,7 @@ impl KopipeWindow {
             let result = cx
                 .background_executor()
                 .spawn(async move {
-                    if scan.strong_count() == 0 {
-                        return Ok((Vec::new(), HashMap::new()));
-                    }
-                    let rows = kopipe_store::search_active_history(
-                        &kopipe_core::default_data_dir(),
-                        &query,
-                        romaji,
-                        || scan.strong_count() == 0,
-                    )?;
-                    let hits = history_preview::search_hits(&rows, &query, romaji, || {
-                        scan.strong_count() == 0
-                    });
-                    Ok::<_, anyhow::Error>((rows, hits))
+                    search(&query, romaji, || scan.strong_count() == 0)
                 })
                 .await;
             let Some(token) = request.upgrade() else {
@@ -148,22 +165,41 @@ impl KopipeWindow {
         patch: impl Fn(&mut HistoryItem),
         cx: &mut Context<Self>,
     ) {
-        let selection = self.history_selection();
-        let recent = self.items.iter_mut().find(|item| item.id == id);
-        if let Some(search) = self.history_search.as_mut()
-            && let Some(row) = search.rows.iter_mut().find(|row| row.id == id)
-        {
+        let cursor = self.history_cursor();
+        let picked = self.picked.iter_mut().filter_map(selection::Picked::clip_mut);
+        let found = self.history_search.iter_mut().flat_map(|search| search.rows.iter_mut());
+        let mut older = None;
+        for row in picked.chain(found).filter(|row| row.id == id) {
+            let previous_use = row.last_used_at_ms;
             patch(row);
-            if let Some(item) = recent {
-                patch(item);
-            } else if row.pinned {
-                self.items.insert(0, row.clone());
+            if row.pinned || row.last_used_at_ms != previous_use {
+                older = Some(row.clone());
             }
-        } else if let Some(item) = recent {
-            patch(item);
         }
+        if let Some(item) = self.items.iter_mut().find(|item| item.id == id) {
+            patch(item);
+        } else {
+            // A search can find a clip that is older than the loaded page.
+            self.items.extend(older);
+        }
+        self.order_recent_history();
         self.history_changed(cx);
-        self.restore_history_selection(selection);
+        self.restore_history_cursor(cursor);
+    }
+
+    /// Details that arrive later neither move rows nor restart a search.
+    pub(super) fn update_details(&mut self, fresh: &HistoryItem, cx: &mut Context<Self>) {
+        let found = self.history_search.iter_mut().flat_map(|search| search.rows.iter_mut());
+        let picked = self.picked.iter_mut().filter_map(selection::Picked::clip_mut);
+        for row in self.items.iter_mut().chain(found).chain(picked) {
+            if row.id == fresh.id {
+                row.link.clone_from(&fresh.link);
+                if row.kind == ContentKind::Image {
+                    row.text_content.clone_from(&fresh.text_content);
+                }
+            }
+        }
+        cx.notify();
     }
 
     pub(super) fn history_pending(&self) -> bool {
@@ -176,17 +212,16 @@ impl KopipeWindow {
     pub(super) fn waiting_for_best_match(&self) -> bool {
         self.history_pending()
             && self.selected_idx == 0
-            && self.multi_selected.is_empty()
             && self
                 .current_search()
                 .is_none_or(|search| search.phase == SearchPhase::Provisional)
     }
 
     pub(super) fn reset_search_selection(&mut self) {
+        self.row_chosen = false;
         self.pending_paste = None;
         self.one_hand_paste_armed = false;
         self.history_selection_lost = false;
-        self.multi_selected.clear();
         self.color_adjust = (0.0, 0.0, 0.0);
         self.selected_idx = 0;
         // Filters reuse the scan, but its old cursor no longer selects a specific item.
@@ -198,6 +233,8 @@ impl KopipeWindow {
     }
 
     pub(super) fn anchor_history_cursor(&mut self) {
+        self.row_chosen = true;
+        self.extending = false;
         if self.category.is_active_history()
             && let Some(search) = &mut self.history_search
             && search.pending()
@@ -210,7 +247,7 @@ impl KopipeWindow {
         &mut self,
         token: &Arc<()>,
         rows: Vec<HistoryItem>,
-        hits: HashMap<Ulid, history_preview::Hit>,
+        hits: history_preview::HitOffsets,
     ) {
         if !self
             .current_search()
@@ -218,72 +255,36 @@ impl KopipeWindow {
         {
             return;
         }
-        let selection = if self.waiting_for_best_match() {
-            None
-        } else {
-            self.history_selection()
-        };
+        let cursor = if self.waiting_for_best_match() { None } else { self.history_cursor() };
         let Some(search) = self.history_search.as_mut() else {
             return;
         };
         search.rows = rows;
         search.hits = hits;
         search.phase = SearchPhase::Ready;
-        if selection.is_some() {
-            self.restore_history_selection(selection);
-        } else if self.category.is_active_history() {
-            self.scroll_list_to_selected();
-        }
+        self.restore_history_cursor(cursor);
     }
 
-    fn history_selection(&self) -> Option<HistorySelection> {
+    pub(super) fn history_cursor(&self) -> Option<Ulid> {
         if !self.category.is_active_history() {
             return None;
         }
-        let visible = self.visible_history();
-        let cursor = visible.get(self.selected_idx).map(|item| item.id);
-        let selected = self
-            .multi_selected
-            .iter()
-            .filter_map(|&idx| visible.get(idx).map(|item| item.id))
-            .collect();
-        Some(HistorySelection { cursor, selected })
+        self.visible_history().get(self.selected_idx).map(|item| item.id)
     }
 
-    fn restore_history_selection(&mut self, selection: Option<HistorySelection>) {
-        let Some(HistorySelection { cursor, selected }) = selection else {
+    pub(super) fn restore_history_cursor(&mut self, cursor: Option<Ulid>) {
+        if !self.category.is_active_history() {
             return;
-        };
+        }
         let visible = self.visible_history();
         let next = visible.iter().position(|item| Some(item.id) == cursor);
-        let lost = cursor.is_some() && next.is_none();
         let fallback = self.selected_idx.min(visible.len().saturating_sub(1));
-        self.multi_selected = if selected.is_empty() {
-            Vec::new()
-        } else {
-            let positions: HashMap<_, _> = visible
-                .iter()
-                .enumerate()
-                .map(|(idx, item)| (item.id, idx))
-                .collect();
-            selected
-                .iter()
-                .filter_map(|id| positions.get(id).copied())
-                .collect()
-        };
-        if lost || self.multi_selected.len() != selected.len() {
+        if cursor.is_some() && next.is_none() {
             self.pending_paste = None;
             self.one_hand_paste_armed = false;
             self.history_selection_lost = true;
         }
-        // Unpinning can remove the cursor from Pinned without removing
-        // earlier choices. Keep Enter on one of those surviving clips.
-        self.selected_idx = next
-            .or_else(|| self.multi_selected.last().copied())
-            .unwrap_or(fallback);
-        if self.multi_selected.len() == 1 {
-            self.multi_selected.clear();
-        }
+        self.selected_idx = next.unwrap_or(fallback);
         self.scroll_list_to_selected();
     }
 }
@@ -293,6 +294,7 @@ impl CategoryTab {
         matches!(
             self,
             Self::All
+                | Self::Later
                 | Self::Pinned
                 | Self::Prompts
                 | Self::Text
@@ -330,21 +332,32 @@ impl KopipeWindow {
     }
 }
 
-pub(super) fn row_metadata(item: &HistoryItem, now: i64, t: i18n::L10n) -> String {
+/// The address of a link whose row shows the title of its page instead.
+pub(super) fn address_under_title(item: &HistoryItem) -> Option<String> {
+    item.link_title()?;
+    item.text_content.as_deref().map(compact_url)
+}
+
+pub(super) fn row_metadata(item: &HistoryItem, t: i18n::L10n) -> String {
+    if item.paste_later {
+        return t.tab_label("later").into();
+    }
     let app = item
         .source_app
         .as_deref()
         .unwrap_or(t.pick("Unknown", "不明", "未知", "알 수 없음"));
-    let when = t.relative_time(now, item.last_used_at_ms);
+    if let Some(address) = address_under_title(item) {
+        return format!("{app} · {address}");
+    }
     if item.kind == ContentKind::Url
         && let Some(title) = item
             .source_title
             .as_deref()
             .filter(|t| !t.trim().is_empty())
     {
-        format!("{app} · {title} · {when}")
+        format!("{app} · {title}")
     } else {
-        format!("{app} · {when}")
+        app.to_owned()
     }
 }
 

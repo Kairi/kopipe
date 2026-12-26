@@ -198,9 +198,24 @@ const total = subtotal;</pre></noscript>
           <h2>いつもの仕事の、こんなときに</h2>
           <ul class="scenes">
             <li><strong>メールに返信するとき</strong> 日時、リンク、問い合わせ番号を貼るたびに、元の画面へ戻らずに済みます。</li>
+            <li><strong>返信をあとで送りたいとき</strong> Hyprland で開発版を使うと、<a href="guide-ja.html#dictation">Superwhisper で返信を音声入力</a>できます。<kbd>Ctrl+K</kbd> で<a href="guide-ja.html#paste-later">履歴からリンクを挿入</a>して、「後で貼る」に保存します。</li>
             <li><strong>申請フォームに入力するとき</strong> 会社名、住所、電話番号を続けてコピーしておけば、欄ごとに選んで貼れます。</li>
-            <li><strong>前の文をもう一度使うとき</strong> 午前中にコピーした文を、その後に何度コピーしていても探せます。</li>
+            <li><strong>前にコピーしたリンクを探すとき</strong> 開発版では、アドレスを覚えていなくても<a href="guide-ja.html#links">ページ名で探せます</a>。見つけたら <kbd>Ctrl+O</kbd> でブラウザに開けます。</li>
           </ul>
+        </section>
+
+        <section id="window" class="split">
+          <div>
+            <h2>開いた画面に、最近コピーしたものだけが並ぶ</h2>
+            <p class="lead">最初に出るのは、検索欄と一覧だけのシンプルな画面です。行を選んで <kbd>Enter</kbd> を押すと貼り付けられます。</p>
+            <p>タブやプレビューを使いたいときは、<kbd>Space</kbd> で詳細画面を開きます。もう一度押すと元に戻ります。</p>
+            <p class="note">シンプルな画面は<a href="guide-ja.html#build-source">開発版</a>の機能です。v1.1.0 はタブとプレビューのある画面で開きます。</p>
+            <a class="text-link" href="guide-ja.html#window">2 つの画面を見る <span aria-hidden="true">→</span></a>
+          </div>
+          <figure>
+            <img src="assets/home-simple-ja.webp" width="560" height="480" loading="lazy"
+              alt="kopipe のシンプルな画面。検索欄の下に、ページ名の付いたリンク、請求書の画像、会議の日時など、最近コピーしたものが 1 行ずつ並んでいる。" />
+          </figure>
         </section>
 
         <section id="search" class="split">
@@ -209,24 +224,27 @@ const total = subtotal;</pre></noscript>
             <p class="lead">
               文の一部やコピー元のアプリ名で探せます。日本語入力に切り替え忘れても、打ち直す必要はありません。
             </p>
-            <p class="note">v1.1.0 は最近の 500 件を、<a href="guide-ja.html#build-source">開発版</a>は保存中の履歴全体を検索します。</p>
+            <p class="note">v1.1.0 は最近の 500 件を検索します。<a href="guide-ja.html#build-source">開発版</a>は、画像の中の文字とリンクのページ名も含めて、履歴全体を検索します。「履歴」で検索すると、コピーした文も「後で貼る」に保存した文も見つかります。長いログは <kbd>Ctrl+R</kbd> で一致した行から読めます。</p>
             <dl class="finds">
               <div><dt><code>mitsumori</code></dt><dd>「見積」を探す</dd></div>
+              <div><dt><code>seikyuu</code></dt><dd>画像の中の「請求」も探す（開発版）</dd></div>
               <div><dt><code>へっぉ</code></dt><dd>日本語入力のまま打った hello を探す</dd></div>
               <div><dt><code>すまほ</code></dt><dd>「スマホ」を探す（開発版）</dd></div>
+              <div><dt><code>ほぞん</code></dt><dd>「保存」を探す（開発版）</dd></div>
               <div><dt><code>app:firefox</code></dt><dd>Firefox でコピーしたものを探す</dd></div>
               <div><dt><code>after:24h</code></dt><dd>24 時間以内にコピーしたものを探す</dd></div>
             </dl>
           </div>
           <figure>
-            <img src="assets/home-search-ja.webp" width="860" height="545" loading="lazy"
-              alt="mitsumori と入力した kopipe の画面。見積書の修正内容、見積の提出期限、見積フォルダのリンクが並んでいる。" />
-            <figcaption>架空のデータを使った実際の画面です。日本語の表示に対応しています。</figcaption>
+            <img src="assets/home-search-ja.webp" width="560" height="480" loading="lazy"
+              alt="seikyuu と入力した kopipe の画面。請求書の画像、請求書について書いた文、請求書テンプレートのリンクが並んでいる。" />
+            <figcaption>架空のデータを使った開発版の画面です。請求書の画像は、中の文字で見つかっています。</figcaption>
           </figure>
         </section>
 
         <section id="install">
           <h2>インストールして、最初の貼り付けまで</h2>
+          <p>開発版では <code>kopipe setup</code> が記録状態を確認し、Linux のアプリ一覧、macOS のホーム内の Applications、Windows のスタートメニューに Kopipe を追加します。 履歴が空なら「例文で試す」から貼り付けを練習できます。</p>
           <p class="lead">
             インストーラーは最新のリリース版を取得し、ログイン時の自動起動を設定します。
             <a href="guide-ja.html#privacy">履歴の保存先と共有範囲を確認する</a>
@@ -270,6 +288,7 @@ const total = subtotal;</pre></noscript>
                 <li>
                   <strong>kopipe を開く</strong>
                   バーの kopipe を左クリックします。標準のキー設定なら <kbd>Super+Ctrl+V</kbd> でも開けます。
+                  開発版ではタイトルバーのない小窓が開きます。同じキーをもう一度押すと閉じます。
                 </li>
               </ol>
             </div>
@@ -351,11 +370,11 @@ const total = subtotal;</pre></noscript>
           <ul class="more">
             <li>
               <a href="functions.html#image-ocr-guard" hreflang="en">画像</a>
-              スクリーンショットの切り抜き、ぼかし、サイズ変更や、画像内の文字の読み取りができます。
+              スクリーンショットの切り抜き、ぼかし、サイズ変更や、画像内の文字の読み取りができます。開発版では、<a href="guide-ja.html#images">編集した画像を別のアプリにドラッグ</a>できます。
             </li>
             <li>
               <a href="examples.html#snippets-shell" hreflang="en">定型文とコマンド</a>
-              宛名などを空欄にした定型文を登録できます。実行したコマンドも探せます。
+              宛名などを空欄にした定型文を登録できます。実行したコマンドも探せます。開発版では、<a href="guide-ja.html#folders">定型文をフォルダーに分けられます</a>。
             </li>
             <li>
               <a href="examples.html#colors-batch" hreflang="en">色</a>
@@ -371,7 +390,7 @@ const total = subtotal;</pre></noscript>
             </li>
             <li>
               <a href="guide-ja.html#shortcuts">キーボード操作</a>
-              <kbd>Ctrl</kbd> を長押しすると、使えるキーがわかります。開発版では、タブや選んだ項目に合わせて案内が変わります。複数の文を選んで<a href="guide-ja.html#paste-in-order">貼る順番を確認</a>し、まとめて貼ることもできます。
+              <kbd>Ctrl</kbd> を長押しすると、今の画面で使えるキーがわかります。開発版では、離れた行も <kbd>Ctrl+X</kbd> で選んで、<a href="guide-ja.html#paste-in-order">まとめて貼る、削除する、ピン留めするといった操作</a>ができます。
             </li>
           </ul>
         </section>
@@ -385,7 +404,7 @@ const total = subtotal;</pre></noscript>
           <details>
             <summary>コピーした内容が外部に送られることはありますか？</summary>
             <p>
-              履歴の保存と検索はパソコンの中で行い、AI サービスは使いません。コピーしたリンクのページ情報を取得する操作をしたときは、そのサイトに接続します。AI ツールをつないだ場合、AI が読み取った内容は、その提供元に送られることがあります。
+              履歴の保存と検索はパソコンの中で行い、AI サービスは使いません。開発版は、コピーしたリンクのページ名と画像を取得するために、そのサイトに接続します。ログイン用のリンクや社内のアドレスは開きません。この機能は<a href="guide-ja.html#links">設定でオフにできます</a>。AI ツールをつないだ場合、AI が読み取った内容は、その提供元に送られることがあります。
             </p>
           </details>
           <details>
@@ -400,7 +419,7 @@ const total = subtotal;</pre></noscript>
           <details>
             <summary>パスワードをコピーしたら、どうなりますか？</summary>
             <p>
-              コピー元を判別できる場合は、除外リストにあるアプリからのコピーを記録しません。リストは自分で編集できます。検出したトークンは通常の履歴から分けて Secret Vault に保存します。値は端末内のデータベースに平文で残り、ラベルは一覧に表示されます。ピン留めしていない項目は初期設定で 24 時間後に期限切れになります。</p>
+              コピー元を判別できる場合は、除外リストにあるアプリからのコピーを記録しません。リストは自分で編集できます。検出したトークンは通常の履歴から分けて Secret Vault に保存します。v1.1.0 は値を平文で保存します。開発版では端末内の鍵ファイルで値を暗号化します。ラベルは一覧に表示されます。ピン留めしていない項目は初期設定で 24 時間後に期限切れになります。</p>
             <p>Linux でアプリ名を判別できるのは、v1.1.0 では Hyprland です。開発版は Sway にも対応し、常駐プロセスから Sway のソケットを使える場合に判別します。開発版でシークレットに手入力した値と完全に同じ文は、保管中に再コピーしても通常の履歴に入りません。以前の履歴は残ります。</p>
             <p>Linux と Windows では、パスワード管理アプリが付ける「記録しない」という印も確認します。macOS の v1.1.0 はこの印を確認しませんが、現在のソース版は確認します。
             </p>

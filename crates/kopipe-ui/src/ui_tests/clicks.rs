@@ -2,7 +2,7 @@ use super::*;
 use kopipe_ipc::{IpcRequest, IpcResponse, bind_listener, default_socket_path, handle_connection};
 
 /// Answers one request like a running daemon. Join the thread to read the request.
-fn serve_once() -> std::thread::JoinHandle<IpcRequest> {
+pub(super) fn serve_once() -> std::thread::JoinHandle<IpcRequest> {
     let listener = bind_listener(&default_socket_path()).unwrap();
     std::thread::spawn(move || {
         let mut seen = None;
@@ -21,10 +21,10 @@ fn clicking_a_settings_card_does_the_same_as_enter(cx: &mut TestAppContext) {
     let (win, view) = open_window_at_size(cx, CategoryTab::All, PopupLayoutDirection::TopToBottom, 1200., 1400.);
     cx.run_until_parked();
     let sections: [(SettingsSection, &[&'static str]); 5] = [
-        (SettingsSection::TabsAndLayout, &["layout-position", "layout-compact"]),
+        (SettingsSection::TabsAndLayout, &["layout-position", "layout-compact", "layout-pins-first"]),
         (
             SettingsSection::Features,
-            &["feat-romaji", "feat-autopaste", "feat-shell", "feat-files", "feat-color", "feat-imgedit"],
+            &["feat-romaji", "feat-autopaste", "feat-shell", "feat-files", "feat-color", "feat-imgedit", "feat-links"],
         ),
         (SettingsSection::PrivacyAndSecrets, &["priv-secret-detect", "priv-pw-mgr", "priv-secret-ttl"]),
         (
@@ -69,7 +69,32 @@ fn clicking_a_settings_card_does_the_same_as_enter(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn clicking_a_row_drops_the_old_selection_and_colour_adjustment(cx: &mut TestAppContext) {
+fn the_arrow_keys_scroll_the_settings_to_the_selected_card(cx: &mut TestAppContext) {
+    let _env = TempKopipeEnv::new("settings-scroll");
+    let (win, view) = open_window_at_size(cx, CategoryTab::All, PopupLayoutDirection::TopToBottom, 920., 600.);
+    interact(cx, win, |w, cx| w.press("ctrl-,", cx));
+    interact(cx, win, |w, cx| w.press("ctrl-3", cx));
+    let shown = |cx: &mut TestAppContext, card: &'static str| {
+        cx.update_window(win.into(), |_, w, cx| {
+            w.render_frame(cx);
+            let (cards, card) = (w.find("settings-cards").bounds(), w.find(card).bounds());
+            card.top() >= cards.top() && card.bottom() <= cards.bottom()
+        })
+        .unwrap()
+    };
+    assert!(shown(cx, "feat-romaji"));
+    assert!(!shown(cx, "feat-links"));
+
+    interact(cx, win, |w, cx| w.press("up", cx));
+    assert_eq!(view.read_with(cx, |view, _| view.settings_focus_idx), 6);
+    assert!(shown(cx, "feat-links"));
+
+    interact(cx, win, |w, cx| w.press("down", cx));
+    assert!(shown(cx, "feat-romaji"));
+}
+
+#[gpui_kit::test]
+fn clicking_a_row_adds_it_to_the_selection_and_drops_the_colour_adjustment(cx: &mut TestAppContext) {
     let env = TempKopipeEnv::new("row-click");
     env.seed_sample_store();
     let store = Store::open_default().unwrap();
@@ -95,7 +120,7 @@ fn clicking_a_row_drops_the_old_selection_and_colour_adjustment(cx: &mut TestApp
             w.render_frame(cx);
             w.press("shift-down", cx);
             view.update(cx, |state, cx| {
-                assert_eq!(state.multi_selected, [0, 1], "{row}");
+                assert_eq!(picked_rows(state), [0, 1], "{row}");
                 state.color_adjust = (15.0, 0.0, 0.0);
                 cx.notify();
             });
@@ -103,8 +128,10 @@ fn clicking_a_row_drops_the_old_selection_and_colour_adjustment(cx: &mut TestApp
             w.click((row, 2usize), cx);
             let state = view.read(cx);
             assert_eq!(state.selected_idx, 2, "{row}");
-            assert!(state.multi_selected.is_empty(), "{row}");
+            assert_eq!(picked_rows(state), [0, 1, 2], "{row}");
             assert_eq!(state.color_adjust, (0.0, 0.0, 0.0), "{row}");
+            w.press("escape", cx);
+            assert!(view.read(cx).picked.is_empty(), "{row}");
         }
 
         view.update(cx, |state, cx| {
@@ -141,6 +168,34 @@ fn clicking_the_selected_row_pastes_it_except_in_the_timeline(cx: &mut TestAppCo
         w.double_click(("timeline-row-body", 1usize), cx);
         assert_eq!(CLIPBOARD_WRITES.get(), 1);
     });
+}
+
+#[gpui_kit::test]
+fn ctrl_click_and_ordinary_click_send_only_the_numbered_clips(cx: &mut TestAppContext) {
+    let _env = TempKopipeEnv::new("ctrl-click");
+    let (win, view) = open_test_kopipe_window(cx, CategoryTab::All);
+    interact(cx, win, |w, cx| {
+        view.update(cx, |state, cx| {
+            state.items = ["room", "unrelated", "date"].map(|text| sample_history_item(text, ContentKind::Text)).to_vec();
+            cx.notify();
+        });
+        w.render_frame(cx);
+        w.click_with_modifiers(("history-row-body", 2usize), gpui_kit::Modifiers::control(), cx);
+        w.click(("history-row-body", 0usize), cx);
+        assert_eq!(view.read(cx).selected_text().as_deref(), Some("date\nroom"));
+        w.click(("history-row-body", 0usize), cx);
+        assert_eq!(view.read(cx).selected_text().as_deref(), Some("date"));
+        w.click(("history-row-body", 0usize), cx);
+    });
+    let daemon = serve_once();
+    interact(cx, win, |w, cx| w.click("selection-paste", cx));
+    match daemon.join().unwrap() {
+        IpcRequest::PasteText { text, strategy, .. } => {
+            assert_eq!(text, "date\nroom");
+            assert_eq!(strategy, kopipe_core::PasteStrategy::Auto);
+        }
+        other => panic!("unexpected paste request {other:?}"),
+    }
 }
 
 #[gpui_kit::test]

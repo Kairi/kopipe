@@ -1,6 +1,8 @@
 use crate::sway;
 use anyhow::{Context, Result};
-use kopipe_core::{KopipeConfig, PasteBackend, PasteStrategy, WindowContext, WindowContextBackend};
+use kopipe_core::{
+    KopipeConfig, PasteBackend, PasteStrategy, PopupPlacement, WindowContext, WindowContextBackend,
+};
 use serde::Deserialize;
 use std::io::{Read, Write};
 use std::os::unix::net::UnixStream;
@@ -51,6 +53,39 @@ pub(crate) fn hyprland_ipc_request(command: &str) -> Result<String> {
     let mut response = String::new();
     stream.read_to_string(&mut response)?;
     Ok(response)
+}
+
+/// Float the popup before it maps, so opening it never retiles the paste target.
+/// Hyprland updates the same named, session-only rule on each open.
+pub fn prepare_hyprland_popup(pos: PopupPlacement) -> bool {
+    if Compositor::current() != Compositor::Hyprland {
+        return false;
+    }
+    let x = pos.left.round() as i32;
+    let y = pos.top.round() as i32;
+    // Omit the titlebar rule (nil in Lua) when Hyprbars isn't loaded.
+    let rule = format!(
+        "eval hl.window_rule({{ name = 'kopipe-popup', match = {{ class = '^kopipe$' }}, \
+            float = true, no_anim = true, border_size = 0, move = '{x} {y}', \
+            ['hyprbars:no_bar'] = hl.plugin and hl.plugin.hyprbars and true }})"
+    );
+    hyprland_ipc_request(&rule).is_ok_and(|reply| reply.trim() == "ok")
+}
+
+/// Hyprland keeps the frame of a window that resizes itself, so ask it to do both.
+/// `pos` is relative to the monitor, like the rule above. Moves take global coordinates.
+pub fn move_hyprland_popup(pos: PopupPlacement) -> bool {
+    if Compositor::current() != Compositor::Hyprland {
+        return false;
+    }
+    let [x, y, w, h] = [pos.left, pos.top, pos.width, pos.height].map(|v| v.round() as i32);
+    let pid = std::process::id();
+    hyprland_ipc_request(&format!(
+        "eval local w = hl.get_window('pid:{pid}'); local m = w.monitor.position; \
+            hl.dispatch(hl.dsp.window.resize({{ x = {w}, y = {h}, window = w }})); \
+            hl.dispatch(hl.dsp.window.move({{ x = m.x + {x}, y = m.y + {y}, window = w }}))"
+    ))
+    .is_ok_and(|reply| reply.trim() == "ok")
 }
 
 #[derive(Debug, Deserialize)]
@@ -109,12 +144,13 @@ impl Compositor {
         }
     }
 
-    fn hyprland_address<'a>(&self, target: Option<&'a WindowContext>) -> Option<&'a str> {
-        let address = target?.address.as_deref()?;
-        (!matches!(self, Self::Sway(_))
-            && !address.is_empty()
-            && !address.starts_with(sway::ADDRESS_PREFIX))
-            .then_some(address)
+    fn hyprland_address(&self, target: Option<&WindowContext>) -> Option<u64> {
+        if matches!(self, Self::Sway(_)) {
+            return None;
+        }
+        // Only interpolate a parsed address into the compositor command.
+        let hex = target?.address.as_deref()?.strip_prefix("0x")?;
+        u64::from_str_radix(hex, 16).ok().filter(|addr| *addr != 0)
     }
 }
 
@@ -180,9 +216,17 @@ impl PasteBackend for HyprlandBackend {
 
         let compositor = Compositor::current();
         if let Some(address) = compositor.hyprland_address(target) {
-            let dispatch_arg = format!("{shortcut_mods}, V, address:{address}");
-            if let Ok(resp) = hyprland_ipc_request(&format!("dispatch sendshortcut {dispatch_arg}"))
-                && resp.trim() == "ok"
+            let dispatch = format!(
+                "dispatch hl.dsp.send_shortcut({{ mods = '{shortcut_mods}', key = 'v', window = 'address:{address:#x}' }})"
+            );
+            if hyprland_ipc_request(&dispatch).is_ok_and(|reply| reply.trim() == "ok") {
+                return Ok(());
+            }
+
+            // Older Hyprland sessions use the original dispatcher syntax.
+            let dispatch_arg = format!("{shortcut_mods}, V, address:{address:#x}");
+            if hyprland_ipc_request(&format!("dispatch sendshortcut {dispatch_arg}"))
+                .is_ok_and(|reply| reply.trim() == "ok")
             {
                 return Ok(());
             }
@@ -237,6 +281,22 @@ mod tests {
         assert!(!can_use_wtype(Some(&target), None, &Compositor::Hyprland));
         assert!(!can_use_wtype(None, None, &Compositor::Hyprland));
         assert!(can_use_wtype(None, None, &Compositor::Other));
+    }
+
+    #[test]
+    fn hyprland_shortcuts_only_target_hexadecimal_window_addresses() {
+        let address = |addr: &str| {
+            let target = WindowContext {
+                address: Some(addr.into()),
+                app_class: "editor".into(),
+                title: String::new(),
+            };
+            Compositor::Hyprland.hyprland_address(Some(&target))
+        };
+        assert_eq!(address("0x55a1Bc"), Some(0x55a1bc));
+        for value in ["", "0x", "0x0", "sway:123:4", "unknown", "0x12,other", "0x12'"] {
+            assert_eq!(address(value), None, "{value:?} is not a window address");
+        }
     }
 
     #[test]

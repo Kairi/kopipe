@@ -1,10 +1,15 @@
+use super::now_ms;
 use anyhow::Result;
 use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
+use ulid::Ulid;
 
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
+
+/// Starts the name of an outbox. The time it was made follows, as a ULID.
+const OUTBOX: &str = "drag-";
 
 #[derive(Debug, Clone)]
 pub struct BlobStore {
@@ -16,7 +21,22 @@ impl BlobStore {
         let root = root.as_ref().to_path_buf();
         fs::create_dir_all(&root)?;
         set_dir_permissions_0700(&root)?;
+        let _ = sweep_outboxes(&root);
         Ok(Self { root })
+    }
+
+    /// Makes a folder for copies that another app reads after a drop.
+    /// They stay for a day, or until a clip is deleted for good.
+    pub fn outbox(root: &Path) -> Result<PathBuf> {
+        sweep_outboxes(root)?;
+        let dir = root.join(format!("{OUTBOX}{}", Ulid::new()));
+        fs::create_dir_all(&dir)?;
+        set_dir_permissions_0700(&dir)?;
+        Ok(dir)
+    }
+
+    pub(crate) fn sweep_outboxes(&self) -> Result<()> {
+        sweep_outboxes(&self.root)
     }
 
     pub fn put(&self, bytes: &[u8]) -> Result<String> {
@@ -80,6 +100,20 @@ impl BlobStore {
     }
 }
 
+fn sweep_outboxes(root: &Path) -> Result<()> {
+    let day_ago = now_ms() - 86_400_000;
+    for entry in fs::read_dir(root)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        let id = name.to_str().and_then(|name| Ulid::from_string(name.strip_prefix(OUTBOX)?).ok());
+        if id.is_some_and(|id| id.timestamp_ms() as i64 <= day_ago) {
+            // Another process may sweep it at the same time.
+            let _ = fs::remove_dir_all(entry.path());
+        }
+    }
+    Ok(())
+}
+
 fn set_file_permissions_0600(_path: &Path) -> Result<()> {
     #[cfg(unix)]
     fs::set_permissions(_path, fs::Permissions::from_mode(0o600))?;
@@ -122,5 +156,28 @@ mod tests {
         assert!(store.get(&h3).expect("get removed").is_none());
 
         let _ = fs::remove_dir_all(&tmp_dir);
+    }
+
+    #[test]
+    fn copies_for_other_apps_go_after_a_day_or_with_a_permanent_deletion() -> Result<()> {
+        let root = std::env::temp_dir().join(format!("kopipe-outbox-test-{}", Ulid::new()));
+        let store = BlobStore::open(&root)?;
+        let copy_in = |folder: PathBuf| -> Result<PathBuf> {
+            fs::create_dir_all(&folder)?;
+            fs::write(folder.join("picture.png"), "copy")?;
+            Ok(folder.join("picture.png"))
+        };
+        let made_hours_ago = |hours: u64| {
+            let id = Ulid::from_parts(now_ms() as u64 - hours * 3_600_000, 0);
+            copy_in(root.join(format!("{OUTBOX}{id}")))
+        };
+        let (old, recent) = (made_hours_ago(25)?, made_hours_ago(23)?);
+        let new = copy_in(BlobStore::outbox(&root)?)?;
+        assert!(!old.exists() && recent.exists() && new.exists());
+
+        store.gc_unreferenced(&HashSet::new())?;
+        assert!(!recent.exists() && !new.exists());
+        fs::remove_dir_all(root)?;
+        Ok(())
     }
 }

@@ -283,11 +283,9 @@ impl Dispatch<ExtDataControlDeviceV1, ()> for WatcherState {
                     old.destroy();
                 }
             }
-            ext_data_control_device_v1::Event::PrimarySelection { id } => {
-                if let Some(offer) = id {
-                    state.offer_mimes.remove(&offer.id().protocol_id());
-                    offer.destroy();
-                }
+            ext_data_control_device_v1::Event::PrimarySelection { id: Some(offer) } => {
+                state.offer_mimes.remove(&offer.id().protocol_id());
+                offer.destroy();
             }
             _ => {}
         }
@@ -328,11 +326,9 @@ impl Dispatch<ZwlrDataControlDeviceV1, ()> for WatcherState {
                     old.destroy();
                 }
             }
-            zwlr_data_control_device_v1::Event::PrimarySelection { id } => {
-                if let Some(offer) = id {
-                    state.offer_mimes.remove(&offer.id().protocol_id());
-                    offer.destroy();
-                }
+            zwlr_data_control_device_v1::Event::PrimarySelection { id: Some(offer) } => {
+                state.offer_mimes.remove(&offer.id().protocol_id());
+                offer.destroy();
             }
             _ => {}
         }

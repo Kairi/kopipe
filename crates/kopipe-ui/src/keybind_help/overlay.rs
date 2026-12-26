@@ -33,7 +33,7 @@ impl KopipeWindow {
             .w_full()
             .gap_2()
             .child(context_panel(help.context.rows, help.note, p, wide))
-            .when(!help.tabs.is_empty(), |el| el.child(tab_keys(help.tabs, help.context.title, p)))
+            .when(!help.tabs.is_empty(), |el| el.child(tab_keys(help.tabs, help.context.title, p, width)))
             .when(!help.sections.is_empty(), |el| {
                 el.child(
                     div()
@@ -106,27 +106,37 @@ fn context_panel(rows: Vec<Row>, note: Option<&'static str>, p: &ThemePalette, w
         }))
 }
 
-fn tab_keys(tabs: Vec<Row>, current: &str, p: &ThemePalette) -> impl IntoElement {
+fn tab_keys(tabs: Vec<TabKey>, current: &str, p: &ThemePalette, width: f32) -> impl IntoElement {
+    let columns = if width >= 56. { 7 } else if width >= 40. { 4 } else { 2 };
     div()
         .id("keybind-help-tabs")
         .test_support()
         .flex_shrink_0()
-        .h_flex()
-        .flex_wrap()
-        .gap_x_3()
-        .gap_y_1()
+        .grid()
+        .grid_cols(columns)
+        .gap_1()
         .text_xs()
         .p_2()
         .rounded_lg()
         .bg(rgb(p.surface))
-        .children(tabs.into_iter().map(|(key, label)| {
+        .children(tabs.into_iter().map(|TabKey { number, initial, label }| {
             div()
-                .h_flex()
-                .gap_1()
-                .whitespace_nowrap()
-                .child(div().text_color(rgb(p.muted)).child(key))
+                .v_flex()
+                .items_center()
+                .min_w_0()
                 .when(label == current, |el| el.text_color(rgb(p.accent)).font_weight(FontWeight::SEMIBOLD))
                 .child(label)
+                .child(
+                    div()
+                        .h_flex()
+                        .flex_wrap()
+                        .justify_center()
+                        .gap_x_1()
+                        .text_size(rems(0.65))
+                        .text_color(rgb(p.muted))
+                        .child(number)
+                        .child(initial),
+                )
         }))
 }
 

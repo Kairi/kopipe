@@ -43,6 +43,8 @@ jobs:
           TMP_ROOT="$(mktemp -d)"
           export XDG_DATA_HOME="$TMP_ROOT/data"
           export XDG_CONFIG_HOME="$TMP_ROOT/config"
+          export XDG_RUNTIME_DIR="$TMP_ROOT/run"
+          mkdir -m 700 "$XDG_RUNTIME_DIR"
           mkdir -p "$XDG_DATA_HOME" "$XDG_CONFIG_HOME" artifacts
 
           BIN="./target/release/kopipe"
@@ -53,23 +55,31 @@ jobs:
           "$BIN" snippet add --folder Work --title Greeting --body "Hello {{name}}, welcome to Kopipe!"
           "$BIN" secret add --label "OpenAI Demo Key" --value "sk-demo-1234567890abcdef1234567890"
 
-          xvfb-run -a -s "-screen 0 1280x800x24" bash -c '
+          xvfb-run -a -s "-screen 0 1280x800x24" bash -s -- "$BIN" <<'SMOKE'
             set -euo pipefail
             export LIBGL_ALWAYS_SOFTWARE=1
             "$1" ui --tab all > artifacts/ui-linux.log 2>&1 &
             UI_PID=$!
-            sleep 4
-            if ! kill -0 "$UI_PID" 2>/dev/null; then
-              echo "::error::kopipe UI exited prematurely on Linux"
-              cat artifacts/ui-linux.log || true
-              exit 1
-            fi
-            import -window root artifacts/ui-linux.png || true
-            "$1" toggle
-            sleep 1
-            kill "$UI_PID" 2>/dev/null || true
-            wait "$UI_PID" 2>/dev/null || true
-          ' _ "$BIN"
+            trap '
+              kill "$UI_PID" 2>/dev/null || true
+              wait "$UI_PID" 2>/dev/null || true
+            ' EXIT
+
+            # A live process can still show just the Xvfb background and a blank window.
+            for _ in {1..60}; do
+              sleep 0.25
+              kill -0 "$UI_PID" 2>/dev/null || break
+              import -window root artifacts/ui-linux.png
+              colors=$(identify -format "%k" artifacts/ui-linux.png)
+              if (( colors > 2 )); then
+                "$1" toggle
+                exit 0
+              fi
+            done
+            echo "::error::kopipe exited or never rendered the popup on Linux"
+            cat artifacts/ui-linux.log
+            exit 1
+          SMOKE
       - name: Upload Linux UI screenshot & log
         if: always()
         uses: actions/upload-artifact@v4

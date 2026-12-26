@@ -1,4 +1,5 @@
 use crate::backend::{self, DaemonStatus};
+use crate::folders::{FolderPrompt, FolderStep};
 use crate::{CategoryTab, KopipeWindow, highlight, icons};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::*;
@@ -11,6 +12,7 @@ pub(crate) enum PaletteCommandId {
     OpenReaderView,
     PasteSelected,
     CopyOnlySelected,
+    SelectRow,
     EditSelected,
     OpenExternalEditor,
     SaveToFile,
@@ -26,6 +28,7 @@ pub(crate) enum PaletteCommandId {
     PromotePrompt,
     GrabScreenText,
     PickColor,
+    ToggleDetail,
     ToggleCompactMode,
     ToggleExpandPreview,
     CycleScope,
@@ -37,6 +40,7 @@ pub(crate) enum PaletteCommandId {
     SetWindowSize(u16, u16),
     SwitchTab(CategoryTab),
     SetLanguage(&'static str),
+    Folder(FolderStep),
 }
 
 #[derive(Debug, Clone)]
@@ -49,6 +53,9 @@ pub(crate) struct PaletteCommand {
 }
 
 pub(crate) struct CommandPaletteState {
+    restore: FocusHandle,
+    /// Asks for a folder instead of a command.
+    folder: Option<FolderPrompt>,
     pub(crate) input: Entity<InputState>,
     pub(crate) query: String,
     pub(crate) selected_idx: usize,
@@ -139,23 +146,27 @@ impl KopipeWindow {
             PaletteCommand {
                 id: PaletteCommandId::NewHistoryRecord,
                 category: "Create",
-                title: t.cmd_new_history().to_string(),
-                keywords: "add new history record multiline 追加 履歴",
-                shortcut: "Ctrl+A",
+                title: t.new_text_label(self.category).to_string(),
+                keywords: "add new history record multiline paste later 追加 履歴 後で貼る",
+                shortcut: if matches!(self.category, CategoryTab::Snippets | CategoryTab::Secrets) {
+                    ""
+                } else {
+                    "Ctrl+Shift+A"
+                },
             },
             PaletteCommand {
                 id: PaletteCommandId::NewSnippet,
                 category: "Create",
                 title: t.cmd_new_snippet().to_string(),
                 keywords: "add new snippet template スニペット テンプレート",
-                shortcut: "",
+                shortcut: if self.category == CategoryTab::Snippets { "Ctrl+Shift+A" } else { "" },
             },
             PaletteCommand {
                 id: PaletteCommandId::NewSecret,
                 category: "Create",
                 title: t.cmd_new_secret().to_string(),
                 keywords: "add new secret vault token api key シークレット 機密",
-                shortcut: "",
+                shortcut: if self.category == CategoryTab::Secrets { "Ctrl+Shift+A" } else { "" },
             },
             PaletteCommand {
                 id: PaletteCommandId::CreateAgentBundle,
@@ -205,13 +216,6 @@ impl KopipeWindow {
                 title: t.cmd_compact_mode().to_string(),
                 keywords: "compact mode list layout コンパクト",
                 shortcut: "Ctrl+/",
-            },
-            PaletteCommand {
-                id: PaletteCommandId::CycleScope,
-                category: "View",
-                title: t.cmd_cycle_scope().to_string(),
-                keywords: "scope global app filter スコープ 範囲",
-                shortcut: "Ctrl+F",
             },
             PaletteCommand {
                 id: PaletteCommandId::ToggleIncognito,
@@ -326,13 +330,42 @@ impl KopipeWindow {
             },
         ];
 
-        for (idx, tab) in self.visible_tabs().into_iter().enumerate() {
+        if matches!(self.right_mode, crate::RightPaneMode::Preview) && self.pending_approval.is_none() {
+            let (shortcut, title) = self.view_key();
+            cmds.push(PaletteCommand {
+                id: PaletteCommandId::ToggleDetail,
+                category: "View",
+                title: title.to_string(),
+                keywords: "simple detail view toggle small window シンプル 詳細 切替",
+                shortcut,
+            });
+        }
+        if self.category != CategoryTab::Later {
+            cmds.push(PaletteCommand {
+                id: PaletteCommandId::CycleScope,
+                category: "View",
+                title: t.cmd_cycle_scope().to_string(),
+                keywords: "scope global app filter スコープ 範囲",
+                shortcut: "Ctrl+F",
+            });
+        }
+        if self.category != CategoryTab::Secrets && self.visible_len() > 0 && self.pending_approval.is_none() {
+            cmds.push(PaletteCommand {
+                id: PaletteCommandId::SelectRow,
+                category: "Action",
+                title: t.cmd_select_row().to_owned(),
+                keywords: "select multi batch pick across searches 選択 複数 追加 解除",
+                shortcut: "Ctrl+X",
+            });
+        }
+        cmds.extend(self.folder_commands());
+        for (tab, shortcut) in self.tabs_with_shortcuts() {
             cmds.push(PaletteCommand {
                 id: PaletteCommandId::SwitchTab(tab),
                 category: "Tab",
                 title: format!("{}: {}", t.cmd_tab_prefix(), t.tab_label(tab.as_str())),
                 keywords: tab.as_str(),
-                shortcut: CategoryTab::SHORTCUTS.get(idx).copied().unwrap_or_default(),
+                shortcut,
             });
         }
 
@@ -340,6 +373,9 @@ impl KopipeWindow {
     }
 
     pub(crate) fn filtered_palette_commands(&self) -> Vec<PaletteCommand> {
+        if let Some((prompt, palette)) = self.command_palette.as_ref().and_then(|p| Some((p.folder?, p))) {
+            return self.folder_choices(prompt, &palette.query);
+        }
         let all = self.build_palette_commands();
         let query = self
             .command_palette
@@ -352,7 +388,11 @@ impl KopipeWindow {
         let matcher = KopipeMatcher::with_romaji(query, self.config.features.romaji_search);
         all.into_iter()
             .filter(|cmd| {
-                let haystack = format!("{} {} {}", cmd.category, cmd.title, cmd.keywords);
+                let english_tab = match cmd.id {
+                    PaletteCommandId::SwitchTab(tab) => tab.english_label(),
+                    _ => "",
+                };
+                let haystack = format!("{} {} {} {english_tab}", cmd.category, cmd.title, cmd.keywords);
                 matcher.matches_text(&haystack)
             })
             .collect()
@@ -361,14 +401,25 @@ impl KopipeWindow {
     pub(crate) fn open_command_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.command_palette.is_some() {
             self.close_command_palette(window, cx);
-            return;
+        } else {
+            self.open_palette(None, String::new(), window, cx);
         }
+    }
 
+    pub(crate) fn open_palette(
+        &mut self,
+        folder: Option<FolderPrompt>,
+        text: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let t = self.l10n();
         let input = cx.new(|cx| {
-            InputState::new(window, cx)
-                .placeholder(t.palette_placeholder())
-                .clean_on_escape()
+            let input = InputState::new(window, cx).default_value(text.clone());
+            match folder {
+                Some(_) => input.placeholder(t.pick("Folder name", "フォルダー名", "文件夹名称", "폴더 이름")),
+                None => input.placeholder(t.palette_placeholder()).clean_on_escape(),
+            }
         });
 
         let sub = cx.subscribe_in(
@@ -396,24 +447,22 @@ impl KopipeWindow {
 
         let fh = input.focus_handle(cx);
         self.command_palette = Some(CommandPaletteState {
-            input,
-            query: String::new(),
+            restore: window.focused(cx).unwrap_or_else(|| self.search_input.focus_handle(cx)),
+            folder,
+            input: input.clone(),
+            query: text,
             selected_idx: 0,
             scroll: ScrollHandle::new(),
             _sub: sub,
         });
         window.focus(&fh, cx);
+        input.update(cx, |input, cx| input.select_all(window, cx));
         cx.notify();
     }
 
     pub(crate) fn close_command_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.command_palette.take().is_some() {
-            if let Some(reader) = &self.reader_view {
-                let rf = reader.focus.clone();
-                window.focus(&rf, cx);
-            } else {
-                window.focus(&self.search_input.focus_handle(cx), cx);
-            }
+        if let Some(palette) = self.command_palette.take() {
+            window.focus(&palette.restore, cx);
             cx.notify();
         }
     }
@@ -441,9 +490,15 @@ impl KopipeWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(pal) = self.command_palette.as_ref() else {
+        let Some(pal) = self.command_palette.as_mut() else {
             return;
         };
+        // InputEvent::Change may still be queued after fast typing.
+        let typed = pal.input.read(cx).value();
+        if pal.query != typed.as_ref() {
+            pal.query = typed.to_string();
+            pal.selected_idx = 0;
+        }
         let idx = pal.selected_idx;
         let cmds = self.filtered_palette_commands();
         if let Some(cmd) = cmds.get(idx) {
@@ -458,10 +513,11 @@ impl KopipeWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.command_palette = None;
-        window.focus(&self.search_input.focus_handle(cx), cx);
+        let typed = self.command_palette.as_ref().map(|p| p.query.trim().to_owned()).unwrap_or_default();
+        self.close_command_palette(window, cx);
 
         match id {
+            PaletteCommandId::Folder(step) => self.run_folder_step(step, typed, window, cx),
             PaletteCommandId::OpenReaderView => {
                 self.open_reader_view(window, cx);
             }
@@ -471,6 +527,7 @@ impl KopipeWindow {
             PaletteCommandId::CopyOnlySelected => {
                 self.activate_selected(PasteStrategy::CopyOnly, window, cx);
             }
+            PaletteCommandId::SelectRow => self.select_current(cx),
             PaletteCommandId::EditSelected => {
                 self.edit_selected(&crate::EditSelected, window, cx);
             }
@@ -516,6 +573,7 @@ impl KopipeWindow {
             PaletteCommandId::PickColor => {
                 self.pick_color_action(&crate::PickColor, window, cx);
             }
+            PaletteCommandId::ToggleDetail => self.switch_view(cx),
             PaletteCommandId::ToggleCompactMode => {
                 self.toggle_compact_mode(&crate::ToggleCompactMode, window, cx);
             }
@@ -556,7 +614,7 @@ impl KopipeWindow {
                 self.config.ui.height = hf;
                 self.settings_draft.ui.width = wf;
                 self.settings_draft.ui.height = hf;
-                self.set_preview_window_size(wf, hf, window, cx);
+                self.set_preview_window_size(wf, hf, cx);
                 self.save_config_toast(format!("{}: {w}×{h}", self.l10n().window_size_title()), cx);
             }
             PaletteCommandId::SwitchTab(tab) => {
@@ -645,23 +703,25 @@ impl KopipeWindow {
                                     .justify_center()
                                     .w(px(20.0))
                                     .text_sm()
-                                    .text_color(if is_sel {
-                                        rgb(palette.selection_fg)
+                                    .text_color(self.choice_color(cmd_id).unwrap_or(rgb(if is_sel {
+                                        palette.selection_fg
                                     } else {
-                                        rgb(palette.accent)
-                                    })
+                                        palette.accent
+                                    })))
                                     .child(icons::palette_command_icon(cmd_id)),
                             )
-                            .child(
-                                div()
-                                    .px_1p5()
-                                    .py_0p5()
-                                    .rounded_sm()
-                                    .bg(rgb(palette.surface))
-                                    .text_xs()
-                                    .text_color(rgb(palette.accent))
-                                    .child(cmd.category),
-                            )
+                            .when(!cmd.category.is_empty(), |el| {
+                                el.child(
+                                    div()
+                                        .px_1p5()
+                                        .py_0p5()
+                                        .rounded_sm()
+                                        .bg(rgb(palette.surface))
+                                        .text_xs()
+                                        .text_color(rgb(palette.accent))
+                                        .child(cmd.category),
+                                )
+                            })
                             .child(
                                 div()
                                     .text_sm()
@@ -744,10 +804,13 @@ impl KopipeWindow {
                                         .font_weight(FontWeight::BOLD)
                                         .text_color(rgb(palette.accent))
                                         .child(icons::icon_glyph(
-                                            icons::COMMAND,
+                                            if pal.folder.is_some() { icons::FOLDER } else { icons::COMMAND },
                                             rgb(palette.accent),
                                         ))
-                                        .child(t.palette_title()),
+                                        .child(match pal.folder {
+                                            Some(prompt) => self.folder_prompt_title(prompt),
+                                            None => t.palette_title().to_owned(),
+                                        }),
                                 )
                                 .child(
                                     div()
@@ -776,7 +839,10 @@ impl KopipeWindow {
                                         div()
                                             .text_sm()
                                             .text_color(rgb(palette.muted))
-                                            .child(t.palette_no_match()),
+                                            .child(match pal.folder {
+                                                Some(prompt) => self.folder_prompt_hint(prompt, &pal.query),
+                                                None => t.palette_no_match(),
+                                            }),
                                     )
                                 })
                                 .children(rows),

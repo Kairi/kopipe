@@ -303,8 +303,12 @@ impl Catalog {
             clues.paths.extend(file_references_in_text(text));
         }
         for source in &sources {
-            if source.id().is_some_and(|id| ids.contains(&id)) || (source.id().is_none() && texts.contains(source.text())) {
-                if let Some(time) = source.time() { clues.times.push((time, source.app())); }
+            let selected = match source.id() {
+                Some(id) => ids.contains(&id),
+                None => texts.contains(source.text()),
+            };
+            if selected && let Some(time) = source.time() {
+                clues.times.push((time, source.app()));
             }
         }
         let reasons: Vec<_> = sources.iter().map(|source| clues.reason(source)).collect();

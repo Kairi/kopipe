@@ -8,9 +8,9 @@ use std::path::{Path, PathBuf};
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 
-pub const ALL_TAB_IDS: [&str; 13] = [
-    "all", "pinned", "snippets", "prompts", "timeline", "text", "images", "links", "files",
-    "shell", "colors", "secrets", "trash",
+pub const ALL_TAB_IDS: [&str; 14] = [
+    "all", "pinned", "snippets", "prompts", "later", "timeline", "trash",
+    "text", "images", "links", "files", "shell", "colors", "secrets",
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -180,6 +180,8 @@ pub struct UiConfig {
     pub font_size: f32,
     pub default_scope: String,
     pub compact_mode: bool,
+    /// Group pins before other clips when browsing the popup without a query.
+    pub pins_first: bool,
     /// Popup placement: "cursor" (text caret via AT-SPI2 with mouse fallback), "mouse", or "center".
     pub position: String,
     /// Default directory for exporting clipboard items to files (supports `~`).
@@ -197,6 +199,7 @@ impl Default for UiConfig {
             font_size: 16.0,
             default_scope: "global".to_string(),
             compact_mode: false,
+            pins_first: false,
             position: "cursor".to_string(),
             export_dir: "~/Downloads".to_string(),
         }
@@ -252,6 +255,8 @@ pub struct FeaturesConfig {
     pub recent_files: bool,
     pub color_picker: bool,
     pub image_editor: bool,
+    /// Read the title and picture of a copied link in advance.
+    pub link_prefetch: bool,
 }
 
 impl Default for FeaturesConfig {
@@ -263,6 +268,7 @@ impl Default for FeaturesConfig {
             recent_files: true,
             color_picker: true,
             image_editor: true,
+            link_prefetch: true,
         }
     }
 }
@@ -473,9 +479,16 @@ impl KopipeConfig {
         Ok(cfg)
     }
 
-    /// Append newly introduced default tabs (e.g. `prompts`, `trash`) when the
-    /// loaded config still contains an exact legacy default tab list.
+    /// Only upgrade exact previous defaults. Keep custom order and disabled tabs.
     fn migrate_legacy_tabs(&mut self) {
+        const LEGACY_14: [&str; 14] = [
+            "all", "pinned", "snippets", "prompts", "later", "timeline", "text", "images", "links",
+            "files", "shell", "colors", "secrets", "trash",
+        ];
+        const LEGACY_13: [&str; 13] = [
+            "all", "pinned", "snippets", "prompts", "timeline", "text", "images", "links", "files",
+            "shell", "colors", "secrets", "trash",
+        ];
         const LEGACY_12: [&str; 12] = [
             "all", "pinned", "snippets", "prompts", "text", "images", "links", "files", "shell",
             "colors", "secrets", "trash",
@@ -495,7 +508,8 @@ impl KopipeConfig {
             .map(|t| t.trim().to_ascii_lowercase())
             .collect();
         let lower_refs: Vec<&str> = lower.iter().map(String::as_str).collect();
-        if lower_refs == LEGACY_12 || lower_refs == LEGACY_11 || lower_refs == LEGACY_10 {
+        if lower_refs == LEGACY_14 || lower_refs == LEGACY_13 || lower_refs == LEGACY_12
+            || lower_refs == LEGACY_11 || lower_refs == LEGACY_10 {
             self.ui.tabs = ALL_TAB_IDS.iter().map(|s| (*s).to_string()).collect();
         }
     }
@@ -625,10 +639,11 @@ impl KopipeConfig {
                 return *v;
             }
         }
-        if self.paste.terminal_apps.iter().any(|t| {
+        let listed = self.paste.terminal_apps.iter().any(|t| {
             let pat = t.trim().to_lowercase();
             !pat.is_empty() && (pat == lower || lower.contains(&pat))
-        }) {
+        });
+        if listed || is_registered_terminal(class.trim()) {
             PasteStrategy::CtrlShiftV
         } else {
             PasteStrategy::CtrlV
@@ -751,6 +766,47 @@ pub fn default_data_dir() -> PathBuf {
         return home.join(".local/share/kopipe");
     }
     std::env::temp_dir().join("kopipe")
+}
+
+/// Linux apps say in their desktop file whether they are terminals.
+/// shortcut: finds only a file named after the window class, `terminal_apps` covers other apps.
+fn is_registered_terminal(class: &str) -> bool {
+    // An app chooses its own class, which must not lead to another folder.
+    if cfg!(not(target_os = "linux")) || class.contains('/') {
+        return false;
+    }
+    let file = format!("{class}.desktop");
+    let system = std::env::var_os("XDG_DATA_DIRS").filter(|dirs| !dirs.is_empty());
+    let system = system.unwrap_or_else(|| "/usr/local/share:/usr/share".into());
+    // The user's own file replaces the one of the system.
+    let entry = default_data_dir().parent().map(Path::to_path_buf).into_iter()
+        .chain(std::env::split_paths(&system))
+        .find_map(|dir| fs::read_to_string(dir.join("applications").join(&file)).ok());
+    entry.is_some_and(|entry| {
+        entry.lines().filter_map(|line| line.split_once('=')).any(|(key, value)| {
+            key.trim() == "Categories" && value.split(';').any(|category| category.trim() == "TerminalEmulator")
+        })
+    })
+}
+
+/// Parse the editor's arguments without invoking a shell. In particular,
+/// emacsclient -a '' needs a real empty argument to start its daemon.
+pub fn editor_command(default: &str) -> Result<std::process::Command> {
+    let editor = ["VISUAL", "EDITOR"].into_iter()
+        .filter_map(|key| std::env::var(key).ok())
+        .find(|v| !v.trim().is_empty())
+        .unwrap_or_else(|| default.into());
+    if Path::new(&editor).is_file() {
+        return Ok(std::process::Command::new(editor));
+    }
+    // Windows paths use backslashes even outside quotes.
+    #[cfg(windows)]
+    let editor = editor.replace('\\', "\\\\");
+    let words = shlex::split(&editor).context("invalid quoting in editor command")?;
+    let (program, args) = words.split_first().context("empty editor command")?;
+    let mut command = std::process::Command::new(program);
+    command.args(args);
+    Ok(command)
 }
 
 pub fn default_config_path() -> PathBuf {
@@ -992,6 +1048,27 @@ mod tests {
         );
 
         let _ = fs::remove_file(&tmp);
+    }
+
+    #[test]
+    fn previous_default_tabs_move_to_two_rows_but_custom_lists_are_preserved() {
+        let mut cfg = KopipeConfig::default();
+        let previous = [
+            "all", "pinned", "snippets", "prompts", "later", "timeline", "text", "images",
+            "links", "files", "shell", "colors", "secrets", "trash",
+        ];
+        for with_later in [true, false] {
+            cfg.ui.tabs = previous.into_iter().filter(|&t| with_later || t != "later").map(String::from).collect();
+            cfg.migrate_legacy_tabs();
+            assert_eq!(cfg.ui.tabs, ALL_TAB_IDS);
+        }
+        cfg.ui.tabs = ALL_TAB_IDS.into_iter().filter(|&t| t != "later").map(String::from).collect();
+        let custom = cfg.ui.tabs.clone();
+        cfg.migrate_legacy_tabs();
+        assert_eq!(cfg.ui.tabs, custom);
+        cfg.ui.tabs = vec!["all".into(), "snippets".into()];
+        cfg.migrate_legacy_tabs();
+        assert_eq!(cfg.ui.tabs, ["all", "snippets"]);
     }
 
     #[test]

@@ -100,6 +100,50 @@ fn edit_externally(cx: &mut TestAppContext, env: &TempKopipeEnv, script: &str, r
 
 #[cfg(unix)]
 #[gpui_kit::test]
+fn external_editor_imports_each_save_before_exit_and_keeps_the_same_clip(cx: &mut TestAppContext) {
+    use kopipe_ipc::{UiResponse, bind_ui_listener, default_ui_socket_path, handle_ui_connection};
+    let env = TempKopipeEnv::new("external-live");
+    let store = Store::open_default().unwrap();
+    let id = record_test_clip(&store, "before").id;
+    let script = env.root.join("test editor.sh");
+    std::fs::write(&script, r#"
+        test -z "$1" || exit 1
+        printf 'first save' > "$2.new" && mv "$2.new" "$2"
+        i=0
+        while test "$i" -lt 300; do
+            test -f "$HOME/seen" && break
+            i=$((i + 1))
+            sleep 0.01
+        done
+        printf 'second save' > "$2"
+    "#).unwrap();
+    // SAFETY: TempKopipeEnv serializes and restores VISUAL.
+    unsafe { std::env::set_var("VISUAL", format!("sh '{}' ''", script.display())) };
+    let ui = bind_ui_listener(&default_ui_socket_path()).unwrap();
+    let (win, _) = open_test_kopipe_window(cx, CategoryTab::All);
+    cx.update_window(win.into(), |_, w, cx| {
+        w.render_frame(cx);
+        w.press("ctrl-shift-e", cx);
+    }).unwrap();
+    assert!(!cx.update(|cx| cx.windows().contains(&win.into())), "the editor did not open");
+    let reopened = std::thread::spawn(move || {
+        handle_ui_connection(ui.accept().unwrap(), |_| UiResponse::Ok).unwrap();
+    });
+    let read = || store.get_history_item(id).unwrap().unwrap().text_content.unwrap();
+    let start = std::time::Instant::now();
+    while read() == "before" && start.elapsed().as_secs() < 2 {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    let first = read();
+    std::fs::write(env.root.join("seen"), "").unwrap();
+    reopened.join().unwrap();
+    assert_eq!(first, "first save");
+    assert_eq!(read(), "second save");
+    assert_eq!(store.history_count().unwrap(), 1);
+}
+
+#[cfg(unix)]
+#[gpui_kit::test]
 fn closing_the_external_editor_unchanged_keeps_inline_edits(cx: &mut TestAppContext) {
     let env = TempKopipeEnv::new("external-unchanged");
     for resident in [true, false] {
@@ -113,18 +157,24 @@ fn closing_the_external_editor_unchanged_keeps_inline_edits(cx: &mut TestAppCont
 #[gpui_kit::test]
 fn an_external_edit_that_cannot_be_saved_stays_in_its_file(cx: &mut TestAppContext) {
     let env = TempKopipeEnv::new("external-refused");
-    for (script, kept) in [
-        ("printf 'sk-test-1234567890abcdef1234567890' > \"$1\"", "sk-test-1234567890abcdef1234567890"),
-        ("exit 1", "before and after"),
+    for (script, kept, resident) in [
+        ("printf 'sk-test-1234567890abcdef1234567890' > \"$1\"", "sk-test-1234567890abcdef1234567890", true),
+        ("exit 1", "before and after", false),
     ] {
-        let item = edit_externally(cx, &env, script, true);
+        let item = edit_externally(cx, &env, script, resident);
         assert_eq!(item.text_content.as_deref(), Some("before"));
         let _ = std::fs::remove_file(kopipe_ipc::default_ui_socket_path());
 
+        let notice = kopipe_core::default_data_dir().join("unsaved-edit");
+        let message = std::fs::read_to_string(&notice).expect("recover even if the previous process exited");
+        assert!(!message.contains(kept));
         let (_, view) = open_test_kopipe_window(cx, CategoryTab::All);
         let toast = view.read_with(cx, |state, _| state.toast.clone()).expect("the next popup reports the file");
+        assert_eq!(message, toast);
+        assert!(!notice.exists());
         let path = PathBuf::from(&toast[toast.find(std::env::temp_dir().to_str().unwrap()).unwrap()..]);
         assert_eq!(std::fs::read_to_string(&path).unwrap(), kept);
-        std::fs::remove_file(path).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        std::fs::remove_dir(path.parent().unwrap()).unwrap();
     }
 }

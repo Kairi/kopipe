@@ -141,7 +141,7 @@ fn validate<'a>(
     Ok(())
 }
 
-fn decode_image(bytes: &[u8], format: ImageFormat) -> Result<DynamicImage> {
+pub(crate) fn decode_image(bytes: &[u8], format: ImageFormat) -> Result<DynamicImage> {
     if format == ImageFormat::Png {
         ensure!(
             bytes.ends_with(b"\0\0\0\0IEND\xaeB\x60\x82"),

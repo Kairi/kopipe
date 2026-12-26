@@ -1,6 +1,6 @@
 use anyhow::{Context, Result};
 use kopipe_core::{
-    HistoryItem, HistoryQuery, PasteStrategy, SecretAuditRecord, SecretItem, SecretSummary, Snippet,
+    FolderEdit, HistoryItem, HistoryQuery, PasteStep, PasteStrategy, SecretAuditRecord, SecretItem, SecretSummary, Snippet,
     SnippetBundle, StatsSummary, WindowContext,
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
@@ -71,6 +71,12 @@ pub enum IpcRequest {
         strategy: PasteStrategy,
         target: Option<WindowContext>,
     },
+    /// Pastes one step after another into the same window.
+    PasteSteps {
+        steps: Vec<PasteStep>,
+        strategy: PasteStrategy,
+        target: Option<WindowContext>,
+    },
     PasteImageFile {
         png_path: String,
         strategy: PasteStrategy,
@@ -83,6 +89,8 @@ pub enum IpcRequest {
     UpdateHistoryText {
         id: Ulid,
         text: String,
+        #[serde(default)]
+        expected_hash: Option<String>,
     },
     ListSnippets {
         query: String,
@@ -96,6 +104,9 @@ pub enum IpcRequest {
     },
     DeleteSnippet {
         id: Ulid,
+    },
+    EditSnippetFolders {
+        edit: FolderEdit,
     },
     MarkSnippetUsed {
         id: Ulid,
@@ -132,10 +143,6 @@ pub enum IpcRequest {
     },
     ListSecretAudits {
         limit: usize,
-    },
-    SetImageOcrText {
-        id: Ulid,
-        ocr_text: String,
     },
 }
 
@@ -234,6 +241,10 @@ pub enum UiCommand {
     ReloadConfig,
     DaemonStarted,
     RecorderStopped,
+    /// The daemon added details to a saved clip.
+    HistoryUpdated {
+        item: HistoryItem,
+    },
     PromptSecretApproval {
         request_id: String,
         secret_id: Ulid,
@@ -279,8 +290,8 @@ pub fn default_ui_socket_path() -> PathBuf {
     default_runtime_dir().join("kopipe-ui.sock")
 }
 
-pub fn default_ui_pid_path() -> PathBuf {
-    default_runtime_dir().join("kopipe-ui.pid")
+pub fn one_shot_socket_path() -> PathBuf {
+    default_runtime_dir().join("kopipe-once.sock")
 }
 
 pub struct IpcStream {

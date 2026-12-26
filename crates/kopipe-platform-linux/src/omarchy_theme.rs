@@ -32,14 +32,9 @@ pub fn parse_omarchy_colors_toml(content: &str) -> Result<ThemePalette> {
     let fallback = ThemePalette::default_dark();
 
     let pick = |keys: &[&str], default: u32| -> u32 {
-        for key in keys {
-            if let Some(val) = map.get(*key).and_then(|v| v.as_str()) {
-                if let Some(rgb) = parse_hex_rgb(val) {
-                    return rgb;
-                }
-            }
-        }
-        default
+        keys.iter()
+            .find_map(|key| parse_hex_rgb(map.get(*key)?.as_str()?))
+            .unwrap_or(default)
     };
 
     let background = pick(&["background", "color0"], fallback.background);

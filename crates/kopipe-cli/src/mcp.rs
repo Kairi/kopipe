@@ -2,8 +2,9 @@ use crate::bundle;
 use anyhow::{Context, Result};
 use kopipe_core::{
     BundleContent, ClipboardBackend, ClipboardPayload, ContentKind, ContextBundle, HistoryItem,
-    HistoryQuery, KopipeConfig, NewHistoryEntry, PrivacyConfig, SecretItem, SecretSummary,
-    SharedBundle, SnippetBundle, StatsSummary, contains_secret, extract_custom_placeholders,
+    HistoryQuery, KopipeConfig, NewHistoryEntry, PROGRAM_WRITE_TITLE, PrivacyConfig, SecretItem,
+    SecretSummary, SharedBundle, SnippetBundle, StatsSummary, contains_secret,
+    extract_custom_placeholders,
 };
 use kopipe_ipc::{
     IpcRequest, IpcResponse, default_socket_path, send_request, send_request_if_running,
@@ -148,7 +149,7 @@ impl McpBackend for LiveMcpBackend {
             if record {
                 let store = Store::open_default()?;
                 let app = source_app.unwrap_or_else(|| "mcp-agent".to_string());
-                let entry = NewHistoryEntry::text(app, "MCP Write", text.clone());
+                let entry = NewHistoryEntry::text(app, PROGRAM_WRITE_TITLE, text.clone());
                 crate::daemon::record_entry(&store, &KopipeConfig::load()?, entry)?;
             }
             PlatformClipboardBackend.set_content(&ClipboardPayload::text(text))
@@ -401,9 +402,7 @@ impl<B: McpBackend> McpServer<B> {
         };
 
         // JSON-RPC notifications have no `id` and MUST NOT receive a response.
-        let Some(id) = id else {
-            return None;
-        };
+        let id = id?;
 
         let params = req.get("params").cloned().unwrap_or(Value::Null);
         match method {
@@ -1312,7 +1311,7 @@ mod tests {
             *self.last_written.lock().unwrap() = Some(text.clone());
             if record {
                 let app = source_app.unwrap_or_else(|| "mcp-agent".to_string());
-                let entry = NewHistoryEntry::text(app, "MCP Write", text);
+                let entry = NewHistoryEntry::text(app, PROGRAM_WRITE_TITLE, text);
                 self.store.lock().unwrap().record_history(entry)?;
             }
             Ok(())

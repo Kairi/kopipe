@@ -32,7 +32,9 @@ pub(crate) fn bind_keys(cx: &mut App) {
         KeyBinding::new("escape", Back, Some("BundleImage")),
         KeyBinding::new("ctrl-a", gpui_kit::component::input::SelectAll, Some("BundleQuery > Input")),
         KeyBinding::new("up", PreviousRow, Some("BundleQuery > Input")),
+        KeyBinding::new("ctrl-p", PreviousRow, Some("BundleQuery > Input")),
         KeyBinding::new("down", NextRow, Some("BundleQuery > Input")),
+        KeyBinding::new("ctrl-n", NextRow, Some("BundleQuery > Input")),
         KeyBinding::new("enter", Choose, Some("BundleQuery > Input")),
     ]);
 }
@@ -79,6 +81,8 @@ impl BundleView {
         match (&self.screen, key.key.as_str()) {
             (Screen::Edit, "down") => self.navigate(1, cx),
             (Screen::Edit, "up") => self.navigate(-1, cx),
+            (Screen::Edit, "n") if key.modifiers.control => self.navigate(1, cx),
+            (Screen::Edit, "p") if key.modifiers.control => self.navigate(-1, cx),
             (Screen::Edit, "delete" | "backspace") if !event.is_held => self.remove(window, cx),
             (Screen::Edit, "enter") => self.cycle(1, window, cx),
             (Screen::Review(_) | Screen::Shared(_), "i") if !event.is_held => self.inspect_image(0, window, cx),

@@ -53,7 +53,7 @@ fn ctrl_help_reaches_isolated_dialogs_without_activating_them(cx: &mut TestAppCo
         let state = view.read(cx);
         assert!(state.pending_discard.is_some());
         assert_eq!(state.last_help_title, Some(state.l10n().unsaved_changes()));
-        check_keys(&state.discard_help(), &["Esc", "Ctrl+Shift+D"], &["Ctrl+D", "Enter"]);
+        check_keys(&state.discard_help(state.pending_discard.as_ref().unwrap()), &["Esc", "Ctrl+Shift+D"], &["Ctrl+D", "Enter"]);
         w.press("ctrl-shift-d", cx);
         w.press("ctrl-shift-b", cx);
         assert!(view.read(cx).bundle_view.is_some());
@@ -86,10 +86,7 @@ fn ctrl_help_does_not_rearm_when_shift_is_released_first(cx: &mut TestAppContext
 }
 
 fn guide(state: &KopipeWindow, w: &gpui_kit::Window, cx: &App) -> Help {
-    let rows = state.visible_rows();
-    let batch = state.multi_selected.len() > 1
-        && matches!(state.batch_preview(&rows), crate::selection::BatchPreview::Text { .. });
-    state.keyboard_help(&rows, batch, w, cx)
+    state.keyboard_help(&state.visible_rows(), w, cx)
 }
 
 fn check_keys(help: &Help, present: &[&str], absent: &[&str]) {
@@ -119,7 +116,9 @@ fn fixture(state: &mut KopipeWindow) {
         sample_history_item("image", ContentKind::Image),
         sample_history_item("prompt", ContentKind::Text),
         sample_history_item("#89B4FA", ContentKind::Color),
+        sample_history_item("note", ContentKind::Text),
     ];
+    state.items[5].paste_later = true;
     state.items[1].pinned = true;
     let hash = "a".repeat(64);
     let image = state.blob_path_for(&hash);
@@ -174,7 +173,7 @@ fn ctrl_help_follows_every_tab_and_never_exposes_unavailable_actions(cx: &mut Te
             assert_eq!(state.last_help_title, Some(help.title()));
             check_keys(&help, &["Enter", "Shift+Enter", "Ctrl+R"], &["Ctrl+Shift+D"]);
             match tab {
-                All | Text | Prompts | Colors => {
+                All | Later | Text | Prompts | Colors => {
                     check_keys(&help, &["Ctrl+E", "Ctrl+T", "Ctrl+B", "Ctrl+S", "Ctrl+D"], &["Ctrl+O", "Ctrl+Enter"]);
                 }
                 Pinned | Links => {
@@ -185,7 +184,7 @@ fn ctrl_help_follows_every_tab_and_never_exposes_unavailable_actions(cx: &mut Te
                     check_keys(&help, &["Ctrl+D", "Ctrl+Shift+S"], &["Ctrl+B", "Ctrl+E", "Ctrl+S", "Ctrl+F"]);
                     assert!(label(&help, "Enter").contains("変数"));
                 }
-                Timeline => check_keys(&help, &["Ctrl+B"], &["Ctrl+S", "Ctrl+E", "Ctrl+O", "Ctrl+D", "Ctrl+Shift+S"]),
+                Timeline => check_keys(&help, &["Ctrl+B", "Ctrl+S", "Ctrl+D", "Ctrl+Shift+S"], &["Ctrl+E", "Ctrl+O"]),
                 Images => {
                     check_keys(&help, &["Ctrl+E", "Ctrl+Shift+O", "Ctrl+B"], &["Ctrl+T", "Ctrl+Shift+E", "Ctrl+O"])
                 }
@@ -218,26 +217,35 @@ fn ctrl_help_uses_the_selected_row_batch_and_configured_tab_order(cx: &mut TestA
             state.config.ui.tabs.reverse();
             let help = guide(state, w, cx);
             let tabs = state.visible_tabs();
-            assert_eq!(label(&help, "Ctrl+0"), state.l10n().tab_label(tabs[9].as_str()));
-            assert_eq!(label(&help, "Ctrl+="), state.l10n().tab_label(tabs[11].as_str()));
+            assert_eq!(label(&help, "Alt+L"), "後で貼る");
+            assert_eq!(label(&help, "Ctrl+5"), state.l10n().tab_label(tabs[4].as_str()));
+            assert_eq!(label(&help, "Ctrl+Shift+5"), state.l10n().tab_label(tabs[11].as_str()));
+            assert_eq!(label(&help, "Ctrl+Shift+7"), label(&help, "Alt+H"));
             // A hidden tab is temporarily appended when it is the current destination.
             state.config.ui.tabs.truncate(2);
             let custom = guide(state, w, cx);
-            check_keys(&custom, &["Ctrl+1", "Ctrl+2", "Ctrl+3"], &["Ctrl+4", "Ctrl+0", "Ctrl+-", "Ctrl+="]);
-            assert_eq!(label(&custom, "Ctrl+3"), "すべて");
+            check_keys(&custom, &["Ctrl+1", "Ctrl+2", "Ctrl+3", "Alt+H", "Alt+K"], &["Ctrl+4", "Ctrl+Shift+1", "Alt+L"]);
+            assert_eq!(label(&custom, "Ctrl+3"), "履歴");
             state.config.ui.tabs = vec!["all".into(), "text".into()];
             let custom = guide(state, w, cx);
-            check_keys(&custom, &["Ctrl+1", "Ctrl+2"], &["Ctrl+3", "Ctrl+0", "Ctrl+-", "Ctrl+="]);
+            check_keys(&custom, &["Ctrl+1", "Ctrl+2", "Alt+H", "Alt+T"], &["Ctrl+3", "Ctrl+Shift+1", "Alt+K"]);
             assert_eq!(label(&custom, "Ctrl+2"), "テキスト");
             state.selected_idx = 1;
-            check_keys(&guide(state, w, cx), &["Ctrl+O"], &[]);
-            state.multi_selected = vec![0, 1];
+            check_keys(&guide(state, w, cx), &["Ctrl+O", "Ctrl+X"], &[]);
+            state.toggle_row(0, cx);
+            let picked = guide(state, w, cx);
+            check_keys(&picked, &["Ctrl+X", "Ctrl+B", "Enter", "Ctrl+D"], &["Alt+V", "Ctrl+O"]);
+            assert!(label(&picked, "Esc").contains("解除"));
+            state.query = "no-match-for-this-query".into();
+            check_keys(&guide(state, w, cx), &["Ctrl+B", "Enter", "Shift+Enter"], &["Ctrl+X"]);
+            state.query.clear();
+            state.toggle_row(1, cx);
             let help = guide(state, w, cx);
-            check_keys(&help, &["Enter", "Shift+Enter", "Ctrl+B"], &["Ctrl+O", "Ctrl+D"]);
-            assert!(label(&help, "Enter").contains("選択順"));
-            state.multi_selected.push(2);
-            check_keys(&guide(state, w, cx), &["Ctrl+B"], &["Enter", "Shift+Enter"]);
-            state.multi_selected.clear();
+            check_keys(&help, &["Enter", "Shift+Enter", "Ctrl+B", "Ctrl+O", "Ctrl+D"], &["Ctrl+E"]);
+            assert!(label(&help, "Enter").contains("番号順"));
+            state.toggle_row(2, cx);
+            check_keys(&guide(state, w, cx), &["Enter", "Ctrl+B"], &["Shift+Enter"]);
+            state.clear_selection(cx);
             state.selected_idx = 2;
             state.config.features.image_editor = false;
             check_keys(&guide(state, w, cx), &["Ctrl+R"], &["Ctrl+E", "Ctrl+O"]);
@@ -287,7 +295,7 @@ fn ctrl_help_separates_image_preview_and_read_only_secret_text(cx: &mut TestAppC
     release_ctrl(cx, window, &view);
     interact(cx, window, |w, cx| {
         w.press("escape", cx);
-        w.press("ctrl-=", cx);
+        w.press("ctrl-shift-7", cx);
         assert_eq!(view.read(cx).category, CategoryTab::Secrets);
         w.press("ctrl-r", cx);
     });
@@ -343,7 +351,7 @@ fn ctrl_help_tracks_focus_across_the_reader_find_and_command_palette(cx: &mut Te
     release_ctrl(cx, window, &view);
     interact(cx, window, |w, cx| {
         w.press("ctrl-shift-p", cx);
-        w.input("no-matching-command-98765", cx);
+        w.input("qz987", cx);
     });
     hold_ctrl(cx, window, &view);
     interact(cx, window, |w, cx| {
@@ -388,7 +396,7 @@ fn ctrl_help_esc_closes_pinned_help_before_the_search_or_form(cx: &mut TestAppCo
     interact(cx, window, |w, cx| {
         let state = view.read(cx);
         let help = guide(state, w, cx);
-        assert_eq!(help.title(), state.l10n().add_history_header());
+        assert_eq!(help.title(), state.l10n().new_text_label(state.category));
         check_keys(&help, &["Enter", "Ctrl+Enter / Ctrl+S"], &["Ctrl+D", "Ctrl+E", "Ctrl+B"]);
         w.press("escape", cx);
         let state = view.read(cx);
@@ -407,6 +415,30 @@ pub(super) fn small_bmp() -> [u8; 102] {
     bmp[26] = 1;
     bmp[28] = 24;
     bmp
+}
+
+#[gpui_kit::test]
+fn edit_buttons_and_shortcuts_agree_when_auto_paste_is_off(cx: &mut TestAppContext) {
+    let _env = TempKopipeEnv::new("edit-copy");
+    record_test_clip(&Store::open_default().unwrap(), "copy this");
+    let (window, view) = open_test_kopipe_window(cx, CategoryTab::All);
+    interact(cx, window, |w, cx| {
+        w.activate_window();
+        w.press("ctrl-e", cx);
+        view.update(cx, |state, cx| {
+            for auto in [true, false] {
+                state.config.features.auto_paste = auto;
+                let help = guide(state, w, cx);
+                let t = state.l10n();
+                let save = state.save_edit_label();
+                assert_eq!(save == t.save_and_paste_btn(), auto);
+                assert_eq!(label(&help, "Ctrl+S"), save);
+                assert_eq!(label(&help, "Ctrl+Enter"), state.paste_once_label());
+                assert_eq!(label(&help, "Ctrl+Alt+S"), t.save_only());
+                assert_eq!(label(&help, "Ctrl+K"), t.insert_history());
+            }
+        });
+    });
 }
 
 #[gpui_kit::test]

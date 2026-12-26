@@ -1,4 +1,4 @@
-use crate::model::HistoryItem;
+use crate::model::{ContentKind, HistoryItem};
 use ib_matcher::matcher::{IbMatcher, PinyinMatchConfig, RomajiMatchConfig};
 use ib_matcher::pinyin::{PinyinData, PinyinNotation};
 use ib_matcher::romaji::HepburnRomanizer;
@@ -404,7 +404,7 @@ fn find_kana_romaji_match(haystack: &str, pat_lower: &str) -> Option<std::ops::R
         // Only start a kana-romaji match at a kana char or an ASCII char matching the first byte.
         let ch = tokens[start_idx].2;
         let is_kana = is_hiragana_or_prolonged(ch);
-        if !is_kana && !ch.to_ascii_lowercase().eq(&pat_lower.as_bytes()[0].into()) {
+        if !is_kana && !ch.to_ascii_lowercase().eq(&char::from(pat_lower.as_bytes()[0])) {
             continue;
         }
         if let Some(end_idx) = match_kana_at(&tokens, start_idx, pat_lower, 0)
@@ -539,10 +539,13 @@ fn romanize_korean_hangul(input: &str, liaison: bool) -> String {
     romanize_korean_hangul_mapped(input, liaison).0
 }
 
+// Each pair maps byte offsets in the romanization back to the original text.
+type SyllableMap = Vec<(std::ops::Range<usize>, std::ops::Range<usize>)>;
+
 fn romanize_korean_hangul_mapped(
     input: &str,
     liaison: bool,
-) -> (String, Vec<(std::ops::Range<usize>, std::ops::Range<usize>)>) {
+) -> (String, SyllableMap) {
     const INITIALS: [&str; 19] = [
         "g", "kk", "n", "d", "tt", "r", "m", "b", "pp", "s", "ss", "", "j", "jj", "ch", "k", "t",
         "p", "h",
@@ -1309,10 +1312,8 @@ fn parse_time_filter_ms(rest: &str, end_of_day: bool) -> Option<i64> {
                 (s, 3_600 * 1_000i64)
             } else if let Some(s) = low.strip_suffix('d') {
                 (s, 24 * 3_600 * 1_000i64)
-            } else if let Some(s) = low.strip_suffix('w') {
-                (s, 7 * 24 * 3_600 * 1_000i64)
             } else {
-                return None;
+                (low.strip_suffix('w')?, 7 * 24 * 3_600 * 1_000i64)
             };
             let n: i64 = num_str.parse().ok()?;
             n.saturating_mul(mult_ms)
@@ -1333,6 +1334,39 @@ fn parse_after_filter_ms(token: &str) -> Option<i64> {
 fn parse_before_filter_ms(token: &str) -> Option<i64> {
     let rest = token.strip_prefix("before:")?;
     parse_time_filter_ms(rest, true)
+}
+
+/// Fields read by the matcher. A database scan can borrow these directly
+/// from the current row without copying the clip or parsing its MIME list.
+#[derive(Clone, Copy)]
+pub struct HistoryFields<'a> {
+    pub text_content: Option<&'a str>,
+    pub link_title: Option<&'a str>,
+    pub link_description: Option<&'a str>,
+    pub source_app: Option<&'a str>,
+    pub source_title: Option<&'a str>,
+    pub hostname: &'a str,
+    pub kind: ContentKind,
+    pub use_count: u64,
+    pub last_used_at_ms: i64,
+    pub pinned: bool,
+}
+
+impl<'a> From<&'a HistoryItem> for HistoryFields<'a> {
+    fn from(item: &'a HistoryItem) -> Self {
+        Self {
+            text_content: item.text_content.as_deref(),
+            link_title: item.link.as_ref().and_then(|link| link.title.as_deref()),
+            link_description: item.link.as_ref().and_then(|link| link.description.as_deref()),
+            source_app: item.source_app.as_deref(),
+            source_title: item.source_title.as_deref(),
+            hostname: &item.hostname,
+            kind: item.kind,
+            use_count: item.use_count,
+            last_used_at_ms: item.last_used_at_ms,
+            pinned: item.pinned,
+        }
+    }
 }
 
 /// Multi-term incremental search matcher with CJK romanized search
@@ -1552,10 +1586,12 @@ impl<'a> KopipeMatcher<'a> {
     }
 
     pub fn matches_item(&self, item: &HistoryItem) -> bool {
+        self.matches_fields(item.into())
+    }
+
+    pub fn matches_fields(&self, item: HistoryFields<'_>) -> bool {
         if !self.length_filters.is_empty() {
-            let char_len = item
-                .text_content
-                .as_deref()
+            let char_len = item.text_content
                 .map(|t| t.chars().count())
                 .unwrap_or(0);
             if !self.length_filters.iter().all(|f| f.matches(char_len)) {
@@ -1569,9 +1605,7 @@ impl<'a> KopipeMatcher<'a> {
             }
         }
         if !self.app_filters.is_empty() {
-            let app_lower = item
-                .source_app
-                .as_deref()
+            let app_lower = item.source_app
                 .unwrap_or("")
                 .to_ascii_lowercase();
             if !self.app_filters.iter().all(|a| app_lower.contains(a)) {
@@ -1585,11 +1619,9 @@ impl<'a> KopipeMatcher<'a> {
             return false;
         }
         if !self.dir_filters.is_empty() {
-            let haystack_dir = item.source_title.as_deref().unwrap_or("");
+            let haystack_dir = item.source_title.unwrap_or("");
             if !self.matches_dir(Some(haystack_dir))
-                && !item
-                    .text_content
-                    .as_deref()
+                && !item.text_content
                     .is_some_and(|t| self.matches_dir(Some(t)))
             {
                 return false;
@@ -1598,19 +1630,16 @@ impl<'a> KopipeMatcher<'a> {
         if self.terms.is_empty() {
             return true;
         }
+        let texts = [
+            item.text_content,
+            item.link_title,
+            item.link_description,
+            item.source_app,
+            item.source_title,
+        ];
         self.terms.iter().all(|matcher| {
-            item.text_content
-                .as_deref()
-                .is_some_and(|t| matcher.is_match(t))
-                || item
-                    .source_app
-                    .as_deref()
-                    .is_some_and(|a| matcher.is_match(a))
-                || item
-                    .source_title
-                    .as_deref()
-                    .is_some_and(|t| matcher.is_match(t))
-                || matcher.is_match(item.hostname.as_str())
+            texts.iter().flatten().any(|text| matcher.is_match(text))
+                || matcher.is_match(item.hostname)
                 || matcher.is_match(item.kind.label())
         })
     }
@@ -1618,14 +1647,21 @@ impl<'a> KopipeMatcher<'a> {
     /// Higher score sorts earlier. Combines pinned boost, text-start match boost,
     /// frecency (`use_count`), and recency (`last_used_at_ms`).
     pub fn score_item(&self, item: &HistoryItem) -> i64 {
+        self.score_fields(item.into())
+    }
+
+    pub fn score_fields(&self, item: HistoryFields<'_>) -> i64 {
         let mut score: i64 = item.last_used_at_ms / 1_000;
         score += (item.use_count.min(100) as i64) * 300;
         if item.pinned {
             score += 3_600 * 24;
         }
         if let Some(first) = self.terms.first()
-            && let Some(text) = item.text_content.as_deref()
-            && let Some(pos) = first.find_start(text)
+            && let Some(pos) = [item.text_content, item.link_title]
+                .into_iter()
+                .flatten()
+                .filter_map(|text| first.find_start(text))
+                .min()
         {
             if pos == 0 {
                 score += 7_200;

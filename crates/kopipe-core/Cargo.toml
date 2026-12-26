@@ -11,8 +11,10 @@ ib-matcher.workspace = true
 image.workspace = true
 serde = { workspace = true }
 serde_json.workspace = true
+shlex = "2"
 toml.workspace = true
 ulid.workspace = true
+url.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

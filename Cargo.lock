@@ -4242,9 +4242,11 @@ dependencies = [
  "libc",
  "serde",
  "serde_json",
+ "shlex",
  "sys-locale",
  "toml 0.8.23",
  "ulid",
+ "url",
 ]
 
 [[package]]
@@ -4263,6 +4265,7 @@ name = "kopipe-platform"
 version = "1.1.0"
 dependencies = [
  "anyhow",
+ "encoding_rs",
  "kopipe-core",
  "kopipe-platform-linux",
  "kopipe-platform-macos",
@@ -4322,8 +4325,10 @@ dependencies = [
  "anyhow",
  "blake3",
  "kopipe-core",
+ "ring",
  "rusqlite",
  "serde_json",
+ "tempfile",
  "ulid",
 ]
 
@@ -4337,6 +4342,7 @@ dependencies = [
  "kopipe-ipc",
  "kopipe-platform",
  "kopipe-store",
+ "tempfile",
  "ulid",
 ]
 

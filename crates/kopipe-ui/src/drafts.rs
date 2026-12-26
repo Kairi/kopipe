@@ -6,6 +6,7 @@ pub(super) enum Destination {
     History,
     Snippet,
     Secret,
+    PasteOnce,
     Close,
 }
 
@@ -13,6 +14,12 @@ pub(super) struct DiscardPrompt {
     focus: FocusHandle,
     restore: FocusHandle,
     destination: Destination,
+}
+
+impl DiscardPrompt {
+    pub(super) fn paste_once(&self) -> bool {
+        matches!(self.destination, Destination::PasteOnce)
+    }
 }
 
 impl RightPaneMode {
@@ -160,8 +167,14 @@ impl KopipeWindow {
         let Some(prompt) = self.pending_discard.take() else {
             return;
         };
-        self.exit_right_mode(window, cx);
+        if !prompt.paste_once() {
+            self.exit_right_mode(window, cx);
+        }
         match prompt.destination {
+            Destination::PasteOnce => {
+                window.focus(&prompt.restore, cx);
+                self.paste_edited(window, cx);
+            }
             Destination::Preview => {}
             Destination::Tab(tab) => self.switch_to_tab(tab, window, cx),
             Destination::History => self.open_new_history_form(window, cx),
@@ -180,7 +193,21 @@ impl KopipeWindow {
             "继续编辑 (Esc)",
             "계속 편집 (Esc)",
         );
-        let discard = t.pick("Discard", "破棄する", "放弃更改", "변경 사항 버리기");
+        let (context, question, shortcut, label, id) = if prompt.paste_once() {
+            let question = if self.default_copies() {
+                t.pick("Copy without saving changes?", "変更を保存せずにコピーしますか？", "不保存修改直接复制？", "변경 사항을 저장하지 않고 복사할까요?")
+            } else {
+                t.pick("Paste without saving changes?", "変更を保存せずに貼り付けますか？", "不保存修改直接粘贴？", "변경 사항을 저장하지 않고 붙여넣을까요?")
+            };
+            ("KopipePasteOnce", question, "Ctrl+Enter", self.paste_once_label(), "draft-paste-once")
+        } else {
+            ("KopipeDiscard", t.pick(
+                "Discard unsaved changes?",
+                "保存していない変更を破棄しますか？",
+                "放弃未保存的更改？",
+                "저장하지 않은 변경 사항을 버릴까요?",
+            ), "Ctrl+Shift+D", t.pick("Discard", "破棄する", "放弃更改", "변경 사항 버리기"), "draft-discard")
+        };
         div()
             .size_full()
             .font(Font {
@@ -189,7 +216,7 @@ impl KopipeWindow {
                 ..Font::default()
             })
             .track_focus(&prompt.focus)
-            .key_context("KopipeDiscard")
+            .key_context(context)
             .on_action(cx.listener(|this, _: &Quit, window, cx| this.resume_form(window, cx)))
             .on_action(
                 cx.listener(|this, _: &ConfirmDiscard, window, cx| this.discard_form(window, cx)),
@@ -212,12 +239,7 @@ impl KopipeWindow {
                         div()
                             .text_sm()
                             .font_weight(FontWeight::SEMIBOLD)
-                            .child(t.pick(
-                                "Discard unsaved changes?",
-                                "保存していない変更を破棄しますか？",
-                                "放弃未保存的更改？",
-                                "저장하지 않은 변경 사항을 버릴까요?",
-                            )),
+                            .child(question),
                     )
                     .child(
                         div()
@@ -234,10 +256,10 @@ impl KopipeWindow {
                             )
                             .child(
                                 action_button(
-                                    &format!("{discard} (Ctrl+Shift+D)"),
+                                    &format!("{label} ({shortcut})"),
                                     false,
                                     p,
-                                    "draft-discard",
+                                    id,
                                 )
                                 .on_click(cx.listener(|this, event: &ClickEvent, window, cx| {
                                     if event.click_count() == 1 {

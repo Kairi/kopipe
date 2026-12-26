@@ -11,3 +11,5 @@ kopipe-core = { path = "../kopipe-core" }
 rusqlite.workspace = true
 serde_json.workspace = true
 ulid.workspace = true
+ring = "0.17.14"
+tempfile = "3"

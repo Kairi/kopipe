@@ -11,7 +11,9 @@ Copy the code, then the error log. Open kopipe in your chat draft. With the log 
   <a href="https://kairi.github.io/kopipe/#handoff"><img src="site/assets/share-en.png" width="940" alt="Pick the failed test and the code from clipboard history to ask why the shipping fee is missing" /></a>
 </p>
 
-With the [source preview](#build-the-source-preview), save clips and notes privately and share a reviewed version by ID over MCP or CLI. See how to connect [Codex](https://kairi.github.io/kopipe/manual.html#mcp-codex), [Claude Code](https://kairi.github.io/kopipe/manual.html#mcp-claude), [Cursor](https://kairi.github.io/kopipe/manual.html#mcp-cursor) or [Antigravity](https://kairi.github.io/kopipe/manual.html#mcp-antigravity).
+In the [source preview](#build-the-source-preview), write a reply in **Later** and [insert earlier clips](https://kairi.github.io/kopipe/functions.html#paste-later) without changing the clipboard. Search History to find copies and saved replies together.
+
+For larger tasks, collect clips and notes in a private bundle and share a reviewed version by ID over MCP or CLI. See how to connect [Codex](https://kairi.github.io/kopipe/manual.html#mcp-codex), [Claude Code](https://kairi.github.io/kopipe/manual.html#mcp-claude), [Cursor](https://kairi.github.io/kopipe/manual.html#mcp-cursor) or [Antigravity](https://kairi.github.io/kopipe/manual.html#mcp-antigravity).
 
 **KOPIPE** is the romanized form of コピペ, Japanese shorthand for copy and paste. Read it as **KO pipe** and it stands for **Knowledge Output PIPE**. The same clips you use throughout the day can give your agent the context to keep working.
 
@@ -45,29 +47,33 @@ irm https://raw.githubusercontent.com/Kairi/kopipe/main/install.ps1 | iex
 omarchy plugin add https://github.com/Kairi/kopipe.git --enable
 ```
 
-If the binary is missing, click the bar widget to install it. Once installed, left-click the widget to open kopipe.
+If the binary is missing, click the bar widget to install it. Once installed, left-click the widget to open kopipe. In the source preview, the popup opens without an Omarchy title bar. Click the widget again to close it.
 
 | Desktop | Before your first paste |
 | --- | --- |
-| Linux | Use a Wayland compositor with clipboard data control, such as Hyprland or Sway. Install `wl-clipboard`. Automatic paste depends on the compositor and available input tools. |
+| Linux | Use a Wayland compositor with clipboard data control, such as Hyprland or Sway. Install `wl-clipboard`. Automatic paste depends on the compositor and available input tools. The source preview recognizes installed terminals by their desktop files. |
 | Sway | Install `wtype`. In v1.1.0 use Shift+Enter to copy and Ctrl+Shift+V to paste in terminals such as foot. The preview uses `SWAYSOCK` for app filters, exclusions and automatic terminal paste. Run the daemon in your Sway session. |
-| Hyprland | Try `Super+Ctrl+V`. If the popup doesn’t open, follow the [binding instructions](https://kairi.github.io/kopipe/manual.html#hotkey). |
+| Hyprland | Try `Super+Ctrl+V`. The source preview targets the original window with either the Lua or legacy shortcut dispatcher. If the popup doesn’t open, follow the [binding instructions](https://kairi.github.io/kopipe/manual.html#hotkey). |
 | macOS | Assign a shortcut to `~/.local/bin/kopipe toggle` and grant Accessibility access for automatic paste. Clipboard capture currently covers text only. |
 | Windows | Assign a shortcut to `%LOCALAPPDATA%\kopipe\bin\kopipe.exe` with the argument `toggle`. |
 
 Run `kopipe doctor` and `kopipe status`. If your shell cannot find the command on Linux or macOS, use `~/.local/bin/kopipe`. If the service is offline, start `kopipe daemon` in a terminal and leave it running. Use `kopipe resume` if recording is paused. Bind `kopipe toggle` using its full path on desktops without a shortcut.
+
+In the source preview, `kopipe setup` checks recording and creates a launcher in the Linux app menu, macOS ~/Applications or Windows Start menu. Open Kopipe there and use `Shift+Enter` to copy a clip before setting up a hotkey.
 
 In the source preview, a shortcut bound to `kopipe ui --one-shot` lets you paste a saved clip even when the recorder is offline. The popup closes before sending the paste key to a supported destination. Use `Shift+Enter` to copy only. Start the recorder to capture new clips.
 
 ## Try two copies
 
 <p align="center">
-  <img src="site/assets/home-history-en.png" width="680" alt="The meeting time selected in kopipe just below the link copied last" />
+  <img src="site/assets/home-simple-en.webp" width="560" alt="The simple window with a search field and the newest copies" />
 </p>
 
 1. Copy `Friday 8 January, 2:00 pm` and then `meet.example.com/design-review`.
 2. In an email draft, open kopipe and type `fri`. Check the time and press `Enter`.
 3. Open it again, type `design` and paste the link. If automatic paste is unavailable, check your destination and use its usual paste shortcut. `Shift+Enter` copies only.
+
+In the [source preview](#build-the-source-preview) you can paste both in one visit, even if you copied other notes in between. Search for `fri` and press `Ctrl+X` on the time. Then press `Ctrl+A`, type `design` and press `Ctrl+X` on the link. Press `Esc` to clear the search and check the numbers. `Enter` pastes both.
 
 Search with `kensaku` for 検索, `ほぞん` for 保存 (Japanese yomigana readings), `zhongwen` for 中文 or `annyeong` for 안녕하세요. If a Japanese input method turns “hello” into `へっぉ`, that can still find “hello”. Use `app:firefox after:24h` when the source app is available. A local matcher handles these queries.
 
@@ -75,7 +81,16 @@ Search with `kensaku` for 検索, `ほぞん` for 保存 (Japanese yomigana read
 
 **On v1.1.0, Ctrl+B immediately copies a combined bundle and makes the latest bundle available to connected AI tools without review.** Skip this shortcut on that release. Its popup searches up to 500 recent clips.
 
-The source preview below adds search across saved history, numbered paste order, private work bundles and reviewed sharing by ID. Arrow keys reach all loaded rows of long lists, including snippets, commands and Vault entries. Check that `kopipe bundle get --help` requires `<SHARE_ID>`. A version string alone may not distinguish the builds.
+The source preview below adds these features.
+
+- A simple window with a search field and your newest copies. `Space` opens the detailed window.
+- Search across the whole saved history, including the text inside images and the page titles of copied links.
+- A numbered selection of any rows. Paste, delete, pin or move them together.
+- Folders for snippets.
+- Images that you can drag into another app, also after an edit.
+- Private work bundles and reviewed sharing by ID.
+
+Arrow keys reach all loaded rows of long lists, including snippets, commands and Vault entries. Check that `kopipe bundle get --help` requires `<SHARE_ID>`. A version string alone may not distinguish the builds.
 
 ### Build the source preview
 
@@ -98,34 +113,85 @@ On Hyprland, `kopipe setup` checks for conflicting shortcuts, uses the executabl
 
 ### Keyboard shortcuts in the source preview
 
-Hold `Ctrl` for half a second to see shortcuts for the current tab and selection. Try it on a URL in Links, then on a file in Files. The guide also follows the focused field, editor, reader, settings and bundle review. Release `Ctrl` to close it. To keep the guide open, click the keyboard icon and press `Esc` when done.
+kopipe opens the simple window, which shows a search field and your newest copies. Press `Space` for the detailed window with tabs, previews and buttons. Press it again to go back. While you type a search, `Space` adds a space to it. To switch at that point, press `↓` first. A tab shortcut opens the detailed window at that tab.
+
+When History is empty, choose **Try a sample** to open an editable meeting reminder. Esc closes the untouched draft. Press `Ctrl+Enter` to save it in Later and `Shift+Enter` to copy. Each history row keeps the last-used time at the right. On larger windows, `Ctrl+L` expands the preview to show usage, size, MIME type and hash prefix.
+
+The detailed window shows all enabled tabs, with seven columns by default. Use the column number or press `Alt` with the first letter of the English tab name. For example, `Ctrl+5` opens Later, `Ctrl+Shift+5` opens Commands and `Alt+L` opens Later in every language.
+
+| Column | Top row · `Ctrl` + number | Bottom row · `Ctrl+Shift` + number |
+| --- | --- | --- |
+| 1 | History · `Alt+H` | Text · `Alt+T` |
+| 2 | Favorites · `Alt+F` | Images · `Alt+I` |
+| 3 | Snippets · `Alt+S` | URLs · `Alt+U` |
+| 4 | AI · `Alt+A` | Recent Files · `Alt+R` |
+| 5 | Later · `Alt+L` | Commands · `Alt+C` |
+| 6 | Events · `Alt+E` | Palette · `Alt+P` |
+| 7 | Bin · `Alt+B` | Keyring · `Alt+K` |
+
+Type normally to search. Switch tabs to keep the same query. Numbers follow [your tab order](docs/configuration.md#tab-order-and-shortcuts), while letters stay with each tab. **AI** collects prompts and responses. **Events** combines clips and shell commands by time. **Palette** shows colors and **Keyring** opens the Secret Vault.
+
+If the popup would cross a screen edge at every corner of the caret or pointer, kopipe centers it and fits it to the available area.
+
+With an empty search, history shows the last used clip first. Find pinned clips in **Favorites**. To keep them at the top of the list, turn on **Show pinned clips first** in **Tabs & Layout** or set `ui.pins_first = true` in the [configuration](docs/configuration.md). This leaves search ranking unchanged.
+
+Hold `Ctrl` for half a second to see shortcuts for the current tab and selection. Try it in URLs, then in Recent Files. The guide also follows the focused field, editor, reader, settings and bundle review. Release `Ctrl` to close it. To keep the guide open, click the keyboard icon and press `Esc` when done.
 
 | Action | Keys |
 | --- | --- |
 | Replace a history or bundle search | `Ctrl+A` selects the current query. Type the new one. |
+| Return to the list after a search misses | Choose **Clear search** or press `Esc`. In Snippets, use `Ctrl+Shift+A` to create one even while searching. |
 | Move, paste, copy only, go back | `↑` / `↓`, `Enter`, `Shift+Enter`, `Esc` |
-| Paste several text clips in numbered order | With the link on top, press `↓` then `Shift+↑`. [Check the preview](https://kairi.github.io/kopipe/functions.html#paste-in-order) for the time followed by the link. `Enter` pastes both. `Esc` clears the selection. |
+| Switch between the simple and the detailed window | `Space` with an empty search, or after `↑` / `↓` |
+| Select rows, also from different searches | `Ctrl+X` selects a row and moves to the next one. Press it on a selected row to remove that row. `Ctrl+click`, `Shift+click` and `Shift+↑` / `Shift+↓` also select. `Esc` clears the search first and then the selection. |
+| Paste the selection in numbered order | `Enter` pastes [text, images and files one after another](https://kairi.github.io/kopipe/functions.html#paste-in-order). `Shift+Enter` copies a selection of only texts or only files. |
+| Act on the whole selection | The bar below the list shows the keys. `Ctrl+D` deletes, `Ctrl+S` pins, `Ctrl+O` opens links, `Ctrl+Shift+S` saves each row to a file, `Ctrl+B` starts a private bundle and `Ctrl+M` moves snippets to a folder. |
 | Switch tabs or fields | `Tab` or `Shift+Tab`. Use arrows for a snippet choice. |
-| Paste a numbered row directly | `Alt+1` through `Alt+9` |
-| Preview the page behind a selected URL | `Ctrl+I` (source build). kopipe contacts the site only when you ask. |
+| Paste a numbered row directly | `Alt+1` through `Alt+9` when nothing is selected |
 | Open a selected URL in the browser | `Ctrl+O` |
-| Paste a file URI or copy its path in Files | `Enter` or `Shift+Enter` |
+| Look up the page behind a URL now | `Ctrl+I`. kopipe [looks up new links by itself](#find-images-and-links). Use this key for a link that it left alone. |
+| Drag an image into another app | Drag a row, the preview or **Drag to an app** in the image editor (Wayland and macOS). On Windows and X11, save the image to a file with `Ctrl+Shift+S`. |
+| Switch snippet folders, move snippets | `←` / `→` with an empty search, `Ctrl+M` |
+| Paste a file URI or copy its path in Recent Files | `Enter` or `Shift+Enter` |
 | Find a command or tab by name | `Ctrl+Shift+P` or `Ctrl+Space` |
-| Pin a clip, move it to Trash, undo | `Ctrl+S`, `Ctrl+D`, `Ctrl+Z` |
-| Paste from Trash or restore without pasting | `Enter` or `Ctrl+Enter` |
-| Delete permanently in Trash, Snippets or Secrets | `Ctrl+D` to review, `Ctrl+Shift+D` to confirm, `Esc` to cancel |
-| Read long text, edit, toggle compact view | `Ctrl+R`, `Ctrl+E`, `Ctrl+/` |
-| Add a clip, snippet or secret in its tab | `Ctrl+Shift+A`, then `Ctrl+Enter` to save. The new item stays selected even after search results arrive. |
+| Pin a clip, move it to Bin, undo | `Ctrl+S`, `Ctrl+D`, `Ctrl+Z` |
+| Paste from Bin or restore without pasting | `Enter` or `Ctrl+Enter` |
+| Delete permanently in Bin, Snippets or Keyring | `Ctrl+D` to review, `Ctrl+Shift+D` to confirm, `Esc` to cancel |
+| Read a long clip at the first matching line | `Ctrl+R`, then `n` / `N` for the next / previous match. `/` searches inside the reader. `Esc` returns to the history search. |
+| Edit, toggle compact view | `Ctrl+E`, `Ctrl+/` |
+| Write a note for later | In History, `Ctrl+Shift+A`, then `Ctrl+S` or `Ctrl+Enter` to save. In Snippets, AI and Keyring, the same keys create an item in that tab. |
+| Open Later | `Alt+L` or `Ctrl+Shift+L`, or run `kopipe ui --tab later` |
+| Insert text into a reply or snippet body | `Ctrl+K`, search, move with `Ctrl+N` / `Ctrl+P`, then `Enter` or click. `Esc` cancels. |
+| Edit an existing text item | `Ctrl+E`, then `Ctrl+Alt+S` to save in place or `Ctrl+S` to save and paste (save and copy in copy-only mode) |
+| Open a clip or note in an external editor | `Ctrl+Shift+E`. File saves update the same item while the editor stays open. |
 | Open settings | `Ctrl+,` |
 
 In Snippets, save `Hello {{name}}, see you on {{day|Tuesday|Friday}}.` and press `Enter` on the newly selected template. Type a name, press `Tab`, choose Friday with `→` and press `Enter`. More [examples](https://kairi.github.io/kopipe/examples.html) cover the shell, OCR, screenshots, colors and themes.
+
+The folders are above the list of snippets. `Ctrl+M` moves the selected snippets to a folder. Type a new name to create one. If you delete a folder, its snippets stay. `Ctrl+Z` brings the folder back.
+
+### Find images and links
+
+If [Tesseract](https://tesseract-ocr.github.io/tessdoc/Installation.html) is installed, the daemon reads the text in each saved image, and a search finds it. Run `kopipe doctor` to see the installed languages and the command that adds a missing one.
+
+The daemon also looks up the page title, description and picture of each link that you copy. You can then search for the title instead of the address. See [which links it opens](#where-your-data-goes) and how to turn this off.
+
+### Write a reply from earlier clips
+
+Press `Ctrl+Shift+A` in History and start a message. Press `Ctrl+K`, find a meeting link and press `Enter`. This inserts the full result at the cursor or replaces your selection. The search includes older clips and saved notes. Press `Ctrl+S` to save the message to Later. Your clipboard stays unchanged. Press `Alt+L` to find it again.
+
+To dictate with Superwhisper, put the cursor in the message body before recording. On Hyprland with Lua window rules, the source preview opens a focused floating window so Superwhisper can target kopipe. The original app remains the destination when you press `Enter` on a saved note. Linux and Windows accept `Ctrl+V`, `Ctrl+Shift+V` and `Shift+Insert` in the editor. On macOS use `⌘V`.
+
+To edit outside kopipe, set `$VISUAL` or `$EDITOR` to a command that waits, such as `code --wait` or `emacsclient -t -a ''`. [Recovery instructions](https://kairi.github.io/kopipe/manual.html#external-editor) cover conflicts and failed saves.
+
+An **Unsaved** indicator follows edits. When pasting unsaved changes to an existing text clip or image, press `Ctrl+Enter` again to confirm a one-time paste. At a discard prompt, `Esc` keeps editing and `Ctrl+Shift+D` discards.
 
 ### Save work for later
 
 1. Select a log and press `Ctrl+B`. Enter a task name, what you tried and the next step.
 2. Use `Ctrl+K` to find more material. Suggestions explain a shared path, source or time. Only items you choose enter the draft.
 3. In the item list, use `Alt+↑` / `Alt+↓` to reorder and `Delete` to remove a row. Original clips stay in history.
-4. Save privately with `Ctrl+S`. After a restart, press `Ctrl+Shift+B` and find the bundle by name, notes or text.
+4. Save privately with `Ctrl+S`. After a restart, press `Ctrl+Shift+B` and find the bundle by name, notes or text. Move through matches with `Ctrl+N` and `Ctrl+P`.
 
 ### Share only the version you reviewed
 
@@ -146,17 +212,30 @@ This connection offers one tool. `--read-only` also exposes history and secret r
 
 ## Where your data goes
 
-- The local data folder holds `kopipe.db` and image blobs. By default unpinned history beyond 1,000 items or 30 days since last use moves to Trash. Empty it item by item. Saved bundles keep independent copies.
-- Recognized secrets can go into a separate Vault table. Values are **plain text on disk**. Labels are visible, values are masked in the list and unpinned entries expire after 24 hours by default. Detection can miss secrets.
+- The local data folder holds `kopipe.db` and image blobs. By default unpinned history beyond 1,000 items or 30 days since last use moves to Bin. Empty it item by item. Saved bundles keep independent copies.
+- Later stores plain text in the same database. Clients with history search access can find it. Pasting, automatic history limits and clearing unpinned clips leave these notes in place. Remove a note explicitly to move it to Bin.
+- Recognized secrets can go into a separate Vault table. v1.1.0 stores values in plain text. **Stop older builds before opening the source preview.** Opening the database automatically encrypts existing Vault values using AES-256-GCM. Older builds cannot read them. New values are encrypted on save. Back up `vault.key` beside `config.toml` securely and separately from the database. Losing it prevents recovery. Access to both files permits decryption. Labels, masked previews, content hashes, ordinary history and old backups remain outside this protection. Labels are visible, values are masked in the list and unpinned entries expire after 24 hours by default. Detection can miss secrets.
 - In the source preview an exact copy of an active manual Vault value stays out of ordinary clipboard history. Longer messages containing the value and existing clips are separate. Use the masked form or pipe UTF-8 into `kopipe secret add --label work --stdin`. A literal on a command line can appear in shell history or process listings. Kopipe skips recognized Vault input commands and leaves your shell’s own history untouched.
 - Use `kopipe pause` before copying sensitive information. Replace the clipboard with harmless text before `kopipe resume`, especially on v1.1.0 for macOS and Windows. Shell history and agent hooks are separate sources.
-- Fetching page details contacts the website. An assistant may send the contents it reads to its provider.
+- The source preview contacts the website of each link that you copy, to read the page title, description and picture. It does not open local addresses, text written by AI tools or links that look like a sign-in, password reset or unsubscribe link. To turn this off, run `kopipe config set features.link_prefetch false`.
+- Text recognition runs on your computer. The file that you drag into another app is a temporary copy. kopipe deletes it after a day.
+- An assistant may send the contents it reads to its provider.
 
 ## Development and testing
 
 Run `cargo test --workspace --locked`, including [headless GPUI tests](crates/kopipe-ui/src/ui_tests.rs). The [CI workflow](.github/workflows/ci.yml) also builds the release binary and opens the popup on Linux, macOS and Windows.
 
-At `f146763`, all 344 Linux workspace tests passed locally, including 148 headless UI tests. The [keyboard guide tests](crates/kopipe-ui/src/ui_tests/keybind_help.rs) cover all 13 tabs, the 500 ms hold, custom tab order, empty results, selections, editors and confirmation screens. Isolated Wayland checks exercised the guide in all four UI languages. A Windows MSVC cross-check compiled the application and test targets. Native desktop behavior still needs a check on each platform.
+For repeated local builds, use `cargo build --profile fast --locked --bin kopipe`. The `fast` profile keeps incremental compilation and debug assertions but omits debug symbols. It caches builds in `target/fast`. Use the default profile when you need source lines in a debugger.
+
+Run `python3 scripts/test-fast.py` with Python 3.9 or later to test the workspace with the same profile. The [script](scripts/test-fast.py) splits UI tests across up to 12 processes because they share environment variables within each process. The same Cargo invocation includes documentation tests. If you pass a filter or other arguments, the script forwards them to Cargo without splitting the tests.
+
+The source preview passed all 450 Linux workspace tests locally, including 213 tests in the UI crate. The [history workflow tests](crates/kopipe-ui/src/ui_tests/history_workflows.rs) cover selecting across searches, rapid input, mixed image and text selections, reader navigation, 500 pinned clips and clearing a snippet search. On an isolated Wayland desktop, selected text and images reached another app in numbered order, without the note between them. Images dragged from the list, the preview, Recent Files and the image editor reached a GTK app.
+
+The [tab tests](crates/kopipe-ui/src/ui_tests/layout.rs) check both rows, custom order, all four languages and search text across switches. On isolated Hyprland and X11 desktops, all 14 numeric shortcuts, 14 letters and the existing `Ctrl+Shift+L` worked with US and Japanese keyboard layouts.
+
+Other tests cover the [simple window](crates/kopipe-ui/src/ui_tests/simple_view.rs), [snippet folders](crates/kopipe-ui/src/ui_tests/folders.rs), [dragged images](crates/kopipe-ui/src/ui_tests/drag_out.rs), sample drafts, expanded previews, launcher creation, finding tabs in the command palette, Vault migration, tamper detection and missing keys. The [keyboard guide tests](crates/kopipe-ui/src/ui_tests/keybind_help.rs) cover all 14 tabs, the 500 ms hold, custom tab order, empty results, selections, editors and confirmation screens. Isolated Wayland checks exercised the guide in all four UI languages. The [editor tests](crates/kopipe-ui/src/ui_tests/drafts.rs) cover insert, undo and unsaved changes. Isolated Wayland checks used synthetic clipboard input and a private Emacs server. On Hyprland 0.57.2, synthetic Japanese text sent to the focused editor reached the original GTK app and foot only after an explicit paste. These checks reproduced Superwhisper’s focus checks and key delivery with test text. Live dictation and native desktop behavior on macOS and Windows still need hands-on checks.
+
+Run `cargo run --release -p kopipe-store --example history_bench` to measure capture, retention and search on a temporary database with 1,000, 10,000 and 50,000 synthetic entries. It reports the mean insert time per clip and the median of five timed reads per query after warmup. The popup measurement covers loading rows from SQLite. It excludes window creation and rendering.
 
 - [Design and crate responsibilities](docs/design.md)
 - [Configuration](docs/configuration.md)

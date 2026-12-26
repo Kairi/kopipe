@@ -23,6 +23,8 @@ fn setup_guides_first_paste_even_when_wayland_and_wl_copy_are_missing() {
         .env("WAYLAND_DISPLAY", "wayland-test")
         .output()
         .unwrap();
+    let entry = fs::read_to_string(home.join("applications/dev.kopipe.Kopipe.desktop")).unwrap();
+    assert!(entry.contains("Name=Kopipe") && entry.contains("\" toggle\n"));
     fs::remove_dir_all(&home).unwrap();
 
     let warnings = String::from_utf8_lossy(&missing.stdout);
