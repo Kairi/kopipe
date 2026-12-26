@@ -1,12 +1,15 @@
+mod chinese;
+mod hangul;
+
 use crate::model::{ContentKind, HistoryItem};
-use ib_matcher::matcher::{IbMatcher, PinyinMatchConfig, RomajiMatchConfig};
-use ib_matcher::pinyin::{PinyinData, PinyinNotation};
+use chinese::is_han;
+pub use chinese::{is_first_guess, join_pinyin};
+use ib_matcher::matcher::{IbMatcher, RomajiMatchConfig};
+use ib_matcher::pinyin::PinyinNotation;
 use ib_matcher::romaji::HepburnRomanizer;
 use ib_matcher::unicode::case::{CharCaseExt, StrCaseExt};
 use std::borrow::Cow;
 use std::sync::LazyLock;
-
-static PINYIN_DATA: LazyLock<PinyinData> = LazyLock::new(|| PinyinData::new(PinyinNotation::Ascii));
 
 static HEPBURN_ROMANIZER: LazyLock<HepburnRomanizer> = LazyLock::new(HepburnRomanizer::default);
 
@@ -31,56 +34,86 @@ static YOMIGANA_ROMAJI_CONFIG: LazyLock<RomajiMatchConfig<'static>> = LazyLock::
         .build()
 });
 
-static PINYIN_CONFIG: LazyLock<PinyinMatchConfig<'static>> = LazyLock::new(|| {
-    PinyinMatchConfig::builder(PinyinNotation::Ascii | PinyinNotation::AsciiFirstLetter)
-        .case_insensitive(true)
-        .build()
-});
-
 /// Pre-warm the embedded Japanese romaji & Chinese pinyin dictionaries (e.g. on background thread at startup).
 pub fn warm_romaji_dictionary() {
     let _ = &*HEPBURN_ROMANIZER;
     let _ = &*KANA_ROMANIZER;
     let _ = &*ROMAJI_CONFIG;
     let _ = &*YOMIGANA_ROMAJI_CONFIG;
-    let _ = &*PINYIN_CONFIG;
-    let _ = &*PINYIN_DATA;
+    let _ = &*chinese::PINYIN;
 }
 
-struct TermQuery<'a> {
+/// Longer text is pasted, not typed. To look for its readings takes seconds and can overflow the stack.
+const LONGEST_TYPED: usize = 256;
+
+pub(crate) struct TermQuery<'a> {
     /// Lowercase, with katakana as hiragana.
     raw_lower: String,
+    /// The same in Latin letters, if someone has typed only those so far. Compared with kana one by one.
+    latin: Option<String>,
     kana: bool,
+    /// Traditional and simplified Chinese are the same. One character is too short for that:
+    /// 机 and 機 are different words in Japanese.
+    simplify: bool,
     romaji: bool,
     matcher: Option<IbMatcher<'a>>,
-    romaji_alt: Option<Box<IbMatcher<'a>>>,
-    kana_reading: Option<Box<IbMatcher<'a>>>,
+    other_spellings: Vec<IbMatcher<'a>>,
+    kana_readings: Vec<IbMatcher<'a>>,
+    korean: Option<hangul::Typed>,
+    zhuyin: Option<chinese::Zhuyin>,
+    pinyin: Option<chinese::Pinyin>,
     reverse_romaji: Vec<String>,
 }
 
 impl<'a> TermQuery<'a> {
-    fn new(term: &'a str, romaji: bool) -> Self {
-        let raw_lower = fold_search_text(term);
-        let (matcher, romaji_alt, kana_reading, reverse_romaji) = if romaji {
-            (
-                Some(Self::build_matcher(term)),
-                normalize_japanese_romaji_alt(term).map(|alt| Box::new(Self::build_matcher(&alt))),
-                kana_reading_pattern(term)
-                    .map(|(pat, all_kana)| Box::new(Self::build_yomigana_matcher(&pat, all_kana))),
-                reverse_cjk_to_latin_candidates(term),
-            )
-        } else {
-            (None, None, None, Vec::new())
-        };
-        Self {
-            kana: contains_kana(term),
-            raw_lower,
-            romaji,
-            matcher,
-            romaji_alt,
-            kana_reading,
-            reverse_romaji,
+    pub(crate) fn new(term: &'a str, romaji: bool) -> Self {
+        let short = term.len() <= LONGEST_TYPED;
+        let romaji = romaji && short;
+        let mut raw_lower = fold_search_text(term);
+        let simplify = term.chars().filter(|ch| is_han(*ch)).count() > 1;
+        if simplify {
+            raw_lower = raw_lower.chars().map(chinese::simplified).collect();
         }
+        let mut query = Self {
+            kana: contains_kana(term),
+            latin: None,
+            raw_lower,
+            simplify,
+            romaji,
+            matcher: None,
+            other_spellings: Vec::new(),
+            kana_readings: Vec::new(),
+            korean: hangul::Typed::new(term).filter(|typed| romaji || short && typed.in_hangul),
+            zhuyin: None,
+            pinyin: None,
+            reverse_romaji: Vec::new(),
+        };
+        if !romaji {
+            return query;
+        }
+        query.zhuyin = chinese::Zhuyin::new(term);
+        // The direct search is enough for Japanese, Chinese and Korean letters, and it is much faster.
+        query.matcher = term.contains(|ch| ch < '\u{2E80}').then(|| Self::build_matcher(term));
+        query.pinyin = chinese::Pinyin::new(term);
+        query.reverse_romaji = reverse_cjk_to_latin_candidates(term);
+        let mut spellings: Vec<String> = normalize_japanese_romaji_alt(term).into_iter().collect();
+        let unfinished = unfinished_romaji(term);
+        // Japanese input methods show １２がつ before 12月.
+        let letters: String = term.chars().map(half_width).collect();
+        let letters = (letters != term && unfinished.is_empty()).then_some(letters);
+        query.kana_readings = std::iter::once(term)
+            .chain(letters.as_deref())
+            .filter_map(kana_reading_pattern)
+            .map(|(pattern, all_kana)| Self::build_yomigana_matcher(&pattern, all_kana))
+            .collect();
+        spellings.extend(letters);
+        spellings.extend(unfinished);
+        query.latin = std::iter::once(&query.raw_lower)
+            .chain(&spellings)
+            .find(|spelling| spelling.is_ascii())
+            .map(|spelling| spelling.to_ascii_lowercase());
+        query.other_spellings = spellings.iter().map(|spelling| Self::build_matcher(spelling)).collect();
+        query
     }
 
     fn pre_fold_pattern(pattern: &str) -> Cow<'_, str> {
@@ -103,7 +136,6 @@ impl<'a> TermQuery<'a> {
         let pattern = Self::pre_fold_pattern(pattern);
         IbMatcher::builder(pattern.as_ref())
             .romaji(ROMAJI_CONFIG.shallow_clone())
-            .pinyin(PINYIN_CONFIG.shallow_clone())
             .is_pattern_partial(true)
             .build()
     }
@@ -120,8 +152,8 @@ impl<'a> TermQuery<'a> {
         }
     }
 
-    fn is_match(&self, haystack: &str) -> bool {
-        self.find_range_inner(haystack, false).is_some()
+    pub(crate) fn is_match(&self, haystack: &str) -> bool {
+        self.find_range_inner(haystack, false).or_else(|| self.pinyin.as_ref()?.find(haystack, haystack.len())).is_some()
     }
 
     fn find_start(&self, haystack: &str) -> Option<usize> {
@@ -129,22 +161,31 @@ impl<'a> TermQuery<'a> {
     }
 
     fn find_range(&self, haystack: &str) -> Option<std::ops::Range<usize>> {
-        self.find_range_inner(haystack, true)
+        let found = self.find_range_inner(haystack, true);
+        let end = found.as_ref().map_or(haystack.len(), |range| range.start);
+        self.pinyin.as_ref().and_then(|pinyin| pinyin.find(haystack, end)).or(found)
     }
 
-    fn find_range_inner(
-        &self,
-        haystack: &str,
-        prefer_earliest: bool,
-    ) -> Option<std::ops::Range<usize>> {
+    fn find_range_inner(&self, haystack: &str, prefer_earliest: bool) -> Option<std::ops::Range<usize>> {
+        self.find_as_typed(haystack, prefer_earliest)
+            .or_else(|| self.other_spellings.iter().find_map(|spelling| find_spelling(spelling, haystack)))
+            .or_else(|| self.find_in_other_letters(haystack))
+            .or_else(|| self.find_reversed(haystack))
+    }
+
+    fn find_as_typed(&self, haystack: &str, prefer_earliest: bool) -> Option<std::ops::Range<usize>> {
         if self.raw_lower.is_empty() {
             return Some(0..0);
         }
-        if !self.romaji {
-            return find_case_insensitive_range(haystack, std::slice::from_ref(&self.raw_lower));
+        if let Some(range) = self.find_korean(haystack, true) {
+            return Some(range);
         }
-        if self.kana || self.kana_reading.is_some() {
-            let direct = find_case_insensitive_range(haystack, std::slice::from_ref(&self.raw_lower));
+        let direct = || find_case_insensitive_range(haystack, std::slice::from_ref(&self.raw_lower), self.simplify);
+        if !self.romaji {
+            return direct();
+        }
+        if self.kana || !self.kana_readings.is_empty() || self.simplify || self.matcher.is_none() {
+            let direct = direct();
             if direct
                 .as_ref()
                 .is_some_and(|r| !prefer_earliest || r.start == 0)
@@ -152,39 +193,36 @@ impl<'a> TermQuery<'a> {
                 return direct;
             }
             let reading = (!haystack.is_ascii())
-                .then(|| {
-                    self.kana_reading
-                        .as_ref()?
-                        .find(haystack)
-                        .map(|m| m.start()..m.end())
-                })
-                .flatten();
+                .then(|| self.kana_readings.iter().filter_map(|reading| reading.find(haystack)).min_by_key(|m| m.start()))
+                .flatten()
+                .map(|m| m.start()..m.end());
             if let Some(best) = earlier_range(direct, reading) {
                 return Some(best);
             }
         }
-        if let Some(m) = self.matcher.as_ref().and_then(|m| m.find(haystack)) {
-            return Some(m.start()..m.end());
+        self.matcher.as_ref()?.find(haystack).map(|m| m.start()..m.end())
+    }
+
+    fn find_korean(&self, haystack: &str, in_hangul: bool) -> Option<std::ops::Range<usize>> {
+        self.korean.as_ref().filter(|typed| typed.in_hangul == in_hangul)?.find(haystack)
+    }
+
+    fn find_in_other_letters(&self, haystack: &str) -> Option<std::ops::Range<usize>> {
+        if haystack.is_ascii() {
+            return None;
         }
-        // IbMatcher already searched ASCII literally. Only reverse IME spellings
-        // can add hits there (e.g. へっぉ -> hello).
-        if !haystack.is_ascii() {
-            if let Some(m) = self.romaji_alt.as_ref().and_then(|alt| alt.find(haystack)) {
-                return Some(m.start()..m.end());
-            }
-            if self.raw_lower.is_ascii()
-                && contains_kana(haystack)
-                && let Some(range) = find_kana_romaji_match(haystack, &self.raw_lower)
-            {
-                return Some(range);
-            }
-            if contains_hangul(haystack)
-                && let Some(range) = self.matches_korean_romaja_range(haystack)
-            {
-                return Some(range);
-            }
+        if let Some(latin) = &self.latin
+            && contains_kana(haystack)
+            && let Some(range) = find_kana_romaji_match(haystack, latin)
+        {
+            return Some(range);
         }
-        find_case_insensitive_range(haystack, &self.reverse_romaji)
+        self.find_korean(haystack, false).or_else(|| self.zhuyin.as_ref()?.find(haystack))
+    }
+
+    /// Text that someone typed with the input method on by mistake, such as へっぉ for hello.
+    fn find_reversed(&self, haystack: &str) -> Option<std::ops::Range<usize>> {
+        find_case_insensitive_range(haystack, &self.reverse_romaji, false)
     }
 
     fn find_all_ranges(&self, haystack: &str) -> Vec<std::ops::Range<usize>> {
@@ -192,10 +230,31 @@ impl<'a> TermQuery<'a> {
             return Vec::new();
         }
         let mut out = Vec::new();
+        // Each comparison marks its own matches. One without any would look through the rest again after each mark.
+        Self::add_all_ranges(haystack, &mut out, |text| self.find_as_typed(text, true));
+        for spelling in &self.other_spellings {
+            Self::add_all_ranges(haystack, &mut out, |text| find_spelling(spelling, text));
+        }
+        Self::add_all_ranges(haystack, &mut out, |text| self.find_in_other_letters(text));
+        if let Some(pinyin) = &self.pinyin {
+            Self::add_all_ranges(haystack, &mut out, |text| pinyin.find(text, text.len()));
+        }
+        // Otherwise の would also mark the start of every `node`.
+        if out.is_empty() {
+            Self::add_all_ranges(haystack, &mut out, |text| self.find_reversed(text));
+        }
+        out
+    }
+
+    fn add_all_ranges(
+        haystack: &str,
+        out: &mut Vec<std::ops::Range<usize>>,
+        find: impl Fn(&str) -> Option<std::ops::Range<usize>>,
+    ) {
         let mut offset = 0usize;
         while offset < haystack.len() {
             let slice = &haystack[offset..];
-            let Some(rel) = self.find_range(slice) else {
+            let Some(rel) = find(slice) else {
                 break;
             };
             let start = offset + rel.start;
@@ -209,40 +268,20 @@ impl<'a> TermQuery<'a> {
                 offset += step;
             }
         }
-        out
-    }
-
-    fn matches_korean_romaja_range(&self, haystack: &str) -> Option<std::ops::Range<usize>> {
-        if self.raw_lower.is_empty() {
-            return Some(0..0);
-        }
-        for liaison in [false, true] {
-            let (romaja, orig_ranges) = romanize_korean_hangul_mapped(haystack, liaison);
-            if let Some(pos) = romaja.find(&self.raw_lower) {
-                let end_pos = pos + self.raw_lower.len();
-                let mut orig_start = None;
-                let mut orig_end = 0usize;
-                for (r_range, o_range) in &orig_ranges {
-                    if r_range.end > pos && r_range.start < end_pos {
-                        if orig_start.is_none() {
-                            orig_start = Some(o_range.start);
-                        }
-                        orig_end = orig_end.max(o_range.end);
-                    }
-                }
-                if let Some(s) = orig_start
-                    && s < orig_end
-                {
-                    return Some(s..orig_end);
-                }
-            }
-        }
-        None
     }
 }
 
+/// ASCII text has no readings, so only the term itself is compared with it.
+fn find_spelling(spelling: &IbMatcher<'_>, haystack: &str) -> Option<std::ops::Range<usize>> {
+    (!haystack.is_ascii()).then(|| spelling.find(haystack))?.map(|m| m.start()..m.end())
+}
+
 /// Try spellings in candidate order, sharing the lowercase text across all of them.
-fn find_case_insensitive_range(text: &str, needles: &[String]) -> Option<std::ops::Range<usize>> {
+fn find_case_insensitive_range(
+    text: &str,
+    needles: &[String],
+    simplify: bool,
+) -> Option<std::ops::Range<usize>> {
     if needles.is_empty() || text.is_empty() {
         return None;
     }
@@ -266,6 +305,8 @@ fn find_case_insensitive_range(text: &str, needles: &[String]) -> Option<std::op
         for (start, ch) in text.char_indices() {
             if ch.is_ascii() {
                 lower.push(ch.to_ascii_lowercase());
+            } else if simplify && is_han(ch) {
+                lower.push(chinese::simplified(ch));
             } else {
                 lower.extend(normalize_kana_char(ch).to_lowercase());
                 remap |= lower.len() != start + ch.len_utf8();
@@ -372,9 +413,54 @@ fn kana_reading_pattern(term: &str) -> Option<(String, bool)> {
     converted_any.then_some((out, all_kana))
 }
 
+/// Input methods show けんさｋ before けんさく. Returns that in the letters typed so far, `kensak`.
+/// Many people type ち as ti, but the dictionary has only chi. So a last ｔ is also read as c.
+fn unfinished_romaji(term: &str) -> Vec<String> {
+    let before = term.trim_end_matches(|ch| half_width(ch).is_ascii_alphabetic());
+    let typed: String = term[before.len()..].chars().map(half_width).collect();
+    let hepburn = match typed.as_str() {
+        "" => return Vec::new(),
+        "t" => "c",
+        "ty" => "ch",
+        "h" => "f",
+        "sy" => "sh",
+        "z" | "zy" | "jy" => "j",
+        _ => "",
+    };
+    // Full-width letters come from an input method too.
+    let full_width = !term.ends_with(&typed);
+    let mut starts = vec![before.to_string(), before.chars().map(half_width).collect()];
+    starts.dedup();
+    let mut spellings = Vec::new();
+    for start in starts {
+        // After a converted character such as 様, all of `start` is confirmed text.
+        let reading = kana_reading_pattern(&start).filter(|_| !start.ends_with(is_han)).map(|(romaji, _)| romaji);
+        let Some(mut start) = reading.or(full_width.then_some(start)) else { break };
+        if typed.starts_with('y') && before.ends_with(['ん', 'ン']) {
+            start.push('\'');
+        }
+        for typed in [typed.as_str(), hepburn].into_iter().filter(|typed| !typed.is_empty()) {
+            spellings.push(match start.strip_suffix(['っ', 'ッ']) {
+                Some(start) => format!("{start}{}{typed}", &typed[..1]),
+                None => format!("{start}{typed}"),
+            });
+        }
+    }
+    spellings
+}
+
+/// Full-width letters, digits and signs as the usual ones.
+fn half_width(ch: char) -> char {
+    match ch {
+        '！'..='～' => char::from_u32(ch as u32 - 0xFEE0).unwrap_or(ch),
+        _ => ch,
+    }
+}
+
 /// Lowercase text in which すまほ and スマホ are the same word.
-pub(crate) fn fold_search_text(text: &str) -> String {
-    text.to_lowercase().chars().map(normalize_kana_char).collect()
+fn fold_search_text(text: &str) -> String {
+    // One character at a time, as in `find_case_insensitive_range`. A whole word ends in another Greek sigma.
+    text.chars().flat_map(char::to_lowercase).map(normalize_kana_char).collect()
 }
 
 /// Both scripts take three bytes per character, so this keeps byte offsets.
@@ -527,93 +613,6 @@ fn match_kana_at(
     None
 }
 
-fn contains_hangul(s: &str) -> bool {
-    s.chars()
-        .any(|c| ('\u{AC00}'..='\u{D7A3}').contains(&c) || ('\u{3131}'..='\u{3163}').contains(&c))
-}
-
-/// Convert Korean Hangul syllables (`U+AC00..=U+D7A3`) to Revised Romanization of Korean (lowercase).
-/// When `liaison` is true, common intervocalic consonant softening before vowel-initial `ㅇ`
-/// (e.g. `한국어` -> `hangugeo`) is applied in addition to direct syllable romanization (`hangukeo`).
-fn romanize_korean_hangul(input: &str, liaison: bool) -> String {
-    romanize_korean_hangul_mapped(input, liaison).0
-}
-
-// Each pair maps byte offsets in the romanization back to the original text.
-type SyllableMap = Vec<(std::ops::Range<usize>, std::ops::Range<usize>)>;
-
-fn romanize_korean_hangul_mapped(
-    input: &str,
-    liaison: bool,
-) -> (String, SyllableMap) {
-    const INITIALS: [&str; 19] = [
-        "g", "kk", "n", "d", "tt", "r", "m", "b", "pp", "s", "ss", "", "j", "jj", "ch", "k", "t",
-        "p", "h",
-    ];
-    const MEDIALS: [&str; 21] = [
-        "a", "ae", "ya", "yae", "eo", "e", "yeo", "ye", "o", "wa", "wae", "oe", "yo", "u", "wo",
-        "we", "wi", "yu", "eu", "ui", "i",
-    ];
-    const FINALS: [&str; 28] = [
-        "", "k", "k", "k", "n", "n", "n", "t", "l", "l", "l", "l", "l", "l", "l", "l", "m", "p",
-        "p", "t", "t", "ng", "t", "t", "k", "t", "p", "t",
-    ];
-    const FINALS_LIAISON: [&str; 28] = [
-        "", "g", "kk", "gs", "n", "nj", "nh", "d", "r", "lg", "lm", "lb", "ls", "lt", "lp", "lh",
-        "m", "b", "bs", "s", "ss", "ng", "j", "ch", "k", "t", "p", "h",
-    ];
-
-    let chars: Vec<(usize, usize, char)> = input
-        .char_indices()
-        .map(|(s, c)| (s, s + c.len_utf8(), c))
-        .collect();
-    let mut out = String::with_capacity(input.len() * 2);
-    let mut map = Vec::with_capacity(chars.len());
-
-    for (idx, &(orig_s, orig_e, ch)) in chars.iter().enumerate() {
-        let out_s = out.len();
-        let code = ch as u32;
-        if (0xAC00..=0xD7A3).contains(&code) {
-            let offset = (code - 0xAC00) as usize;
-            let initial = offset / (21 * 28);
-            let medial = (offset % (21 * 28)) / 28;
-            let final_jamo = offset % 28;
-
-            // In Revised Romanization, ㄹ+ㄹ assimilates to "ll" (e.g. 클립 -> keullip).
-            let prev_is_l_final = liaison
-                && idx > 0
-                && chars.get(idx - 1).is_some_and(|&(_, _, pc)| {
-                    let pcode = pc as u32;
-                    (0xAC00..=0xD7A3).contains(&pcode) && ((pcode - 0xAC00) as usize) % 28 == 8
-                });
-            if initial == 5 && prev_is_l_final {
-                out.push('l');
-            } else {
-                out.push_str(INITIALS[initial]);
-            }
-            out.push_str(MEDIALS[medial]);
-            if final_jamo != 0 {
-                let next_is_vowel_initial = chars.get(idx + 1).is_some_and(|&(_, _, nc)| {
-                    let ncode = nc as u32;
-                    (0xAC00..=0xD7A3).contains(&ncode) && ((ncode - 0xAC00) as usize) / (21 * 28) == 11
-                });
-                if liaison && next_is_vowel_initial {
-                    out.push_str(FINALS_LIAISON[final_jamo]);
-                } else {
-                    out.push_str(FINALS[final_jamo]);
-                }
-            }
-        } else {
-            for lc in ch.to_lowercase() {
-                out.push(lc);
-            }
-        }
-        map.push((out_s..out.len(), orig_s..orig_e));
-    }
-
-    (out, map)
-}
-
 /// Normalizes Japanese IME-style `nn` and Kunrei-shiki syllables (`si`->`shi`, `ti`->`chi`,
 /// `tu`->`tsu`, `hu`->`fu`, `zi`->`ji`, `sya`/`tya`/`zya`->`sha`/`cha`/`ja`, etc.) into
 /// Hepburn form so `ib-romaji` also matches Kanji words typed in Kunrei-shiki (e.g. `zikan` -> 時間,
@@ -723,210 +722,32 @@ fn normalize_japanese_ime_nn(term: &str) -> Option<String> {
 fn reverse_cjk_to_latin_candidates(term: &str) -> Vec<String> {
     let mut out = kana_to_romaji_candidates(term);
 
-    if let Some(ko_qwerty) = hangul_to_qwerty(term) {
-        out.push(ko_qwerty);
-    }
-    if contains_hangul(term) {
-        let romaja = romanize_korean_hangul(term, true);
-        if !romaja.is_empty() && romaja != term.to_lowercase() {
-            out.push(romaja);
-        }
-    }
-    if let Some(zhuyin_qwerty) = bopomofo_to_qwerty(term) {
-        out.push(zhuyin_qwerty);
-    }
+    out.extend(hangul::latin(term));
+    out.extend(chinese::zhuyin_to_keys(term));
     out.extend(hanzi_to_pinyin_candidates(term));
 
-    out.retain(|s| !s.is_empty());
+    // Nearly every text has the one letter of ㄱ (r) or あ (a) in it.
+    out.retain(|s| s.len() > 1 || term.chars().all(|ch| half_width(ch).is_ascii()));
     out.sort();
     out.dedup();
     out
-}
-
-/// Converts Korean 2-Beolsik (두벌식) Hangul syllables and compatibility Jamo
-/// typed with Korean IME accidentally ON back into QWERTY Latin keystrokes
-/// (e.g. `ㅗ디ㅣㅐ` -> `hello`, `랴ㅜㄷ` -> `fine`, `햣ㅗㅕㅠ` -> `github`, `견ㅅ` -> `rust`).
-fn hangul_to_qwerty(term: &str) -> Option<String> {
-    const INITIAL_KEYS: [&str; 19] = [
-        "r", "r", "s", "e", "e", "f", "a", "q", "q", "t", "t", "d", "w", "w", "c", "z", "x", "v",
-        "g",
-    ];
-    const MEDIAL_KEYS: [&str; 21] = [
-        "k", "o", "i", "o", "j", "p", "u", "p", "h", "hk", "ho", "hl", "y", "n", "nj", "np", "nl",
-        "b", "m", "ml", "l",
-    ];
-    const FINAL_KEYS: [&str; 28] = [
-        "", "r", "r", "rt", "s", "sw", "sg", "e", "f", "fr", "fa", "fq", "ft", "fx", "fv", "fg",
-        "a", "q", "qt", "t", "t", "d", "w", "c", "z", "x", "v", "g",
-    ];
-
-    let has_korean = term.chars().any(|c| {
-        let u = c as u32;
-        (0xAC00..=0xD7A3).contains(&u) || (0x3131..=0x3163).contains(&u)
-    });
-    if !has_korean {
-        return None;
-    }
-
-    let mut out = String::with_capacity(term.len() * 2);
-    for ch in term.chars() {
-        let u = ch as u32;
-        if (0xAC00..=0xD7A3).contains(&u) {
-            let offset = (u - 0xAC00) as usize;
-            let initial = offset / (21 * 28);
-            let medial = (offset % (21 * 28)) / 28;
-            let final_jamo = offset % 28;
-            out.push_str(INITIAL_KEYS[initial]);
-            out.push_str(MEDIAL_KEYS[medial]);
-            out.push_str(FINAL_KEYS[final_jamo]);
-        } else if let Some(key) = compat_jamo_to_qwerty(ch) {
-            out.push_str(key);
-        } else if (0xFF01..=0xFF5E).contains(&u) {
-            if let Some(hw) = char::from_u32(u - 0xFEE0) {
-                out.push(hw.to_ascii_lowercase());
-            }
-        } else {
-            for lc in ch.to_lowercase() {
-                out.push(lc);
-            }
-        }
-    }
-    (!out.is_empty()).then_some(out)
-}
-
-fn compat_jamo_to_qwerty(ch: char) -> Option<&'static str> {
-    Some(match ch {
-        'ㄱ' | 'ㄲ' => "r",
-        'ㄳ' => "rt",
-        'ㄴ' => "s",
-        'ㄵ' => "sw",
-        'ㄶ' => "sg",
-        'ㄷ' | 'ㄸ' => "e",
-        'ㄹ' => "f",
-        'ㄺ' => "fr",
-        'ㄻ' => "fa",
-        'ㄼ' => "fq",
-        'ㄽ' => "ft",
-        'ㄾ' => "fx",
-        'ㄿ' => "fv",
-        'ㅀ' => "fg",
-        'ㅁ' => "a",
-        'ㅂ' | 'ㅃ' => "q",
-        'ㅄ' => "qt",
-        'ㅅ' | 'ㅆ' => "t",
-        'ㅇ' => "d",
-        'ㅈ' | 'ㅉ' => "w",
-        'ㅊ' => "c",
-        'ㅋ' => "z",
-        'ㅌ' => "x",
-        'ㅍ' => "v",
-        'ㅎ' => "g",
-        'ㅏ' => "k",
-        'ㅐ' | 'ㅒ' => "o",
-        'ㅑ' => "i",
-        'ㅓ' => "j",
-        'ㅔ' | 'ㅖ' => "p",
-        'ㅕ' => "u",
-        'ㅗ' => "h",
-        'ㅘ' => "hk",
-        'ㅙ' => "ho",
-        'ㅚ' => "hl",
-        'ㅛ' => "y",
-        'ㅜ' => "n",
-        'ㅝ' => "nj",
-        'ㅞ' => "np",
-        'ㅟ' => "nl",
-        'ㅠ' => "b",
-        'ㅡ' => "m",
-        'ㅢ' => "ml",
-        'ㅣ' => "l",
-        _ => return None,
-    })
-}
-
-/// Converts Taiwan standard Bopomofo/Zhuyin (`ㄅ`..`ㄩ`) typed with Zhuyin IME
-/// accidentally ON back into QWERTY Latin keystrokes (e.g. `ㄘㄍㄠㄠㄟ` -> `hello`).
-fn bopomofo_to_qwerty(term: &str) -> Option<String> {
-    let has_bopomofo = term
-        .chars()
-        .any(|c| (0x3105..=0x3129).contains(&(c as u32)));
-    if !has_bopomofo {
-        return None;
-    }
-    let mut out = String::with_capacity(term.len());
-    for ch in term.chars() {
-        let mapped = match ch {
-            'ㄅ' => Some('1'),
-            'ㄆ' => Some('q'),
-            'ㄇ' => Some('a'),
-            'ㄈ' => Some('z'),
-            'ㄉ' => Some('2'),
-            'ㄊ' => Some('w'),
-            'ㄋ' => Some('s'),
-            'ㄌ' => Some('x'),
-            'ㄍ' => Some('e'),
-            'ㄎ' => Some('d'),
-            'ㄏ' => Some('c'),
-            'ㄐ' => Some('r'),
-            'ㄑ' => Some('f'),
-            'ㄒ' => Some('v'),
-            'ㄓ' => Some('5'),
-            'ㄔ' => Some('t'),
-            'ㄕ' => Some('g'),
-            'ㄖ' => Some('b'),
-            'ㄗ' => Some('y'),
-            'ㄘ' => Some('h'),
-            'ㄙ' => Some('n'),
-            'ㄧ' => Some('u'),
-            'ㄨ' => Some('j'),
-            'ㄩ' => Some('m'),
-            'ㄚ' => Some('8'),
-            'ㄛ' => Some('i'),
-            'ㄜ' => Some('k'),
-            'ㄝ' => Some(','),
-            'ㄞ' => Some('9'),
-            'ㄟ' => Some('o'),
-            'ㄠ' => Some('l'),
-            'ㄡ' => Some('.'),
-            'ㄢ' => Some('0'),
-            'ㄣ' => Some('p'),
-            'ㄤ' => Some(';'),
-            'ㄥ' => Some('/'),
-            'ㄦ' => Some('-'),
-            _ => None,
-        };
-        if let Some(m) = mapped {
-            out.push(m);
-        } else {
-            for lc in ch.to_lowercase() {
-                out.push(lc);
-            }
-        }
-    }
-    (!out.is_empty()).then_some(out)
 }
 
 /// Converts Chinese Hanzi (or mixed Hanzi+ASCII) queries into Pinyin Latin candidates
 /// using `ib-matcher`'s embedded Pinyin dictionary (e.g. `北京` -> `beijing`,
 /// `和llo` -> `hello`, `git胡b` -> `github`, `润` -> `run`).
 fn hanzi_to_pinyin_candidates(term: &str) -> Vec<String> {
-    let has_hanzi = term.chars().any(|c| {
-        let u = c as u32;
-        (0x4E00..=0x9FFF).contains(&u) || (0x3400..=0x4DBF).contains(&u)
-    });
-    if !has_hanzi {
+    if !term.contains(is_han) {
         return Vec::new();
     }
 
     const MAX_CANDIDATES: usize = 24;
-    let data = &*PINYIN_DATA;
     let mut results: Vec<String> = vec![String::new()];
 
     for ch in term.chars() {
-        let u = ch as u32;
-        if (0x4E00..=0x9FFF).contains(&u) || (0x3400..=0x4DBF).contains(&u) {
+        if is_han(ch) {
             let mut opts: Vec<&str> = Vec::new();
-            for py in data.get_pinyins(ch) {
+            for py in chinese::PINYIN.get_pinyins(ch) {
                 if let Some(s) = py.notation(PinyinNotation::Ascii)
                     && !opts.contains(&s)
                 {
@@ -939,14 +760,7 @@ fn hanzi_to_pinyin_candidates(term: &str) -> Vec<String> {
             }
         }
         let mut buf = [0u8; 4];
-        let lc = if (0xFF01..=0xFF5E).contains(&u) {
-            char::from_u32(u - 0xFEE0)
-                .unwrap_or(ch)
-                .to_ascii_lowercase()
-        } else {
-            ch.to_ascii_lowercase()
-        };
-        let s = lc.encode_utf8(&mut buf);
+        let s = half_width(ch).to_ascii_lowercase().encode_utf8(&mut buf);
         for r in &mut results {
             r.push_str(s);
         }
@@ -977,12 +791,8 @@ fn kana_to_romaji_candidates(term: &str) -> Vec<String> {
             let u = c as u32;
             if (0x30A1..=0x30F6).contains(&u) {
                 char::from_u32(u - 0x60).unwrap_or(c)
-            } else if (0xFF01..=0xFF5E).contains(&u) {
-                char::from_u32(u - 0xFEE0)
-                    .unwrap_or(c)
-                    .to_ascii_lowercase()
             } else {
-                c.to_ascii_lowercase()
+                half_width(c).to_ascii_lowercase()
             }
         })
         .collect();
@@ -1369,8 +1179,8 @@ impl<'a> From<&'a HistoryItem> for HistoryFields<'a> {
     }
 }
 
-/// Multi-term incremental search matcher with CJK romanized search
-/// (Japanese Romaji -> Kanji/Kana, Chinese Pinyin -> Hanzi, Korean Romaja -> Hangul)
+/// Multi-term incremental search matcher that finds Japanese, Chinese and Korean text from what someone
+/// has typed so far, with or without an input method (romaji, kana, pinyin, Zhuyin, romaja, Hangul),
 /// and structured filters (`len:>100`, `uses:>2`, `app:firefox`, `after:24h`, `before:2026-12-20`, `kind:url`, `dir:kopipe`).
 pub struct KopipeMatcher<'a> {
     terms: Vec<TermQuery<'a>>,
@@ -1423,6 +1233,12 @@ impl<'a> KopipeMatcher<'a> {
                 before_ms_filters.push(before_ms);
             } else {
                 terms.push(TermQuery::new(tok, romaji_search));
+            }
+        }
+        // The space bar is the first tone in Zhuyin, so the keys of one word can look like several terms.
+        if romaji_search && let Some(zhuyin) = chinese::Zhuyin::from_keys(query) {
+            for term in &mut terms {
+                term.zhuyin = Some(zhuyin.clone());
             }
         }
         Self {
@@ -1556,8 +1372,7 @@ impl<'a> KopipeMatcher<'a> {
     }
 
     /// Return sorted, non-overlapping UTF-8 byte ranges in `haystack` matched by any query term
-    /// (supports direct text, Japanese Romaji -> Hiragana/Katakana/Kanji, Chinese Pinyin, Korean Romaja,
-    /// and reverse IME-on matching).
+    /// (direct text, other spellings and scripts, and text typed with an input method by mistake).
     pub fn find_match_ranges(&self, haystack: &str) -> Vec<std::ops::Range<usize>> {
         if self.terms.is_empty() || haystack.is_empty() {
             return Vec::new();
@@ -1794,6 +1609,17 @@ mod tests {
         let ranges = m.find_match_ranges(text);
         assert_eq!(ranges.len(), 1);
         assert_eq!(&text[ranges[0].clone()], "そして");
+
+        // Literal text further on does not hide the other spelling
+        let text = "指示は side の下";
+        let ranges = KopipeMatcher::new("si").find_match_ranges(text);
+        assert_eq!(ranges.into_iter().map(|range| &text[range]).collect::<Vec<_>>(), ["指示", "si", "下"]);
+        let marks = |query, text: &'static str| -> Vec<&str> {
+            KopipeMatcher::new(query).find_match_ranges(text).into_iter().map(|range| &text[range]).collect()
+        };
+        assert_eq!(marks("の", "node と not の設定"), ["の"]);
+        assert_eq!(marks("へっぉ", "hello の設定"), ["hello"]);
+        assert_eq!(marks("１２がつ", "12月の予定、１２月の会議"), ["12月", "１２月"]);
     }
 
     #[test]
@@ -1923,6 +1749,8 @@ mod tests {
             ("jiantieban", "剪贴板管理器"),
             ("jianqieban", "剪切板管理器"),
             ("beijing", "北京欢迎你"),
+            ("zhg", "中国"),
+            ("tiaozheng", "調整大小"),
         ];
         for (query, text) in cases {
             let matcher = KopipeMatcher::new(query);
@@ -1934,22 +1762,277 @@ mod tests {
     }
 
     #[test]
-    fn romaja_matches_korean_hangul() {
+    fn only_separated_pinyin_is_joined() {
+        for (composing, joined) in [
+            ("zh o", "zho"),
+            ("zhong w e", "zhongwe"),
+            ("中文shu ru", "中文shuru"),
+            ("xi '", "xi"),
+            ("xi ' an", "xian"),
+            ("g i t", "git"),
+            ("gi't", "git"),
+            ("j son", "json"),
+            ("i P hon e", "iPhone"),
+            ("main ta i n", "maintain"),
+            ("xi ton", "xiton"),
+            ("er zi", "erzi"),
+            // Someone has picked 西 already
+            ("西' an", "西an"),
+            ("lu\u{2006}xing", "luxing"),
+        ] {
+            assert_eq!(join_pinyin(composing), joined);
+        }
+        for words in ["ice cream", "main menu", "sign in", "New York", "Hong Kong", "vitamin C", "検索 設定", "けんさく せってい", "검색 어"] {
+            assert_eq!(join_pinyin(words), words);
+        }
+    }
+
+    #[test]
+    fn chinese_matches_what_is_typed_so_far() {
         let cases = [
-            ("hangugeo", "한국어 검색 테스트"),
-            ("hangukeo", "한국어 검색 테스트"),
-            ("geomsaek", "한국어 검색 테스트"),
-            ("annyeong", "안녕하세요 반갑습니다"),
-            ("seoul", "서울특별시"),
-            ("keullipbodeu", "클립보드 관리자"),
+            ("剪贴板", "剪貼板管理"),
+            ("剪貼板", "剪贴板管理器"),
+            ("設定", "设定完成"),
+            ("历史记录", "歷史記錄"),
+            // Regions use different characters here
+            ("账号", "帳號設定"),
+            ("计划", "計畫表"),
+            ("計劃", "计划表"),
+            ("随着", "隨著時間"),
+            ("坐标", "座標"),
+            // Pinyin as input methods show and write it
+            ("xi'an", "西安市"),
+            ("lüse", "绿色主题"),
+            ("celue", "安全策略"),
+            ("celve", "安全策略"),
+            ("安全celue", "安全策略"),
+            ("策lue", "安全策略"),
+            ("aicelue2025.md", "ＡＩ策略2025.md"),
+            // Zhuyin before the conversion, incomplete, and partly converted
+            ("ㄙㄡㄙㄨㄛˇ", "中文搜索测试"),
+            ("ㄓㄨㄥㄨ", "中文輸入"),
+            ("中ㄨㄣ", "中文輸入"),
+            ("git儲ㄘㄨㄣ", "Git儲存庫"),
+            // The input method has picked another character with the same sound so far
+            ("近ㄓ", "進展"),
+            ("所非ㄧㄚ", "索菲亞"),
+            ("ㄐㄧㄢˇㄊㄧㄝㄅㄨˋ", "剪貼簿"),
+            ("ㄉㄧㄢˋㄋㄠˇ", "電腦"),
+            ("ㄒㄩㄣˊ", "搜尋"),
+            ("ㄕˋ", "是"),
+            ("ㄌㄩˋㄙㄜˋ", "綠色"),
+            ("ㄊㄧㄠˊㄓㄥˇ", "調整"),
+            ("ㄊㄨㄛㄧˋ", "拖曳"),
+            ("ㄕㄜˊㄇㄛ˙", "什麼"),
+            ("ㄅㄆ", "注音ㄅㄆㄇ"),
+            // The same keys without an input method. The space bar is the first tone.
+            ("5j/ jp6", "中文輸入"),
+            ("5j/ j", "中文輸入"),
+            ("ru03wu, 1j4", "剪貼簿"),
+            ("u4n7", "意思"),
         ];
         for (query, text) in cases {
             let matcher = KopipeMatcher::new(query);
-            assert!(
-                matcher.matches_text(text),
-                "expected Korean romaja query '{query}' to match '{text}'"
-            );
+            assert!(matcher.matches_text(text), "expected '{query}' to match '{text}'");
+            assert!(!matcher.find_match_ranges(text).is_empty(), "expected a range for '{query}' in '{text}'");
         }
+        let text = "選擇中文輸入";
+        assert_eq!(&text[KopipeMatcher::new("5j/ jp6").first_match_range(text).unwrap()], "中文");
+        for (query, text) in [
+            // Other words in Japanese
+            ("机", "機能"),
+            ("現像", "現象"),
+            ("ㄓㄨㄥㄨㄣˊ", "中間"),
+            ("近ㄓ", "近代"),
+            ("近", "進展"),
+            // One syllable of Zhuyin keys is too short: ㄩㄣˋ and ㄅㄢ
+            ("mp4", "運動"),
+            ("10", "班"),
+            // So are three keys, or the start of a longer text
+            ("m4a", "域名"),
+            ("5 1", "识别"),
+            ("vm u", "需要"),
+            // An English word does not lose its apostrophe
+            ("'", "中文"),
+            ("i'm", "いま"),
+            ("'a", "暗号化"),
+            ("he's", "合适"),
+            // Nor does it match with the ü of pinyin
+            ("value", "Valve の設定"),
+            ("clue", "安全策略"),
+            ("nu", "女生"),
+        ] {
+            assert!(!KopipeMatcher::new(query).matches_text(text), "'{query}' must not match '{text}'");
+        }
+        assert!(KopipeMatcher::with_romaji("剪贴板", false).matches_text("剪貼板"));
+        assert!(!KopipeMatcher::with_romaji("ㄓㄨㄥㄨㄣˊ", false).matches_text("中文"));
+    }
+
+    #[test]
+    fn korean_matches_what_is_typed_so_far() {
+        let nfd = "\u{1112}\u{1161}\u{11ab}\u{1100}\u{1173}\u{11af}";
+        let find = |query: &str, text: &str| {
+            KopipeMatcher::with_romaji(query, false).first_match_range(text).map(|range| text[range].to_string())
+        };
+        for (query, text, found) in [
+            // An input method completes a syllable only when the next one starts
+            ("거", "한국어 검색", "검"),
+            ("검ㅅ", "한국어 검색", "검색"),
+            ("검새", "한국어 검색", "검색"),
+            ("한", "하나", "하나"),
+            ("클립볻", "클립보드", "클립보드"),
+            ("값ㅇ", "값있는", "값있"),
+            // First consonants. ㄳ is what ㄱ and ㅅ look like while composing.
+            ("ㄱㅅ", "한국어 검색", "검색"),
+            ("ㄳ", "한국어 검색", "검색"),
+            ("ㅋㄹㅂㄷ", "클립보드 관리자", "클립보드"),
+            ("클립보드관리자", "클립보드 관리자", "클립보드 관리자"),
+            ("Git저장", "git 저장소", "git 저장"),
+            // File names from a Mac
+            ("한글", nfd, nfd),
+            (nfd, "한글 문서", "한글"),
+        ] {
+            assert_eq!(find(query, text).as_deref(), Some(found), "'{query}' in '{text}'");
+        }
+        for (query, text) in [("검색", "검사"), ("검ㅅ", "검토"), ("ㄱㅅ", "관리자"), ("거", "고"), ("각", "가다")] {
+            assert_eq!(find(query, text), None, "'{query}' in '{text}'");
+        }
+    }
+
+    #[test]
+    fn latin_letters_match_korean_hangul() {
+        let cases = [
+            // Keys without the Korean input method
+            ("rjator", "한국어 검색"),
+            ("rjato", "한국어 검색"),
+            ("Rkaqkr", "깜박임"),
+            ("gitwjwkdth", "Git저장소"),
+            // Official romanization
+            ("hangugeo", "한국어 검색 테스트"),
+            ("hangukeo", "한국어 검색 테스트"),
+            ("geomsa", "한국어 검색 테스트"),
+            ("annyeong", "안녕하세요 반갑습니다"),
+            ("seoul", "서울특별시"),
+            ("keullipbodeu", "클립보드 관리자"),
+            ("hapdeok", "합덕"),
+            ("wolgot", "월곶"),
+            ("beotkkot", "벚꽃"),
+            ("daegwallyeong", "대관령"),
+            ("baengma", "백마"),
+            ("jongno", "종로"),
+            ("wangsimni", "왕십리"),
+            ("byeollae", "별내"),
+            ("silla", "신라"),
+            ("haedoji", "해돋이"),
+            ("gachi", "같이"),
+            ("joko", "좋고"),
+            ("jok", "좋고"),
+            ("manta", "많다"),
+            ("silta", "싫다"),
+            ("nota", "놓다"),
+            ("japyeo", "잡혀"),
+            ("nachi", "낳지"),
+            ("mukho", "묵호"),
+            ("jiphyeonjeon", "집현전"),
+            ("gamsahamnida", "감사합니다"),
+            ("mongnok", "목록"),
+            ("ilgi", "읽기 전용"),
+            ("anjaseo", "앉아서"),
+            // Other common spellings
+            ("gumsaek", "한국어 검색"),
+            ("kimchi", "김치찌개"),
+            ("busan", "부산"),
+            ("pusan", "부산"),
+            ("manhi", "많이"),
+            ("eobseoyo", "없어요"),
+            ("silheoyo", "싫어요"),
+            ("gwaenchanha", "괜찮아요"),
+            // Before a vowel, the last letter sounds different
+            ("pair", "파일을"),
+            ("guji", "굳이"),
+        ];
+        for (query, text) in cases {
+            let matcher = KopipeMatcher::new(query);
+            assert!(matcher.matches_text(text), "expected '{query}' to match '{text}'");
+            assert!(!KopipeMatcher::with_romaji(query, false).matches_text(text));
+        }
+        // The n is part of 니.
+        let text = "감사합니다";
+        assert_eq!(&text[KopipeMatcher::new("gamsahamn").first_match_range(text).unwrap()], "감사합니");
+        for (query, text) in [
+            ("run", "다른 이름"),
+            ("go", "해"),
+            ("port", "폴더"),
+            ("pair", "파일 선택"),
+            ("hash", "선택하세요"),
+            ("char", "잘못된"),
+            ("busan", "서울특별시"),
+            ("rjator", "검사"),
+        ] {
+            assert!(!KopipeMatcher::new(query).matches_text(text), "'{query}' must not match '{text}'");
+        }
+    }
+
+    #[test]
+    fn repeated_korean_syllables_do_not_take_forever() {
+        // With two ways to read the same letters, the time doubles with every syllable.
+        for syllable in ('가'..='힣').filter(|ch| (*ch as u32 - 0xAC00) % 588 < 28) {
+            let text = syllable.to_string().repeat(40);
+            let letters = &hangul::latin(&text)[1];
+            let letters = &letters[..letters.len().min(60)];
+            assert!(KopipeMatcher::new(letters).matches_text(&text), "{letters}");
+            assert!(!KopipeMatcher::new(&format!("{letters}x")).matches_text(&text), "{letters}");
+        }
+    }
+
+    #[test]
+    fn repeated_chinese_syllables_do_not_take_forever() {
+        for (syllable, ch) in [("a", "啊"), ("h", "哈"), ("ha", "哈"), ("ｈ", "行")] {
+            let (typed, text) = (syllable.repeat(30), ch.repeat(30));
+            assert_eq!(KopipeMatcher::new(&typed).first_match_range(&text), Some(0..text.len()), "{typed}");
+            assert!(!KopipeMatcher::new(&format!("{typed}q")).matches_text(&text), "{typed}");
+        }
+        assert!(!KopipeMatcher::new("aaaaaa").matches_text("啊 aaaa"));
+        for (query, text) in [("niubi666666", "牛逼666666"), ("哈哈哈哈哈xiao", "哈哈哈哈哈笑死"), ("100000nin", "100000人")] {
+            assert!(KopipeMatcher::new(query).matches_text(text), "{query}");
+        }
+    }
+
+    #[test]
+    fn a_long_pasted_query_finds_itself() {
+        for (part, end) in [("kopipe", "."), ("ㅋ", "ㅎ")] {
+            let token = part.repeat(20_000) + end;
+            let text = format!("日本語 {}{token}", part.repeat(100_000));
+            assert_eq!(KopipeMatcher::new(&token).first_match_range(&text), Some(text.len() - token.len()..text.len()));
+        }
+    }
+
+    #[test]
+    fn unfinished_kana_match_like_the_letters_typed_for_them() {
+        for (query, text) in [
+            ("ｋ", "検索機能"),
+            ("けんｓ", "検索機能"),
+            ("けんさｋ", "検索機能"),
+            ("けんさk", "検索機能"),
+            ("けんさｋ", "けんさくする"),
+            ("けっｋ", "結果を見る"),
+            ("ほんｙ", "翻訳する"),
+            ("写真をほｚ", "写真を保存する"),
+            ("しｚ", "指示を出す"),
+            ("いっｔｙ", "一直線"),
+            ("ｓｙ", "主役"),
+            ("３じｈ", "３時半から"),
+            ("だい１ｋ", "第1回"),
+            ("１５ｈ", "15分後"),
+            ("１２がつ", "12月の会議"),
+            ("第１回お知らせ", "第1回お知らせ"),
+            ("ＡＩのほん", "AIの本"),
+            ("がめんＡ", "画面Ａを開く"),
+            ("お嬢様ｇ", "お嬢様学校"),
+        ] {
+            assert!(KopipeMatcher::new(query).matches_text(text), "expected '{query}' to match '{text}'");
+        }
+        assert!(!KopipeMatcher::new("けんさｔ").matches_text("検索機能"));
     }
 
     #[test]
@@ -2032,6 +2115,14 @@ mod tests {
         }
         assert!(!KopipeMatcher::new("ふぃね").matches_text("hello world"));
         assert!(!KopipeMatcher::with_romaji("ふぃね", false).matches_text("fine"));
+    }
+
+    #[test]
+    fn one_letter_is_not_converted_back_to_latin() {
+        for query in ["ㄱ", "ㅁ", "あ", "啊"] {
+            assert!(!KopipeMatcher::new(query).matches_text("omarchy"), "'{query}'");
+        }
+        assert!(KopipeMatcher::new("ａ").matches_text("omarchy"));
     }
 
     #[test]

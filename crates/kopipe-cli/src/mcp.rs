@@ -455,11 +455,11 @@ impl<B: McpBackend> McpServer<B> {
         let mut tools = vec![
             json!({
                 "name": "clipboard_search",
-                "description": "Search kopipe clipboard history. Supports English, Japanese, and Romaji-to-Kanji queries (e.g. 'kensaku' or 'kennsaku' matches '検索').",
+                "description": "Search kopipe clipboard history. Finds Japanese, Chinese and Korean text by its reading too (e.g. 'kensaku' or 'kennsaku' matches '検索', 'zhongwen' matches '中文', 'geomsaek' matches '검색').",
                 "inputSchema": {
                     "type": "object",
                     "properties": {
-                        "query": { "type": "string", "description": "Search query (supports Romaji for Japanese)" },
+                        "query": { "type": "string", "description": "Search query (text, or its reading in romaji, pinyin or romanized Korean)" },
                         "kind": { "type": "string", "enum": ["text", "url", "code", "image", "file", "color"] },
                         "pinned_only": { "type": "boolean" },
                         "source_app": { "type": "string", "description": "Filter by source application class (e.g. firefox, ghostty)" },
@@ -480,7 +480,7 @@ impl<B: McpBackend> McpServer<B> {
             }),
             json!({
                 "name": "snippet_list",
-                "description": "List or search saved reusable snippets (supports Romaji queries).",
+                "description": "List or search saved reusable snippets (same queries as clipboard_search).",
                 "inputSchema": {
                     "type": "object",
                     "properties": {

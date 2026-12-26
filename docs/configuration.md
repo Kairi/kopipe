@@ -90,6 +90,7 @@ preset = "auto"
 opacity = 0.92
 
 [features]
+# Search by romaji, yomigana, pinyin, Zhuyin and Korean romanization
 romaji_search = true
 auto_paste = true
 shell_history = true

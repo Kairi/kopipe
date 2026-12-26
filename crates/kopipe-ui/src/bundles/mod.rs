@@ -4,7 +4,9 @@ mod images;
 mod related;
 mod view;
 
-use crate::{CreateBundle, KopipeWindow, OpenBundles, RightPaneMode, i18n::L10n, selection::Picked};
+use crate::{
+    CreateBundle, KopipeWindow, OpenBundles, RightPaneMode, follow_composing, i18n::L10n, search_text, selection::Picked,
+};
 use gpui_kit::component::input::{InputEvent, InputState, TextareaState};
 use gpui_kit::*;
 use kopipe_core::{BundleDraft, BundleSummary, KopipeConfig, SharedBundle, ThemePalette};
@@ -122,7 +124,7 @@ pub(super) struct BundleView {
     preview_scroll: ScrollHandle,
     review_scroll: ScrollHandle,
     images: images::Images,
-    search: Entity<InputState>,
+    pub(super) search: Entity<InputState>,
     _search_sub: Subscription,
     library_query: SharedString,
     results_query: SharedString,
@@ -148,11 +150,12 @@ impl BundleView {
     fn new(owner: &KopipeWindow, parent: WeakEntity<KopipeWindow>, sources: Option<Vec<Source>>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let t = owner.l10n();
         let search = cx.new(|cx| InputState::new(window, cx));
-        let sub = cx.subscribe(&search, |this, _, event: &InputEvent, cx| {
+        let sub = cx.subscribe_in(&search, window, |this, _, event: &InputEvent, w, cx| {
             if matches!(event, InputEvent::Change) {
-                this.sync_query(cx);
+                this.sync_query(w, cx);
             }
         });
+        let composing = follow_composing(&search, window, cx, |this, w, cx| this.sync_query(w, cx));
         let draft = BundleDraft::new(String::new());
         let mut this = Self {
             owner: parent,
@@ -173,7 +176,7 @@ impl BundleView {
             review_scroll: ScrollHandle::new(),
             images: images::Images::default(),
             search,
-            _search_sub: sub,
+            _search_sub: Subscription::join(sub, composing),
             library_query: SharedString::default(),
             results_query: SharedString::default(),
             library: Vec::new(),
@@ -338,19 +341,19 @@ impl BundleView {
         self.screen = screen;
         self.last_added = None;
         window.focus(&self.search.focus_handle(cx), cx);
-        self.search_results(cx);
+        self.search_results(window, cx);
     }
 
     // Enter can arrive before the input's queued Change events are delivered.
-    fn sync_query(&mut self, cx: &mut Context<Self>) {
-        if self.search.read(cx).value() != self.results_query {
-            self.search_results(cx);
+    fn sync_query(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if search_text(&self.search, &self.results_query, window, cx) != self.results_query {
+            self.search_results(window, cx);
         }
     }
 
-    fn search_results(&mut self, cx: &mut Context<Self>) {
+    fn search_results(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.pending_choice = None;
-        self.results_query = self.search.read(cx).value();
+        self.results_query = search_text(&self.search, &self.results_query, window, cx);
         self.invalidate_result_actions();
         self.cursor = Some(0);
         self.run_search(None, cx);

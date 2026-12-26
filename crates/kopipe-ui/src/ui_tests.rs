@@ -287,10 +287,12 @@ fn renders_main_window_and_cycles_all_tabs(cx: &mut TestAppContext) {
             EMBEDDED_FONT_FAMILY
         );
         assert_eq!(view.read(cx).ui_font.as_ref(), EMBEDDED_FONT_FAMILY);
-        assert_eq!(
-            view.read(cx).ui_font_fallbacks.fallback_list(),
-            &[EMBEDDED_CJK_FONT_FAMILY.to_string()]
-        );
+        for (language, first) in [("zh", "PingFang SC"), ("en", EMBEDDED_CJK_FONT_FAMILY)] {
+            view.update(cx, |state, _| state.config.ui.language = language.into());
+            let fonts = view.read(cx).ui_font_fallbacks();
+            let fonts = fonts.fallback_list();
+            assert_eq!((fonts[0].as_str(), fonts.last().unwrap().as_str()), (first, EMBEDDED_CJK_FONT_FAMILY));
+        }
 
         let visible_tabs = CategoryTab::visible_tabs_from_config(&view.read(cx).config);
         assert!(visible_tabs.len() >= 3);
@@ -3305,6 +3307,7 @@ fn bundle_add_more_allows_another_search_then_enter_returns(cx: &mut TestAppCont
 
 mod saving;
 mod simple_view;
+mod composing;
 mod drag_out;
 mod folders;
 mod clicks;

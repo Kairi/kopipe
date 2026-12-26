@@ -43,8 +43,8 @@ impl KopipeWindow {
         self.scroll_list_to_selected();
     }
 
-    pub(super) fn toggle_detail(&mut self, _: &ToggleDetail, _: &mut Window, cx: &mut Context<Self>) {
-        self.sync_search_input(cx);
+    pub(super) fn toggle_detail(&mut self, _: &ToggleDetail, window: &mut Window, cx: &mut Context<Self>) {
+        self.sync_search_input(window, cx);
         if self.space_is_text(cx) {
             cx.propagate();
         } else {
@@ -249,8 +249,8 @@ impl KopipeWindow {
                 el.child(hint("Enter", paste, "hint-paste", |this, window, cx| {
                     this.activate_selected(PasteStrategy::Auto, window, cx);
                 }))
-                .child(hint("Ctrl+X", t.pick("Select", "選択", "选择", "선택"), "hint-select", |this, _, cx| {
-                    this.select_current(cx);
+                .child(hint("Ctrl+X", t.pick("Select", "選択", "选择", "선택"), "hint-select", |this, window, cx| {
+                    this.select_current(window, cx);
                 }))
             })
             .when(is_link, |el| {

@@ -270,19 +270,19 @@ impl KopipeWindow {
         self.command_palette.is_some() || self.reader_view.is_some() || self.image_lightbox.is_some()
     }
 
-    pub(super) fn select_row(&mut self, _: &SelectRow, _: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn select_row(&mut self, _: &SelectRow, window: &mut Window, cx: &mut Context<Self>) {
         // Ctrl+X still cuts text that is selected in the search box. macOS cuts with Cmd+X.
         if cfg!(not(target_os = "macos")) && !self.search_input.read(cx).selected_range().is_empty() {
             return cx.propagate();
         }
-        self.select_current(cx);
+        self.select_current(window, cx);
     }
 
-    pub(super) fn select_current(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn select_current(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.can_select() {
             return;
         }
-        self.sync_search_input(cx);
+        self.sync_search_input(window, cx);
         self.one_hand_paste_armed = false;
         if self.waiting_for_best_match() || (self.history_pending() && self.visible_len() == 0) {
             let rows = match &self.pending_paste {

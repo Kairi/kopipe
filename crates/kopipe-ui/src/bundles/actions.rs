@@ -198,7 +198,7 @@ impl BundleView {
 
     fn submit_result(&mut self, keep_filter: bool, window: &mut Window, cx: &mut Context<Self>) {
         if self.busy || !matches!(self.screen, Screen::Pick | Screen::Library) { return; }
-        self.sync_query(cx);
+        self.sync_query(window, cx);
         if self.cursor.is_none() || self.pending_choice.is_some() { return; }
         if self.searching() {
             // These listeners live only until a result arrives or the user's intent changes.
@@ -216,7 +216,7 @@ impl BundleView {
                 cx.observe_window_activation(window, |this, _, _| this.pending_choice = None),
                 cx.observe_in(&cx.entity(), window, move |this, view, w, cx| {
                     if this.searching() || this.pending_choice.take().is_none() { return; }
-                    if this.search.read(cx).value() == this.results_query
+                    if search_text(&this.search, &this.results_query, w, cx) == this.results_query
                         && w.is_window_active() && focus.is_focused(w)
                         && this.owner.upgrade().is_some_and(|owner| owner.read(cx).bundle_view.as_ref() == Some(&view))
                     {

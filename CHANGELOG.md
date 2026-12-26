@@ -32,6 +32,16 @@
 - Clear a search with no matches from the results panel. In Snippets, `Ctrl+Shift+A` creates a snippet even while searching.
 - Find katakana by typing hiragana and the other way round, so `すまほ` finds `スマホ`. This also works in Vault search and with romaji search off.
 - Find kanji by their reading in kana, so `ほぞん` finds `保存`. A part of the reading is enough, and `写真をほぞん` also works.
+- Find numbers and letters that a Japanese input method shows in full width, so `１２がつ` finds `12月`.
+- Find Chinese text in the other script, so `剪贴簿` finds `剪貼簿` and `账号` finds `帳號`. This also works in Vault search and with romaji search off.
+- Find Chinese text by more pinyin spellings, so `zhg` finds `中国` and `celue` finds `策略`. Before, only `zg` and `celve` did.
+- Find Chinese text by its Zhuyin, so `ㄓㄨㄥㄨㄣˊ` finds `中文`. The same keys without an input method (`5j/ jp6`) also work.
+- Find Korean text before a syllable is complete, so `검ㅅ` finds `검색`. The first consonants (`ㄱㅅ`) and the keys without an input method (`rjator`) also work. Spaces between Korean words make no difference.
+- Change the list with each key that you press in an input method, before you confirm the word. This works in every search field.
+- Search for a very long word or many repeated letters, such as a pasted token or `hahahahahaha`, without freezing or crashing.
+- Find commands in the command palette by more Chinese and Korean words in those display languages.
+- Use an installed Chinese font when the display language is Chinese. Before, the characters had their Japanese shapes.
+- Read simplified and traditional Chinese in images when the display language is Chinese and both `chi_sim` and `chi_tra` are installed. Miss fewer words in images with Korean text.
 - On Windows, open a copied URL or `config.toml` without `cmd`, which ran any text after an `&`.
 - Stop keeping an extra copy of every copied or edited text in the database. Existing copies are cleared on upgrade. History, snippets and the Vault stay.
 - Read `after:YYYY-MM-DD` and `before:YYYY-MM-DD` as local dates instead of UTC. Search all Vault entries, not only the newest 200.

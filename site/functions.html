@@ -147,6 +147,27 @@
           <h2>Find a clip with the keyboard you’re using</h2>
           <p>In the source preview, open Kopipe from your desktop’s app menu. With an empty history, choose <strong>Try a sample</strong>. Edit the meeting time, press <kbd>Ctrl+Enter</kbd> to save to Later and <kbd>Shift+Enter</kbd> to copy. Press <kbd>Esc</kbd> before editing to leave without saving.</p>
           <p>Search for the meeting time. The last-used time stays on the right of each row. On larger windows, press <kbd>Ctrl+L</kbd> to see the file type, size, usage count and hash prefix. Press it again to return to the list.</p>
+          <h3 id="cjk">Search in Japanese, Chinese and Korean</h3>
+          <p>Try <code>kensaku</code> for <span lang="ja">検索</span>, <code>zhongwen</code> for
+            <span lang="zh">中文</span> or <code>annyeong</code> for <span lang="ko">안녕하세요</span>.
+            If a Japanese input method turns “hello” into <code lang="ja">へっぉ</code>,
+            kopipe can still find “hello”. These matches use local rules.</p>
+          <p>With an input method on, the source preview changes the list with each key, before you confirm the word.
+            It also finds these spellings.</p>
+          <table>
+            <thead><tr><th>Language</th><th>Type</th><th>To find</th></tr></thead>
+            <tbody>
+              <tr><td rowspan="2">Japanese</td><td><code lang="ja">ほぞん</code> (yomigana)</td><td lang="ja">保存</td></tr>
+              <tr><td><code lang="ja">すまほ</code></td><td lang="ja">スマホ</td></tr>
+              <tr><td rowspan="3">Chinese</td><td><code lang="zh-TW">ㄓㄨㄥㄨㄣˊ</code> (Zhuyin)</td><td lang="zh-TW">中文</td></tr>
+              <tr><td><code lang="zh-CN">剪贴簿</code> (the other script)</td><td lang="zh-TW">剪貼簿</td></tr>
+              <tr><td><code>zhg</code> (first letters)</td><td lang="zh-CN">中国</td></tr>
+              <tr><td rowspan="2">Korean</td><td><code lang="ko">검ㅅ</code> (incomplete)</td><td lang="ko">검색</td></tr>
+              <tr><td><code lang="ko">ㄱㅅ</code> (first consonants)</td><td lang="ko">검색</td></tr>
+            </tbody>
+          </table>
+          <p>You can also type the same keys with the input method off.
+            <code>rjator</code> finds <span lang="ko">검색</span> and <code>5j/ jp6</code> finds <span lang="zh-TW">中文</span>.</p>
           <h3 id="tabs">Keep your search while switching tabs</h3>
           <p>The source preview shows all 14 tabs in two rows. With the default order, try the third column.</p>
           <ol>
@@ -155,11 +176,6 @@
             <li>Use <kbd>Alt+H</kbd> to return to History. The search still says <code>meet</code>.</li>
           </ol>
           <p>Use <kbd>Alt+U</kbd> for URLs even if you move that tab. The <a href="manual.html#tabs">English initials</a> work in every display language.</p>
-          <p>Try <code>kensaku</code> for <span lang="ja">検索</span>, <code lang="ja">ほぞん</code> for
-            <span lang="ja">保存</span> (yomigana reading in the source preview), <code>zhongwen</code> for
-            <span lang="zh">中文</span> or <code>annyeong</code> for <span lang="ko">안녕하세요</span>.
-            If a Japanese input method turns “hello” into <code lang="ja">へっぉ</code>,
-            kopipe can still find “hello”. These matches use local rules.</p>
           <p>Have several similar links? Try <code>app:firefox after:24h</code> when the source app
             is available. Compare the path and the end of each URL.</p>
           <p>In the source preview, search a long log for <code>failed</code> and press <kbd>Ctrl+R</kbd>.
@@ -308,7 +324,7 @@
           <h3 id="image-text">Find the text in an image</h3>
           <p>In the source preview, kopipe reads the text in each saved image. Search for a word that you see
             in a screenshot to find it. This needs <a href="https://tesseract-ocr.github.io/tessdoc/Installation.html">Tesseract</a>.
-            Run <code>kopipe doctor</code> to check the installed languages. Depending on your display language, it shows the command that adds Japanese, Chinese or Korean.
+            Run <code>kopipe doctor</code> to check the installed languages. Depending on your display language, it shows the command that adds Japanese, Chinese or Korean. For Chinese, install <code>chi_sim</code> and <code>chi_tra</code> to read simplified and traditional text.
             After you add one, kopipe reads your older images again.</p>
           <p>Text recognition can make mistakes and can miss sensitive information.
             Inspect the final image and remove private material before sharing.

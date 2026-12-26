@@ -71,15 +71,25 @@ pub fn recorder_hint(error: RecorderError) -> &'static str {
 /// Images are searchable only in the languages whose data is installed.
 fn print_ocr_status(language: UiLanguage) {
     let installed = kopipe_platform::ocr_languages(language).unwrap_or_default();
-    let missing = |name: &&str| !installed.split('+').any(|other| other == *name);
-    let data = kopipe_platform::ocr_language_data(language);
-    let english = (language == UiLanguage::En).then_some("eng");
-    let Some(wanted) = english.into_iter().chain([data]).find(missing) else {
-        println!("[ OK ] OCR languages: {installed}");
-        return;
+    let has = |name| installed.split('+').any(|other| other == name);
+    // The data to install next, and why if the image text is searchable without it.
+    let (wanted, optional) = match language {
+        UiLanguage::En if !has("eng") => ("eng", None),
+        UiLanguage::En if installed == "eng" => {
+            ("jpn", Some("jpn, chi_sim, chi_tra or kor for Japanese, Chinese or Korean text in images"))
+        }
+        UiLanguage::Ja if !has("jpn") => ("jpn", None),
+        UiLanguage::Ko if !has("kor") => ("kor", None),
+        UiLanguage::Zh if !has("chi_sim") && !has("chi_tra") => ("chi_sim", None),
+        UiLanguage::Zh if !has("chi_tra") => ("chi_tra", Some("chi_tra for traditional Chinese")),
+        UiLanguage::Zh if !has("chi_sim") => ("chi_sim", Some("chi_sim for simplified Chinese")),
+        _ => {
+            println!("[ OK ] OCR languages: {installed}");
+            return;
+        }
     };
-    if english.is_some() && !installed.is_empty() {
-        println!("[ OK ] OCR languages: {installed} (optional: {wanted} for Japanese text in images)");
+    if let Some(optional) = optional {
+        println!("[ OK ] OCR languages: {installed} (optional: {optional})");
     } else {
         println!("[WARN] OCR: no {wanted} data for tesseract. Image text in this language can't be searched.");
     }
