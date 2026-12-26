@@ -3,9 +3,9 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Kopipe: いつものコピペを、AI への引き継ぎに。</title>
+    <title>Kopipe: いつものコピペを、AI エージェントと一緒に。</title>
     <meta name="description" content="コピーしたログやコードを履歴から選んで、いつもの AI エージェントにまとめて貼り付け。開発版では資料とメモを確認してから MCP や CLI で渡せます。Linux、macOS、Windows 対応。" />
-    <meta property="og:title" content="Kopipe: いつものコピペを、AI への引き継ぎに。" />
+    <meta property="og:title" content="Kopipe: いつものコピペを、AI エージェントと一緒に。" />
     <meta property="og:description" content="コピーしたログやコードを履歴から選んで、いつもの AI エージェントにまとめて貼り付け。開発版では資料とメモを確認してから MCP や CLI で渡せます。Linux、macOS、Windows 対応。" />
     <meta property="og:url" content="https://kairi.github.io/kopipe/ja.html" />
     <link rel="canonical" href="https://kairi.github.io/kopipe/ja.html" />
@@ -22,7 +22,7 @@
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:image" content="https://kairi.github.io/kopipe/assets/share-ja.png" />
     <meta name="twitter:image:alt" content="コピペは Knowledge Output PIPE。コピー履歴からテスト結果とコードを選び、AI エージェントへの送料の質問にまとめて貼るデモ。" />
-    <meta name="theme-color" content="#0b0e14" />
+    <meta name="theme-color" content="#faf8f5" />
     <link rel="alternate" hreflang="en" href="index.html" />
     <link rel="stylesheet" href="styles.css" />
     <link rel="stylesheet" href="home.css" />
@@ -33,13 +33,14 @@
       <a class="skip" href="#main">本文へ移動</a>
       <header>
         <a class="brand" href="ja.html">
-          <img src="assets/kopipe.svg" width="34" height="34" alt="" aria-hidden="true" />kopipe
+          <img src="assets/kopipe.svg" width="32" height="32" alt="" aria-hidden="true" />kopipe
         </a>
         <nav aria-label="メイン">
           <a class="to-agents" href="#agents">AI 連携</a>
-          <a href="#try">コピペを試す</a>
+          <a href="#features">できること</a>
+          <a href="#try">試す</a>
           <a class="to-guide" href="guide-ja.html">使い方</a>
-          <a href="https://github.com/Kairi/kopipe" target="_blank" rel="noreferrer">GitHub <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
+          <a href="https://github.com/Kairi/kopipe" target="_blank" rel="noreferrer">GitHub <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
           <a class="get" href="#install">インストール</a>
         </nav>
         <a class="lang" href="index.html" hreflang="en" lang="en">English</a>
@@ -48,18 +49,21 @@
       <main id="main">
         <section class="hero">
           <div class="intro">
-            <p class="wordmark">
-              <span class="identity"><span class="reading" lang="ja">コピペ</span> = <span class="roman">KO<span>PIPE</span></span></span>
-              <span class="expansion" lang="en"><b>K</b>nowledge <b>O</b>utput <strong>PIPE</strong></span>
-            </p>
-            <h1>いつものコピペを、<span>AI への引き継ぎに。</span></h1>
-            <p class="sub">履歴からログとコードを選び、<br />AI エージェントへ一度に貼れます。<a href="#agents">メモも渡せる MCP・CLI 連携（開発版）</a></p>
+            <div class="hero-top">
+              <img class="hero-mascot" src="assets/mascot-hero.webp" width="600" height="614" alt="メモを 2 枚抱えて笑顔で手を振る kopipe のマスコットキャラクター。" />
+              <p class="wordmark">
+                <span class="identity"><span class="reading" lang="ja">コピペ</span> = <span class="roman">KO<span>PIPE</span></span></span>
+                <span class="expansion" lang="en"><b>K</b>nowledge <b>O</b>utput <strong>PIPE</strong></span>
+              </p>
+            </div>
+            <h1>AI エージェントと一緒に使う<span>クリップボード管理。</span></h1>
+            <p class="sub">作業中にコピーしたログやコードをまとめて貼り付けられます。Claude Code、Codex、Cursor、Antigravity には、選んだ内容だけを MCP や CLI で渡せます。<a href="#agents">AI への引き継ぎを見る（開発版）</a></p>
             <div class="actions">
-              <a class="btn primary desktop-get" href="#install"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg>無料で始める</a>
-              <a class="btn try-handoff" href="#handoff">ここで試す <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></a>
+              <a class="btn primary desktop-get" href="#install"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg>無料で始める</a>
+              <a class="btn try-handoff" href="#handoff">ここで試す <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></a>
               <a class="btn mobile-get" href="#install">PC で使う</a>
             </div>
-            <p class="facts">Linux・macOS・Windows <span>· オープンソース</span></p>
+            <p class="facts">無料・オープンソース（MIT） · Linux・macOS・Windows · 履歴は手元の PC に保存</p>
           </div>
 
           <div id="handoff" role="group" tabindex="-1" aria-label="貼り付けの操作デモ">
@@ -72,20 +76,20 @@
               <div class="clips">
                 <label>
                   <input type="checkbox" value="FAIL  total: expected 1500, got 1200" checked disabled />
-                  <svg class="terminal" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 6 6 6-6 6m8-1h6"/></svg>
+                  <svg class="terminal" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 6 6 6-6 6m8-1h6"/></svg>
                   <span class="clip-text"><b>FAIL</b>  total: expected 1500, got 1200</span>
                 </label>
                 <label>
                   <input type="checkbox" value="const total = subtotal;" checked disabled />
-                  <svg class="code" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 7-5 5 5 5m10-10 5 5-5 5M14 4l-4 16"/></svg>
+                  <svg class="code" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 7-5 5 5 5m10-10 5 5-5 5M14 4l-4 16"/></svg>
                   <span class="clip-text"><em>const</em> total = subtotal;</span>
                 </label>
               </div>
             </div>
             <div class="pipe">
               <button type="button" class="insert" aria-controls="draft" hidden>
-                <svg class="down" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v17m-7-7 7 7 7-7"/></svg>
-                <svg class="reset" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 1 2.64 6.36M3 5v7h7"/></svg>
+                <svg class="down" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v17m-7-7 7 7 7-7"/></svg>
+                <svg class="reset" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 1 2.64 6.36M3 5v7h7"/></svg>
                 <span class="insert-label"></span>
                 <kbd aria-hidden="true">Enter</kbd>
               </button>
@@ -93,7 +97,7 @@
             </div>
             <div class="composer" id="draft">
               <div class="window-title">
-                <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m10 4 2.4 6.6L19 13l-6.6 2.4L10 22l-2.4-6.6L1 13l6.6-2.4L10 4ZM19 1v6M16 4h6"/></svg>
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m10 4 2.4 6.6L19 13l-6.6 2.4L10 22l-2.4-6.6L1 13l6.6-2.4L10 4ZM19 1v6M16 4h6"/></svg>
                 <strong>AI エージェント</strong>
                 <span>下書き</span>
               </div>
@@ -108,14 +112,47 @@ const total = subtotal;</pre></noscript>
         </section>
 
         <section id="agents" aria-labelledby="agent-title">
+          <div class="agents-head">
+            <div>
+              <p class="build"><span class="badge-preview">開発版</span> MCP と CLI に対応</p>
+              <h2 id="agent-title">渡したい資料だけを、AI に引き継ぐ</h2>
+              <p class="lead">コピー履歴はふだん手元の PC に閉じています。別のセッションや別のツールに続きを頼むときは、必要な資料とメモをまとめて専用の ID で渡せます。</p>
+            </div>
+            <img class="agents-mascot" src="assets/mascot-agents.webp" width="720" height="498" loading="lazy" alt="チェック印の付いたメモの束を、小さなロボットに手渡す kopipe のマスコット。" />
+          </div>
+
+          <figure class="flow-figure" aria-label="kopipe から AI エージェントへ共有する流れ">
+            <ol class="flow-steps">
+              <li>
+                <span class="flow-num">1</span>
+                <strong>ふだん通りコピーする</strong>
+                コード、エラーログ、スクリーンショット、リンクをいつもの操作でコピーします。
+              </li>
+              <li>
+                <span class="flow-num">2</span>
+                <strong>kopipe が手元に残す</strong>
+                コピーした内容は PC の中の履歴に保存されます。外部には自動で送りません。
+              </li>
+              <li>
+                <span class="flow-num">3</span>
+                <strong>渡すものだけを選ぶ</strong>
+                資料を選んでメモを添え、中身を確認して共有すると専用の ID が付きます。
+              </li>
+              <li>
+                <span class="flow-num">4</span>
+                <strong>AI はその ID だけを読む</strong>
+                Claude Code、Codex、Cursor、Antigravity が MCP や CLI でその内容だけを受け取ります。
+              </li>
+            </ol>
+          </figure>
+
           <div class="handover" id="preview">
             <div class="how">
-              <p class="build"><span>開発版</span> MCP / CLI</p>
-              <h2 id="agent-title">新しいセッションでも、続きから。</h2>
+              <h3>新しいセッションでも、続きから</h3>
               <p class="lead">さっきの送料の件を、明日また別のエージェントに頼むなら。資料とメモを一緒に渡せば、試したことを一から説明し直さずに済みます。</p>
               <ol class="steps">
                 <li><strong>選んだ資料にメモを添える</strong>
-                  ログとコードに「店頭受取では正しい」とメモ。作業名を付けて、自分用に保存できます。</li>
+                  ログとコードに「店頭受取では正しい」とメモします。作業名を付けて、自分用に保存できます。</li>
                 <li><strong>中身を確認して共有する</strong>
                   文や画像、メモを確認して共有すると、その時点の内容に専用の ID が付きます。</li>
                 <li><strong>いつものエージェントに頼む</strong>
@@ -128,16 +165,16 @@ const total = subtotal;</pre></noscript>
                 <img src="assets/agent-review-ja.png" width="720" height="600" loading="lazy"
                   alt="送料の計算。店頭受取では正しい。次の一手は配送時に 300 円を加える。テスト結果とコードの 2 件を確認してから保存して共有する画面。" />
               </a>
-              <figcaption>開発版の確認画面。画像を開くと拡大できます。</figcaption>
+              <figcaption>開発版の確認画面です。画像を開くと拡大できます。</figcaption>
             </figure>
           </div>
           <p class="release-note">確認してから共有できるのは<a href="guide-ja.html#build-source">ソースからビルドする開発版</a>です。配布版 v1.1.0 の <kbd>Ctrl</kbd> <kbd>B</kbd> は、確認なしで資料をコピーし、接続中の AI ツールからも読める状態にします。</p>
           <nav class="clients" aria-label="エージェント別の接続手順">
             <strong class="connect">MCP の接続方法</strong>
-            <a href="guide-ja.html#mcp-codex" lang="en">Codex <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
-            <a href="guide-ja.html#mcp-claude" lang="en">Claude Code <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
-            <a href="guide-ja.html#mcp-cursor" lang="en">Cursor <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
-            <a href="guide-ja.html#mcp-antigravity" lang="en">Antigravity <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
+            <a href="guide-ja.html#mcp-claude" lang="en">Claude Code <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
+            <a href="guide-ja.html#mcp-codex" lang="en">Codex <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
+            <a href="guide-ja.html#mcp-cursor" lang="en">Cursor <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
+            <a href="guide-ja.html#mcp-antigravity" lang="en">Antigravity <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
           </nav>
           <details>
             <summary>エージェントに履歴全体を見せずに使えますか？</summary>
@@ -146,12 +183,122 @@ const total = subtotal;</pre></noscript>
           </details>
         </section>
 
+        <section id="features">
+          <p class="eyebrow">できること一覧</p>
+          <h2>文字だけじゃない、毎日のコピペに</h2>
+          <p class="lead">最初はふつうの履歴検索だけで十分です。画像、スニペット、色、まとめて貼り付けも必要なときに使えます。</p>
+          <ul class="feature-grid">
+            <li class="feature-card">
+              <div class="thumb">
+                <img src="assets/home-detail-ja.webp" width="1840" height="1200" loading="lazy" alt="タブとプレビューを備えた kopipe の詳細画面。" />
+              </div>
+              <h3>シンプルな画面と詳細画面 <span class="badge-preview">開発版</span></h3>
+              <p>ふだんは検索欄と一覧だけの「シンプルな画面」で開きます。<kbd>Space</kbd> で「詳細画面」に切り替え、Hyprland では <kbd>Super+Ctrl+Shift+V</kbd> で最初から「詳細画面」を開けます。</p>
+              <a class="card-link" href="guide-ja.html#window">2 つの画面を見る <span aria-hidden="true">→</span></a>
+            </li>
+            <li class="feature-card">
+              <div class="thumb">
+                <img src="assets/image-editor-ja.webp" width="1840" height="1200" loading="lazy" alt="切り抜き、ぼかし、サイズ変更ができる画像編集画面。" />
+              </div>
+              <h3>画像の編集と文字の読み取り</h3>
+              <p>スクリーンショットの切り抜き、ぼかし、サイズ変更や、画像内の文字の読み取りができます。開発版では編集した画像を別のアプリへドラッグできます。</p>
+              <a class="card-link" href="guide-ja.html#images">画像の使い方を見る <span aria-hidden="true">→</span></a>
+            </li>
+            <li class="feature-card">
+              <div class="thumb">
+                <img src="assets/snippet-folders-ja.webp" width="1840" height="1200" loading="lazy" alt="フォルダーで整理されたスニペット一覧。" />
+              </div>
+              <h3>スニペットとコマンド履歴</h3>
+              <p>宛名などを空欄にした「スニペット」を登録でき、実行したコマンドも探せます。開発版ではスニペットをフォルダーに分けられます。</p>
+              <a class="card-link" href="guide-ja.html#folders">スニペットを見る <span aria-hidden="true">→</span></a>
+            </li>
+            <li class="feature-card">
+              <div class="thumb">
+                <img src="assets/meeting-order-ja.webp" width="1280" height="1024" loading="lazy" alt="番号付きで選んだ項目を順番どおりに貼る画面。" />
+              </div>
+              <h3>選んだ順番でまとめて貼る <span class="badge-preview">開発版</span></h3>
+              <p>検索を切り替えながら <kbd>Ctrl+X</kbd> で行を選べます。文章、画像、ファイルを番号順に貼るほか、まとめて削除やピン留めもできます。</p>
+              <a class="card-link" href="guide-ja.html#paste-in-order">複数選択を見る <span aria-hidden="true">→</span></a>
+            </li>
+            <li class="feature-card">
+              <div class="thumb">
+                <img src="assets/paste-later-ja.png" width="900" height="524" loading="lazy" alt="後で貼るの画面で履歴からリンクを挿入している様子。" />
+              </div>
+              <h3>下書きを残せる「後で貼る」 <span class="badge-preview">開発版</span></h3>
+              <p>返信文を書いて「後で貼る」に保存できます。<kbd>Ctrl+K</kbd> で履歴からリンクを差し込んだり、Hyprland で Superwhisper の音声入力を使ったりできます。</p>
+              <a class="card-link" href="guide-ja.html#paste-later">後で貼るを見る <span aria-hidden="true">→</span></a>
+            </li>
+            <li class="feature-card">
+              <div class="thumb">
+                <img src="assets/demo-colors-batch-poster.webp" width="830" height="554" loading="lazy" alt="画面の色を拾って変換する機能とバッチ操作。" />
+              </div>
+              <h3>色・シークレット・キー案内</h3>
+              <p>画面の色を HEX・RGB・HSL・OKLCH で貼れます。見分けた API キーは「シークレット」へ分けて保管します。<kbd>Ctrl</kbd> 長押しでキー案内が出ます。</p>
+              <a class="card-link" href="guide-ja.html#shortcuts">キーボード操作を見る <span aria-hidden="true">→</span></a>
+            </li>
+          </ul>
+        </section>
+
+        <section id="window">
+          <div class="split split-card">
+            <div>
+              <p class="eyebrow">すぐ開いて、すぐ貼る</p>
+              <h2>開いた画面に、最近のコピーだけが並ぶ</h2>
+              <p class="lead">最初に出るのは、検索欄と一覧だけの「シンプルな画面」です。行を選んで <kbd>Enter</kbd> を押すと貼り付けられます。</p>
+              <ul class="shortcut-pills">
+                <li><strong>最近のコピーを順にたどる（Hyprland） <span class="badge-preview">開発版</span></strong><br /><kbd>Super+Ctrl</kbd> を押したまま <kbd>V</kbd> を何度も押すと最近のコピーを順に切り替え、キーを離すと貼り付けます。</li>
+                <li><strong>詳細画面をすぐ開く <span class="badge-preview">開発版</span></strong><br />タブやプレビューを使いたいときは <kbd>Space</kbd> で「詳細画面」へ切り替えます。Hyprland では <kbd>Super+Ctrl+Shift+V</kbd> で最初から「詳細画面」を開けます。</li>
+              </ul>
+              <p class="note">「シンプルな画面」は<a href="guide-ja.html#build-source">開発版</a>の機能です。v1.1.0 はタブとプレビューのある画面で開きます。</p>
+              <a class="text-link" href="guide-ja.html#window">2 つの画面を見る <span aria-hidden="true">→</span></a>
+            </div>
+            <figure>
+              <img src="assets/home-simple-ja.webp" width="1280" height="1024" loading="lazy"
+                alt="kopipe のシンプルな画面。検索欄の下に、ページ名の付いたリンク、請求書の画像、会議の日時など、最近コピーしたものが 1 行ずつ並んでいる。" />
+            </figure>
+          </div>
+        </section>
+
+        <section id="search">
+          <div class="section-head-mascot">
+            <div>
+              <p class="eyebrow">入力を止めずに検索</p>
+              <h2>ローマ字のままでも、日本語が見つかる</h2>
+              <p class="lead">日本語・中国語・韓国語の検索に対応しています。ローマ字・ピンイン・ロマ字でも、1 キー入力するたびに候補が絞り込まれます <span class="badge-preview">開発版</span>。</p>
+            </div>
+            <img class="section-mascot" src="assets/mascot-search.webp" width="720" height="537" loading="lazy" alt="虫眼鏡で画像付きのメモをのぞき込む kopipe のマスコット。" />
+          </div>
+          <div class="split">
+            <div>
+              <p class="note" style="margin-top: 0">v1.1.0 は最近の 500 件を検索します。<a href="guide-ja.html#build-source">開発版</a>は、画像の中の文字とリンクのページ名も含めて、履歴全体を検索します。「履歴」で検索すると、コピーした文も「後で貼る」に保存した文も見つかります。長いログは <kbd>Ctrl+R</kbd> で一致した行から読めます。</p>
+              <dl class="finds">
+                <div><dt><code>mitsumori</code></dt><dd>「見積」をローマ字で探す</dd></div>
+                <div><dt><code>seikyuu</code></dt><dd>画像の中の「請求」も探す（開発版）</dd></div>
+                <div><dt><code>ほぞん</code> / <code>すまほ</code></dt><dd>「保存」「スマホ」を読みで探す（開発版）</dd></div>
+                <div><dt><code>へっぉ</code></dt><dd>日本語入力のまま打った hello を探す</dd></div>
+                <div><dt><code>zhongwen</code></dt><dd>中国語の「中文」をピンインで探す</dd></div>
+                <div><dt><code>annyeong</code> / <code>ㄱㅅ</code></dt><dd>韓国語をロマ字や初声で探す（開発版）</dd></div>
+                <div><dt><code>app:firefox</code></dt><dd>Firefox でコピーしたものを探す</dd></div>
+                <div><dt><code>after:24h</code></dt><dd>24 時間以内にコピーしたものを探す</dd></div>
+              </dl>
+            </div>
+            <figure>
+              <img src="assets/home-search-ja.webp" width="1280" height="1024" loading="lazy"
+                alt="seikyuu と入力した kopipe の画面。請求書の画像、請求書について書いた文、請求書テンプレートのリンクが並んでいる。" />
+              <figcaption>架空のデータを使った開発版の画面です。請求書の画像は、中の文字で見つかっています。</figcaption>
+            </figure>
+          </div>
+        </section>
+
         <section id="try">
-          <p class="eyebrow">AI の設定なしで使えるコピペ</p>
-          <h2>会議の案内を書いてみる</h2>
-          <p class="lead">
-            日時とリンクを順番にコピー。カレンダーに戻らずに、日時からメールに貼ってみましょう。
-          </p>
+          <div class="section-head-mascot">
+            <div>
+              <p class="eyebrow">AI の設定なしで使えるコピペ</p>
+              <h2>会議の案内を書いてみる</h2>
+              <p class="lead">日時とリンクを順番にコピーします。カレンダーに戻らずに、日時からメールに貼ってみましょう。</p>
+            </div>
+            <img class="section-mascot" src="assets/mascot-copy.webp" width="648" height="614" loading="lazy" alt="カレンダーとリンクのカードをうれしそうに受け止める kopipe のマスコット。" />
+          </div>
           <noscript>
             <ol class="steps row">
               <li><strong>両方をコピーする</strong> カレンダーの日時、ブラウザのリンクの順にコピーします。</li>
@@ -204,52 +351,15 @@ const total = subtotal;</pre></noscript>
           </ul>
         </section>
 
-        <section id="window" class="split">
-          <div>
-            <h2>開いた画面に、最近コピーしたものだけが並ぶ</h2>
-            <p class="lead">最初に出るのは、検索欄と一覧だけのシンプルな画面です。行を選んで <kbd>Enter</kbd> を押すと貼り付けられます。</p>
-            <p>タブやプレビューを使いたいときは、<kbd>Space</kbd> で詳細画面を開きます。もう一度押すと元に戻ります。Hyprland では <kbd>Super+Ctrl+Shift+V</kbd> で最初から詳細画面を開けます。</p>
-            <p class="note">シンプルな画面は<a href="guide-ja.html#build-source">開発版</a>の機能です。v1.1.0 はタブとプレビューのある画面で開きます。</p>
-            <a class="text-link" href="guide-ja.html#window">2 つの画面を見る <span aria-hidden="true">→</span></a>
-          </div>
-          <figure>
-            <img src="assets/home-simple-ja.webp" width="640" height="512" loading="lazy"
-              alt="kopipe のシンプルな画面。検索欄の下に、ページ名の付いたリンク、請求書の画像、会議の日時など、最近コピーしたものが 1 行ずつ並んでいる。" />
-          </figure>
-        </section>
-
-        <section id="search" class="split">
-          <div>
-            <h2>ローマ字のままでも、日本語が見つかる</h2>
-            <p class="lead">
-              文の一部やコピー元のアプリ名で探せます。日本語入力に切り替え忘れても、打ち直す必要はありません。
-            </p>
-            <p class="note">v1.1.0 は最近の 500 件を検索します。<a href="guide-ja.html#build-source">開発版</a>は、画像の中の文字とリンクのページ名も含めて、履歴全体を検索します。「履歴」で検索すると、コピーした文も「後で貼る」に保存した文も見つかります。長いログは <kbd>Ctrl+R</kbd> で一致した行から読めます。</p>
-            <dl class="finds">
-              <div><dt><code>mitsumori</code></dt><dd>「見積」を探す</dd></div>
-              <div><dt><code>seikyuu</code></dt><dd>画像の中の「請求」も探す（開発版）</dd></div>
-              <div><dt><code>へっぉ</code></dt><dd>日本語入力のまま打った hello を探す</dd></div>
-              <div><dt><code>すまほ</code></dt><dd>「スマホ」を探す（開発版）</dd></div>
-              <div><dt><code>ほぞん</code></dt><dd>「保存」を探す（開発版）</dd></div>
-              <div><dt><code>app:firefox</code></dt><dd>Firefox でコピーしたものを探す</dd></div>
-              <div><dt><code>after:24h</code></dt><dd>24 時間以内にコピーしたものを探す</dd></div>
-            </dl>
-          </div>
-          <figure>
-            <img src="assets/home-search-ja.webp" width="640" height="512" loading="lazy"
-              alt="seikyuu と入力した kopipe の画面。請求書の画像、請求書について書いた文、請求書テンプレートのリンクが並んでいる。" />
-            <figcaption>架空のデータを使った開発版の画面です。請求書の画像は、中の文字で見つかっています。</figcaption>
-          </figure>
-        </section>
-
         <section id="install">
+          <p class="eyebrow">はじめに</p>
           <h2>インストールして、最初の貼り付けまで</h2>
-          <p>開発版では <code>kopipe setup</code> が記録状態を確認し、Linux のアプリ一覧、macOS のホーム内の Applications、Windows のスタートメニューに Kopipe を追加します。 履歴が空なら「例文で試す」から貼り付けを練習できます。</p>
           <p class="lead">
             インストーラーは最新のリリース版を取得し、ログイン時の自動起動を設定します。
             <a href="guide-ja.html#privacy">履歴の保存先と共有範囲を確認する</a>
             <span class="phone-hint">インストールはお使いのパソコンでこのページを開いて行ってください。</span>
           </p>
+          <p class="note" style="margin: -14px 0 22px">開発版では <code>kopipe setup</code> が記録状態を確認し、Linux のアプリ一覧、macOS のホーム内の Applications、Windows のスタートメニューに Kopipe を追加します。履歴が空なら「例文で試す」から貼り付けを練習できます。</p>
           <div class="setup">
             <div class="os" role="tablist" aria-label="お使いのパソコン" hidden></div>
 
@@ -350,7 +460,7 @@ const total = subtotal;</pre></noscript>
               <p>日時とリンクを 1 行ずつコピーします。</p>
               <p><code>デザイン会議: 1月8日(金) 14:00</code></p>
               <p><code>meet.example.com/design-review</code></p>
-              <p>メールの本文にカーソルを置いて kopipe を開き、<code>kaigi</code> と入力。
+              <p>メールの本文にカーソルを置いて kopipe を開き、<code>kaigi</code> と入力します。
                 日時が出たら <kbd>Enter</kbd> で貼り付けます。</p>
               <p>自動で貼れないときは、いつもの貼り付けキーを押します。
                 <kbd>Shift</kbd> <kbd>Enter</kbd> を使うと、コピーだけできます。</p>
@@ -364,83 +474,62 @@ const total = subtotal;</pre></noscript>
           </div>
         </section>
 
-        <section id="features">
-          <h2>慣れてきたら使える機能</h2>
-          <p class="lead">最初から覚える必要はありません。一部のリンク先は英語です。</p>
-          <ul class="more">
-            <li>
-              <a href="functions.html#image-ocr-guard" hreflang="en">画像</a>
-              スクリーンショットの切り抜き、ぼかし、サイズ変更や、画像内の文字の読み取りができます。開発版では、<a href="guide-ja.html#images">編集した画像を別のアプリにドラッグ</a>できます。
-            </li>
-            <li>
-              <a href="examples.html#snippets-shell" hreflang="en">定型文とコマンド</a>
-              宛名などを空欄にした定型文を登録できます。実行したコマンドも探せます。開発版では、<a href="guide-ja.html#folders">定型文をフォルダーに分けられます</a>。
-            </li>
-            <li>
-              <a href="examples.html#colors-batch" hreflang="en">色</a>
-              画面の色を拾って、HEX、RGB、HSL、OKLCH の形式で貼れます。
-            </li>
-            <li>
-              <a href="functions.html#jit-vault" hreflang="en">Secret Vault</a>
-              kopipe が見分けた API キーやトークンを、通常の履歴とは別に保管します。
-            </li>
-            <li>
-              <a href="functions.html#agent-mcp" hreflang="en">コマンドと AI との連携</a>
-              スクリプトから使ったり、コーディング用の AI とつないだりできます。
-            </li>
-            <li>
-              <a href="guide-ja.html#shortcuts">キーボード操作</a>
-              <kbd>Ctrl</kbd> を長押しすると、今の画面で使えるキーがわかります。開発版では、離れた行も <kbd>Ctrl+X</kbd> で選んで、<a href="guide-ja.html#paste-in-order">まとめて貼る、削除する、ピン留めするといった操作</a>ができます。
-            </li>
-          </ul>
-        </section>
-
         <section id="questions">
-          <h2>よくある質問</h2>
-          <details>
-            <summary>記録を止めても、前にコピーした文を使えますか？</summary>
-            <p>はい。開発版では、常駐プログラムが止まっていても<a href="guide-ja.html#standalone">履歴を一度だけ開いて貼り付けられます</a>。新しいコピーを残すには、記録を再開してください。</p>
-          </details>
-          <details>
-            <summary>コピーした内容が外部に送られることはありますか？</summary>
-            <p>
-              履歴の保存と検索はパソコンの中で行い、AI サービスは使いません。開発版は、コピーしたリンクのページ名と画像を取得するために、そのサイトに接続します。ログイン用のリンクや社内のアドレスは開きません。この機能は<a href="guide-ja.html#links">設定でオフにできます</a>。AI ツールをつないだ場合、AI が読み取った内容は、その提供元に送られることがあります。
-            </p>
-          </details>
-          <details>
-            <summary>コピーした内容は、いつまで残りますか？</summary>
-            <p>
-              初期設定では最大 1,000 件で、最後に使ってから 30 日間です。ピン留めしたものは残ります。期限や件数を超えたものはゴミ箱に移り、自分で削除するまで残ります。件数と日数は設定で変えられます。v1.1.0 では、削除した文の一部が kopipe のデータベースのファイルに残ることがあります。
-            </p>
-            <p>
-              開発版のバンドルには、履歴とは別に中身のコピーが保存されます。履歴やゴミ箱から削除しても、バンドルの中身は残ります。
-            </p>
-          </details>
-          <details>
-            <summary>パスワードをコピーしたら、どうなりますか？</summary>
-            <p>
-              コピー元を判別できる場合は、除外リストにあるアプリからのコピーを記録しません。リストは自分で編集できます。検出したトークンは通常の履歴から分けて Secret Vault に保存します。v1.1.0 は値を平文で保存します。開発版では端末内の鍵ファイルで値を暗号化します。ラベルは一覧に表示されます。ピン留めしていない項目は初期設定で 24 時間後に期限切れになります。</p>
-            <p>Linux でアプリ名を判別できるのは、v1.1.0 では Hyprland です。開発版は Sway にも対応し、常駐プロセスから Sway のソケットを使える場合に判別します。開発版でシークレットに手入力した値と完全に同じ文は、保管中に再コピーしても通常の履歴に入りません。以前の履歴は残ります。</p>
-            <p>Linux と Windows では、パスワード管理アプリが付ける「記録しない」という印も確認します。macOS の v1.1.0 はこの印を確認しませんが、現在のソース版は確認します。
-            </p>
-            <p>
-              すべてのパスワードやキーを見分けられるわけではありません。残したくないものをコピーする前に
-              <code>kopipe pause</code> を実行し、終わったら <code>kopipe resume</code> で再開してください。kopipe の右上にある状態表示を押しても切り替えられます。macOS と Windows の v1.1.0 では、再開したときにクリップボードに残っている内容が記録されることがあります。再開する前に、残っても困らない文をコピーしてください。現在のソース版では修正済みです。
-            </p>
-          </details>
-          <details>
-            <summary>macOS でも同じように使えますか？</summary>
-            <p>
-              一部に違いがあります。macOS で記録できるのは文字だけで、画像は記録しません。開くためのキーも自分で設定します。
-            </p>
-          </details>
-          <details>
-            <summary>名前の由来は？</summary>
-            <p>コピー＆ペーストを略した「コピペ」をローマ字で書くと <strong>KOPIPE</strong>。<strong>KO pipe</strong> と区切れば、もう一つの意味は <strong lang="en">Knowledge Output PIPE</strong>。仕事の途中で集めた知識を、次の作業や AI エージェントへつなぐという思いを込めました。</p>
-          </details>
-          <div class="actions" style="margin-top: 32px">
-            <a class="btn primary" href="#install">インストールする</a>
-            <a class="btn" href="examples.html" hreflang="en">使用例の動画を見る(英語)</a>
+          <div class="questions-wrap">
+            <div class="section-head-mascot">
+              <div>
+                <p class="eyebrow">プライバシーとよくある質問</p>
+                <h2>安心して使うための確認事項</h2>
+                <p class="lead">履歴はお使いのパソコンの中のデータベースに保存されます。アカウント登録やクラウド同期はありません。</p>
+              </div>
+              <img class="section-mascot" src="assets/mascot-privacy.webp" width="576" height="603" loading="lazy" alt="ミント色の南京錠を抱えて穏やかにくつろぐ kopipe のマスコット。" />
+            </div>
+
+            <details>
+              <summary>記録を止めても、前にコピーした文を使えますか？</summary>
+              <p>はい。開発版では、常駐プログラムが止まっていても<a href="guide-ja.html#standalone">履歴を一度だけ開いて貼り付けられます</a>。新しいコピーを残すには、記録を再開してください。</p>
+            </details>
+            <details>
+              <summary>コピーした内容が外部に送られることはありますか？</summary>
+              <p>
+                履歴の保存と検索はパソコンの中で行い、AI サービスは使いません。開発版は、コピーしたリンクのページ名と画像を取得するために、そのサイトに接続します。ログイン用のリンクや社内のアドレスは開きません。この機能は<a href="guide-ja.html#links">設定でオフにできます</a>。AI ツールをつないだ場合、AI が読み取った内容は、その提供元に送られることがあります。
+              </p>
+            </details>
+            <details>
+              <summary>コピーした内容は、いつまで残りますか？</summary>
+              <p>
+                初期設定では最大 1,000 件で、最後に使ってから 30 日間です。ピン留めしたものは残ります。期限や件数を超えたものはゴミ箱に移り、自分で削除するまで残ります。件数と日数は設定で変えられます。v1.1.0 では、削除した文の一部が kopipe のデータベースのファイルに残ることがあります。
+              </p>
+              <p>
+                開発版のバンドルには、履歴とは別に中身のコピーが保存されます。履歴やゴミ箱から削除しても、バンドルの中身は残ります。
+              </p>
+            </details>
+            <details>
+              <summary>パスワードをコピーしたら、どうなりますか？</summary>
+              <p>
+                コピー元を判別できる場合は、除外リストにあるアプリからのコピーを記録しません。リストは自分で編集できます。検出したトークンは通常の履歴から分けて「シークレット」に保存します。v1.1.0 は値を平文で保存します。開発版では端末内の鍵ファイルで値を暗号化します。ラベルは一覧に表示されます。ピン留めしていない項目は初期設定で 24 時間後に期限切れになります。</p>
+              <p>Linux でアプリ名を判別できるのは、v1.1.0 では Hyprland です。開発版は Sway にも対応し、常駐プロセスから Sway のソケットを使える場合に判別します。開発版でシークレットに手入力した値と完全に同じ文は、保管中に再コピーしても通常の履歴に入りません。以前の履歴は残ります。</p>
+              <p>Linux と Windows では、パスワード管理アプリが付ける「記録しない」という印も確認します。macOS の v1.1.0 はこの印を確認しませんが、現在のソース版は確認します。
+              </p>
+              <p>
+                すべてのパスワードやキーを見分けられるわけではありません。残したくないものをコピーする前に
+                <code>kopipe pause</code> を実行し、終わったら <code>kopipe resume</code> で再開してください。kopipe の右上にある状態表示を押しても切り替えられます。macOS と Windows の v1.1.0 では、再開したときにクリップボードに残っている内容が記録されることがあります。再開する前に、残っても困らない文をコピーしてください。現在のソース版では修正済みです。
+              </p>
+            </details>
+            <details>
+              <summary>macOS でも同じように使えますか？</summary>
+              <p>
+                一部に違いがあります。macOS で記録できるのは文字だけで、画像は記録しません。開くためのキーも自分で設定します。
+              </p>
+            </details>
+            <details>
+              <summary>名前の由来は？</summary>
+              <p>コピー＆ペーストを略した「コピペ」をローマ字で書くと <strong>KOPIPE</strong>。<strong>KO pipe</strong> と区切れば、もう一つの意味は <strong lang="en">Knowledge Output PIPE</strong>。仕事の途中で集めた知識を、次の作業や AI エージェントへつなぐという思いを込めました。</p>
+            </details>
+            <div class="actions" style="margin-top: 28px">
+              <a class="btn primary" href="#install">インストールする</a>
+              <a class="btn" href="examples.html" hreflang="en">使用例の動画を見る（英語）</a>
+            </div>
           </div>
         </section>
       </main>
@@ -449,8 +538,8 @@ const total = subtotal;</pre></noscript>
         <div><strong>kopipe</strong> · MIT ライセンス · Rust + GPUI 製</div>
         <div>
           <a href="index.html" hreflang="en" lang="en">English</a> &nbsp;·&nbsp;
-          <a href="functions.html" hreflang="en">機能(英語)</a> &nbsp;·&nbsp;
-          <a href="examples.html" hreflang="en">使用例(英語)</a> &nbsp;·&nbsp;
+          <a href="functions.html" hreflang="en">機能（英語）</a> &nbsp;·&nbsp;
+          <a href="examples.html" hreflang="en">使用例（英語）</a> &nbsp;·&nbsp;
           <a href="guide-ja.html">使い方</a> &nbsp;·&nbsp;
           <a href="https://github.com/Kairi/kopipe" target="_blank" rel="noreferrer">GitHub</a>
         </div>
