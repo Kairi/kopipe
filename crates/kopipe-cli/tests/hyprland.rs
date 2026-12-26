@@ -43,6 +43,7 @@ fn fresh_hyprland_uses_native_lua_and_installed_binary_without_path() {
     let config = fs::read_to_string(&main).unwrap();
     assert!(config.starts_with(original));
     assert_eq!(config.matches("SUPER + CTRL + V").count(), 1, "{config}");
+    assert!(config.contains("SUPER + CTRL + SHIFT + V") && config.contains(" toggle --details\""), "{config}");
     assert!(config.contains("hl.dsp.exec_cmd("));
     assert!(config.contains(env!("CARGO_BIN_EXE_kopipe")));
     assert!(!dir.join("bindings.conf").exists());
@@ -92,7 +93,7 @@ fn setup_prefers_imported_bindings_and_leaves_other_files_alone() {
             assert_eq!(config.matches(expected).count(), 1, "{config}");
             assert_eq!(
                 config.matches(env!("CARGO_BIN_EXE_kopipe")).count(),
-                2,
+                3,
                 "{config}"
             );
         }
@@ -106,7 +107,7 @@ fn setup_preserves_custom_keys_and_ignores_commented_imports() {
     fs::create_dir_all(&dir).unwrap();
     let main = dir.join("hyprland.conf");
     let bindings = dir.join("bindings.conf");
-    let custom = "# source = ~/.config/hypr/bindings.conf\nbind = SUPER ALT, C, exec, custom\n";
+    let custom = "# source = ~/.config/hypr/bindings.conf\nbind = SUPER ALT, C, exec, custom\nbind = CTRL SHIFT SUPER, V, exec, custom\n";
     fs::write(&main, custom).unwrap();
     fs::write(&bindings, "# untouched").unwrap();
     let output = home
@@ -119,6 +120,7 @@ fn setup_preserves_custom_keys_and_ignores_commented_imports() {
     assert!(updated.starts_with(custom));
     assert!(updated.contains("SUPER CTRL, V"), "{updated}");
     assert!(!updated.contains("pick-color"));
+    assert!(!updated.contains("--details"));
     assert!(!updated.contains("unbind"));
     assert_eq!(fs::read_to_string(&bindings).unwrap(), "# untouched");
 }

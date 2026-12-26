@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Open the new simple window, which shows a search field and the newest copies. Press `Space` to switch to the detailed window and back. While you type a search, press `↓` first.
+- Skip the simple window with `kopipe toggle --details`. On Hyprland, `kopipe setup` binds it to `Super+Ctrl+Shift+V` if the key is free.
 - Make the simple window easier to read. The selected row has a clear colour and an outline in every theme, the text and icons are larger, the titles start at the same place, and each key has a frame.
 - Select any rows with `Ctrl+X`, also from different searches. `Alt+Enter`, `Ctrl+click`, `Shift+click` and `Shift+↑` / `Shift+↓` also select. A bar below the list shows the keys that act on the selection.
 - Paste selected text, images and files one after another in numbered order. Delete, restore, pin, open, bundle, move or save all selected rows at once. One `Ctrl+Z` brings back every deleted row.

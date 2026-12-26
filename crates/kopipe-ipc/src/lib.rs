@@ -233,7 +233,11 @@ pub enum IpcResponse {
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum UiCommand {
     Ping,
-    Toggle,
+    Toggle {
+        /// Show tabs and the preview at once instead of the simple window.
+        #[serde(default)]
+        details: bool,
+    },
     Open {
         tab: String,
     },
@@ -728,7 +732,7 @@ mod tests {
             for _ in 0..2 {
                 let stream = listener.accept().expect("accept");
                 handle_ui_connection(stream, |cmd| match cmd {
-                    UiCommand::Toggle => UiResponse::Ok,
+                    UiCommand::Toggle { details: true } => UiResponse::Ok,
                     UiCommand::Open { tab } if tab == "colors" => UiResponse::Ok,
                     _ => UiResponse::Error {
                         message: "unexpected".to_string(),
@@ -739,7 +743,7 @@ mod tests {
         });
 
         assert_eq!(
-            send_ui_command(&sock, &UiCommand::Toggle).expect("toggle"),
+            send_ui_command(&sock, &UiCommand::Toggle { details: true }).expect("toggle"),
             UiResponse::Ok
         );
         assert_eq!(

@@ -7537,6 +7537,7 @@ fn open_kopipe_window(
     palette: ThemePalette,
     target_window: Option<WindowContext>,
     initial_tab: CategoryTab,
+    details: bool,
     resident: bool,
     approval: Option<(SecretApprovalPrompt, std::time::Instant)>,
     cx: &mut App,
@@ -7547,7 +7548,7 @@ fn open_kopipe_window(
         cx.displays().iter().map(|d| d.visible_bounds().size).reduce(|a, b| a.min(&b))
     });
     let full = (cfg.ui.clamped_width(), cfg.ui.clamped_height());
-    let first = if initial_tab == CategoryTab::All {
+    let first = if initial_tab == CategoryTab::All && !details {
         simple_view::window_size(cfg.ui.clamped_font_size(), full)
     } else {
         full
@@ -7621,6 +7622,7 @@ fn open_kopipe_window(
                 window,
                 cx,
             );
+            popup.simple &= !details;
             popup.placement = placement;
             popup.fitted_size = first;
             popup
@@ -7648,7 +7650,7 @@ fn open_kopipe_window(
                     };
                     gpui_kit::open_window(fallback_options, cx, move |window, cx| {
                         cx.new(|cx| {
-                            KopipeWindow::new(
+                            let mut popup = KopipeWindow::new(
                                 fallback_palette.clone(),
                                 fallback_target.clone(),
                                 initial_tab,
@@ -7656,7 +7658,9 @@ fn open_kopipe_window(
                                 resident,
                                 window,
                                 cx,
-                            )
+                            );
+                            popup.simple &= !details;
+                            popup
                         })
                     })
                 });
@@ -7683,7 +7687,7 @@ fn open_kopipe_window(
 }
 
 pub fn run_ui(target_window: Option<WindowContext>, initial_tab: CategoryTab) -> anyhow::Result<()> {
-    run_popup(Some(initial_tab), target_window, false)
+    run_popup(Some(initial_tab), false, target_window, false)
 }
 
 struct SocketCleanupGuard(PathBuf);
@@ -7699,13 +7703,15 @@ impl Drop for SocketCleanupGuard {
 /// font cache, and Romaji dictionary warm so `kopipe toggle` opens in milliseconds.
 pub fn run_ui_server(
     initial_open: Option<CategoryTab>,
+    details: bool,
     initial_target: Option<WindowContext>,
 ) -> anyhow::Result<()> {
-    run_popup(initial_open, initial_target, true)
+    run_popup(initial_open, details, initial_target, true)
 }
 
 fn run_popup(
     initial_open: Option<CategoryTab>,
+    details: bool,
     initial_target: Option<WindowContext>,
     resident: bool,
 ) -> anyhow::Result<()> {
@@ -7758,7 +7764,7 @@ fn run_popup(
             }).detach();
             let initial = initial_open.map(|tab| {
                 let palette = kopipe_platform::load_platform_theme();
-                open_kopipe_window(palette, initial_target, tab, resident, None, cx)
+                open_kopipe_window(palette, initial_target, tab, details, resident, None, cx)
             });
             cx.spawn(async move |cx| {
                 let mut active = match initial {

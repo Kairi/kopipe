@@ -261,3 +261,46 @@ fn the_selected_row_stands_out_in_every_theme() {
         assert!(row_edge >= 3. && row_fill >= 1.3 && text >= 4.5, "{preset}: {row_edge} {row_fill} {text}");
     }
 }
+
+#[gpui_kit::test]
+fn the_details_shortcut_grows_an_open_simple_window_and_then_closes_it(cx: &mut TestAppContext) {
+    use crate::popup::{ResidentPopup, dispatch};
+    let _env = TempKopipeEnv::new("toggle-details");
+    record_test_clip(&Store::open_default().unwrap(), "first");
+    let (win, view) = open_popup(cx);
+    let mut active = Some(ResidentPopup::new(win.into(), &view));
+    let mut toggle = |cx: &mut TestAppContext| {
+        let cmd = kopipe_ipc::UiCommand::Toggle { details: true };
+        cx.update(|cx| assert!(dispatch(&mut active, cmd, std::time::Instant::now(), cx).is_none()));
+    };
+    interact(cx, win, |w, cx| w.input("fir", cx));
+    toggle(cx);
+    interact(cx, win, |w, cx| {
+        assert_simple(w, cx, false);
+        assert_eq!(view.read(cx).query, "fir");
+    });
+    toggle(cx);
+    cx.update(|cx| assert!(!cx.windows().contains(&win.into())));
+}
+
+#[gpui_kit::test]
+fn the_details_shortcut_opens_the_detailed_window(cx: &mut TestAppContext) {
+    let _env = TempKopipeEnv::new("open-details");
+    record_test_clip(&Store::open_default().unwrap(), "first");
+    let (first, _) = open_popup(cx);
+    cx.update_window(first.into(), |_, w, _| w.remove_window()).unwrap();
+    for details in [true, false] {
+        let mut active = None;
+        let cmd = kopipe_ipc::UiCommand::Toggle { details };
+        let opening = cx.update(|cx| crate::popup::dispatch(&mut active, cmd, std::time::Instant::now(), cx));
+        cx.run_until_parked();
+        drop(opening);
+        let window = cx.windows().pop().unwrap();
+        cx.update_window(window, |_, w, cx| {
+            w.render_frame(cx);
+            assert_eq!(w.try_find("category-tabs").is_some(), details);
+            w.remove_window();
+        })
+        .unwrap();
+    }
+}
