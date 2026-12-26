@@ -49,15 +49,12 @@
       <main id="main">
         <section class="hero">
           <div class="intro">
-            <div class="hero-top">
-              <img class="hero-mascot" src="assets/mascot-hero.webp" width="600" height="614" alt="The kopipe mascot, a cheerful sky-blue clipboard creature with a lavender pipe tail, waving hello while holding two note cards." />
-              <p class="wordmark">
-                <span class="identity"><span class="reading" lang="ja">コピペ</span> = <span class="roman">KO<span>PIPE</span></span></span>
-                <span class="expansion" lang="en"><b>K</b>nowledge <b>O</b>utput <strong>PIPE</strong></span>
-              </p>
-            </div>
+            <p class="wordmark">
+              <span class="identity"><span class="reading" lang="ja">コピペ</span> = <span class="roman">KO<span>PIPE</span></span></span>
+              <span class="expansion" lang="en"><b>K</b>nowledge <b>O</b>utput <strong>PIPE</strong></span>
+            </p>
             <h1>A clipboard manager<span>built for AI agents.</span></h1>
-            <p class="sub">Copy code, logs and notes as you work. Paste them together into chat, or share a reviewed bundle with Claude Code, Codex, Cursor or Antigravity over MCP or CLI. <a href="#agents">See how AI handoff works (source preview)</a></p>
+            <p class="sub">Copy code and logs as you work. Paste them together into chat, or share a reviewed bundle with Claude Code, Codex, Cursor or Antigravity over MCP or CLI. <a href="#agents">See AI handoff (source preview)</a></p>
             <div class="actions">
               <a class="btn primary desktop-get" href="#install"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg>Install for free</a>
               <a class="btn try-handoff" href="#handoff">Try the demo <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></a>
@@ -66,48 +63,51 @@
             <p class="facts">Free and open source (MIT) · Linux, macOS and Windows · Local history</p>
           </div>
 
-          <div id="handoff" role="group" tabindex="-1" aria-label="Try pasting into an AI chat">
-            <div class="clip-window">
-              <div class="window-title">
-                <img src="assets/kopipe.svg" width="22" height="22" alt="" aria-hidden="true" />
-                <strong>Clipboard history</strong>
-                <span>Live demo</span>
+          <div class="hero-visual">
+            <img class="hero-mascot" src="assets/mascot-hero.webp" width="600" height="614" alt="The kopipe mascot, a cheerful sky-blue clipboard creature with a lavender pipe tail, waving hello while holding two note cards." />
+            <div id="handoff" role="group" tabindex="-1" aria-label="Try pasting into an AI chat">
+              <div class="clip-window">
+                <div class="window-title">
+                  <img src="assets/kopipe.svg" width="22" height="22" alt="" aria-hidden="true" />
+                  <strong>Clipboard history</strong>
+                  <span>Live demo</span>
+                </div>
+                <div class="clips">
+                  <label>
+                    <input type="checkbox" value="FAIL  total: expected 1500, got 1200" checked disabled />
+                    <svg class="terminal" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 6 6 6-6 6m8-1h6"/></svg>
+                    <span class="clip-text"><b>FAIL</b>  total: expected 1500, got 1200</span>
+                  </label>
+                  <label>
+                    <input type="checkbox" value="const total = subtotal;" checked disabled />
+                    <svg class="code" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 7-5 5 5 5m10-10 5 5-5 5M14 4l-4 16"/></svg>
+                    <span class="clip-text"><em>const</em> total = subtotal;</span>
+                  </label>
+                </div>
               </div>
-              <div class="clips">
-                <label>
-                  <input type="checkbox" value="FAIL  total: expected 1500, got 1200" checked disabled />
-                  <svg class="terminal" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 6 6 6-6 6m8-1h6"/></svg>
-                  <span class="clip-text"><b>FAIL</b>  total: expected 1500, got 1200</span>
-                </label>
-                <label>
-                  <input type="checkbox" value="const total = subtotal;" checked disabled />
-                  <svg class="code" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 7-5 5 5 5m10-10 5 5-5 5M14 4l-4 16"/></svg>
-                  <span class="clip-text"><em>const</em> total = subtotal;</span>
-                </label>
+              <div class="pipe">
+                <button type="button" class="insert" aria-controls="draft" hidden>
+                  <svg class="down" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v17m-7-7 7 7 7-7"/></svg>
+                  <svg class="reset" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 1 2.64 6.36M3 5v7h7"/></svg>
+                  <span class="insert-label"></span>
+                  <kbd aria-hidden="true">Enter</kbd>
+                </button>
+                <noscript>↓ Paste both clips together</noscript>
               </div>
-            </div>
-            <div class="pipe">
-              <button type="button" class="insert" aria-controls="draft" hidden>
-                <svg class="down" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v17m-7-7 7 7 7-7"/></svg>
-                <svg class="reset" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 1 2.64 6.36M3 5v7h7"/></svg>
-                <span class="insert-label"></span>
-                <kbd aria-hidden="true">Enter</kbd>
-              </button>
-              <noscript>↓ Paste both clips together</noscript>
-            </div>
-            <div class="composer" id="draft">
-              <div class="window-title">
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m10 4 2.4 6.6L19 13l-6.6 2.4L10 22l-2.4-6.6L1 13l6.6-2.4L10 4ZM19 1v6M16 4h6"/></svg>
-                <strong>AI agent</strong>
-                <span>Draft</span>
-              </div>
-              <p>Why is the 300 yen shipping fee missing?</p>
-              <pre class="agent-output" aria-live="polite" hidden></pre>
-              <noscript><pre class="agent-output">FAIL  total: expected 1500, got 1200
+              <div class="composer" id="draft">
+                <div class="window-title">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m10 4 2.4 6.6L19 13l-6.6 2.4L10 22l-2.4-6.6L1 13l6.6-2.4L10 4ZM19 1v6M16 4h6"/></svg>
+                  <strong>AI agent</strong>
+                  <span>Draft</span>
+                </div>
+                <p>Why is the 300 yen shipping fee missing?</p>
+                <pre class="agent-output" aria-live="polite" hidden></pre>
+                <noscript><pre class="agent-output">FAIL  total: expected 1500, got 1200
 const total = subtotal;</pre></noscript>
+              </div>
+              <p class="agent-status" role="status">Only sample clips are shown. Nothing is sent to an AI.</p>
+              <a class="after-demo" href="#install">Get kopipe for your desktop <span aria-hidden="true">→</span></a>
             </div>
-            <p class="agent-status" role="status">Only sample clips are shown. Nothing is sent to an AI.</p>
-            <a class="after-demo" href="#install">Get kopipe for your desktop <span aria-hidden="true">→</span></a>
           </div>
         </section>
 
@@ -116,7 +116,7 @@ const total = subtotal;</pre></noscript>
             <div>
               <p class="build"><span class="badge-preview">Source preview</span> Works with MCP and CLI</p>
               <h2 id="agent-title">Share only what your agent needs</h2>
-              <p class="lead">Your clipboard stays private on your computer. When you start a new chat or switch tools, bundle the right clips with a short note and hand over one share ID.</p>
+              <p class="lead">Your clipboard stays private on your computer. Bundle the right clips with a short note and hand over one share ID.</p>
             </div>
             <img class="agents-mascot" src="assets/mascot-agents.webp" width="720" height="498" loading="lazy" alt="The kopipe mascot handing a checked stack of note cards to a small friendly helper robot." />
           </div>
@@ -126,22 +126,22 @@ const total = subtotal;</pre></noscript>
               <li>
                 <span class="flow-num">1</span>
                 <strong>You copy</strong>
-                Copy code, error logs, screenshots or links in any app as you normally do.
+                Copy code, logs, screenshots or links in any app.
               </li>
               <li>
                 <span class="flow-num">2</span>
                 <strong>kopipe keeps it</strong>
-                Every clip stays in your local history on your machine until you decide to use it.
+                Clips stay in your local history on your machine.
               </li>
               <li>
                 <span class="flow-num">3</span>
                 <strong>You choose what to share</strong>
-                Pick the exact clips, add a note, review the bundle and confirm to get a share ID.
+                Pick clips, add a note, review the bundle and confirm an ID.
               </li>
               <li>
                 <span class="flow-num">4</span>
                 <strong>The agent reads only that</strong>
-                Claude Code, Codex, Cursor or Antigravity reads that reviewed bundle by ID over MCP or CLI.
+                Claude Code, Codex, Cursor or Antigravity reads that ID over MCP or CLI.
               </li>
             </ol>
           </figure>
@@ -149,14 +149,11 @@ const total = subtotal;</pre></noscript>
           <div class="handover" id="preview">
             <div class="how">
               <h3>New session, same task</h3>
-              <p class="lead">Back to that missing shipping fee tomorrow? Give your next agent the test, the code and what you already tried without retyping the recap.</p>
+              <p class="lead">Pick up where you left off without retyping the recap.</p>
               <ol class="steps">
-                <li><strong>Leave a note with your clips</strong>
-                  Add "Pickup totals are correct" alongside the log and code. Give the task a name and save it privately.</li>
-                <li><strong>Review what you will share</strong>
-                  Check the text, images and notes. Confirm to get an ID for that exact version.</li>
-                <li><strong>Pick up with your agent</strong>
-                  Paste the request with the ID into a connected agent on the same computer. Add "Include the 300 yen fee for delivery."</li>
+                <li><strong>Add a note</strong> Save "Pickup totals are correct" with the log and code in a private task.</li>
+                <li><strong>Review before sharing</strong> Check the text, images and notes to get a share ID for that version.</li>
+                <li><strong>Hand over the ID</strong> Paste the ID into a connected agent on the same computer.</li>
               </ol>
               <a class="text-link" href="functions.html#context-bundles">See how to save and share a task <span aria-hidden="true">→</span></a>
             </div>
@@ -178,62 +175,98 @@ const total = subtotal;</pre></noscript>
           </nav>
           <details>
             <summary>Can I keep the rest of my history private?</summary>
-            <p>Pasting into a chat needs no AI connection in kopipe. In the preview, a group of saved clips and notes is called a bundle. With <code>kopipe mcp --bundle-only</code>, that connection can only read a reviewed bundle by its share ID.</p>
-            <p>Check your agent's other permissions too. An agent with shell or file access can read other local data. Revoking an ID stops future reads with that ID. It cannot recall copies already received.</p>
+            <p>Yes. With <code>kopipe mcp --bundle-only</code>, that connection can only read a reviewed bundle by its share ID. Check your agent's shell and file permissions too, and note that revoking an ID stops future reads only.</p>
           </details>
         </section>
 
         <section id="features">
           <p class="eyebrow">At a glance</p>
           <h2>Everything your clipboard can do</h2>
-          <p class="lead">Start with plain copy and paste. Open the rest whenever you need screenshots, snippets, colors or batch pasting.</p>
+          <p class="lead">Start with plain copy and paste. Use the rest when you need it.</p>
           <ul class="feature-grid">
             <li class="feature-card">
-              <div class="thumb">
-                <img src="assets/home-detail-en.webp" width="1840" height="1200" loading="lazy" alt="The detailed kopipe window showing tabs, a clip list and a full preview pane." />
+              <div class="feat-art feat-art--sky" aria-hidden="true">
+                <div class="art-split-mini">
+                  <div class="art-mini-pane">
+                    <span>Simple</span>
+                    <div class="art-bar"></div>
+                    <div class="art-bar short"></div>
+                  </div>
+                  <div class="art-mini-pane">
+                    <span>Detailed</span>
+                    <div class="art-bar"></div>
+                    <div class="art-bar short"></div>
+                  </div>
+                </div>
+                <div><kbd>Space</kbd> or <kbd>Super+Ctrl+Shift+V</kbd></div>
               </div>
-              <h3>Simple and detailed views <span class="badge-preview">Source preview</span></h3>
-              <p>Opens with a compact search list. Press <kbd>Space</kbd> for tabs and previews, or <kbd>Super+Ctrl+Shift+V</kbd> on Hyprland to open the detailed window at once.</p>
+              <h3>Two views <span class="badge-preview">Source preview</span></h3>
+              <p>Opens with a clean search list. Press <kbd>Space</kbd> for tabs and previews, or <kbd>Super+Ctrl+Shift+V</kbd> on Hyprland.</p>
               <a class="card-link" href="functions.html#window">See both windows <span aria-hidden="true">→</span></a>
             </li>
             <li class="feature-card">
-              <div class="thumb">
-                <img src="assets/image-editor-en.webp" width="1840" height="1200" loading="lazy" alt="The built-in image editor with crop, blur and resize tools." />
+              <div class="feat-art feat-art--mint" aria-hidden="true">
+                <div class="art-ocr-box">
+                  <div style="display:flex;align-items:center;gap:8px;font-weight:700">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#14613b" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="9" cy="9" r="1.5"/><path d="m21 15-5-5L5 21"/></svg>
+                    <span>screenshot.png</span>
+                  </div>
+                  <span class="art-ocr-mark">Invoice #402 · $180</span>
+                </div>
               </div>
               <h3>Screenshots and OCR</h3>
-              <p>Crop, blur or resize screenshots, or pull text out of them with local OCR. In the source preview, drag edited images straight into another app.</p>
+              <p>Crop, blur, resize or read text from images locally. Drag edited images into another app in the source preview.</p>
               <a class="card-link" href="functions.html#image-ocr-guard">See image tools <span aria-hidden="true">→</span></a>
             </li>
             <li class="feature-card">
-              <div class="thumb">
-                <img src="assets/snippet-folders-en.webp" width="1840" height="1200" loading="lazy" alt="Snippets organized into folders with fill-in blanks." />
+              <div class="feat-art feat-art--amber" aria-hidden="true">
+                <div style="display:flex;gap:8px;flex-wrap:wrap">
+                  <span class="art-pill">Work</span>
+                  <span class="art-pill" style="background:#fff;color:var(--muted);border:1px solid var(--border)">Replies</span>
+                </div>
+                <div class="art-row" style="display:block">
+                  Hi <span class="art-blank">{{name}}</span>, see you <span class="art-blank">Friday</span>.
+                </div>
               </div>
-              <h3>Snippets and shell history</h3>
-              <p>Reuse templates with blanks to fill in and search commands you ran. In the source preview, sort snippets into folders.</p>
-              <a class="card-link" href="functions.html#folders">See snippets and folders <span aria-hidden="true">→</span></a>
+              <h3>Snippets and folders</h3>
+              <p>Save templates with blanks to fill in and search shell commands. Sort snippets into folders in the source preview.</p>
+              <a class="card-link" href="functions.html#folders">See snippets <span aria-hidden="true">→</span></a>
             </li>
             <li class="feature-card">
-              <div class="thumb">
-                <img src="assets/meeting-order-en.webp" width="1280" height="1024" loading="lazy" alt="Numbered clips selected across searches to paste in order." />
+              <div class="feat-art feat-art--lavender" aria-hidden="true">
+                <div class="art-row is-active"><span class="art-num">1</span><span>Friday, 2:00 pm</span><span class="art-check">✓</span></div>
+                <div class="art-row is-active"><span class="art-num">2</span><span>meet.example.com</span><span class="art-check">✓</span></div>
               </div>
-              <h3>Paste in numbered order <span class="badge-preview">Source preview</span></h3>
-              <p>Select rows across different searches with <kbd>Ctrl+X</kbd>. Paste text, images and files in the exact order you picked, or delete and pin them together.</p>
+              <h3>Paste in order <span class="badge-preview">Source preview</span></h3>
+              <p>Pick rows across searches with <kbd>Ctrl+X</kbd>. Paste text, images or files in numbered order.</p>
               <a class="card-link" href="functions.html#paste-in-order">See multi-select <span aria-hidden="true">→</span></a>
             </li>
             <li class="feature-card">
-              <div class="thumb">
-                <img src="assets/paste-later-en.png" width="900" height="524" loading="lazy" alt="Drafting a reply in Later while inserting a link from clipboard history." />
+              <div class="feat-art feat-art--peach" aria-hidden="true">
+                <div class="art-row" style="display:block">
+                  Here is the link: <span class="art-pill">meet.example.com</span>
+                </div>
+                <div><kbd>Ctrl+K</kbd> insert clip · save in <strong>Later</strong></div>
               </div>
-              <h3>Write now, paste later <span class="badge-preview">Source preview</span></h3>
-              <p>Draft a reply in Later, press <kbd>Ctrl+K</kbd> to insert clips without touching the clipboard, or dictate with Superwhisper on Hyprland.</p>
+              <h3>Write for Later <span class="badge-preview">Source preview</span></h3>
+              <p>Draft a reply in Later and insert clips with <kbd>Ctrl+K</kbd>. Supports Superwhisper dictation on Hyprland.</p>
               <a class="card-link" href="functions.html#paste-later">See Later notes <span aria-hidden="true">→</span></a>
             </li>
             <li class="feature-card">
-              <div class="thumb">
-                <img src="assets/demo-colors-batch-poster.webp" width="830" height="554" loading="lazy" alt="Color picker and batch clipboard tools in kopipe." />
+              <div class="feat-art feat-art--mix" aria-hidden="true">
+                <div class="art-swatches">
+                  <span class="art-swatch" style="background:#214bc4"></span>
+                  <span class="art-swatch" style="background:#7cb8ff"></span>
+                  <span class="art-swatch" style="background:#f4b860"></span>
+                  <span class="art-swatch" style="background:#4ec68a"></span>
+                </div>
+                <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+                  <span class="art-pill">OKLCH</span>
+                  <span>Hold <kbd>Ctrl</kbd> for shortcuts</span>
+                </div>
               </div>
-              <h3>Colors, Vault and shortcuts</h3>
-              <p>Pick colors as HEX, RGB, HSL or OKLCH. Recognized API keys go to the Secret Vault. Hold <kbd>Ctrl</kbd> for live shortcut hints.</p>
+              <h3>Colors, Vault and keys</h3>
+              <p>Pick screen colors in HEX, RGB, HSL or OKLCH and isolate API keys in Secret Vault. Hold <kbd>Ctrl</kbd> for live hints.</p>
               <a class="card-link" href="examples.html#colors-batch">Watch demos <span aria-hidden="true">→</span></a>
             </li>
           </ul>
@@ -243,13 +276,20 @@ const total = subtotal;</pre></noscript>
           <div class="split split-card">
             <div>
               <p class="eyebrow">Fast to open</p>
-              <h2>Open it and see your newest copies</h2>
-              <p class="lead">kopipe opens the simple window with a search field and your newest copies. Choose a row and press <kbd>Enter</kbd> to paste it.</p>
-              <ul class="shortcut-pills">
-                <li><strong>Step through recent copies (Hyprland) <span class="badge-preview">Source preview</span></strong><br />Hold <kbd>Super+Ctrl</kbd> and press <kbd>V</kbd> again and again to step through recent copies, then release to paste.</li>
-                <li><strong>Jump to the detailed window <span class="badge-preview">Source preview</span></strong><br />Press <kbd>Space</kbd> for tabs, previews and editing, or press <kbd>Super+Ctrl+Shift+V</kbd> on Hyprland to open the detailed window at once.</li>
-              </ul>
-              <p class="note">The simple window is part of the <a href="manual.html#build-source">source preview</a>. v1.1.0 opens with tabs and a preview.</p>
+              <h2>Open fast, or step through copies</h2>
+              <p class="lead">Hold <kbd>Super+Ctrl</kbd> and press <kbd>V</kbd> again and again to step through recent copies, then release to paste on Hyprland <span class="badge-preview">Source preview</span>.</p>
+              <div class="cycle-demo" role="img" aria-label="Animated preview: holding Super+Ctrl and pressing V steps down through three recent clips, then pastes on release.">
+                <div class="cycle-head">
+                  <span class="cycle-keys"><kbd>Super+Ctrl</kbd> + <kbd class="cycle-v">V</kbd></span>
+                  <span class="cycle-paste-badge">Release to paste</span>
+                </div>
+                <ul class="cycle-rows">
+                  <li><span>meet.example.com/design</span><span>1</span></li>
+                  <li><span>Friday 8 January, 2:00 pm</span><span>2</span></li>
+                  <li><span>const total = subtotal;</span><span>3</span></li>
+                </ul>
+              </div>
+              <p class="note">Press <kbd>Space</kbd> for the detailed window, or <kbd>Super+Ctrl+Shift+V</kbd> on Hyprland to open it at once. The simple window is part of the <a href="manual.html#build-source">source preview</a>; v1.1.0 opens with tabs and a preview.</p>
               <a class="text-link" href="functions.html#window">See both windows <span aria-hidden="true">→</span></a>
             </div>
             <figure>
@@ -264,13 +304,13 @@ const total = subtotal;</pre></noscript>
             <div>
               <p class="eyebrow">Multilingual search</p>
               <h2>Search the way you remember it</h2>
-              <p class="lead">Type part of the text or the app it came from. Search in Japanese, Chinese and Korean, including romaji, pinyin and romaja, with each key <span class="badge-preview">Source preview</span>.</p>
+              <p class="lead">Search in Japanese, Chinese and Korean, including romaji, pinyin and romaja, with each key <span class="badge-preview">Source preview</span>.</p>
             </div>
             <img class="section-mascot" src="assets/mascot-search.webp" width="720" height="537" loading="lazy" alt="The kopipe mascot looking through a magnifying glass at a floating note card with a picture." />
           </div>
           <div class="split">
             <div>
-              <p class="note" style="margin-top: 0">v1.1.0 searches up to 500 recent clips. The <a href="manual.html#build-source">source preview</a> searches your whole history, including the text in images and the page titles of links. In a long log, <kbd>Ctrl+R</kbd> takes you to the matching line.</p>
+              <p class="note" style="margin-top: 0">v1.1.0 searches up to 500 recent clips. The <a href="manual.html#build-source">source preview</a> searches your whole history, image text and link page titles. Press <kbd>Ctrl+R</kbd> in a long log to jump to the match.</p>
               <dl class="finds">
                 <div><dt><code>invoice</code></dt><dd>finds a screenshot by its text (source preview)</dd></div>
                 <div><dt><code>gijiroku</code></dt><dd>finds 議事録 (minutes) in romaji</dd></div>
@@ -278,8 +318,7 @@ const total = subtotal;</pre></noscript>
                 <div><dt><code>へっぉ</code></dt><dd>finds hello typed with the wrong input mode</dd></div>
                 <div><dt><code>zhongwen</code></dt><dd>finds 中文 (Chinese) in pinyin</dd></div>
                 <div><dt><code>annyeong</code> / <code>ㄱㅅ</code></dt><dd>finds 안녕하세요 in romaja or 검색 by consonants (source preview)</dd></div>
-                <div><dt><code>app:firefox</code></dt><dd>finds items copied from Firefox</dd></div>
-                <div><dt><code>after:24h</code></dt><dd>finds items from the past day</dd></div>
+                <div><dt><code>app:firefox</code> / <code>after:24h</code></dt><dd>filters by source app or time</dd></div>
               </dl>
             </div>
             <figure>
@@ -341,19 +380,8 @@ const total = subtotal;</pre></noscript>
             </div>
           </div>
           <p class="facts">
-            This is a small imitation with made-up text. It doesn't read or change your clipboard,
-            and nothing you type leaves the page.
+            Local sample only. Nothing touches your clipboard or leaves this page.
           </p>
-        </section>
-
-        <section id="work">
-          <h2>Where it helps in an ordinary day</h2>
-          <ul class="scenes">
-            <li><strong>Replying to email</strong> In the source preview, <a href="functions.html#paste-in-order">select the date and the link</a> with <kbd>Ctrl+X</kbd> as you search. Paste both in that order, without the notes in between.</li>
-            <li><strong>Writing a reply for later</strong> In the source preview, type a reply or <a href="manual.html#dictation">dictate with Superwhisper on Hyprland</a>. Press <kbd>Ctrl+K</kbd> to <a href="functions.html#paste-later">insert a link from history</a> and save the reply in <strong>Later</strong>.</li>
-            <li><strong>Filling in a form</strong> Copy the name, the address and the phone number once, then paste each into its field.</li>
-            <li><strong>Finding a link again</strong> In the source preview, <a href="functions.html#links">search for the title of the page</a> if you don't remember the address. Press <kbd>Ctrl+O</kbd> to open the link in your browser.</li>
-          </ul>
         </section>
 
         <section id="install">
@@ -361,22 +389,15 @@ const total = subtotal;</pre></noscript>
           <h2>Install it and make your first paste</h2>
           <p class="lead">
             The installer downloads the latest release and sets kopipe to start at login.
-            <a href="manual.html#privacy">See where copies are stored and who can read them.</a>
+            <a href="manual.html#privacy">See where copies are stored.</a>
             <span class="phone-hint">Open this page on your computer to install kopipe.</span>
           </p>
-          <p class="note" style="margin: -14px 0 22px">In the source preview, <code>kopipe setup</code> checks recording and adds a Kopipe launcher to your Linux app menu, macOS ~/Applications or Windows Start menu. Open <strong>Try a sample</strong> in an empty history to practice your first paste.</p>
           <div class="setup">
             <div class="os" role="tablist" aria-label="Your system" hidden></div>
 
             <div class="platform" id="linux" data-name="Linux">
               <h3>Linux</h3>
-              <p>Use a Wayland desktop that supports clipboard data control, such as Hyprland or Sway.
-                Install <code>wl-clipboard</code>. On Sway, add <code>wtype</code> for automatic paste.</p>
-              <p><strong>Linux x86_64</strong> · v1.1.0 requires glibc 2.43 or later.
-                Check with <code>getconf GNU_LIBC_VERSION</code>. On Ubuntu 24.04 or an older runtime,
-                <a href="manual.html#build-source">build from source</a>.</p>
-              <p>On Hyprland, v1.1.0 can replace <kbd>Super+Ctrl+V</kbd> and add <kbd>Super+Alt+C</kbd>.
-                <a href="manual.html#keep-keys">Keep your own shortcuts</a> if you use those keys.</p>
+              <p>Use a Wayland desktop with clipboard data control (such as Hyprland or Sway) and <code>wl-clipboard</code>. On Sway, add <code>wtype</code> for automatic paste. v1.1.0 requires glibc 2.43+ on x86_64; on older runtimes, <a href="manual.html#build-source">build from source</a>. To keep your own Hyprland keys, see <a href="manual.html#keep-keys">keeping shortcuts</a>.</p>
               <ol class="steps">
                 <li>
                   <strong>Run this in a terminal</strong>
@@ -387,17 +408,14 @@ const total = subtotal;</pre></noscript>
                 </li>
                 <li>
                   <strong>Open kopipe</strong>
-                  Assign a shortcut to <code>~/.local/bin/kopipe toggle</code>.
-                  On Hyprland, try <kbd>Super</kbd> <kbd>Ctrl</kbd> <kbd>V</kbd> first.
-                  On the source preview, setup checks for conflicts and verifies the key in a running Hyprland session. If nothing opens, see <a href="manual.html#hotkey">the Hyprland binding</a>.
+                  Assign a shortcut to <code>~/.local/bin/kopipe toggle</code>, or try <kbd>Super</kbd> <kbd>Ctrl</kbd> <kbd>V</kbd> on Hyprland. See <a href="manual.html#hotkey">the Hyprland binding</a> if nothing opens.
                 </li>
               </ol>
             </div>
 
             <div class="platform" id="omarchy" data-name="Omarchy">
               <h3>Omarchy</h3>
-              <p>To keep your Hyprland shortcuts, <a href="manual.html#keep-keys">install kopipe first</a>.
-                The bar installer can reassign <kbd>Super+Ctrl+V</kbd>.</p>
+              <p>To keep your Hyprland shortcuts, <a href="manual.html#keep-keys">install kopipe first</a>.</p>
               <ol class="steps">
                 <li>
                   <strong>Add the plugin</strong>
@@ -405,19 +423,18 @@ const total = subtotal;</pre></noscript>
                     <code>omarchy plugin add https://github.com/Kairi/kopipe.git --enable</code>
                     <button class="copy-btn" type="button" hidden>Select command</button>
                   </div>
-                  It adds kopipe to your bar. If kopipe isn't installed yet, click it there to install.
+                  Adds kopipe to your bar. Click it there to install if kopipe is not installed yet.
                 </li>
                 <li>
                   <strong>Open kopipe</strong>
-                  Left-click the bar widget or press <kbd>Super+Ctrl+V</kbd> if you use the default binding.
-                  In the source preview, the popup opens without a title bar. Repeat the shortcut to close it.
+                  Left-click the bar widget or press <kbd>Super+Ctrl+V</kbd>. In the source preview, the popup opens without a title bar.
                 </li>
               </ol>
             </div>
 
             <div class="platform" id="macos" data-name="macOS">
               <h3>macOS</h3>
-              <p><a href="manual.html#hotkey">You'll set up your own keyboard shortcut.</a> Automatic paste requires Accessibility permission in System Settings.</p>
+              <p><a href="manual.html#hotkey">Set up your own keyboard shortcut.</a> Automatic paste needs Accessibility permission. Currently records text only.</p>
               <ol class="steps">
                 <li>
                   <strong>Run this in Terminal</strong>
@@ -425,20 +442,17 @@ const total = subtotal;</pre></noscript>
                     <code>curl -fsSL https://raw.githubusercontent.com/Kairi/kopipe/main/install.sh | bash</code>
                     <button class="copy-btn" type="button" hidden>Select command</button>
                   </div>
-                  Works on Apple silicon and Intel Macs. On macOS, kopipe records text you copy, but not images yet.
                 </li>
                 <li>
                   <strong>Choose a shortcut</strong>
-                  In the Mac <a href="manual.html#hotkey">Shortcuts app</a>, assign a key to
-                  <code>~/.local/bin/kopipe toggle</code>. If the text doesn't appear automatically,
-                  return to your document and press <kbd>⌘</kbd> <kbd>V</kbd>.
+                  In the Mac <a href="manual.html#hotkey">Shortcuts app</a>, bind a key to <code>~/.local/bin/kopipe toggle</code>.
                 </li>
               </ol>
             </div>
 
             <div class="platform" id="windows" data-name="Windows">
               <h3>Windows</h3>
-              <p><a href="manual.html#hotkey">You'll set up your own keyboard shortcut.</a></p>
+              <p><a href="manual.html#hotkey">Set up your own keyboard shortcut.</a></p>
               <ol class="steps">
                 <li>
                   <strong>Run this in PowerShell</strong>
@@ -449,50 +463,28 @@ const total = subtotal;</pre></noscript>
                 </li>
                 <li>
                   <strong>Choose a shortcut</strong>
-                  In <a href="manual.html#hotkey">PowerToys Keyboard Manager</a> or another shortcut tool,
-                  set a key to run <code>%LOCALAPPDATA%\kopipe\bin\kopipe.exe</code>
-                  with the argument <code>toggle</code>. In PowerToys choose "Start another" if the app is running.
+                  In <a href="manual.html#hotkey">PowerToys Keyboard Manager</a>, run <code>%LOCALAPPDATA%\kopipe\bin\kopipe.exe</code> with argument <code>toggle</code> ("Start another").
                 </li>
               </ol>
             </div>
-            <p class="note">You can skip the v1.1.0 suggestion to run <code>kopipe mcp install --target all</code>.
-              This gives supported AI tools access to search your history. You can paste without it.</p>
+
+            <p class="note">You can skip the v1.1.0 prompt for <code>kopipe mcp install --target all</code>. In the source preview, <code>kopipe setup</code> also adds an app menu launcher and <strong>Try a sample</strong>.</p>
             <div class="example" id="chat-paste">
               <h3>Try the two-clip handoff in your own app</h3>
-              <p>Start a chat draft or a note with "Why is the 300 yen shipping fee missing?" Leave a blank line below it.</p>
               <ol class="steps">
                 <li><strong>Copy each line separately, code first</strong>
                   <p><code>const total = subtotal;</code></p>
                   <p><code>FAIL  total: expected 1500, got 1200</code></p>
                 </li>
-                <li><strong>Open kopipe from the blank line</strong>
-                  Use the arrow keys if needed. With FAIL highlighted and the code just below, press <kbd>Shift+↓</kbd> once.
-                  Clicking the highlighted row pastes it right away.</li>
-                <li><strong>Check both rows, then press <kbd>Enter</kbd> in kopipe</strong>
-                  Review the draft before sending. If the text didn't appear, return to your draft and use your usual paste shortcut.</li>
+                <li><strong>Open kopipe, press <kbd>Shift+↓</kbd>, then <kbd>Enter</kbd></strong>
+                  Both lines paste together into your chat draft. Use <kbd>Shift+Enter</kbd> to copy only.</li>
               </ol>
-              <p class="note">Missing a row? Copy each line again a second apart. To copy both without pasting, use <kbd>Shift+Enter</kbd> in kopipe.</p>
-            </div>
-            <div class="example">
-              <h3>Try it in an email instead</h3>
-              <p>Copy these two lines, one at a time.</p>
-              <p><code>Friday 8 January, 2:00 pm</code></p>
-              <p><code>meet.example.com/design-review</code></p>
-              <p>Place your cursor in a draft email, open kopipe and type <code>fri</code>.
-                Check the time and press <kbd>Enter</kbd> to paste it.</p>
-              <p>If nothing appears in the email, use your usual paste shortcut.
-                <kbd>Shift</kbd> <kbd>Enter</kbd> in kopipe copies only.</p>
             </div>
             <p class="note">
-              Missing copies? Run <code>kopipe doctor</code>. In the source preview, a recording error explains when the clipboard watcher has stopped. See the
-              <a href="manual.html#install">setup guide</a>. You can also read the
+              Missing copies? Run <code>kopipe doctor</code> or see the <a href="manual.html#install">setup guide</a>. Review the
               <a href="https://github.com/Kairi/kopipe/blob/main/install.sh">shell</a> and
               <a href="https://github.com/Kairi/kopipe/blob/main/install.ps1">PowerShell</a>
               installers before running them.
-            </p>
-            <p class="note">
-              If the terminal on Linux or macOS can't find <code>kopipe</code>, type
-              <code>~/.local/bin/kopipe</code> instead.
             </p>
           </div>
         </section>
@@ -510,65 +502,23 @@ const total = subtotal;</pre></noscript>
 
             <details>
               <summary>Can I use a saved clip while recording is off?</summary>
-              <p>Yes. In the source preview, you can even <a href="manual.html#standalone">open the popup just once</a>
-                to paste a saved clip while the recorder is offline. Start the recorder again to save new copies.</p>
+              <p>Yes. In the source preview, you can <a href="manual.html#standalone">open the popup once</a> to paste a saved clip while the recorder is offline.</p>
             </details>
             <details>
               <summary>Where does my clipboard history go?</summary>
-              <p>
-                kopipe stores and searches <a href="manual.html#privacy">a local database and image files</a> on your computer without an AI service. The source preview contacts the website of a link that you copy, to read the page title and picture. It leaves sign-in links and local addresses alone, and you can <a href="functions.html#links">turn this off</a>. An AI assistant you connect may send what it reads to its own provider.
-              </p>
+              <p>kopipe stores and searches <a href="manual.html#privacy">a local database and image files</a> without an AI service. The source preview fetches titles and images for copied web links (skipping sign-in and local links; <a href="functions.html#links">can be turned off</a>). Connected AI agents may send what they read to their provider.</p>
             </details>
             <details>
               <summary>How long does it keep what I copy?</summary>
-              <p>
-                By default, your history holds up to 1,000 items, each for 30 days after you last used
-                it. Pinned items stay. Older clips stay in Trash (Bin in the source preview) until you delete
-                them. In v1.1.0, traces of deleted text can remain in kopipe's database file. You can change both limits in Settings.
-              </p>
-              <p>
-                In the preview, a saved bundle has its own copy of every item. Deleting something from
-                your history or Bin doesn't remove it from a bundle.
-              </p>
+              <p>Default limits are 1,000 items and 30 days since last use (pinned items stay). Both can be changed in Settings. In the preview, saved bundles keep their own copy even if you delete from history or Bin.</p>
             </details>
             <details>
               <summary>What if I copy a password?</summary>
-              <p>
-                When kopipe can identify the source, it skips apps on your exclusion list. It moves text
-                that looks like a common key or token to the Secret Vault. v1.1.0 stores values in plain text. The source preview encrypts Vault values with a local key file. Labels are visible in the list. Unpinned entries expire after 24 hours by default.
-              </p>
-              <p>
-                On Linux, v1.1.0 can identify apps on Hyprland. The source preview also recognizes Sway
-                windows when the daemon can reach the Sway socket. A fresh copy matching an active manual Vault
-                entry exactly stays out of clipboard history in the preview. Earlier copies remain.
-              </p>
-              <p>
-                On Linux and Windows, kopipe also
-                looks for the privacy marks that password managers can add. On macOS, v1.1.0 doesn't
-                check those marks. The current source code does.
-              </p>
-              <p>
-                It can't recognize every password or key. Run <code>kopipe pause</code> before copying
-                something you don't want saved, and <code>kopipe resume</code> afterwards.
-                Clicking the status at the top right of kopipe does the same.
-                In v1.1.0 on macOS and Windows, copy something harmless before you resume, because kopipe
-                may record what is still on the clipboard. The current source code fixes this.
-              </p>
-            </details>
-            <details>
-              <summary>Does it work the same on macOS?</summary>
-              <p>
-                Not yet. On macOS, kopipe records text only, not images, and you choose your own
-                shortcut to open it.
-              </p>
+              <p>kopipe skips excluded apps, checks password manager privacy marks (Linux, Windows, and macOS in source), and moves recognized tokens to the Secret Vault (encrypted with a local key file in the source preview; plain text in v1.1.0). Run <code>kopipe pause</code> and <code>kopipe resume</code> whenever you want to be sure.</p>
             </details>
             <details>
               <summary>Why is it called kopipe?</summary>
-              <p>
-                <span lang="ja">コピペ</span> is Japanese shorthand for copy and paste. In Latin letters it is <strong>KOPIPE</strong>.
-                Read it as <strong>KO pipe</strong> and you get <strong>Knowledge Output PIPE</strong>.
-                The same clipboard that saves a useful detail can pass it on to your next task or AI agent.
-              </p>
+              <p><span lang="ja">コピペ</span> is Japanese shorthand for copy and paste. In Latin letters it is <strong>KOPIPE</strong>, or <strong>Knowledge Output PIPE</strong>.</p>
             </details>
             <div class="actions" style="margin-top: 28px">
               <a class="btn primary" href="#install">Install kopipe</a>
