@@ -81,6 +81,11 @@
             The source preview uses the focused window for app filters, exclusions and terminal shortcuts.
             It checks the original window again before sending keys. Start the daemon inside the Sway session
             so it can use <code>SWAYSOCK</code>. Without app identification, pause before sensitive copies.</p>
+          <p id="terminals"><strong>Terminals.</strong> If nothing appears in a terminal, or if your next paste
+            has <code>^[[200~</code> in front of it and <code>~</code> after it, kopipe did not recognize the terminal
+            and sent <kbd>Ctrl+V</kbd>. Press <kbd>Ctrl+C</kbd> to clear the line. Then run <code>kopipe config edit</code>
+            and add the window class of the terminal to <code>terminal_apps</code>.
+            On Linux, the source preview recognizes installed terminals by their desktop files.</p>
           <h3 id="keep-keys">Keep your Hyprland shortcuts</h3>
           <p>Use this installer command in place of the default one if you have your own bindings.
             With <code>~/.config/hypr</code> present, v1.1.0 can rebind <kbd>Super+Ctrl+V</kbd>

@@ -143,6 +143,7 @@ kopipe doctor</pre></div>
           <h3>Enter を押しても貼り付けられない</h3>
           <p>選んだ文は、多くの場合クリップボードに入っています。貼りたい場所をクリックして、<kbd>Ctrl</kbd> <kbd>V</kbd>(macOS では <kbd>⌘</kbd> <kbd>V</kbd>)を押してください。先に貼り付け先を見て、二重に貼らないようにします。</p>
           <ul>
+            <li><strong>ターミナル</strong>　何も出ないときや、手で貼ると前に <code>^[[200~</code>、後ろに <code>~</code> が付くときは、kopipe がターミナルと判別できず <kbd>Ctrl</kbd> <kbd>V</kbd> を送っています。<kbd>Ctrl</kbd> <kbd>C</kbd> で行を消し、<kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>V</kbd> で貼ります。次からは <code>kopipe config edit</code> で <code>terminal_apps</code> にウィンドウのクラス名を足すと、自動で貼れます。Linux の開発版は、インストール済みのターミナルを自動で判別します。</li>
             <li><strong>macOS</strong>　自動で貼るには許可が必要です。「システム設定」→「プライバシーとセキュリティ」→「アクセシビリティ」を確認します。</li>
             <li><strong>Sway</strong>　v1.1.0 ではアプリ名を判別できません。端末では <kbd>Shift</kbd> <kbd>Enter</kbd> でコピーし、foot などで <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>V</kbd> で貼ります。開発版は Sway の画面内から <code>kopipe daemon</code> を起動し、<code>SWAYSOCK</code> を使えると、アプリの除外や端末への自動貼り付けが働きます。アプリ名が分からない場合は機密をコピーする前に記録を一時停止してください。</li>
             <li><strong>Hyprland 以外の Linux</strong>　自動で貼るには <code>wtype</code> も必要です。環境によっては使えないため、そのときは上の手動の貼り付けを使います。</li>

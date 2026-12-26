@@ -11,6 +11,7 @@
 - Sort snippets into folders. Switch folders with `←` and `→`, and move the selected snippets with `Ctrl+M`.
 - Drag images out of the list, the preview, Recent Files or the image editor into another app on Wayland and macOS.
 - Fit tall and wide images into the image editor and the previews.
+- Paste into installed Linux terminals, such as Rex Rune, without adding them to `terminal_apps`. kopipe reads from the desktop file of an app whether it is a terminal. Unknown terminals got `Ctrl+V`, which pastes nothing and leaves `^[[200~` in a shell with the next paste.
 - Keep the list still behind Reader View, an enlarged image and the command palette. Keys such as `Tab` and `Alt+V` moved it unseen, and the next key then acted on another clip.
 - Keep the cursor on the same clip when `Ctrl+Z` brings back a deleted one.
 - Make `Ctrl+D`, `Ctrl+S` and `Ctrl+O` work in Events, and show link cards there. Scroll the settings to the card that the arrow keys select.

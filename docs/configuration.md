@@ -120,6 +120,8 @@ secret_ttl_hours = 24
 # "paste" (copy + auto-paste) | "copy_only"
 default_action = "paste"
 auto_paste_delay_ms = 45
+# Window classes of apps that paste with Ctrl+Shift+V. On Linux the source preview
+# also finds installed apps with the TerminalEmulator category in their desktop file.
 terminal_apps = ["Alacritty", "com.mitchellh.ghostty", "ghostty", "kitty", "foot", "wezterm", "konsole", "gnome-terminal", "com.apple.Terminal", "com.googlecode.iterm2"]
 # Per-app overrides: { "firefox" = "ctrl_v" }
 app_paste_overrides = {}

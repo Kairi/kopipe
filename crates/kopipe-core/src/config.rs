@@ -639,10 +639,11 @@ impl KopipeConfig {
                 return *v;
             }
         }
-        if self.paste.terminal_apps.iter().any(|t| {
+        let listed = self.paste.terminal_apps.iter().any(|t| {
             let pat = t.trim().to_lowercase();
             !pat.is_empty() && (pat == lower || lower.contains(&pat))
-        }) {
+        });
+        if listed || is_registered_terminal(class.trim()) {
             PasteStrategy::CtrlShiftV
         } else {
             PasteStrategy::CtrlV
@@ -765,6 +766,27 @@ pub fn default_data_dir() -> PathBuf {
         return home.join(".local/share/kopipe");
     }
     std::env::temp_dir().join("kopipe")
+}
+
+/// Linux apps say in their desktop file whether they are terminals.
+/// shortcut: finds only a file named after the window class, `terminal_apps` covers other apps.
+fn is_registered_terminal(class: &str) -> bool {
+    // An app chooses its own class, which must not lead to another folder.
+    if cfg!(not(target_os = "linux")) || class.contains('/') {
+        return false;
+    }
+    let file = format!("{class}.desktop");
+    let system = std::env::var_os("XDG_DATA_DIRS").filter(|dirs| !dirs.is_empty());
+    let system = system.unwrap_or_else(|| "/usr/local/share:/usr/share".into());
+    // The user's own file replaces the one of the system.
+    let entry = default_data_dir().parent().map(Path::to_path_buf).into_iter()
+        .chain(std::env::split_paths(&system))
+        .find_map(|dir| fs::read_to_string(dir.join("applications").join(&file)).ok());
+    entry.is_some_and(|entry| {
+        entry.lines().filter_map(|line| line.split_once('=')).any(|(key, value)| {
+            key.trim() == "Categories" && value.split(';').any(|category| category.trim() == "TerminalEmulator")
+        })
+    })
 }
 
 /// Parse the editor's arguments without invoking a shell. In particular,
