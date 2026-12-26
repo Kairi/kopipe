@@ -42,6 +42,9 @@ pub fn warm_romaji_dictionary() {
     let _ = &*chinese::PINYIN;
 }
 
+/// Longer text is pasted, not typed. To look for its readings takes seconds and can overflow the stack.
+const LONGEST_TYPED: usize = 256;
+
 pub(crate) struct TermQuery<'a> {
     /// Lowercase, with katakana as hiragana.
     raw_lower: String,
@@ -63,6 +66,8 @@ pub(crate) struct TermQuery<'a> {
 
 impl<'a> TermQuery<'a> {
     pub(crate) fn new(term: &'a str, romaji: bool) -> Self {
+        let short = term.len() <= LONGEST_TYPED;
+        let romaji = romaji && short;
         let mut raw_lower = fold_search_text(term);
         let simplify = term.chars().filter(|ch| is_han(*ch)).count() > 1;
         if simplify {
@@ -77,7 +82,7 @@ impl<'a> TermQuery<'a> {
             matcher: None,
             other_spellings: Vec::new(),
             kana_readings: Vec::new(),
-            korean: hangul::Typed::new(term).filter(|typed| romaji || typed.in_hangul),
+            korean: hangul::Typed::new(term).filter(|typed| romaji || short && typed.in_hangul),
             zhuyin: None,
             pinyin: None,
             reverse_romaji: Vec::new(),
@@ -1963,6 +1968,15 @@ mod tests {
         assert!(!KopipeMatcher::new("aaaaaa").matches_text("啊 aaaa"));
         for (query, text) in [("niubi666666", "牛逼666666"), ("哈哈哈哈哈xiao", "哈哈哈哈哈笑死"), ("100000nin", "100000人")] {
             assert!(KopipeMatcher::new(query).matches_text(text), "{query}");
+        }
+    }
+
+    #[test]
+    fn a_long_pasted_query_finds_itself() {
+        for (part, end) in [("kopipe", "."), ("ㅋ", "ㅎ")] {
+            let token = part.repeat(20_000) + end;
+            let text = format!("日本語 {}{token}", part.repeat(100_000));
+            assert_eq!(KopipeMatcher::new(&token).first_match_range(&text), Some(text.len() - token.len()..text.len()));
         }
     }
 

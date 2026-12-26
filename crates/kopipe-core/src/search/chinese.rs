@@ -207,7 +207,7 @@ impl Zhuyin {
     /// Less than that is too short to tell it from mp4, 104 or the start of `vm ubuntu`.
     pub(super) fn from_keys(query: &str) -> Option<Self> {
         let enough = query.trim().len() > 4 || query.len() == 4 && query.ends_with(['3', '4', '6', '7']);
-        if !enough {
+        if !enough || query.len() > super::LONGEST_TYPED {
             return None;
         }
         let letter = |typed: char| KEYS.chars().zip(LETTERS.chars()).find_map(|(key, letter)| (key == typed).then_some(letter));
