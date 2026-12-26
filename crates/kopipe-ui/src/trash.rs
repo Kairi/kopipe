@@ -330,7 +330,7 @@ impl KopipeWindow {
             .size_full()
             .font(Font {
                 family: self.ui_font.clone(),
-                fallbacks: Some(self.ui_font_fallbacks.clone()),
+                fallbacks: Some(self.ui_font_fallbacks()),
                 ..Font::default()
             })
             .track_focus(&prompt.focus)

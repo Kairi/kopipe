@@ -382,7 +382,6 @@ pub struct KopipeWindow {
     pub(crate) preview_width: f32,
     pub(crate) preview_height: f32,
     ui_font: SharedString,
-    ui_font_fallbacks: FontFallbacks,
     search_input: Entity<InputState>,
     query: String,
     category: CategoryTab,
@@ -614,7 +613,6 @@ impl KopipeWindow {
         .detach();
         let blobs_dir = kopipe_core::default_data_dir().join("blobs");
         let ui_font = Theme::global(cx).font_family.clone();
-        let ui_font_fallbacks = FontFallbacks::from_fonts(vec![EMBEDDED_CJK_FONT_FAMILY.to_string()]);
 
         // Scan recent files and shell history off the UI thread so the first frame paints immediately.
         cx.spawn(async move |this, cx| {
@@ -675,7 +673,6 @@ impl KopipeWindow {
             preview_width,
             preview_height,
             ui_font,
-            ui_font_fallbacks,
             search_input,
             query: String::new(),
             category: effective_tab,
@@ -768,6 +765,16 @@ impl KopipeWindow {
         window_state.fitted_size = window_state.view_size();
         window_state.scroll_list_to_selected();
         window_state
+    }
+
+    /// The languages write some characters in different shapes. The embedded font has the Japanese ones.
+    // shortcut: simplified shapes for Taiwan and Hong Kong too, until the interface has texts for them.
+    fn ui_font_fallbacks(&self) -> FontFallbacks {
+        let chinese: &[&str] = match self.l10n().0 {
+            UiLanguage::Zh => &["PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", "Source Han Sans SC"],
+            _ => &[],
+        };
+        FontFallbacks::from_fonts(chinese.iter().chain(&[EMBEDDED_CJK_FONT_FAMILY]).map(|font| font.to_string()).collect())
     }
 
     pub(crate) fn l10n(&self) -> i18n::L10n {
@@ -5287,7 +5294,7 @@ impl Render for KopipeWindow {
                 .size_full()
                 .font(Font {
                     family: self.ui_font.clone(),
-                    fallbacks: Some(self.ui_font_fallbacks.clone()),
+                    fallbacks: Some(self.ui_font_fallbacks()),
                     ..Font::default()
                 })
                 .child(bundles.clone());
@@ -7090,7 +7097,7 @@ impl Render for KopipeWindow {
             .size_full()
             .font(Font {
                 family: self.ui_font.clone(),
-                fallbacks: Some(self.ui_font_fallbacks.clone()),
+                fallbacks: Some(self.ui_font_fallbacks()),
                 ..Font::default()
             })
             .rounded_xl()

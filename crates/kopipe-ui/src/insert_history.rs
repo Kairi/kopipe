@@ -267,7 +267,7 @@ impl KopipeWindow {
             .rounded_lg()
             .font(Font {
                 family: self.ui_font.clone(),
-                fallbacks: Some(self.ui_font_fallbacks.clone()),
+                fallbacks: Some(self.ui_font_fallbacks()),
                 ..Default::default()
             })
             .bg(rgb(p.background))

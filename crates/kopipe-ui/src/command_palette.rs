@@ -1,6 +1,6 @@
 use crate::backend::{self, DaemonStatus};
 use crate::folders::{FolderPrompt, FolderStep};
-use crate::{CategoryTab, KopipeWindow, follow_composing, highlight, icons, search_text};
+use crate::{CategoryTab, KopipeWindow, follow_composing, highlight, i18n::L10n, icons, search_text};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::*;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -61,6 +61,52 @@ pub(crate) struct CommandPaletteState {
     pub(crate) selected_idx: usize,
     pub(crate) scroll: ScrollHandle,
     pub(crate) _sub: Subscription,
+}
+
+/// Other words that people type for a command in a Chinese or Korean interface, in simplified
+/// characters. In `keywords`, they would add commands to Japanese searches.
+fn local_words(id: &PaletteCommandId, t: L10n) -> &'static str {
+    use PaletteCommandId::*;
+    let (zh, ko) = match id {
+        OpenReaderView => ("查看 检视", "보기 긴글 리더"),
+        PasteSelected => ("贴上", "붙이기"),
+        CopyOnlySelected => ("拷贝", "카피"),
+        EditSelected => ("修改", "수정"),
+        OpenExternalEditor => ("外部编辑器", "에디터"),
+        SaveToFile => ("储存 档案 导出 汇出", "내보내기"),
+        TogglePin => ("固定 收藏 钉选", "즐겨찾기 핀"),
+        DeleteSelected => ("删除 移除 垃圾桶", "삭제 지우기 제거"),
+        OpenSelectedUrl => ("网页 网址 连结", "링크 주소 웹페이지"),
+        PreviewLink => ("链接 连结 网址 标题", "링크 주소 웹페이지 제목"),
+        NewHistoryRecord => ("新增 添加 历史", "추가 기록"),
+        NewSnippet => ("新增 添加 代码片段 常用语 范本", "만들기 상용구"),
+        NewSecret => ("新增 密码 机密 保管库", "비밀번호 암호 비밀 보관함"),
+        CreateAgentBundle => ("新建 共享", "공유"),
+        OpenBundles => ("继续 工作 储存", "작업 재개 계속"),
+        PromotePrompt => ("范本", "변환"),
+        GrabScreenText => ("截图 截屏 撷取 萤幕 提取 图片", "캡처 스크린샷 이미지 글자 인식"),
+        PickColor => ("颜色 色彩 滴管 萤幕", "컬러 색깔 스포이트"),
+        ToggleDetail => ("简单 详细 详情 切换", "간단 자세히 상세 전환"),
+        ToggleCompactMode => ("精简 列表", "간결 목록"),
+        ToggleExpandPreview => ("放大 全萤幕", "크게 전체화면"),
+        CycleScope => ("搜寻 筛选", "필터"),
+        ToggleIncognito => ("暂停 恢复 继续 隐私 无痕", "일시정지 재개 멈춤 개인정보"),
+        OpenSettings => ("偏好 选项 配置 主题", "환경설정 옵션 테마"),
+        OpenKeyboardGuide => ("帮助 说明 快速键 键盘", "도움말 키보드"),
+        AdjustFontSize(1..) => ("字号 字型 放大", "글자 폰트 확대"),
+        AdjustFontSize(_) => ("字号 字型 缩小", "글자 폰트 축소"),
+        ResetFontSize => ("字号 字型 默认 预设 重置", "글자 폰트 초기화"),
+        SetWindowSize(..) => ("视窗 界面", "윈도우 화면"),
+        SwitchTab(_) => ("标签页 分页", ""),
+        SetLanguage("en") => ("语言 英语 英文", "언어 영어"),
+        SetLanguage("ja") => ("语言 日语 日文", "언어 일본어"),
+        SetLanguage("zh") => ("语言 汉语 国语", "언어 중국어"),
+        SetLanguage("ko") => ("语言 韩语 韩文", "언어"),
+        SetLanguage(_) => ("自动 系统", "자동 시스템"),
+        SelectRow => ("多选 选取 批量", "다중 여러개 일괄"),
+        Folder(_) => ("资料夹 移动 重命名 删除 新增", "이동 이름 삭제 만들기"),
+    };
+    t.pick("", "", zh, ko)
 }
 
 impl KopipeWindow {
@@ -392,7 +438,8 @@ impl KopipeWindow {
                     PaletteCommandId::SwitchTab(tab) => tab.english_label(),
                     _ => "",
                 };
-                let haystack = format!("{} {} {} {english_tab}", cmd.category, cmd.title, cmd.keywords);
+                let words = local_words(&cmd.id, self.l10n());
+                let haystack = format!("{} {} {} {english_tab} {words}", cmd.category, cmd.title, cmd.keywords);
                 matcher.matches_text(&haystack)
             })
             .collect()
