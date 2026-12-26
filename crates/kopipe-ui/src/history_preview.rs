@@ -36,7 +36,7 @@ pub(super) fn search_hits(
 
 pub(super) fn row_title(item: &HistoryItem, offset: Option<usize>) -> String {
     match offset {
-        Some(offset) => excerpt(&display_text(item), offset, 12, 42).replace(['\r', '\n', '\t'], " "),
+        Some(offset) => excerpt(&display_text(item), offset, 12, 100).replace(['\r', '\n', '\t'], " "),
         None => item.link_title().map_or_else(|| compact_preview(item), str::to_owned),
     }
 }

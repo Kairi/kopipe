@@ -2,13 +2,18 @@ use super::*;
 
 /// The size of the simple window, unless the configured size is smaller.
 pub(super) fn window_size(font_size: f32, (width, height): (f32, f32)) -> (f32, f32) {
-    (width.min(font_size * 35.), height.min(font_size * 30.))
+    (width.min(font_size * 40.), height.min(font_size * 32.))
 }
 
 /// Centers the simple window along one axis. The window grows from the same edge, so it
 /// starts earlier if the full size would otherwise leave the display.
 pub(super) fn centered_start(display: f32, size: f32, full: f32) -> f32 {
     ((display - size) / 2.).min(display - full - 8.).max(0.)
+}
+
+/// The selection colours of the themes barely differ from the background.
+pub(super) fn selected_row_bg(selection: Rgba, palette: &ThemePalette) -> Rgba {
+    selection.blend(hex_alpha(palette.accent, 0.20))
 }
 
 impl KopipeWindow {
@@ -212,7 +217,9 @@ impl KopipeWindow {
             .items_center()
             .gap_1()
             .px_1p5()
-            .child(icons::icon_glyph(icons::SEARCH, rgb(self.palette.muted)))
+            .border_b_1()
+            .border_color(rgb(self.palette.border))
+            .child(icons::icon_glyph(icons::SEARCH, rgb(self.palette.foreground)).text_xl())
             .child(self.search_box())
             .when(self.scope != SearchScope::Global, |el| el.child(self.scope_pill(false, false, cx)))
             .when(self.daemon_status != DaemonStatus::Live, |el| el.child(self.recording_pill(cx)))

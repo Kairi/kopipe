@@ -2832,7 +2832,7 @@ fn resident_commands_keep_edits_review_and_inflight_publication(cx: &mut TestApp
 
     interact(cx, window, |w, cx| w.press("ctrl-b", cx));
     interact(cx, window, |w, cx| w.input("Keep my work", cx));
-    cx.update(|cx| send(UiCommand::Toggle, cx));
+    cx.update(|cx| send(UiCommand::Toggle { details: false }, cx));
     interact(cx, window, |w, cx| {
         assert!(w.try_find("bundle-confirm").is_some());
         w.press("escape", cx);
@@ -2841,7 +2841,7 @@ fn resident_commands_keep_edits_review_and_inflight_publication(cx: &mut TestApp
     cx.update(|cx| {
         send(UiCommand::Open { tab: "images".into() }, cx);
         send(UiCommand::Close, cx);
-        send(UiCommand::Toggle, cx);
+        send(UiCommand::Toggle { details: false }, cx);
     });
     interact(cx, window, |w, _| assert!(w.try_find("bundle-confirm").is_some()));
     cx.update_window(window.into(), |_, w, cx| {
@@ -2858,7 +2858,7 @@ fn resident_commands_keep_edits_review_and_inflight_publication(cx: &mut TestApp
     assert_eq!(saved.len(), 1);
     assert!(saved[0].share_id.is_some());
     cx.update(|cx| {
-        send(UiCommand::Toggle, cx);
+        send(UiCommand::Toggle { details: false }, cx);
         assert!(!cx.windows().contains(&window.into()));
     });
 }

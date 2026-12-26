@@ -767,7 +767,7 @@ pub(super) fn key_button(
     palette: &ThemePalette,
     id: &'static str,
 ) -> Stateful<Div> {
-    let key_color = if primary { palette.background } else { palette.muted };
+    let key_color = rgb(if primary { palette.background } else { palette.foreground });
     action_button("", primary, palette, id)
         .h_flex()
         .flex_shrink_0()
@@ -775,6 +775,14 @@ pub(super) fn key_button(
         .gap_1()
         .px_1p5()
         .py_0p5()
-        .child(div().text_color(rgb(key_color)).child(key))
+        .child(
+            div()
+                .px_1()
+                .rounded_sm()
+                .border_1()
+                .border_color(Rgba { a: 0.45, ..key_color })
+                .text_color(key_color)
+                .child(key),
+        )
         .child(label)
 }

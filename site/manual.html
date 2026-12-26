@@ -112,6 +112,8 @@
             check that the shortcut is free. With a stock <code>~/.config/hypr/hyprland.lua</code>,
             add this line once and reload the configuration.</p>
           <div class="code-box"><pre>hl.bind("SUPER + CTRL + V", hl.dsp.exec_cmd("~/.local/bin/kopipe toggle"))</pre></div>
+          <p>In the source preview, <code>kopipe toggle --details</code> skips the simple window. <code>kopipe setup</code> binds it to <kbd>Super+Ctrl+Shift+V</kbd> on Hyprland if the key is free. To bind it yourself, add this line.</p>
+          <div class="code-box"><pre>hl.bind("SUPER + CTRL + SHIFT + V", hl.dsp.exec_cmd("~/.local/bin/kopipe toggle --details"))</pre></div>
           <p><strong>macOS.</strong> Create a shortcut in Shortcuts. Add Run Shell Script with the
             command above for macOS. In Details, <a href="https://support.apple.com/guide/shortcuts-mac/run-a-shortcut-from-another-app-apd163eb9f95/mac">add a keyboard shortcut</a>.
             Avoid combinations used by your editor.</p>
@@ -211,6 +213,10 @@ cargo build --release --locked --bin kopipe
               <tr>
                 <td><code>Super+Ctrl+V</code></td>
                 <td>Toggle the popup after setting up the <a href="#hotkey">Hyprland binding</a>.</td>
+              </tr>
+              <tr>
+                <td><code>Super+Ctrl+Shift+V</code></td>
+                <td>Skip the simple window and open the <a href="#simple-window">detailed window</a>, after setting up the <a href="#hotkey">Hyprland binding</a>. If the simple window is open, this switches it.</td>
               </tr>
               <tr>
                 <td><code>Space</code></td>
@@ -547,8 +553,8 @@ cargo build --release --locked --bin kopipe
                 <td>Run the native clipboard watcher and local IPC server. Leave the terminal open.</td>
               </tr>
               <tr>
-                <td><code>kopipe toggle</code> / <code>kopipe ui [--tab ...]</code></td>
-                <td>Toggle the popup or choose a tab. Try <code>kopipe ui --tab later</code> for Later or <code>kopipe ui --tab timeline</code> for Events. <code>kopipe ui</code> keeps the UI ready for the next use.</td>
+                <td><code>kopipe toggle [--details]</code> / <code>kopipe ui [--tab ...]</code></td>
+                <td>Toggle the popup or choose a tab. Add <code>--details</code> to skip the simple window. Try <code>kopipe ui --tab later</code> for Later or <code>kopipe ui --tab timeline</code> for Events. <code>kopipe ui</code> keeps the UI ready for the next use.</td>
               </tr>
               <tr id="standalone">
                 <td><code>kopipe ui --one-shot</code></td>

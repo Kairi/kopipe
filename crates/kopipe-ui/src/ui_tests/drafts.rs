@@ -12,7 +12,7 @@ fn popup_close_commands_ask_before_losing_a_new_note(cx: &mut TestAppContext) {
         w.press("ctrl-shift-a", cx);
         w.input("Keep this text", cx);
     });
-    for cmd in [UiCommand::Close, UiCommand::Toggle, UiCommand::Quit] {
+    for cmd in [UiCommand::Close, UiCommand::Toggle { details: true }, UiCommand::Quit] {
         cx.update(|cx| assert!(dispatch(&mut active, cmd, std::time::Instant::now(), cx).is_none()));
         interact(cx, win, |w, cx| {
             assert!(w.try_find("draft-keep").is_some(), "missing discard prompt");

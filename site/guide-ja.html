@@ -72,7 +72,7 @@
           </ol>
           <p>貼れたら、準備は終わりです。うまくいかないときは「<a href="#trouble">困ったとき</a>」をご覧ください。</p>
           <figure>
-            <img src="assets/home-search-ja.webp" width="560" height="480" loading="lazy"
+            <img src="assets/home-search-ja.webp" width="640" height="512" loading="lazy"
               alt="seikyuu と入力した kopipe の画面。請求書の画像、請求書について書いた文、請求書テンプレートのリンクが並んでいる。" />
             <figcaption>検索中の画面(開発版、架空のデータ)。<code>seikyuu</code> で「請求書」が見つかります。</figcaption>
           </figure>
@@ -105,6 +105,8 @@
 
           <p><strong>Hyprland</strong>　標準の <code>~/.config/hypr/hyprland.lua</code> を使っていて、キーを押しても開かない場合は、同じ組み合わせが未使用か確認します。開発版の <code>kopipe setup</code> では登録時に競合や読み込み結果を確認します。手動で設定するなら、次の行を一度だけ追加し、設定を読み込み直します。</p>
           <div class="code-box"><pre>hl.bind("SUPER + CTRL + V", hl.dsp.exec_cmd("~/.local/bin/kopipe toggle"))</pre></div>
+          <p>開発版では、<code>kopipe toggle --details</code> でシンプルな画面を飛ばして詳細画面を開けます。Hyprland では、<code>kopipe setup</code> が空いていれば <kbd>Super+Ctrl+Shift+V</kbd> に割り当てます。手動で設定するなら、次の行を追加します。</p>
+          <div class="code-box"><pre>hl.bind("SUPER + CTRL + SHIFT + V", hl.dsp.exec_cmd("~/.local/bin/kopipe toggle --details"))</pre></div>
           <p><strong>macOS</strong>　「ショートカット」で新規作成し、「シェルスクリプトを実行」に表の macOS 用コマンドを入れます。「詳細」から<a href="https://support.apple.com/guide/shortcuts-mac/run-a-shortcut-from-another-app-apd163eb9f95/mac">キーボードショートカットを追加</a>します。</p>
           <p><strong>Windows</strong>　<a href="https://learn.microsoft.com/en-us/windows/powertoys/keyboard-manager">PowerToys の Keyboard Manager</a> を使う場合は、未使用のキーの組み合わせにアプリの起動を割り当てます。プログラムは <code>kopipe.exe</code>、引数は <code>toggle</code> です。起動済みでも別のプロセスを開始する設定にし、PowerToys は起動したままにします。</p>
 
@@ -198,7 +200,7 @@ kopipe doctor</pre></div>
           <h3 id="window">シンプルな画面と詳細画面を切り替える</h3>
           <p>開発版で kopipe を開くと、検索欄と最近コピーしたものだけのシンプルな画面が出ます。文字を打てば履歴全体から探せます。</p>
           <figure>
-            <img src="assets/home-simple-ja.webp" width="560" height="480" loading="lazy"
+            <img src="assets/home-simple-ja.webp" width="640" height="512" loading="lazy"
               alt="シンプルな画面。最近コピーしたものが 1 行ずつ並び、下に Enter、Ctrl+X、Ctrl+O、Space の説明がある。" />
           </figure>
           <p><kbd>Space</kbd> を押すと、タブとプレビューのある詳細画面に切り替わります。もう一度押すと戻ります。</p>
@@ -207,7 +209,8 @@ kopipe doctor</pre></div>
               alt="詳細画面。上に 2 段のタブ、左に履歴、右に選んだリンクのページ名、説明、画像が表示されている。" />
           </figure>
           <p>検索語を打っている間の <kbd>Space</kbd> は空白の入力です。切り替えたいときは <kbd>↓</kbd> で行に移ってから押します。日本語の変換に使う <kbd>Space</kbd> で画面が切り替わることはありません。</p>
-          <p>最初から詳細画面で開きたいときは、最初に開くタブを「履歴」以外にします。たとえば <code>kopipe config set ui.default_tab pinned</code> を実行すると「お気に入り」で開きます。</p>
+          <p>最初から詳細画面で開きたいときは、<kbd>Super+Ctrl+Shift+V</kbd> を押します。Hyprland 以外では、<code>kopipe toggle --details</code> に<a href="#hotkey">好きなキーを割り当て</a>ます。シンプルな画面が開いているときに押すと、詳細画面に切り替わります。</p>
+          <p>いつも別のタブから始めたいときは、最初に開くタブを変えます。たとえば <code>kopipe config set ui.default_tab pinned</code> を実行すると「お気に入り」で開きます。</p>
           <h3 id="tabs">番号か英字でタブを開く</h3>
           <p>開発版の初期設定では、詳細画面にタブが7列×2段で並びます。上段は <kbd>Ctrl+1</kbd>〜<kbd>Ctrl+7</kbd>、下段は <kbd>Ctrl+Shift+1</kbd>〜<kbd>Ctrl+Shift+7</kbd> で開きます。たとえば5列目は上が「後で貼る」、下が「コマンド」です。</p>
           <p>一覧では <kbd>Alt</kbd> と英語名の頭文字を押すと、表示言語や並び順に関係なく同じタブに移れます。文字だけ打つと検索できます。「後で貼る」は従来の <kbd>Ctrl+Shift+L</kbd> でも開けます。</p>
@@ -257,7 +260,7 @@ kopipe doctor</pre></div>
             <li><kbd>Esc</kbd> で検索語を消し、一覧で番号を確認します。<kbd>Enter</kbd> で番号順に貼ります。コピーだけなら <kbd>Shift+Enter</kbd> を押します。</li>
           </ol>
           <figure>
-            <img src="assets/meeting-order-ja.webp" width="560" height="480" loading="lazy"
+            <img src="assets/meeting-order-ja.webp" width="640" height="512" loading="lazy"
               alt="日時に 1、リンクに 2 の番号が付き、間のメモは選ばれていない。下の欄に、番号順に貼る、コピー、ピン留めする、ファイル保存、バンドル、削除、解除が並んでいる。" />
             <figcaption>下の欄に、選んだものに対して使えるキーが出ます。</figcaption>
           </figure>

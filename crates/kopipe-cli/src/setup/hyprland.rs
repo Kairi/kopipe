@@ -6,8 +6,10 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 const CLIPBOARD: &str = "Clipboard manager (kopipe)";
+const DETAILS: &str = "Clipboard manager with details (kopipe)";
 const PICKER: &str = "Color picker (kopipe)";
 const SUPER_CTRL: u64 = 64 | 4;
+const SUPER_CTRL_SHIFT: u64 = 64 | 4 | 1;
 const SUPER_ALT: u64 = 64 | 8;
 
 #[derive(Clone, Copy, PartialEq)]
@@ -34,7 +36,7 @@ fn executable(exe: &Path, syntax: Syntax) -> Result<String> {
     }
 }
 
-fn bindings(syntax: Syntax, exe: &str, omarchy: bool, picker: bool) -> String {
+fn bindings(syntax: Syntax, exe: &str, omarchy: bool, details: bool, picker: bool) -> String {
     let mut lines = Vec::new();
     if syntax == Syntax::Conf {
         if omarchy {
@@ -43,6 +45,11 @@ fn bindings(syntax: Syntax, exe: &str, omarchy: bool, picker: bool) -> String {
         lines.push(format!(
             "bindd = SUPER CTRL, V, {CLIPBOARD}, exec, {exe} toggle"
         ));
+        if details {
+            lines.push(format!(
+                "bindd = SUPER CTRL SHIFT, V, {DETAILS}, exec, {exe} toggle --details"
+            ));
+        }
         if picker {
             lines.push(format!(
                 "bindd = SUPER ALT, C, {PICKER}, exec, {exe} pick-color --reopen-ui"
@@ -68,6 +75,9 @@ layerrule = animation none, match:namespace ^kopipe$"#
             }
         };
         lines.push(bind("SUPER + CTRL + V", CLIPBOARD, "toggle", true));
+        if details {
+            lines.push(bind("SUPER + CTRL + SHIFT + V", DETAILS, "toggle --details", false));
+        }
         if picker {
             lines.push(bind(
                 "SUPER + ALT + C",
@@ -184,7 +194,7 @@ fn occupied_keys<'a>(
     lines: impl Iterator<Item = &'a str>,
     live: &[Value],
     omarchy: bool,
-) -> (bool, bool) {
+) -> (bool, bool, bool) {
     let mut occupied = live.iter().any(|b| {
         key_matches(b, SUPER_CTRL, "V")
             && b["description"] != CLIPBOARD
@@ -194,6 +204,9 @@ fn occupied_keys<'a>(
                     Some("Clipboard manager" | "Clipboard history")
                 ))
     });
+    let mut details = live
+        .iter()
+        .any(|b| key_matches(b, SUPER_CTRL_SHIFT, "V") && b["description"] != DETAILS);
     let mut picker = live
         .iter()
         .any(|b| key_matches(b, SUPER_ALT, "C") && b["description"] != PICKER);
@@ -203,10 +216,12 @@ fn occupied_keys<'a>(
                 .to_ascii_uppercase()
                 .replace([' ', '\t', '+', ',', '"', '\''], "");
             occupied |= key.contains("SUPERCTRLV") || key.contains("CTRLSUPERV");
+            details |= ["SUPER", "CTRL", "SHIFT"].iter().all(|name| key.contains(name))
+                && ["SUPERV", "CTRLV", "SHIFTV"].iter().any(|end| key.contains(end));
             picker |= key.contains("SUPERALTC") || key.contains("ALTSUPERC");
         }
     }
-    (occupied, picker)
+    (occupied, details, picker)
 }
 
 pub(super) fn install_hyprland_bindings(home: &Path, exe: &Path) -> Result<()> {
@@ -268,7 +283,7 @@ pub(super) fn install_hyprland_bindings(home: &Path, exe: &Path) -> Result<()> {
         Vec::new()
     };
     let lines = active_lines(&root, comment).chain(active_lines(&included, comment));
-    let (occupied, picker_occupied) = occupied_keys(lines, &live, omarchy);
+    let (occupied, details_occupied, picker_occupied) = occupied_keys(lines, &live, omarchy);
     let command = executable(exe, syntax)?;
     if occupied || target.is_symlink() {
         let reason = if occupied {
@@ -282,10 +297,13 @@ pub(super) fn install_hyprland_bindings(home: &Path, exe: &Path) -> Result<()> {
         );
         return Ok(());
     }
+    if details_occupied {
+        println!("[INFO] Kept your existing Super+Ctrl+Shift+V shortcut.");
+    }
     if picker_occupied {
         println!("[INFO] Kept your existing Super+Alt+C shortcut.");
     }
-    let block = bindings(syntax, &command, omarchy, !picker_occupied);
+    let block = bindings(syntax, &command, omarchy, !details_occupied, !picker_occupied);
     let backup = upsert_marked_block_with_backup(target, start, end, &block)?;
     if active && let Err(err) = reload_and_check() {
         if let Err(restore_err) = backup.restore() {
@@ -304,6 +322,9 @@ pub(super) fn install_hyprland_bindings(home: &Path, exe: &Path) -> Result<()> {
     println!("==> Updated Hyprland shortcuts in {}", target.display());
     if active {
         println!("    Press Super+Ctrl+V to open kopipe.");
+        if !details_occupied {
+            println!("    Press Super+Ctrl+Shift+V to open it with tabs and a preview.");
+        }
     } else {
         println!(
             "    Super+Ctrl+V is configured but unverified. Run `hyprctl reload` in Hyprland and check `hyprctl binds`."
@@ -323,7 +344,7 @@ mod tests {
         assert_eq!(shell, r#"'/tmp/Jane'\''s "tools"\bin/kopipe'"#);
         assert_eq!(executable(exe, Syntax::Conf).unwrap(), shell);
         for omarchy in [false, true] {
-            let block = bindings(Syntax::Lua, &shell, omarchy, true);
+            let block = bindings(Syntax::Lua, &shell, omarchy, true, true);
             assert!(
                 block.contains(r#""'/tmp/Jane'\\''s \"tools\"\\bin/kopipe' toggle""#),
                 "{block}"

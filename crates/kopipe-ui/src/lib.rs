@@ -5809,6 +5809,12 @@ impl Render for KopipeWindow {
                     };
                     let item_id = item.id;
                     let meta = history::row_metadata(item, t);
+                    let row_bg = match number {
+                        _ if !simple => row_bg,
+                        _ if is_selected => simple_view::selected_row_bg(row_bg, palette),
+                        Some(_) => row_bg,
+                        None => transparent_black().into(),
+                    };
                     let address = history::address_under_title(item).filter(|_| simple).map(|address| {
                         highlight::styled_text_with_romaji(
                             address, false, &this.query, palette, this.config.features.romaji_search,
@@ -5818,9 +5824,11 @@ impl Render for KopipeWindow {
                         div()
                             .flex_shrink_0()
                             .text_xs()
-                            .text_color(rgb(palette.muted))
+                            .text_color(rgb(if simple && is_selected { palette.selection_fg } else { palette.muted }))
                             .child(t.relative_time(now, item.last_used_at_ms))
                     };
+                    // Icons and colours share one column, so that the titles start at the same place.
+                    let lead = if simple { rems(1.5) } else { rems(1.25) };
                     let (thumb_w, thumb_h) = if simple { (64., 40.) } else { (32., 22.) };
                     div()
                         .id(("history-row", idx))
@@ -5846,6 +5854,7 @@ impl Render for KopipeWindow {
                                 .rounded_md()
                                 .bg(row_bg)
                                 .when(!is_selected, |el| el.hover(move |s| s.bg(hover_row_bg)))
+                                .when(simple, |el| el.border_1())
                                 .border_l_2()
                                 .border_color(if is_selected {
                                     rgb(palette.accent)
@@ -5867,6 +5876,7 @@ impl Render for KopipeWindow {
                                         .items_center()
                                         .gap_2()
                                         .text_sm()
+                                        .when(simple, |el| el.text_base())
                                         .child(
                                             div()
                                                 .h_flex()
@@ -5877,14 +5887,14 @@ impl Render for KopipeWindow {
                                                 .overflow_hidden()
                                                 .children(this.select_mark(number))
                                                 .children(color_dot.map(|hex| {
-                                                    div()
-                                                        .flex_shrink_0()
-                                                        .w(px(12.0))
-                                                        .h(px(12.0))
-                                                        .rounded_full()
-                                                        .border_1()
-                                                        .border_color(rgb(palette.border))
-                                                        .bg(rgb(hex))
+                                                    div().flex().flex_shrink_0().justify_center().w(lead).child(
+                                                        div()
+                                                            .size(rems(if simple { 1.1 } else { 0.75 }))
+                                                            .rounded_full()
+                                                            .border_1()
+                                                            .border_color(rgb(palette.border))
+                                                            .bg(rgb(hex)),
+                                                    )
                                                 }))
                                                 .children(thumb_path.clone().map(|p| {
                                                     div()
@@ -5910,10 +5920,10 @@ impl Render for KopipeWindow {
                                                                 .flex_shrink_0()
                                                                 .items_center()
                                                                 .justify_center()
-                                                                .w(px(20.0))
-                                                                .h(px(20.0))
+                                                                .size(lead)
                                                                 .text_color(kind_color)
                                                                 .text_xs()
+                                                                .when(simple, |el| el.text_lg())
                                                                 .child(kind_icon),
                                                         )
                                                     },
@@ -7527,6 +7537,7 @@ fn open_kopipe_window(
     palette: ThemePalette,
     target_window: Option<WindowContext>,
     initial_tab: CategoryTab,
+    details: bool,
     resident: bool,
     approval: Option<(SecretApprovalPrompt, std::time::Instant)>,
     cx: &mut App,
@@ -7537,7 +7548,7 @@ fn open_kopipe_window(
         cx.displays().iter().map(|d| d.visible_bounds().size).reduce(|a, b| a.min(&b))
     });
     let full = (cfg.ui.clamped_width(), cfg.ui.clamped_height());
-    let first = if initial_tab == CategoryTab::All {
+    let first = if initial_tab == CategoryTab::All && !details {
         simple_view::window_size(cfg.ui.clamped_font_size(), full)
     } else {
         full
@@ -7611,6 +7622,7 @@ fn open_kopipe_window(
                 window,
                 cx,
             );
+            popup.simple &= !details;
             popup.placement = placement;
             popup.fitted_size = first;
             popup
@@ -7638,7 +7650,7 @@ fn open_kopipe_window(
                     };
                     gpui_kit::open_window(fallback_options, cx, move |window, cx| {
                         cx.new(|cx| {
-                            KopipeWindow::new(
+                            let mut popup = KopipeWindow::new(
                                 fallback_palette.clone(),
                                 fallback_target.clone(),
                                 initial_tab,
@@ -7646,7 +7658,9 @@ fn open_kopipe_window(
                                 resident,
                                 window,
                                 cx,
-                            )
+                            );
+                            popup.simple &= !details;
+                            popup
                         })
                     })
                 });
@@ -7673,7 +7687,7 @@ fn open_kopipe_window(
 }
 
 pub fn run_ui(target_window: Option<WindowContext>, initial_tab: CategoryTab) -> anyhow::Result<()> {
-    run_popup(Some(initial_tab), target_window, false)
+    run_popup(Some(initial_tab), false, target_window, false)
 }
 
 struct SocketCleanupGuard(PathBuf);
@@ -7689,13 +7703,15 @@ impl Drop for SocketCleanupGuard {
 /// font cache, and Romaji dictionary warm so `kopipe toggle` opens in milliseconds.
 pub fn run_ui_server(
     initial_open: Option<CategoryTab>,
+    details: bool,
     initial_target: Option<WindowContext>,
 ) -> anyhow::Result<()> {
-    run_popup(initial_open, initial_target, true)
+    run_popup(initial_open, details, initial_target, true)
 }
 
 fn run_popup(
     initial_open: Option<CategoryTab>,
+    details: bool,
     initial_target: Option<WindowContext>,
     resident: bool,
 ) -> anyhow::Result<()> {
@@ -7748,7 +7764,7 @@ fn run_popup(
             }).detach();
             let initial = initial_open.map(|tab| {
                 let palette = kopipe_platform::load_platform_theme();
-                open_kopipe_window(palette, initial_target, tab, resident, None, cx)
+                open_kopipe_window(palette, initial_target, tab, details, resident, None, cx)
             });
             cx.spawn(async move |cx| {
                 let mut active = match initial {
@@ -7929,7 +7945,8 @@ fn compact_preview(item: &HistoryItem) -> String {
         return history::compact_url(&raw);
     }
     let mut chars = raw.trim_start().chars();
-    let mut out: String = chars.by_ref().take(42).collect::<String>().replace(['\n', '\r', '\t'], " ");
+    let start: String = chars.by_ref().take(100).collect();
+    let mut out = start.split_whitespace().collect::<Vec<_>>().join(" ");
     if chars.next().is_some() {
         out.push_str("...");
     }

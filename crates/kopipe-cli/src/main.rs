@@ -72,9 +72,16 @@ enum CommandArg {
         /// Exit the process when the popup closes instead of staying resident
         #[arg(long)]
         one_shot: bool,
+        /// `toggle --details` starts the UI with this
+        #[arg(long, hide = true)]
+        details: bool,
     },
     /// Toggle the GPUI overlay popup (close if open, otherwise open)
-    Toggle,
+    Toggle {
+        /// Open the detailed window with tabs and a preview instead of the simple window
+        #[arg(long)]
+        details: bool,
+    },
     /// Run the background Wayland clipboard watcher daemon
     Daemon,
     /// Pause clipboard recording (incognito mode)
@@ -389,7 +396,7 @@ fn main() -> Result<()> {
     // Ultra-fast path for `kopipe toggle` and `kopipe completion`:
     // skip tracing_subscriber setup so toggle is instant and completion stdout stays clean.
     match &cli.command {
-        CommandArg::Toggle => return toggle_ui(),
+        CommandArg::Toggle { details } => return toggle_ui(*details),
         CommandArg::Completion { shell } => {
             generate_completion(*shell, &mut std::io::stdout());
             return Ok(());
@@ -415,6 +422,7 @@ fn main() -> Result<()> {
             tab,
             background,
             one_shot,
+            details,
         } => {
             let tab = CategoryTab::from_str_name(&tab);
             if one_shot {
@@ -425,7 +433,7 @@ fn main() -> Result<()> {
                 if send_ui_command(&default_ui_socket_path(), &UiCommand::Ping).is_ok() {
                     return Ok(());
                 }
-                kopipe_ui::run_ui_server(None, None)?;
+                kopipe_ui::run_ui_server(None, false, None)?;
             } else {
                 let ui_sock = default_ui_socket_path();
                 if matches!(
@@ -441,11 +449,11 @@ fn main() -> Result<()> {
                 }
                 let hypr = PlatformWindowBackend::new(KopipeConfig::load_or_default());
                 let target_window = hypr.active_window().ok().flatten();
-                kopipe_ui::run_ui_server(Some(tab), target_window)?;
+                kopipe_ui::run_ui_server(Some(tab), details, target_window)?;
             }
         }
-        CommandArg::Toggle => {
-            toggle_ui()?;
+        CommandArg::Toggle { details } => {
+            toggle_ui(details)?;
         }
         CommandArg::Daemon => {
             daemon::run_daemon()?;
@@ -1265,10 +1273,10 @@ fn handle_snippet_cli(sock: &std::path::Path, action: SnippetAction, as_json: bo
     Ok(())
 }
 
-fn toggle_ui() -> Result<()> {
+fn toggle_ui(details: bool) -> Result<()> {
     // Let the window handle unsaved edits, including in standalone mode.
     if matches!(send_ui_command(&one_shot_socket_path(), &UiCommand::Close), Ok(UiResponse::Ok))
-        || matches!(send_ui_command(&default_ui_socket_path(), &UiCommand::Toggle), Ok(UiResponse::Ok))
+        || matches!(send_ui_command(&default_ui_socket_path(), &UiCommand::Toggle { details }), Ok(UiResponse::Ok))
     {
         return Ok(());
     }
@@ -1277,6 +1285,7 @@ fn toggle_ui() -> Result<()> {
     let exe = std::env::current_exe()?;
     let mut cmd = Command::new(exe);
     cmd.arg("ui")
+        .args(details.then_some("--details"))
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null());
