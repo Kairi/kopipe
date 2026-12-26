@@ -75,7 +75,7 @@ In the source preview, a shortcut bound to `kopipe ui --one-shot` lets you paste
 
 In the [source preview](#build-the-source-preview) you can paste both in one visit, even if you copied other notes in between. Search for `fri` and press `Ctrl+X` on the time. Then press `Ctrl+A`, type `design` and press `Ctrl+X` on the link. Press `Esc` to clear the search and check the numbers. `Enter` pastes both.
 
-Search with `kensaku` for 検索, `zhongwen` for 中文 or `annyeong` for 안녕하세요. If a Japanese input method turns “hello” into `へっぉ`, that can still find “hello”. Use `app:firefox after:24h` when the source app is available. A local matcher handles these queries.
+Search with `kensaku` for 検索, `ほぞん` for 保存 (Japanese yomigana readings), `zhongwen` for 中文 or `annyeong` for 안녕하세요. If a Japanese input method turns “hello” into `へっぉ`, that can still find “hello”. Use `app:firefox after:24h` when the source app is available. A local matcher handles these queries.
 
 ## Which build am I using?
 
@@ -229,7 +229,7 @@ For repeated local builds, use `cargo build --profile fast --locked --bin kopipe
 
 Run `python3 scripts/test-fast.py` with Python 3.9 or later to test the workspace with the same profile. The [script](scripts/test-fast.py) splits UI tests across up to 12 processes because they share environment variables within each process. The same Cargo invocation includes documentation tests. If you pass a filter or other arguments, the script forwards them to Cargo without splitting the tests.
 
-The source preview passed all 449 Linux workspace tests locally, including 213 tests in the UI crate. The [history workflow tests](crates/kopipe-ui/src/ui_tests/history_workflows.rs) cover selecting across searches, rapid input, mixed image and text selections, reader navigation, 500 pinned clips and clearing a snippet search. On an isolated Wayland desktop, selected text and images reached another app in numbered order, without the note between them. Images dragged from the list, the preview, Recent Files and the image editor reached a GTK app.
+The source preview passed all 450 Linux workspace tests locally, including 213 tests in the UI crate. The [history workflow tests](crates/kopipe-ui/src/ui_tests/history_workflows.rs) cover selecting across searches, rapid input, mixed image and text selections, reader navigation, 500 pinned clips and clearing a snippet search. On an isolated Wayland desktop, selected text and images reached another app in numbered order, without the note between them. Images dragged from the list, the preview, Recent Files and the image editor reached a GTK app.
 
 The [tab tests](crates/kopipe-ui/src/ui_tests/layout.rs) check both rows, custom order, all four languages and search text across switches. On isolated Hyprland and X11 desktops, all 14 numeric shortcuts, 14 letters and the existing `Ctrl+Shift+L` worked with US and Japanese keyboard layouts.
 

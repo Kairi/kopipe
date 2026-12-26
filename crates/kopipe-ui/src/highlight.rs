@@ -412,6 +412,11 @@ mod tests {
 
         assert!(query_ranges("検索", "kensaku", false).is_empty());
         assert_eq!(query_ranges("検索", "kensaku", true), vec![0..6]);
+        assert!(query_ranges("保存", "ほぞん", false).is_empty());
+        assert_eq!(query_ranges("保存", "ほぞん", true), vec![0..6]);
+        let yomi_ranges = find_query_match_ranges("写真を保存する", "ほぞん");
+        assert_eq!(yomi_ranges.len(), 1);
+        assert_eq!(&"写真を保存する"[yomi_ranges[0].clone()], "保存");
         let kana_ranges = find_query_match_ranges("あれから、そして次へ", "sosite");
         assert_eq!(kana_ranges.len(), 1);
         assert_eq!(&"あれから、そして次へ"[kana_ranges[0].clone()], "そして");

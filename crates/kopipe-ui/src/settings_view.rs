@@ -1809,7 +1809,7 @@ impl KopipeWindow {
                 0,
                 "feat-romaji",
                 "CJK Romanized Search (JP / ZH / KO)",
-                "Match Japanese Kanji/Kana (kensaku), Chinese Pinyin (zhongwen / zw), and Korean Hangul (hangugeo) with IME off.",
+                "Match Japanese Romaji & Yomigana (kensaku / ほぞん), Chinese Pinyin (zhongwen / zw), and Korean Hangul (hangugeo).",
                 SettingValue::Toggle(draft.features.romaji_search),
                 cx,
             ))

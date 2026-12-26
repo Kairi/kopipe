@@ -1308,15 +1308,17 @@ mod tests {
         assert_eq!(item1.id, item1_dup.id);
         assert_eq!(store.history_count().unwrap(), 2);
 
-        // Romaji query "kensaku" matches Kanji "検索"
-        let hits = store
-            .search_history(&HistoryQuery {
-                query: "kensaku".to_string(),
-                ..Default::default()
-            })
-            .expect("romaji search");
-        assert_eq!(hits.len(), 1);
-        assert_eq!(hits[0].id, item1.id);
+        // Romaji query "kensaku" and yomigana query "けんさく" match Kanji "検索"
+        for query in ["kensaku", "けんさく"] {
+            let hits = store
+                .search_history(&HistoryQuery {
+                    query: query.to_string(),
+                    ..Default::default()
+                })
+                .expect("romaji/yomigana search");
+            assert_eq!(hits.len(), 1, "expected '{query}' to match item1");
+            assert_eq!(hits[0].id, item1.id);
+        }
 
         // Pin item2 and verify pinned filter
         assert_eq!(store.toggle_pin(item2.id).unwrap(), Some(true));

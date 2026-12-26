@@ -31,6 +31,7 @@
 - Browse clips by last use even with many pins. Enable **Show pinned clips first** in **Tabs & Layout** to keep pins above the other clips.
 - Clear a search with no matches from the results panel. In Snippets, `Ctrl+Shift+A` creates a snippet even while searching.
 - Find katakana by typing hiragana and the other way round, so `すまほ` finds `スマホ`. This also works in Vault search and with romaji search off.
+- Find kanji by their reading in kana, so `ほぞん` finds `保存`. A part of the reading is enough, and `写真をほぞん` also works.
 - On Windows, open a copied URL or `config.toml` without `cmd`, which ran any text after an `&`.
 - Stop keeping an extra copy of every copied or edited text in the database. Existing copies are cleared on upgrade. History, snippets and the Vault stay.
 - Read `after:YYYY-MM-DD` and `before:YYYY-MM-DD` as local dates instead of UTC. Search all Vault entries, not only the newest 200.
