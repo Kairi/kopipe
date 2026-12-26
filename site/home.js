@@ -164,6 +164,7 @@ function draw(composing) {
 function copy(button, item, message, next) {
   copied.unshift(item);
   button.disabled = true;
+  button.dataset.copied = "true";
   button.textContent = text.copied;
   say.textContent = message;
   next.disabled = false;
@@ -209,6 +210,8 @@ function reset() {
   say.textContent = "";
   copyTime.textContent = text.copyTime;
   copyLink.textContent = text.copyLink;
+  delete copyTime.dataset.copied;
+  delete copyLink.dataset.copied;
   copyTime.disabled = false;
   openButton.textContent = text.open;
   copyLink.disabled = openButton.disabled = true;
