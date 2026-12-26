@@ -151,7 +151,7 @@ fn request(url: &Url, address: Option<String>, deadline: Instant) -> Result<(Vec
     }
 }
 
-/// Some Japanese shops and older sites still use Shift_JIS or EUC-JP.
+/// Some shops and older sites still use Shift_JIS, GBK, Big5 or EUC-KR.
 fn decode_text(body: &[u8]) -> String {
     let head = String::from_utf8_lossy(&body[..body.len().min(2048)]).to_ascii_lowercase();
     let named = head.split_once("charset=").and_then(|(_, rest)| {
@@ -307,11 +307,19 @@ mod tests {
     }
 
     #[test]
-    fn reads_titles_in_older_japanese_encodings() {
-        for label in ["Shift_JIS", "euc-jp", "utf-8"] {
-            let html = format!("<meta http-equiv=Content-Type content=\"text/html; charset={label}\"><title>買い物かご</title>");
+    fn reads_titles_in_older_encodings() {
+        for (label, title) in [
+            ("Shift_JIS", "買い物かご"),
+            ("euc-jp", "買い物かご"),
+            ("gb2312", "购物车"),
+            ("gbk", "购物车"),
+            ("big5", "購物車"),
+            ("euc-kr", "장바구니"),
+            ("utf-8", "買い物かご"),
+        ] {
+            let html = format!("<meta http-equiv=Content-Type content=\"text/html; charset={label}\"><title>{title}</title>");
             let body = Encoding::for_label(label.as_bytes()).unwrap().encode(&html).0.into_owned();
-            assert_eq!(PageText::parse(&decode_text(&body)).title.as_deref(), Some("買い物かご"), "{label}");
+            assert_eq!(PageText::parse(&decode_text(&body)).title.as_deref(), Some(title), "{label}");
         }
     }
 
