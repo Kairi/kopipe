@@ -5809,6 +5809,12 @@ impl Render for KopipeWindow {
                     };
                     let item_id = item.id;
                     let meta = history::row_metadata(item, t);
+                    let row_bg = match number {
+                        _ if !simple => row_bg,
+                        _ if is_selected => simple_view::selected_row_bg(row_bg, palette),
+                        Some(_) => row_bg,
+                        None => transparent_black().into(),
+                    };
                     let address = history::address_under_title(item).filter(|_| simple).map(|address| {
                         highlight::styled_text_with_romaji(
                             address, false, &this.query, palette, this.config.features.romaji_search,
@@ -5818,9 +5824,11 @@ impl Render for KopipeWindow {
                         div()
                             .flex_shrink_0()
                             .text_xs()
-                            .text_color(rgb(palette.muted))
+                            .text_color(rgb(if simple && is_selected { palette.selection_fg } else { palette.muted }))
                             .child(t.relative_time(now, item.last_used_at_ms))
                     };
+                    // Icons and colours share one column, so that the titles start at the same place.
+                    let lead = if simple { rems(1.5) } else { rems(1.25) };
                     let (thumb_w, thumb_h) = if simple { (64., 40.) } else { (32., 22.) };
                     div()
                         .id(("history-row", idx))
@@ -5846,6 +5854,7 @@ impl Render for KopipeWindow {
                                 .rounded_md()
                                 .bg(row_bg)
                                 .when(!is_selected, |el| el.hover(move |s| s.bg(hover_row_bg)))
+                                .when(simple, |el| el.border_1())
                                 .border_l_2()
                                 .border_color(if is_selected {
                                     rgb(palette.accent)
@@ -5867,6 +5876,7 @@ impl Render for KopipeWindow {
                                         .items_center()
                                         .gap_2()
                                         .text_sm()
+                                        .when(simple, |el| el.text_base())
                                         .child(
                                             div()
                                                 .h_flex()
@@ -5877,14 +5887,14 @@ impl Render for KopipeWindow {
                                                 .overflow_hidden()
                                                 .children(this.select_mark(number))
                                                 .children(color_dot.map(|hex| {
-                                                    div()
-                                                        .flex_shrink_0()
-                                                        .w(px(12.0))
-                                                        .h(px(12.0))
-                                                        .rounded_full()
-                                                        .border_1()
-                                                        .border_color(rgb(palette.border))
-                                                        .bg(rgb(hex))
+                                                    div().flex().flex_shrink_0().justify_center().w(lead).child(
+                                                        div()
+                                                            .size(rems(if simple { 1.1 } else { 0.75 }))
+                                                            .rounded_full()
+                                                            .border_1()
+                                                            .border_color(rgb(palette.border))
+                                                            .bg(rgb(hex)),
+                                                    )
                                                 }))
                                                 .children(thumb_path.clone().map(|p| {
                                                     div()
@@ -5910,10 +5920,10 @@ impl Render for KopipeWindow {
                                                                 .flex_shrink_0()
                                                                 .items_center()
                                                                 .justify_center()
-                                                                .w(px(20.0))
-                                                                .h(px(20.0))
+                                                                .size(lead)
                                                                 .text_color(kind_color)
                                                                 .text_xs()
+                                                                .when(simple, |el| el.text_lg())
                                                                 .child(kind_icon),
                                                         )
                                                     },
@@ -7929,7 +7939,8 @@ fn compact_preview(item: &HistoryItem) -> String {
         return history::compact_url(&raw);
     }
     let mut chars = raw.trim_start().chars();
-    let mut out: String = chars.by_ref().take(42).collect::<String>().replace(['\n', '\r', '\t'], " ");
+    let start: String = chars.by_ref().take(100).collect();
+    let mut out = start.split_whitespace().collect::<Vec<_>>().join(" ");
     if chars.next().is_some() {
         out.push_str("...");
     }

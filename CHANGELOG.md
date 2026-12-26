@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Open the new simple window, which shows a search field and the newest copies. Press `Space` to switch to the detailed window and back. While you type a search, press `↓` first.
+- Make the simple window easier to read. The selected row has a clear colour and an outline in every theme, the text and icons are larger, the titles start at the same place, and each key has a frame.
 - Select any rows with `Ctrl+X`, also from different searches. `Alt+Enter`, `Ctrl+click`, `Shift+click` and `Shift+↑` / `Shift+↓` also select. A bar below the list shows the keys that act on the selection.
 - Paste selected text, images and files one after another in numbered order. Delete, restore, pin, open, bundle, move or save all selected rows at once. One `Ctrl+Z` brings back every deleted row.
 - Look up the page title, description and picture of each copied link, so that a search finds them. kopipe does not open local addresses, text from AI tools or links that look like a sign-in, password reset or unsubscribe link. `Ctrl+I` looks up a link now. Turn the feature off with **Look Up Copied Links** in the settings or `features.link_prefetch`.

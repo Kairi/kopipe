@@ -1,9 +1,9 @@
 use super::*;
 use crate::simple_view::centered_start;
-use gpui_kit::{Bounds, ElementInputHandler, test::TestInput};
+use gpui_kit::{Bounds, ElementInputHandler, Rgba, rgb, test::TestInput};
 
 fn open_popup(cx: &mut TestAppContext) -> (WindowHandle<Root>, Entity<KopipeWindow>) {
-    let (window, view) = open_first_view(cx, CategoryTab::All, PopupLayoutDirection::TopToBottom, 560., 480.);
+    let (window, view) = open_first_view(cx, CategoryTab::All, PopupLayoutDirection::TopToBottom, 640., 512.);
     cx.run_until_parked();
     (window, view)
 }
@@ -12,7 +12,7 @@ fn assert_simple(w: &mut gpui_kit::Window, cx: &mut App, simple: bool) {
     w.render_frame(cx);
     assert_eq!(w.try_find("simple-hints").is_some(), simple);
     assert_eq!(w.try_find("category-tabs").is_none(), simple);
-    let expected = if simple { size(px(560.), px(480.)) } else { size(px(1060.), px(680.)) };
+    let expected = if simple { size(px(640.), px(512.)) } else { size(px(1060.), px(680.)) };
     assert_eq!(w.bounds().size, expected);
 }
 
@@ -191,7 +191,7 @@ fn a_long_row_stays_inside_the_simple_window_and_can_be_selected(cx: &mut TestAp
         for idx in 0..2usize {
             let row = w.find(("history-row-body", idx)).bounds();
             assert!(row.right() <= w.viewport_size().width, "{row:?}");
-            assert!(row.size.height < px(40.), "one line per copy: {row:?}");
+            assert!(row.size.height < px(45.), "one line per copy: {row:?}");
         }
         w.press("ctrl-x", cx);
         w.press("ctrl-x", cx);
@@ -236,7 +236,28 @@ fn searching_every_app_keeps_the_simple_window(cx: &mut TestAppContext) {
 
 #[test]
 fn the_simple_window_opens_centered_if_the_full_size_still_fits_beside_it() {
-    assert_eq!(centered_start(1920., 560., 1060.), 680.);
-    assert_eq!(centered_start(1440., 560., 1060.), 372.);
-    assert_eq!(centered_start(1000., 560., 1060.), 0.);
+    assert_eq!(centered_start(1920., 640., 1060.), 640.);
+    assert_eq!(centered_start(1440., 640., 1060.), 372.);
+    assert_eq!(centered_start(1000., 640., 1060.), 0.);
+}
+
+#[test]
+fn the_selected_row_stands_out_in_every_theme() {
+    fn contrast(a: Rgba, b: Rgba) -> f32 {
+        let light = |c: Rgba| {
+            let [r, g, b] = [c.r, c.g, c.b].map(|v| if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) });
+            0.2126 * r + 0.7152 * g + 0.0722 * b + 0.05
+        };
+        (light(a) / light(b)).max(light(b) / light(a))
+    }
+    for preset in ["default", "tokyo-night", "catppuccin-mocha", "gruvbox-dark", "nord", "light"] {
+        let palette = ThemePalette::resolve_with_preset(preset, ThemePalette::default_dark());
+        let row = crate::simple_view::selected_row_bg(rgb(palette.selection_bg), &palette);
+        let [row_edge, row_fill, text] = [
+            contrast(rgb(palette.accent), rgb(palette.background)),
+            contrast(row, rgb(palette.background)),
+            contrast(rgb(palette.selection_fg), row),
+        ];
+        assert!(row_edge >= 3. && row_fill >= 1.3 && text >= 4.5, "{preset}: {row_edge} {row_fill} {text}");
+    }
 }
