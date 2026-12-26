@@ -36,9 +36,11 @@ const RISKY_PARTS: &[&str] = &[
     "respond", "://hook",
     // The same words in the languages of the UI.
     "ログイン", "パスワード", "認証", "承認", "確認", "招待", "停止", "解除", "解約", "退会",
-    "削除", "取消", "取り消", "キャンセル", "登录", "登錄", "登入", "密码", "密碼", "验证", "驗證",
-    "确认", "退订", "退訂", "注销", "删除", "刪除", "로그인", "비밀번호", "인증", "승인", "확인",
-    "초대", "취소", "해지", "거부", "탈퇴", "삭제",
+    "削除", "取消", "取り消", "キャンセル", "有効化",
+    "登录", "登錄", "登入", "密码", "密碼", "验证", "驗證", "认证", "認證", "确认", "批准", "核准",
+    "邀请", "邀請", "激活", "启用", "啟用", "停用", "退订", "退訂", "注销", "註銷", "删除", "刪除", "拒绝", "拒絕",
+    "로그인", "비밀번호", "인증", "승인", "확인", "초대", "취소", "해지", "거부", "탈퇴", "삭제",
+    "활성화", "해제", "정지", "중지",
 ];
 /// Common inside harmless words, so these count only as a whole word.
 const RISKY_WORDS: &[&str] = &[
@@ -46,6 +48,10 @@ const RISKY_WORDS: &[&str] = &[
     "accept", "ticket", "nonce", "click", "rsvp", "vote", "survey", "webhook", "trigger", "ping",
     "heartbeat", "kaijo", "taikai", "kaiyaku", "teishi", "ninsho", "ninshou", "shonin", "shounin",
     "kakunin", "sakujo", "torikeshi",
+    "denglu", "yanzheng", "renzheng", "queren", "pizhun", "yaoqing", "jihuo", "tuiding", "zhuxiao",
+    "quxiao", "shanchu", "jujue", "qiyong", "tingyong", "tingzhi", "jiechu",
+    "injeung", "seungin", "hwagin", "chodae", "chwiso", "haeji", "haeje", "jeongji", "jungji", "geobu",
+    "taltoe", "sakje",
 ];
 const PRIVATE_SUFFIXES: &[&str] = &[
     "local", "localhost", "internal", "intranet", "lan", "home", "corp", "private", "arpa", "test",
@@ -166,6 +172,8 @@ mod tests {
             "https://github.com/a/b/commit/0f8e7d6c5b4a39281706f5e4d3c2b1a001234567",
             "http://example.com/authors/tokyo?lang=ja&page=2#top",
             " https://ja.wikipedia.org/wiki/%E6%97%A5%E6%9C%AC ",
+            "https://zh.wikipedia.org/wiki/剪贴板",
+            "https://ko.wikipedia.org/wiki/클립보드",
             "https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=PLrAXtmErZgOeiKm4sgNOknGvNjby9efdf",
             "https://www.youtube.com/@handle/videos",
             "https://clickhouse.com/docs/keys",
@@ -206,6 +214,12 @@ mod tests {
             "https://example.com/%E9%85%8D%E4%BF%A1%E5%81%9C%E6%AD%A2?id=5",
             "https://example.com/%E9%80%80%E4%BC%9A?id=5",
             "https://example.com/mail/kaijo?id=5",
+            "https://example.com/邀請?id=5",
+            "https://example.com/启用?id=5",
+            "https://example.com/mail/tuiding?id=5",
+            "https://example.com/활성화?id=5",
+            "https://example.com/해제?id=5",
+            "https://example.com/mail/haeji?id=5",
             "https://hooks.zapier.com/hooks/catch/123456/abcdef/",
             "https://hook.eu1.make.com/a1b2c3d4e5f6g7h8i9j0k1l2m3n4o5p6",
             "https://example.app.n8n.cloud/webhook/my-flow",
