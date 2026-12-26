@@ -304,3 +304,57 @@ fn the_details_shortcut_opens_the_detailed_window(cx: &mut TestAppContext) {
         .unwrap();
     }
 }
+
+#[gpui_kit::test]
+fn holding_the_shortcut_steps_through_the_rows_and_releasing_it_pastes(cx: &mut TestAppContext) {
+    use crate::popup::{ResidentPopup, dispatch};
+    use gpui_kit::{Modifiers, ModifiersChangedEvent, PlatformInput};
+    let _env = TempKopipeEnv::new("hold-shortcut");
+    let store = Store::open_default().unwrap();
+    for text in ["third", "second", "first"] {
+        record_test_clip(&store, text);
+    }
+    let held = Modifiers { control: true, platform: true, ..Default::default() };
+    let keys = |w: &mut gpui_kit::Window, modifiers, cx: &mut App| {
+        w.dispatch_event(
+            PlatformInput::ModifiersChanged(ModifiersChangedEvent { modifiers, capslock: Default::default() }),
+            cx,
+        );
+    };
+    for (release_first, back) in [(false, false), (false, true), (true, false)] {
+        let (win, view) = open_popup(cx);
+        let mut active = Some(ResidentPopup::new(win.into(), &view));
+        let mut toggle = |details, cx: &mut TestAppContext| {
+            let cmd = kopipe_ipc::UiCommand::Toggle { details };
+            // A press is never this close to the release of the one that opened the popup.
+            let pressed = std::time::Instant::now() + std::time::Duration::from_secs(1);
+            cx.update(|cx| assert!(dispatch(&mut active, cmd, pressed, cx).is_none()));
+        };
+        interact(cx, win, |w, cx| {
+            w.render_frame(cx);
+            keys(w, held, cx);
+            if release_first {
+                keys(w, Modifiers::default(), cx);
+                keys(w, held, cx);
+            }
+        });
+        toggle(false, cx);
+        if release_first {
+            cx.update(|cx| assert!(!cx.windows().contains(&win.into()), "a new press closes the popup"));
+            continue;
+        }
+        toggle(false, cx);
+        toggle(back, cx);
+        let row = if back { 1 } else { 0 };
+        interact(cx, win, |w, cx| {
+            assert_eq!(view.read(cx).selected_idx, row, "wraps after the third row, and Shift goes back");
+            assert!(view.read(cx).one_hand_paste_armed);
+            // Letting go of one key is not enough.
+            keys(w, Modifiers { control: true, ..Default::default() }, cx);
+            assert!(view.read(cx).one_hand_paste_armed);
+            keys(w, Modifiers::default(), cx);
+            assert!(!view.read(cx).one_hand_paste_armed);
+        });
+        cx.update(|cx| cx.windows().into_iter().for_each(|w| drop(w.update(cx, |_, w, _| w.remove_window()))));
+    }
+}

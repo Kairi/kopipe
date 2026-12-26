@@ -75,7 +75,7 @@ impl KopipeWindow {
             cx.spawn(async move |this, cx| {
                 cx.background_executor().timer(std::time::Duration::from_millis(500)).await;
                 let _ = this.update(cx, |this, cx| {
-                    if this.ctrl_pressed && !this.ctrl_used_combo && this.ctrl_hold_gen == generation {
+                    if this.ctrl_pressed && !this.ctrl_used_combo && !this.one_hand_paste_armed && this.ctrl_hold_gen == generation {
                         this.keybind_overlay_open = true;
                         this.help_scroll.set_offset(point(px(0.), px(0.)));
                         cx.notify();
@@ -84,9 +84,11 @@ impl KopipeWindow {
             })
             .detach();
         }
-        if self.one_hand_paste_armed && !m.alt {
-            self.one_hand_paste_armed = false;
-            self.activate_selected(PasteStrategy::Auto, window, cx);
+        if !popup::holds_shortcut(m) {
+            self.keys_released_at.get_or_insert_with(std::time::Instant::now);
+            if !m.shift {
+                self.paste_cycled(window, cx);
+            }
         }
     }
 
@@ -131,7 +133,14 @@ impl KopipeWindow {
         }
         root.relative()
             .on_modifiers_changed(cx.listener(Self::handle_modifiers_changed))
-            .capture_key_down(cx.listener(|this, _, _, cx| this.cancel_ctrl_hold(cx)))
+            .capture_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
+                this.cancel_ctrl_hold(cx);
+                // The held keys keep the usual Escape binding from matching.
+                if event.keystroke.key == "escape" && std::mem::take(&mut this.one_hand_paste_armed) {
+                    cx.stop_propagation();
+                    this.close_popup(window, cx);
+                }
+            }))
             .when_some(help, |el, help| {
                 el.capture_action(cx.listener(|this, _: &InputEscape, _, cx| {
                     this.close_keybind_help(cx);

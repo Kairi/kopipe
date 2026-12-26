@@ -458,6 +458,10 @@ pub struct KopipeWindow {
     keybind_overlay_pinned: bool,
     search_help_open: bool,
     one_hand_paste_armed: bool,
+    steps_before_load: isize,
+    /// Set for a popup that a shortcut opened. Until then its keys count as held.
+    opening_until: Option<std::time::Instant>,
+    keys_released_at: Option<std::time::Instant>,
     reader_view: Option<reader_view::ReaderState>,
     command_palette: Option<command_palette::CommandPaletteState>,
     bundle_view: Option<Entity<bundles::BundleView>>,
@@ -605,6 +609,10 @@ impl KopipeWindow {
                     this.refresh_recording(cx);
                 }
                 this.refresh_history_search(cx);
+                let steps = std::mem::take(&mut this.steps_before_load);
+                if steps != 0 {
+                    this.cycle_rows(steps, cx);
+                }
                 this.scroll_list_to_selected();
                 this.finish_pending_paste(window, cx);
                 cx.notify();
@@ -757,6 +765,9 @@ impl KopipeWindow {
             keybind_overlay_pinned: false,
             search_help_open: false,
             one_hand_paste_armed: false,
+            steps_before_load: 0,
+            opening_until: None,
+            keys_released_at: None,
             reader_view: None,
             command_palette: None,
             bundle_view: None,
@@ -2556,6 +2567,11 @@ impl KopipeWindow {
     }
 
     fn one_hand_cycle(&mut self, _: &OneHandCycle, _window: &mut Window, cx: &mut Context<Self>) {
+        self.cycle_rows(1, cx);
+    }
+
+    /// Moves the cursor and pastes that row once the modifier keys are up.
+    fn cycle_rows(&mut self, step: isize, cx: &mut Context<Self>) {
         if self.settings_open
             || self.is_covered()
             || !self.selection().is_empty()
@@ -2565,17 +2581,15 @@ impl KopipeWindow {
         }
         let len = self.visible_len();
         if len == 0 {
+            if self.history_pending() {
+                self.one_hand_paste_armed = true;
+                self.steps_before_load += step;
+            }
             return;
         }
         self.anchor_history_cursor();
-        if !self.one_hand_paste_armed {
-            self.one_hand_paste_armed = true;
-            if len > 1 {
-                self.selected_idx = (self.selected_idx + 1) % len;
-            }
-        } else {
-            self.selected_idx = (self.selected_idx + 1) % len;
-        }
+        self.one_hand_paste_armed = true;
+        self.selected_idx = (self.selected_idx as isize + step).rem_euclid(len as isize) as usize;
         self.color_adjust = (0.0, 0.0, 0.0);
         self.scroll_selection(len);
         cx.notify();
@@ -7625,6 +7639,7 @@ fn open_kopipe_window(
             popup.simple &= !details;
             popup.placement = placement;
             popup.fitted_size = first;
+            popup.opening_until = Some(std::time::Instant::now() + std::time::Duration::from_millis(150));
             popup
         })
     });

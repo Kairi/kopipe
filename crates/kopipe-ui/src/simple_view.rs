@@ -247,7 +247,15 @@ impl KopipeWindow {
             .gap_1()
             .px_1p5()
             .text_xs()
-            .when(self.visible_len() > 0, |el| {
+            .when(self.one_hand_paste_armed, |el| {
+                el.text_color(rgb(p.foreground)).child(t.pick(
+                    "Release the keys to paste. Esc cancels.",
+                    "キーを離すと貼り付け、Esc で中止",
+                    "松开按键即可粘贴，按 Esc 取消",
+                    "키를 떼면 붙여넣고 Esc로 취소합니다",
+                ))
+            })
+            .when(!self.one_hand_paste_armed && self.visible_len() > 0, |el| {
                 let paste = if self.default_copies() {
                     t.copy_btn()
                 } else {
@@ -260,17 +268,17 @@ impl KopipeWindow {
                     this.select_current(window, cx);
                 }))
             })
-            .when(is_link, |el| {
+            .when(is_link && !self.one_hand_paste_armed, |el| {
                 el.child(hint("Ctrl+O", t.open_in_browser(), "hint-open-link", |this, window, cx| {
                     this.open_selected_url(&OpenSelectedUrl, window, cx);
                 }))
             })
-            .when(self.visible_len() > 0 || self.query.trim().is_empty(), |el| {
+            .when(!self.one_hand_paste_armed && (self.visible_len() > 0 || self.query.trim().is_empty()), |el| {
                 let details = t.pick("Details", "詳細", "详情", "자세히");
                 el.child(hint(self.view_key().0, details, "hint-details", |this, _, cx| this.switch_view(cx)))
             })
             .child(div().flex_1())
-            .when(!is_link, |el| {
+            .when(!is_link && !self.one_hand_paste_armed, |el| {
                 el.child(div().truncate().text_color(rgb(p.muted)).child(t.pick(
                     "Hold Ctrl for all keys",
                     "Ctrl 長押しでキー一覧",
