@@ -43,7 +43,7 @@ use kopipe_core::{
     ImageExportFormat, KopipeConfig, KopipeMatcher, PasteStrategy, PlaceholderKind,
     PopupLayoutDirection, SecretSummary, Snippet, SnippetBundle, ThemePalette, UiConfig, UiLanguage,
     WindowContext, WindowContextBackend, expand_template, extract_custom_placeholders,
-    matches_snippet, parse_color,
+    is_first_guess, join_pinyin, matches_snippet, parse_color,
 };
 use kopipe_ipc::{
     UiCommand, UiResponse, bind_ui_listener, default_ui_socket_path, handle_ui_connection,
@@ -465,6 +465,43 @@ pub struct KopipeWindow {
     _subscriptions: Vec<Subscription>,
 }
 
+/// Runs `follow` while an input method changes the text in `input`, and once when that ends.
+/// The input sends `InputEvent::Change` only for text that someone has confirmed. In Korean,
+/// the last syllable is not confirmed until the next one starts.
+pub(crate) fn follow_composing<T: 'static>(
+    input: &Entity<InputState>,
+    window: &mut Window,
+    cx: &mut Context<T>,
+    follow: impl Fn(&mut T, &mut Window, &mut Context<T>) + 'static,
+) -> Subscription {
+    let mut composing = false;
+    cx.observe_in(input, window, move |this, input, window, cx| {
+        let before = std::mem::replace(&mut composing, input.read(cx).is_composing());
+        if before || composing {
+            follow(this, window, cx);
+        }
+    })
+}
+
+/// What to search for, also while an input method is composing. `searched` is the last search.
+pub(crate) fn search_text(
+    input: &Entity<InputState>,
+    searched: &str,
+    window: &mut Window,
+    cx: &mut App,
+) -> SharedString {
+    input.update(cx, |input, cx| {
+        let text = input.value();
+        let Some(composing) = input.marked_text_range(window, cx) else { return text };
+        let [start, end] = [composing.start, composing.end].map(|at| input.text().offset_utf16_to_offset(at));
+        let composing = &text[start..end];
+        if searched.strip_prefix(&text[..start]).is_some_and(|searched| is_first_guess(composing, searched)) {
+            return searched.to_string().into();
+        }
+        format!("{}{}{}", &text[..start], join_pinyin(composing), &text[end..]).into()
+    })
+}
+
 // A user can save a row before the background read finishes.
 fn merge_initial_rows<T>(rows: &mut Vec<T>, initial: Vec<T>, id: impl Fn(&T) -> Ulid) {
     if rows.is_empty() {
@@ -526,7 +563,7 @@ impl KopipeWindow {
             |this, _, event: &InputEvent, window, cx| match event {
                 InputEvent::Change => {
                     if !this.switched_by_typed_space(window, cx) {
-                        this.sync_search_input(cx);
+                        this.sync_search_input(window, cx);
                     }
                 }
                 // Enter and Shift+Enter propagate to the popup's paste and copy
@@ -539,6 +576,10 @@ impl KopipeWindow {
                 }
                 _ => {}
             },
+        );
+        let sub = Subscription::join(
+            sub,
+            follow_composing(&search_input, window, cx, |this, w, cx| this.sync_search_input(w, cx)),
         );
 
         cx.spawn(async move |this, cx| {
@@ -1411,8 +1452,8 @@ impl KopipeWindow {
 
     // A popup shortcut can arrive before the input's Change notification.
     // Apply the edit once so that notification won't cancel the queued paste.
-    fn sync_search_input(&mut self, cx: &mut Context<Self>) {
-        let text = self.search_input.read(cx).value();
+    fn sync_search_input(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let text = search_text(&self.search_input, &self.query, window, cx);
         if self.query != text.as_ref() {
             self.query = text.to_string();
             self.reset_search_selection();
@@ -2660,7 +2701,7 @@ impl KopipeWindow {
             return;
         }
         if matches!(self.right_mode, RightPaneMode::Preview) {
-            self.sync_search_input(cx);
+            self.sync_search_input(window, cx);
             self.activate_selected(PasteStrategy::Auto, window, cx);
         }
     }
@@ -2682,7 +2723,7 @@ impl KopipeWindow {
             return;
         }
         if !self.settings_open && matches!(self.right_mode, RightPaneMode::Preview) {
-            self.sync_search_input(cx);
+            self.sync_search_input(window, cx);
             self.activate_selected(PasteStrategy::CopyOnly, window, cx);
         }
     }
@@ -6919,8 +6960,8 @@ impl Render for KopipeWindow {
             .on_action(cx.listener(Self::extend_select_prev))
             .on_action(cx.listener(Self::select_row))
             .on_action(cx.listener(Self::toggle_detail))
-            .on_action(cx.listener(|this, _: &PrevFolder, _, cx| this.step_folder(-1, cx)))
-            .on_action(cx.listener(|this, _: &NextFolder, _, cx| this.step_folder(1, cx)))
+            .on_action(cx.listener(|this, _: &PrevFolder, w, cx| this.step_folder(-1, w, cx)))
+            .on_action(cx.listener(|this, _: &NextFolder, w, cx| this.step_folder(1, w, cx)))
             .on_action(cx.listener(Self::move_to_folder))
             .on_action(cx.listener(Self::next_category))
             .on_action(cx.listener(Self::prev_category))

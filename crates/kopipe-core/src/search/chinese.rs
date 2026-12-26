@@ -173,6 +173,35 @@ fn syllable_len(syllable: &str, typed: &[char], after_first_letter: bool) -> Opt
     syllable.chars().zip(typed).all(same).then_some(syllable.len().min(typed.len()))
 }
 
+/// Until someone confirms it, a pinyin input method shows `xi'an` as `xi ' an` and `json` as `j son`.
+/// Japanese ones can show `ice cream`, which stays two words.
+// shortcut: `long run` looks like pinyin, so its rows show up only after someone confirms it.
+pub fn join_pinyin(composing: &str) -> String {
+    // A Mac uses the narrow space.
+    let separators = [' ', '\'', '\u{2006}'];
+    let parts = || composing.split(separators).map(|part| part.trim_start_matches(is_han)).filter(|part| !part.is_empty());
+    // Input methods also take a syllable that is incomplete or has a typing error, such as `ton` and `tain`.
+    let looks_like_pinyin = |part: &str| match part.as_bytes() {
+        // A capital is always on its own, unlike in `Hong Kong`.
+        b"er" | [b'A'..=b'Z'] => true,
+        [b'i' | b'u' | b'v', _, ..] => false,
+        [b'z' | b'c' | b's', b'h', rest @ ..] | [b'a'..=b'z', rest @ ..] => rest.iter().all(|ch| b"aeiouvng".contains(ch)),
+        _ => false,
+    };
+    let is_pinyin = |part: &str| part.len() == 1 || ["zh", "ch", "sh"].contains(&part) || zhuyin(part).is_some();
+    if parts().all(looks_like_pinyin) && parts().any(is_pinyin) {
+        composing.replace(separators, "")
+    } else {
+        composing.to_string()
+    }
+}
+
+/// A Zhuyin input method shows 近 for ㄐㄧㄣˋ and corrects it when more of 進展 follows. `searched` is what it showed
+/// at the last search. After Backspace it stands for more than `composing`.
+pub fn is_first_guess(composing: &str, searched: &str) -> bool {
+    composing.ends_with(is_han) && Zhuyin::new(searched).is_some_and(|typed| typed.find(composing).is_some())
+}
+
 /// Common readings that only Taiwan uses, such as in 拖曳, 擷取, 暫停 and 什麼.
 const TAIWAN: &str = "和ㄏㄢ 什ㄕㄜ 怎ㄗㄜ 麼ㄇㄛ 暫ㄓㄢ 液ㄧ 械ㄐㄧㄝ 波ㄆㄛ 攜ㄒㄧ 遍ㄆㄧㄢ 姊ㄐㄧㄝ 著ㄓㄠ 垃ㄌㄜ 圾ㄙㄜ 驟ㄗㄡ 擷ㄐㄧㄝ 曳ㄧ 酵ㄒㄧㄠ 癌ㄧㄢ \
     賜ㄙ 蝸ㄍㄨㄚ 淆ㄧㄠ 崖ㄧㄞ 摘ㄓㄜ";

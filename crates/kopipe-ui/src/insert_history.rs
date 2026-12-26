@@ -3,7 +3,7 @@ use gpui_kit::base::TestSupportExt as _;
 use std::sync::Arc;
 
 pub(super) struct Picker {
-    input: Entity<InputState>,
+    pub(super) input: Entity<InputState>,
     _subscription: Subscription,
     query: Option<SharedString>,
     pending: Option<Arc<()>>,
@@ -16,6 +16,10 @@ pub(super) struct Picker {
 }
 
 impl Picker {
+    fn typed(&self, window: &mut Window, cx: &mut App) -> SharedString {
+        search_text(&self.input, self.query.as_deref().unwrap_or_default(), window, cx)
+    }
+
     pub(super) fn preview(&self, item: &HistoryItem) -> String {
         let offset = self.hits.get(&item.id).copied().unwrap_or_default();
         history_preview::excerpt(&history_preview::display_text(item), offset, 80, 4000)
@@ -77,10 +81,11 @@ impl KopipeWindow {
                 this.search_insert(w, cx);
             }
         });
+        let composing = follow_composing(&input, window, cx, Self::search_insert);
         window.focus(&input.focus_handle(cx), cx);
         self.insert_picker = Some(Picker {
             input,
-            _subscription: subscription,
+            _subscription: Subscription::join(subscription, composing),
             query: None,
             pending: None,
             insert_when_ready: false,
@@ -95,7 +100,7 @@ impl KopipeWindow {
 
     fn search_insert(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(picker) = &mut self.insert_picker else { return };
-        let query = picker.input.read(cx).value();
+        let query = picker.typed(window, cx);
         if picker.query.as_ref() == Some(&query) {
             return;
         }
@@ -139,7 +144,7 @@ impl KopipeWindow {
                 if std::mem::take(&mut picker.insert_when_ready)
                     && w.is_window_active()
                     && picker.input.focus_handle(cx).is_focused(w)
-                    && picker.query.as_ref() == Some(&picker.input.read(cx).value())
+                    && picker.query.as_ref() == Some(&picker.typed(w, cx))
                 {
                     this.insert_selected(w, cx);
                 }
@@ -221,7 +226,7 @@ impl KopipeWindow {
                 .on_click(cx.listener(move |this, _, w, cx| {
                     if let Some(picker) = &mut this.insert_picker
                         && picker.rows.get(index).is_some_and(|row| row.id == id)
-                        && picker.query.as_ref() == Some(&picker.input.read(cx).value())
+                        && picker.query.as_ref() == Some(&picker.typed(w, cx))
                     {
                         picker.selected = index;
                         this.insert_selected(w, cx);

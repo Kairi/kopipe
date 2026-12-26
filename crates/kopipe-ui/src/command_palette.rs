@@ -1,6 +1,6 @@
 use crate::backend::{self, DaemonStatus};
 use crate::folders::{FolderPrompt, FolderStep};
-use crate::{CategoryTab, KopipeWindow, highlight, icons};
+use crate::{CategoryTab, KopipeWindow, follow_composing, highlight, icons, search_text};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::*;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -425,22 +425,15 @@ impl KopipeWindow {
         let sub = cx.subscribe_in(
             &input,
             window,
-            |this, state, event: &InputEvent, window, cx| match event {
-                InputEvent::Change => {
-                    let q = state.read(cx).value().to_string();
-                    if let Some(pal) = &mut this.command_palette {
-                        pal.query = q;
-                        pal.selected_idx = 0;
-                        pal.scroll.scroll_to_item(0);
-                        cx.notify();
-                    }
-                }
+            |this, _, event: &InputEvent, window, cx| match event {
+                InputEvent::Change => this.sync_palette_query(window, cx),
                 InputEvent::PressEnter { .. } => {
                     this.execute_selected_palette_command(window, cx);
                 }
                 _ => {}
             },
         );
+        let composing = follow_composing(&input, window, cx, |this, w, cx| this.sync_palette_query(w, cx));
 
         self.keybind_overlay_open = false;
         self.keybind_overlay_pinned = false;
@@ -453,7 +446,7 @@ impl KopipeWindow {
             query: text,
             selected_idx: 0,
             scroll: ScrollHandle::new(),
-            _sub: sub,
+            _sub: Subscription::join(sub, composing),
         });
         window.focus(&fh, cx);
         input.update(cx, |input, cx| input.select_all(window, cx));
@@ -485,20 +478,25 @@ impl KopipeWindow {
         }
     }
 
+    fn sync_palette_query(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(pal) = &mut self.command_palette else { return };
+        let typed = search_text(&pal.input, &pal.query, window, cx);
+        if pal.query != typed.as_ref() {
+            pal.query = typed.to_string();
+            pal.selected_idx = 0;
+            pal.scroll.scroll_to_item(0);
+            cx.notify();
+        }
+    }
+
     pub(crate) fn execute_selected_palette_command(
         &mut self,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(pal) = self.command_palette.as_mut() else {
-            return;
-        };
         // InputEvent::Change may still be queued after fast typing.
-        let typed = pal.input.read(cx).value();
-        if pal.query != typed.as_ref() {
-            pal.query = typed.to_string();
-            pal.selected_idx = 0;
-        }
+        self.sync_palette_query(window, cx);
+        let Some(pal) = &self.command_palette else { return };
         let idx = pal.selected_idx;
         let cmds = self.filtered_palette_commands();
         if let Some(cmd) = cmds.get(idx) {
@@ -527,7 +525,7 @@ impl KopipeWindow {
             PaletteCommandId::CopyOnlySelected => {
                 self.activate_selected(PasteStrategy::CopyOnly, window, cx);
             }
-            PaletteCommandId::SelectRow => self.select_current(cx),
+            PaletteCommandId::SelectRow => self.select_current(window, cx),
             PaletteCommandId::EditSelected => {
                 self.edit_selected(&crate::EditSelected, window, cx);
             }

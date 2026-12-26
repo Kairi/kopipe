@@ -116,8 +116,8 @@ impl KopipeWindow {
         cx.notify();
     }
 
-    pub(super) fn step_folder(&mut self, step: isize, cx: &mut Context<Self>) {
-        self.sync_search_input(cx);
+    pub(super) fn step_folder(&mut self, step: isize, window: &mut Window, cx: &mut Context<Self>) {
+        self.sync_search_input(window, cx);
         // The arrows move the text cursor once there is text.
         if self.category != CategoryTab::Snippets
             || !self.is_browsing()

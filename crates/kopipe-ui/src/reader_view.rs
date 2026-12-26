@@ -1,4 +1,4 @@
-use crate::{KopipeWindow, backend, highlight, icons};
+use crate::{KopipeWindow, backend, follow_composing, highlight, icons, search_text};
 use gpui_kit::base::TestSupportExt as _;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::*;
@@ -220,15 +220,8 @@ impl KopipeWindow {
         let search_sub = cx.subscribe_in(
             &search_input,
             window,
-            |this, state, event: &InputEvent, window, cx| match event {
-                InputEvent::Change => {
-                    let q = state.read(cx).value().to_string();
-                    if let Some(reader) = &mut this.reader_view {
-                        reader.search_query = q;
-                        reader.recompute_matches(this.config.features.romaji_search, false);
-                        cx.notify();
-                    }
-                }
+            |this, _, event: &InputEvent, window, cx| match event {
+                InputEvent::Change => this.sync_reader_search(window, cx),
                 InputEvent::PressEnter { .. } => {
                     if let Some(reader) = &mut this.reader_view {
                         let reader_focus = reader.focus.clone();
@@ -239,6 +232,7 @@ impl KopipeWindow {
                 _ => {}
             },
         );
+        let composing = follow_composing(&search_input, window, cx, |this, w, cx| this.sync_reader_search(w, cx));
 
         self.command_palette = None;
         self.keybind_overlay_open = false;
@@ -268,7 +262,7 @@ impl KopipeWindow {
             search_input,
             match_lines: Vec::new(),
             active_match: 0,
-            _search_sub: search_sub,
+            _search_sub: Subscription::join(search_sub, composing),
         };
         if matches!(source, ReaderSource::Clip(_)) && !self.query.trim().is_empty() {
             reader.search_query.clone_from(&self.query);
@@ -278,6 +272,16 @@ impl KopipeWindow {
 
         window.focus(&focus_clone, cx);
         cx.notify();
+    }
+
+    fn sync_reader_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(reader) = &mut self.reader_view else { return };
+        let typed = search_text(&reader.search_input, &reader.search_query, window, cx);
+        if reader.search_query != typed.as_ref() {
+            reader.search_query = typed.to_string();
+            reader.recompute_matches(self.config.features.romaji_search, false);
+            cx.notify();
+        }
     }
 
     pub(crate) fn close_reader_view(&mut self, window: &mut Window, cx: &mut Context<Self>) {

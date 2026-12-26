@@ -3,6 +3,7 @@ mod hangul;
 
 use crate::model::{ContentKind, HistoryItem};
 use chinese::is_han;
+pub use chinese::{is_first_guess, join_pinyin};
 use ib_matcher::matcher::{IbMatcher, RomajiMatchConfig};
 use ib_matcher::pinyin::PinyinNotation;
 use ib_matcher::romaji::HepburnRomanizer;
@@ -1757,6 +1758,32 @@ mod tests {
                 matcher.matches_text(text),
                 "expected pinyin query '{query}' to match '{text}'"
             );
+        }
+    }
+
+    #[test]
+    fn only_separated_pinyin_is_joined() {
+        for (composing, joined) in [
+            ("zh o", "zho"),
+            ("zhong w e", "zhongwe"),
+            ("中文shu ru", "中文shuru"),
+            ("xi '", "xi"),
+            ("xi ' an", "xian"),
+            ("g i t", "git"),
+            ("gi't", "git"),
+            ("j son", "json"),
+            ("i P hon e", "iPhone"),
+            ("main ta i n", "maintain"),
+            ("xi ton", "xiton"),
+            ("er zi", "erzi"),
+            // Someone has picked 西 already
+            ("西' an", "西an"),
+            ("lu\u{2006}xing", "luxing"),
+        ] {
+            assert_eq!(join_pinyin(composing), joined);
+        }
+        for words in ["ice cream", "main menu", "sign in", "New York", "Hong Kong", "vitamin C", "検索 設定", "けんさく せってい", "검색 어"] {
+            assert_eq!(join_pinyin(words), words);
         }
     }
 
