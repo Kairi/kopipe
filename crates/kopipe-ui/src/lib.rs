@@ -300,6 +300,8 @@ pub struct KopipeWindow {
     folder_scroll: ScrollHandle,
     /// The cursor was moved since the last change of the query.
     row_chosen: bool,
+    /// Saved copies stand before the newest one, see `show_saved_above`.
+    saved_above: bool,
     /// Shift selected the last rows, so going back takes them out again.
     extending: bool,
     resident: bool,
@@ -615,6 +617,7 @@ impl KopipeWindow {
             folder_filter: Default::default(),
             folder_scroll: ScrollHandle::new(),
             row_chosen: false,
+            saved_above: false,
             extending: false,
             resident,
             settings_draft: config.clone(),
@@ -809,7 +812,7 @@ impl KopipeWindow {
             if tab == CategoryTab::All && app.is_none() && search.is_some() {
                 return rows.len();
             }
-            let captures_only = tab == CategoryTab::All && search.is_none();
+            let captures_only = tab == CategoryTab::All && search.is_none() && !self.saved_above;
             return rows.iter().filter(|item| {
                 tab.matches_history(item)
                     && !(captures_only && item.paste_later)
@@ -1107,6 +1110,11 @@ impl KopipeWindow {
         );
         if self.category == CategoryTab::All && self.query.trim().is_empty() {
             let source = self.active_history_slice();
+            if self.saved_above {
+                let mut rows = self.saved_indices(&indices);
+                rows.extend(indices.into_iter().filter(|&i| !simple_view::is_saved(&source[i])));
+                return rows;
+            }
             indices.retain(|&i| !source[i].paste_later);
         }
         if self.category == CategoryTab::Prompts && self.prompt_role_filter != PromptRoleFilter::All {
@@ -2120,18 +2128,7 @@ impl KopipeWindow {
         if self.is_covered() || !matches!(self.right_mode, RightPaneMode::Preview) {
             return;
         }
-        let len = self.visible_len();
-        if len > 0 {
-            self.anchor_history_cursor();
-            self.color_adjust = (0.0, 0.0, 0.0);
-            self.selected_idx = if self.layout_direction.is_reversed() {
-                (self.selected_idx + len - 1) % len
-            } else {
-                (self.selected_idx + 1) % len
-            };
-            self.scroll_selection(len);
-            cx.notify();
-        }
+        self.move_selection(1, cx);
     }
 
     fn select_prev(&mut self, _: &SelectPrev, _window: &mut Window, cx: &mut Context<Self>) {
@@ -2151,15 +2148,20 @@ impl KopipeWindow {
         if self.is_covered() || !matches!(self.right_mode, RightPaneMode::Preview) {
             return;
         }
+        self.move_selection(-1, cx);
+    }
+
+    /// Moves down by `step` rows on the screen, and around at the ends.
+    fn move_selection(&mut self, step: isize, cx: &mut Context<Self>) {
+        let step = if self.layout_direction.is_reversed() { -step } else { step };
+        if step < 0 && self.show_saved_above(cx) {
+            return;
+        }
         let len = self.visible_len();
         if len > 0 {
             self.anchor_history_cursor();
             self.color_adjust = (0.0, 0.0, 0.0);
-            self.selected_idx = if self.layout_direction.is_reversed() {
-                (self.selected_idx + 1) % len
-            } else {
-                (self.selected_idx + len - 1) % len
-            };
+            self.selected_idx = (self.selected_idx as isize + step).rem_euclid(len as isize) as usize;
             self.scroll_selection(len);
             cx.notify();
         }
@@ -5261,7 +5263,7 @@ impl Render for KopipeWindow {
             ListRows::History(indices) => {
                 let source = self.active_history_slice();
                 let first = date_of(source[indices[0]].last_used_at_ms);
-                indices.iter().skip(1).any(|&i| date_of(source[i].last_used_at_ms) != first)
+                self.saved_above || indices.iter().skip(1).any(|&i| date_of(source[i].last_used_at_ms) != first)
             }
             ListRows::Timeline(entries) => {
                 let first = date_of(entries[0].timestamp_ms);
@@ -5685,22 +5687,18 @@ impl Render for KopipeWindow {
                     let Some(item) = source.get(history_indices[idx]) else {
                         return div().into_any_element();
                     };
-                    let bucket = date_of(item.last_used_at_ms);
-                    let sep_label = if show_dates {
-                        let neighbor_bucket = if is_reversed {
-                            (idx + 1 < visible_len).then(|| {
-                                date_of(source[history_indices[idx + 1]].last_used_at_ms)
-                            })
+                    let heading = |idx: usize| {
+                        let item = &source[history_indices[idx]];
+                        if this.saved_above && simple_view::is_saved(item) {
+                            t.tab_label(if item.paste_later { "later" } else { "pinned" })
                         } else {
-                            (idx > 0).then(|| {
-                                date_of(source[history_indices[idx - 1]].last_used_at_ms)
-                            })
-                        };
-                        (neighbor_bucket != Some(bucket) && !(simple && neighbor_bucket.is_none()))
-                            .then(|| date_bucket_label(bucket, t))
-                    } else {
-                        None
+                            date_bucket_label(date_of(item.last_used_at_ms), t)
+                        }
                     };
+                    let sep_label = show_dates.then(|| heading(idx)).filter(|label| {
+                        let above = if is_reversed { Some(idx + 1).filter(|i| *i < visible_len) } else { idx.checked_sub(1) };
+                        above.map_or(!simple || this.saved_above, |above| heading(above) != *label)
+                    });
                     let title = this.history_row_title(item);
                     let title_el = if !this.query.trim().is_empty() {
                         highlight::styled_text_with_romaji(

@@ -319,6 +319,17 @@ impl KopipeWindow {
         if len > 1 {
             keys.push(("↑ ↓ / Ctrl+P / Ctrl+N", t.pick("Move selection", "選択を移動", "移动选择", "선택 이동")));
         }
+        if self.has_saved_above() {
+            keys.push((
+                if self.layout_direction.is_reversed() { "↓" } else { "↑" },
+                t.pick(
+                    "From the newest, Later and Favorites",
+                    "最新の行から「後で貼る」とお気に入りへ",
+                    "从最新一条转到稍后粘贴和收藏",
+                    "최신 항목에서 나중에·즐겨찾기로",
+                ),
+            ));
+        }
         if len > 0 && !self.history_pending() && self.selection().is_empty() {
             let range =
                 ["", "Alt+1", "Alt+1–2", "Alt+1–3", "Alt+1–4", "Alt+1–5", "Alt+1–6", "Alt+1–7", "Alt+1–8", "Alt+1–9"];

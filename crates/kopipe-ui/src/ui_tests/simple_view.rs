@@ -457,3 +457,66 @@ fn the_popup_closes_when_another_window_takes_the_focus(cx: &mut TestAppContext)
         cx.run_until_parked();
     }
 }
+
+#[gpui_kit::test]
+fn going_past_the_newest_copy_brings_out_later_and_favorites(cx: &mut TestAppContext) {
+    let _env = TempKopipeEnv::new("saved-above");
+    let store = Store::open_default().unwrap();
+    for text in ["old favorite", "copy", "new favorite", "newest"] {
+        record_test_clip(&store, text);
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    crate::backend::add_history_text("for later".into(), "kopipe-ui").unwrap();
+    for item in store.search_history(&Default::default()).unwrap() {
+        if item.text_content.as_deref().is_some_and(|text| text.ends_with("favorite")) {
+            store.toggle_pin(item.id).unwrap();
+        }
+    }
+    let rows = |view: &KopipeWindow| -> Vec<String> {
+        view.visible_history().iter().map(|item| item.text_content.clone().unwrap()).collect()
+    };
+    let selected = |view: &KopipeWindow| rows(view)[view.selected_idx].clone();
+
+    let (win, view) = open_popup(cx);
+    interact(cx, win, |w, cx| {
+        let recent = ["newest", "new favorite", "copy", "old favorite"];
+        assert_eq!(rows(view.read(cx)), recent);
+        w.press("up", cx);
+        w.render_frame(cx);
+        assert_eq!(rows(view.read(cx)), ["old favorite", "new favorite", "for later", "newest", "copy"]);
+        assert_eq!(selected(view.read(cx)), "for later");
+        assert_eq!(view.read(cx).tab_item_count(CategoryTab::All), 5);
+        w.press("up", cx);
+        assert_eq!(selected(view.read(cx)), "new favorite");
+        // The same rows stay when the window grows.
+        w.press("space", cx);
+        w.render_frame(cx);
+        assert_eq!(selected(view.read(cx)), "new favorite");
+        w.press("space", cx);
+        w.press("down", cx);
+        w.press("down", cx);
+        assert_eq!(selected(view.read(cx)), "newest");
+        // Typing starts over from the newest copy.
+        view.update(cx, |state, _| state.reset_search_selection());
+        assert_eq!(rows(view.read(cx)), recent);
+    });
+}
+
+#[gpui_kit::test]
+fn a_list_that_grows_upwards_brings_out_saved_copies_below(cx: &mut TestAppContext) {
+    let _env = TempKopipeEnv::new("saved-below");
+    let store = Store::open_default().unwrap();
+    record_test_clip(&store, "copy");
+    record_test_clip(&store, "favorite");
+    let favorite = store.search_history(&Default::default()).unwrap()[0].id;
+    store.toggle_pin(favorite).unwrap();
+    record_test_clip(&store, "newest");
+    let (win, view) = open_first_view(cx, CategoryTab::All, PopupLayoutDirection::BottomToTop, 640., 512.);
+    cx.run_until_parked();
+    interact(cx, win, |w, cx| {
+        w.press("down", cx);
+        let state = view.read(cx);
+        assert!(state.saved_above);
+        assert_eq!(state.visible_history()[state.selected_idx].id, favorite);
+    });
+}

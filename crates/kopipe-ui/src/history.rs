@@ -219,6 +219,7 @@ impl KopipeWindow {
 
     pub(super) fn reset_search_selection(&mut self) {
         self.row_chosen = false;
+        self.saved_above = false;
         self.pending_paste = None;
         self.one_hand_paste_armed = false;
         self.history_selection_lost = false;
