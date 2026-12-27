@@ -76,7 +76,7 @@ fi
 
 if ! "${TMP_DIR}/kopipe" --help </dev/null >/dev/null; then
   echo "This build cannot start on your system. No installation was changed." >&2
-  echo "Check the library error above or build from source: https://github.com/${REPO}#build-the-source-preview" >&2
+  echo "Check the library error above or build from source: https://github.com/${REPO}#build-from-source" >&2
   exit 1
 fi
 if [ -d "${BIN_DIR}/kopipe" ]; then
