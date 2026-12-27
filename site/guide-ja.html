@@ -51,6 +51,7 @@
           <a href="#build-source">ソースからビルド</a>
           <a href="#bundles">バンドル</a>
           <a href="#connect">MCP 連携</a>
+          <a href="#tailscale-sync">Tailscale 同期</a>
         </nav>
 
         <section id="install">
@@ -142,7 +143,7 @@ kopipe doctor</pre></div>
           <p>止まっている間にコピーした文は、後から一覧に出ません。再開してから、コピーし直してください。それでも出ないときは、次を確かめます。</p>
           <ul>
             <li><strong>Linux</strong>　<code>doctor</code> で <code>wl-copy</code> が <code>MISS</code> なら、<code>wl-clipboard</code> を入れます。記録には、data control に対応した Wayland 環境が必要です。</li>
-            <li><strong>macOS</strong>　記録できるのは文字だけです。画像は一覧に出ません。</li>
+            <li><strong>macOS</strong>　テキストと画像（PNG・TIFF・JPEG）を記録します。Tailscale 同期やリモート MCP の状態も <code>kopipe doctor</code> で確認できます。</li>
             <li><strong>キーやトークンのような文</strong>　「シークレット」タブに移ることがあります。コピー元を識別できれば、1Password や Bitwarden などのアプリは初期設定で除外されます。</li>
           </ul>
 
@@ -237,7 +238,8 @@ kopipe doctor</pre></div>
             </tbody>
           </table>
           <p>「お気に入り」にはピン留めした項目が、「AI」にはプロンプトと応答が並びます。「タイムライン」はコピーとコマンドを時系列で表示します。「パレット」には色、「シークレット」には機密情報が入ります。</p>
-          <p>「設定」（<kbd data-key="OpenSettings">Ctrl+,</kbd>）では <kbd>/</kbd> で全カテゴリを横断検索でき、「タブ・レイアウト」では <kbd>←</kbd> / <kbd>→</kbd> やボタンで並べ替え・非表示にできます。数字は画面上の位置に合わせて変わります。<kbd data-key="OpenCommandPalette">Ctrl+Shift+P</kbd> や <kbd data-key="OpenCommandPalette.2">Ctrl+Space</kbd> で日本語名、英語名、設定ファイルの名前からも探せます。</p>
+          <p>「設定」（<kbd data-key="OpenSettings">Ctrl+,</kbd>）は 7 つのセクション（<kbd>Ctrl+1</kbd>〜<kbd>Ctrl+7</kbd>）に分かれており、<kbd>/</kbd> で全項目を横断検索できます。「AI・MCP」（<kbd>Ctrl+5</kbd>）で Tailscale HTTP MCP、「同期」（<kbd>Ctrl+7</kbd>）で Tailscale 同期を設定でき、<kbd>Ctrl+S</kbd> で保存すると常駐デーモンへ即時反映されます。「タブ・レイアウト」では <kbd>←</kbd> / <kbd>→</kbd> やボタンで並べ替え・非表示にでき、数字は画面上の位置に合わせて変わります。<kbd data-key="OpenCommandPalette">Ctrl+Shift+P</kbd> や <kbd data-key="OpenCommandPalette.2">Ctrl+Space</kbd> のコマンドパレットでは、日本語名・英語名・設定名でタブを探せるほか、「今すぐ同期」も実行できます。</p>
+          <p>検索欄では <code>app:firefox</code> や <code>after:24h</code> に加え、<code>host:laptop</code> のようにコピー元のマシン名で絞り込めます。Tailscale 同期で届いた他マシン由来の項目には、一覧とプレビューに控えめな <code>@ホスト名</code> が表示されます。</p>
           <h3>一覧の操作</h3>
           <table>
             <thead><tr><th>キー</th><th>できること</th></tr></thead>
@@ -425,7 +427,7 @@ cargo build --release --locked --bin kopipe</pre></div>
 
           <h3>確認して、AI に渡す</h3>
           <ol>
-            <li>バンドルを開いて <kbd>Ctrl</kbd> <kbd>Enter</kbd> を押し、共有する内容を最後まで読みます。画像は <kbd>I</kbd> で開き、<kbd>Space</kbd> で拡大できます。やめるときは <kbd>Esc</kbd> です。</li>
+            <li>バンドルを開いて <kbd>Ctrl</kbd> <kbd>Enter</kbd> を押し、共有する内容を最後まで読みます（項目を添付しないメモのみのバンドルもそのまま確認して共有できます）。画像は <kbd>I</kbd> で開き、<kbd>Space</kbd> で拡大できます。やめるときは <kbd>Esc</kbd> です。</li>
             <li>問題がなければ、<kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>Enter</kbd> で共有します。機密の疑いを知らせる警告が出たら、戻って消してください。警告は見落とすことがあり、画像の中の文字は自分で確かめる必要があります。</li>
             <li>
               渡し方を選んで、AI のチャットに貼ります。
@@ -473,7 +475,34 @@ cargo build --release --locked --bin kopipe</pre></div>
           <a class="all-clients" href="#connect">ほかのエージェントの設定も見る</a>
           <p>エージェントを再起動し、kopipe のツールが <code>clipboard_get_bundle</code> だけになったことを確認します。<a href="#bundles">資料を確認して共有</a>したら、<kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>C</kbd> で依頼文をコピーします。チャットに貼り、頼みたいことを書き添えてください。</p>
           <p>制限はこの接続だけに適用されます。シェルやファイルへのアクセス権は別です。<code>--read-only</code> の接続や、制限を付けない <code>kopipe mcp install</code> の接続は、履歴の検索も許可します。</p>
+          <h3>Tailscale 経由のリモート MCP（Streamable HTTP）</h3>
+          <p>同じ Tailscale tailnet 内の別マシンから kopipe の MCP サーバーを使うには、設定画面（<kbd>Ctrl+,</kbd> →「AI・MCP」<kbd>Ctrl+5</kbd>）または次のコマンドで Streamable HTTP サーバーを有効にします。既定ではこのマシンの Tailscale IP（<code>100.x.y.z</code>）にのみ待ち受け、<strong>リモート接続ではシークレットツール（<code>secret_list</code> / <code>secret_get</code>）は常に無効</strong>です。</p>
+          <div class="code-box"><pre>kopipe config set mcp.tailscale_enabled true
+kopipe config set mcp.tailscale_auth_token "任意のトークン"
+kopipe mcp print-config --tailscale
+# フォアグラウンドで単体起動する場合:
+kopipe mcp serve --port 7385</pre></div>
+          <p><code>POST /mcp</code>（chunked 転送・バッチ対応）、<code>DELETE /mcp</code>（<code>204</code>）、<code>GET /health</code> を提供します（<code>GET /mcp</code> はステートレスのため <code>405</code> を返します）。設定変更はデーモンを再起動せずに即時反映されます。</p>
           <p><a href="ja.html#agents">トップの引き継ぎ例に戻る</a></p>
+        </section>
+
+        <section id="tailscale-sync">
+          <h2>Tailscale で複数のパソコンを同期する</h2>
+          <p>Tailscale を使って、自分のパソコン間でクリップボード履歴・スニペット・バンドル・シェル履歴を同期できます。すべての操作はまず手元の SQLite に保存されるオフライン優先設計のため、ネットワークがない環境でも普段通り使えます。<strong>シークレットは同期の対象外です。</strong></p>
+          <div class="code-box"><pre># 中心となるハブ側（例: Omarchy）
+kopipe sync init --hub
+kopipe sync now --backfill
+
+# 同期したい別マシン側（例: omatop）
+kopipe sync init --client omarchy
+kopipe sync now --backfill
+kopipe sync peers
+kopipe sync status</pre></div>
+          <ul>
+            <li><strong>設定画面からの操作と即時反映</strong>　<kbd data-key="OpenSettings">Ctrl+,</kbd> の「同期」（<kbd>Ctrl+7</kbd>）で有効化・ロール（Hub / Client）・接続先ハブ・ポート・認証トークン・同期対象・自動コピーを設定できます。保存すると常駐デーモンのワーカーが自動で再起動します。</li>
+            <li><strong>他マシンの項目を探す</strong>　他マシン由来の履歴には控えめな <code>@ホスト名</code> が表示され、検索欄で <code>host:laptop</code> のように絞り込めます。コマンドパレット（<kbd data-key="OpenCommandPalette">Ctrl+Shift+P</kbd>）から「今すぐ同期」を実行することもできます。</li>
+            <li><strong>ログの肥大化防止と診断</strong>　同期済みイベントログは <code>sync.max_sync_events</code>（既定 10,000 件）と <code>sync.event_retention_days</code>（既定 30 日）に従って自動整理され、クライアント側の未送信イベントは保護されます。Tailscale の接続状態や同期・リモート MCP の設定ミスは <code>kopipe doctor</code> で確認できます。</li>
+          </ul>
         </section>
       </main>
 

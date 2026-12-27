@@ -174,7 +174,7 @@ const total = subtotal;</pre></noscript>
           </nav>
           <details>
             <summary>エージェントに履歴全体を見せずに使えますか？</summary>
-            <p>はい。<code>kopipe mcp --bundle-only</code> で起動すると、指定の共有 ID に対応するバンドルだけを読めます。エージェント側のコマンド実行やファイル権限も合わせて確認してください。</p>
+            <p>はい。<code>kopipe mcp --bundle-only</code> で起動すると、指定の共有 ID に対応するバンドルだけを読めます（項目を添付しないメモのみのバンドルも共有できます）。<a href="guide-ja.html#tailscale-sync">Tailscale 同期や Tailscale HTTP MCP</a> を使う場合も、シークレットは同期・公開されず、オフライン時も通常通り動きます。</p>
           </details>
         </section>
 
@@ -248,7 +248,7 @@ const total = subtotal;</pre></noscript>
                 <div><kbd data-key="InsertFromHistory">Ctrl+Shift+I</kbd> で挿入 · 「<strong>後で貼る</strong>」に保存</div>
               </div>
               <h3>下書きを残せる「後で貼る」</h3>
-              <p>返信を書きながら <kbd data-key="InsertFromHistory">Ctrl+Shift+I</kbd> で履歴からリンクを差し込み、そのまま保存できます。Hyprland では Superwhisper の音声入力にも対応します。</p>
+              <p>返信を Emacs キーバインドで書きながら <kbd data-key="InsertFromHistory">Ctrl+Shift+I</kbd> で履歴からリンクを差し込み、そのまま保存できます。Hyprland では Superwhisper の音声入力にも対応します。</p>
               <a class="card-link" href="guide-ja.html#paste-later">後で貼るを見る <span aria-hidden="true">→</span></a>
             </li>
             <li class="feature-card">
@@ -317,7 +317,7 @@ const total = subtotal;</pre></noscript>
                 <div><dt><code>へっぉ</code></dt><dd>日本語入力のまま打った hello を探す</dd></div>
                 <div><dt><code>zhongwen</code></dt><dd>中国語の「中文」をピンインで探す</dd></div>
                 <div><dt><code>annyeong</code> / <code>ㄱㅅ</code></dt><dd>韓国語をローマ字や初声で探す</dd></div>
-                <div><dt><code>app:firefox</code> / <code>after:24h</code></dt><dd>コピー元のアプリや時間で絞る</dd></div>
+                <div><dt><code>app:firefox</code> / <code>host:laptop</code> / <code>after:24h</code></dt><dd>コピー元のアプリ・マシン・時間で絞る</dd></div>
               </dl>
             </div>
             <figure>
@@ -487,10 +487,15 @@ const total = subtotal;</pre></noscript>
               <div>
                 <p class="eyebrow">プライバシー</p>
                 <h2>よくある質問</h2>
-                <p class="lead">履歴はお使いのパソコンの中のデータベースに保存されます。アカウント登録やクラウド同期はありません。</p>
+                <p class="lead">履歴はお使いのパソコンの中のデータベースに保存されます。アカウント登録やクラウドサーバーはありません。必要なときだけ Tailscale で自分の端末同士を同期できます。</p>
               </div>
               <img class="section-mascot" src="assets/mascot-privacy.webp" width="576" height="603" loading="lazy" alt="ミント色の南京錠を抱えて穏やかにくつろぐ kopipe のマスコット。" />
             </div>
+
+            <details>
+              <summary>複数のパソコンで履歴を同期できますか？</summary>
+              <p>はい。設定画面（<kbd>Ctrl+,</kbd> →「同期」）または <code>kopipe sync init</code> で <a href="guide-ja.html#tailscale-sync">Tailscale 同期</a>を有効にできます。オフライン時も手元の SQLite でそのまま動き、他マシン由来の項目には <code>@ホスト名</code> が表示されて <code>host:&lt;名前&gt;</code> で絞り込めます。シークレットは同期やリモート MCP 公開の対象外です。</p>
+            </details>
 
             <details>
               <summary>記録を止めても、前にコピーした文を使えますか？</summary>

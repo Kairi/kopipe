@@ -94,7 +94,7 @@
           <h3 id="hotkey">Choose how to open kopipe</h3>
           <p>On Hyprland, setup can bind <kbd>Super+Ctrl+V</kbd>. Other desktops need a shortcut
             for <code>kopipe toggle</code>. Use the full executable path if your shortcut launcher
-            cannot find it. On macOS, capture currently covers text. On Linux, use a Wayland
+            cannot find it. On macOS, capture covers text and images (PNG, TIFF and JPEG). On Linux, use a Wayland
             compositor with clipboard data control and install <code>wl-clipboard</code>.
             Automatic paste also depends on the compositor or OS permissions.</p>
           <table>
@@ -356,11 +356,11 @@ cargo build --release --locked --bin kopipe</pre>
               </tr>
               <tr>
                 <td><code data-key="OpenCommandPalette">Ctrl+Shift+P</code> / <code data-key="OpenCommandPalette.2">Ctrl+Space</code></td>
-                <td>Open searchable <strong>Command Palette</strong> (actions, tabs, &amp; instant EN/JA/ZH/KO language switch)</td>
+                <td>Open searchable <strong>Command Palette</strong> (actions, <strong>Sync now</strong>, tabs, &amp; instant EN/JA/ZH/KO language switch)</td>
               </tr>
               <tr>
                 <td><code data-key="OpenSettings">Ctrl+,</code></td>
-                <td>Open Settings. Press <code>/</code> to search across all sections, <code>Tab</code> or <code>Ctrl+1</code> through <code>Ctrl+6</code> to switch sections, <code>↑</code>/<code>↓</code> to select an item, <code>←</code>/<code>→</code> to step options or reorder tabs, <code>Space</code>/<code>Enter</code> to toggle, and <code>Ctrl+S</code> to save.</td>
+                <td>Open Settings. Press <code>/</code> to search across all 7 sections, <code>Tab</code> or <code>Ctrl+1</code> through <code>Ctrl+7</code> to switch sections (including <strong>AI &amp; MCP</strong> and <strong>Sync</strong>), <code>↑</code>/<code>↓</code> to select an item, <code>←</code>/<code>→</code> to step options or reorder tabs, <code>Space</code>/<code>Enter</code> to toggle, and <code>Ctrl+S</code> to save and live-reload daemon workers.</td>
               </tr>
               <tr>
                 <td><code data-key="DeleteSelected">Ctrl+D</code></td>
@@ -493,12 +493,18 @@ cargo build --release --locked --bin kopipe</pre>
           <h3 id="tailscale-sync">Tailscale sync &amp; remote MCP</h3>
           <p>To sync clipboard history, snippets, bundles and shell history across machines in your Tailscale tailnet
             (offline-first, Atuin-inspired; <strong>Secret Vault entries are never synced</strong>), initialize one hub and one or more clients:</p>
-          <div class="code-box"><pre>kopipe sync init --hub          # on your central machine (e.g. Omarchy)
+          <div class="code-box"><pre>kopipe sync init --hub             # on your central machine (e.g. Omarchy)
 kopipe sync init --client omarchy  # on another Tailscale machine
-kopipe sync now --backfill</pre></div>
-          <p>To expose MCP inside your tailnet over Streamable HTTP (Secret Vault tools are always disabled on remote MCP),
+kopipe sync now --backfill
+kopipe sync peers
+kopipe sync status</pre></div>
+          <p>Clips synced from another machine show a subtle <code>@hostname</code> badge in the list and preview, and can be filtered with <code>host:&lt;name&gt;</code>.
+            Run <strong>Sync now</strong> from the Command Palette (<kbd data-key="OpenCommandPalette">Ctrl+Shift+P</kbd>) at any time.
+            Synced event logs compact automatically under <code>sync.max_sync_events</code> (default <code>10000</code>) and <code>sync.event_retention_days</code> (default <code>30</code>) while protecting unsynced local client events.</p>
+          <p>To expose MCP inside your tailnet over stateless Streamable HTTP (<code>POST /mcp</code>, <code>GET /mcp</code> returns <code>405</code>, <code>DELETE /mcp</code> returns <code>204</code>, chunked requests supported, and <strong>Secret Vault tools are always disabled</strong> on remote connections),
             run <code>kopipe mcp serve</code> or set <code>mcp.tailscale_enabled = true</code> and inspect the URL with
-            <code>kopipe mcp print-config --tailscale</code>.</p>
+            <code>kopipe mcp print-config --tailscale</code>.
+            Both Sync and Tailscale HTTP MCP can be configured in Settings (<kbd>Ctrl+,</kbd> → <strong>Sync</strong> <kbd>Ctrl+7</kbd> / <strong>AI &amp; MCP</strong> <kbd>Ctrl+5</kbd>) and live-reload inside <code>kopipe daemon</code> without a restart. Run <code>kopipe doctor</code> to verify Tailscale CLI availability, tailnet status, sync log counts, and remote MCP settings.</p>
           <p><a href="index.html#agents">Back to the shipping fee example</a></p>
         </section>
 
@@ -589,7 +595,7 @@ kopipe sync now --backfill</pre></div>
               </tr>
               <tr>
                 <td><code>kopipe search &lt;query&gt; [--pinned] [-n N] [--json]</code></td>
-                <td>Bidirectional CJK ↔ EN search (Romaji/Yomigana, Pinyin/Zhuyin, Romaja/2-Beolsik/first consonants + reverse JA Kana, KO 2-Beolsik, ZH Pinyin/Zhuyin) &amp; filters (<code>after:24h|YYYY-MM-DD</code>, <code>before:</code>, <code>app:</code>, <code>kind:</code>, <code>dir:</code>, <code>uses:&gt;N</code>, <code>len:&gt;N</code>). Dates use your local time.</td>
+                <td>Bidirectional CJK ↔ EN search (Romaji/Yomigana, Pinyin/Zhuyin, Romaja/2-Beolsik/first consonants + reverse JA Kana, KO 2-Beolsik, ZH Pinyin/Zhuyin) &amp; filters (<code>after:24h|YYYY-MM-DD</code>, <code>before:</code>, <code>app:</code>, <code>host:</code>, <code>kind:</code>, <code>dir:</code>, <code>uses:&gt;N</code>, <code>len:&gt;N</code>). Dates use your local time.</td>
               </tr>
               <tr>
                 <td><code>kopipe get [ULID] [--json]</code></td>
@@ -648,12 +654,16 @@ kopipe sync now --backfill</pre></div>
                   images go into a new directory and the JSON reports paths. Exports persist after revocation.</td>
               </tr>
               <tr>
-                <td><code>kopipe mcp [--bundle-only | --read-only] [install | print-config]</code></td>
-                <td>Run, configure or preview the stdio server. Bundle-only offers 1 tool, read-only offers 8 and full mode offers 13.</td>
+                <td><code>kopipe mcp [--bundle-only | --read-only] [install | print-config [--tailscale] | serve]</code></td>
+                <td>Run, configure or preview the stdio or Tailscale Streamable HTTP MCP server. Bundle-only offers 1 tool, read-only offers 8 and full mode offers 13 (Secret Vault tools are always disabled over remote HTTP).</td>
+              </tr>
+              <tr>
+                <td><code>kopipe sync init|status|peers|now|serve [--json]</code></td>
+                <td>Configure and run offline-first Tailscale sync (<code>--hub</code> / <code>--client &lt;HOST&gt;</code>, <code>now --backfill</code>, <code>serve</code>). Secret Vault entries are never synced.</td>
               </tr>
               <tr>
                 <td><code>kopipe config show|path|get|set|edit|reset|reload</code></td>
-                <td>Locate, inspect or edit <code>config.toml</code> and reload the settings</td>
+                <td>Locate, inspect or edit <code>config.toml</code> and live-reload daemon and UI settings</td>
               </tr>
               <tr>
                 <td><code>kopipe ocr [--file path] [--json]</code></td>
@@ -665,7 +675,7 @@ kopipe sync now --backfill</pre></div>
               </tr>
               <tr>
                 <td><code>kopipe setup [--mcp]</code> / <code>kopipe doctor</code></td>
-                <td>Configure services/bindings/completions and diagnose installation. <code>doctor</code> also lists the languages for text recognition.</td>
+                <td>Configure services/bindings/completions and diagnose installation. <code>doctor</code> also checks OCR languages, Tailscale CLI/connection status, Sync config and event log counts, and Tailscale HTTP MCP settings.</td>
               </tr>
             </tbody>
           </table>
@@ -675,10 +685,10 @@ kopipe sync now --backfill</pre></div>
           <h2>Settings</h2>
           <p>Browsing history shows the last used clip first. Pins stay in <strong>Favorites</strong>. To group them at the top, enable <strong>Show pinned clips first</strong> under <strong>Tabs &amp; Layout</strong> or run <code>kopipe config set ui.pins_first true</code>. Search ranking stays the same.</p>
           <p class="section-sub">
-            Press <code>Ctrl+,</code> to open Settings. Press <code>/</code> to search across all sections,
-            <code>Tab</code> or <code>Ctrl+1</code>–<code>Ctrl+6</code> to switch sections, <code>↑/↓</code>
+            Press <code>Ctrl+,</code> to open Settings. Press <code>/</code> to search across all 7 sections,
+            <code>Tab</code> or <code>Ctrl+1</code>–<code>Ctrl+7</code> to switch sections (including <strong>AI &amp; MCP</strong> and <strong>Sync</strong>), <code>↑/↓</code>
             to select, <code>←/→</code> to step values or reorder tabs, <code>Space</code>/<code>Enter</code>
-            to toggle (or click any segmented option directly), and <code>Ctrl+S</code> to save.
+            to toggle (or click any segmented option directly), and <code>Ctrl+S</code> to save and live-reload daemon workers.
             Run <code>kopipe config path</code> to locate the file or <code>kopipe config show</code>
             to see the effective settings.
           </p>
@@ -725,6 +735,24 @@ secret_ttl_hours = 24             <span class="c-dim"># 0 = never expire</span>
 default_read_only = <span class="c-green">false</span>
 secret_access_policy = <span class="c-amber">"ask"</span>      <span class="c-dim"># ask | allow_session | deny</span>
 secret_allow_rules = []
+tailscale_enabled = <span class="c-green">false</span>         <span class="c-dim"># Streamable HTTP on Tailscale IP (no Secret tools)</span>
+tailscale_port = 7385
+tailscale_bind = <span class="c-amber">"tailscale"</span>
+tailscale_auth_token = <span class="c-amber">""</span>
+tailscale_read_only = <span class="c-green">false</span>
+tailscale_bundle_only = <span class="c-green">false</span>
+
+<span class="c-accent">[sync]</span>
+enabled = <span class="c-green">false</span>                   <span class="c-dim"># offline-first Tailscale sync (Secrets never synced)</span>
+role = <span class="c-amber">"client"</span>                   <span class="c-dim"># hub | client</span>
+hub = <span class="c-amber">""</span>                          <span class="c-dim"># hub Tailscale hostname or host:port</span>
+port = 7384
+bind = <span class="c-amber">"tailscale"</span>
+auth_token = <span class="c-amber">""</span>
+interval_secs = 5
+auto_copy_remote = <span class="c-green">false</span>
+max_sync_events = 10000           <span class="c-dim"># 0 = unlimited</span>
+event_retention_days = 30         <span class="c-dim"># 0 = unlimited</span>
 
 <span class="c-accent">[agent_capture]</span>
 enabled = <span class="c-green">true</span>
