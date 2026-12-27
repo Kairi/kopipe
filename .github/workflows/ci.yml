@@ -6,11 +6,38 @@ on:
   pull_request:
   workflow_dispatch:
 
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  checks:
+    runs-on: ubuntu-24.04
+    outputs:
+      build: ${{ steps.scope.outputs.build }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          filter: blob:none
+      - name: Decide whether native builds are needed
+        id: scope
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: bash .github/scripts/ci-scope.sh "$BASE" >> "$GITHUB_OUTPUT"
+      - name: Check shortcuts and site links
+        run: python3 scripts/docs.py
+      - name: Check development tools
+        run: |
+          python3 .github/scripts/test-dev.py
+          python3 .github/scripts/test-fast-runner.py
+
   test-linux:
+    needs: checks
+    if: needs.checks.outputs.build == 'true'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -18,6 +45,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y \
+            curl \
+            shellcheck \
             pkg-config \
             libwayland-dev \
             libxcb1-dev \
@@ -26,17 +55,29 @@ jobs:
             libfontconfig1-dev \
             libvulkan-dev \
             xvfb \
+            xauth \
+            xdotool \
             mesa-vulkan-drivers \
             imagemagick \
             fonts-noto-cjk
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
       - uses: Swatinem/rust-cache@v2
-      - name: Check installer preserves a working binary on startup failure
+      - name: Lint shell scripts
+        run: bash .github/scripts/lint-shell.sh
+      - name: Check installer startup failures and local fallback
         run: bash .github/scripts/test-install.sh
+      - name: Lint Rust
+        run: cargo clippy --workspace --all-targets --locked --profile fast -- -D warnings
       - name: Run workspace tests (Linux)
-        run: cargo test --workspace
+        run: cargo test --workspace --locked --profile fast
+      - name: Compare Linux UI screenshots
+        run: bash scripts/screenshot.sh
       - name: Build release binary (Linux)
-        run: cargo build --release --bin kopipe
+        run: cargo build --locked --release --bin kopipe
+      - name: Lint generated Bash scripts
+        run: bash .github/scripts/lint-shell.sh ./target/release/kopipe
       - name: UI smoke test & screenshot (Linux)
         run: |
           set -euo pipefail
@@ -85,28 +126,23 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: ui-smoke-linux
-          path: artifacts/
+          path: |
+            artifacts/
+            target/screenshots/
           if-no-files-found: warn
 
   test-macos:
+    needs: checks
+    if: needs.checks.outputs.build == 'true'
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Run tests (macOS)
-        run: >
-          cargo test
-          -p kopipe-core
-          -p kopipe-store
-          -p kopipe-ipc
-          -p kopipe-platform-macos
-          -p kopipe-platform
-          -p kopipe-app
-          -p kopipe-ui
-          -p kopipe-cli
+        run: cargo test --workspace --locked --profile fast
       - name: Build release binary (macOS)
-        run: cargo build --release --bin kopipe
+        run: cargo build --locked --release --bin kopipe
       - name: UI smoke test & screenshot (macOS)
         run: |
           set -euo pipefail
@@ -145,24 +181,17 @@ jobs:
           if-no-files-found: warn
 
   test-windows:
+    needs: checks
+    if: needs.checks.outputs.build == 'true'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Run tests (Windows)
-        run: >
-          cargo test
-          -p kopipe-core
-          -p kopipe-store
-          -p kopipe-ipc
-          -p kopipe-platform-windows
-          -p kopipe-platform
-          -p kopipe-app
-          -p kopipe-ui
-          -p kopipe-cli
+        run: cargo test --workspace --locked --profile fast
       - name: Build release binary (Windows)
-        run: cargo build --release --bin kopipe
+        run: cargo build --locked --release --bin kopipe
       - name: UI smoke test & screenshot (Windows)
         shell: pwsh
         run: |

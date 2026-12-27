@@ -398,8 +398,7 @@ fn main() -> Result<()> {
     match &cli.command {
         CommandArg::Toggle { details } => return toggle_ui(*details),
         CommandArg::Completion { shell } => {
-            generate_completion(*shell, &mut std::io::stdout());
-            return Ok(());
+            return generate_completion(*shell, &mut std::io::stdout().lock());
         }
         _ => {}
     }
@@ -874,15 +873,46 @@ fn main() -> Result<()> {
         } => setup::run_setup(mcp, no_service, no_bindings)?,
         CommandArg::Doctor => setup::run_doctor()?,
         CommandArg::Completion { shell } => {
-            generate_completion(shell, &mut std::io::stdout());
+            generate_completion(shell, &mut std::io::stdout().lock())?
         }
     }
     Ok(())
 }
 
-fn generate_completion(shell: Shell, out: &mut impl std::io::Write) {
-    let mut cmd = Cli::command();
-    clap_complete::generate(shell, &mut cmd, "kopipe", out);
+fn generate_completion(shell: Shell, out: &mut impl std::io::Write) -> Result<()> {
+    let mut script = Vec::new();
+    clap_complete::generate(shell, &mut Cli::command(), "kopipe", &mut script);
+    if shell != Shell::Bash {
+        out.write_all(&script)?;
+        return Ok(());
+    }
+
+    // shortcut: adapt clap_complete's Bash assignments until it preserves filenames with spaces and globs.
+    out.write_all(
+        br#"_kopipe_candidates() {
+    local candidate
+    COMPREPLY=()
+    if [[ $1 == -f ]]; then
+        compopt -o filenames 2>/dev/null || true
+    fi
+    while IFS= read -r candidate; do
+        COMPREPLY+=("$candidate")
+    done < <(compgen "$@")
+}
+"#,
+    )?;
+    for line in std::str::from_utf8(&script)?.lines() {
+        if let Some((indent, value)) = line.split_once("COMPREPLY=(")
+            && let Some(value) = value.strip_suffix(')')
+            && let Some(args) = value.trim().strip_prefix("$(compgen ")
+            && let Some(args) = args.strip_suffix(')')
+        {
+            writeln!(out, "{indent}_kopipe_candidates {args}")?;
+        } else {
+            writeln!(out, "{line}")?;
+        }
+    }
+    Ok(())
 }
 
 fn read_secret_stdin() -> Result<String> {
@@ -1462,14 +1492,15 @@ mod tests {
     #[test]
     fn generates_bash_and_zsh_completions() {
         let mut bash_buf = Vec::new();
-        generate_completion(Shell::Bash, &mut bash_buf);
+        generate_completion(Shell::Bash, &mut bash_buf).unwrap();
         let bash = String::from_utf8(bash_buf).expect("valid utf-8 bash completion");
         assert!(bash.contains("_kopipe"));
         assert!(bash.contains("toggle"));
         assert!(bash.contains("completion"));
+        assert!(!bash.contains("$(compgen "));
 
         let mut zsh_buf = Vec::new();
-        generate_completion(Shell::Zsh, &mut zsh_buf);
+        generate_completion(Shell::Zsh, &mut zsh_buf).unwrap();
         let zsh = String::from_utf8(zsh_buf).expect("valid utf-8 zsh completion");
         assert!(zsh.contains("#compdef kopipe"));
         assert!(zsh.contains("toggle"));

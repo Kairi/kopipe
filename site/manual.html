@@ -181,7 +181,7 @@ cargo build --release --locked --bin kopipe</pre>
           <p>The selection slides between rows and the contents fade in after a switch. Turn on reduced motion in your system settings to stop both.</p>
           <p id="focus">The popup closes when another window takes the focus. It stays open while you edit, change settings, build a bundle, answer a secret request or drag a picture to another app.</p>
           <h3 id="tabs">Jump to a tab</h3>
-          <p>The detailed window shows all enabled tabs. In the default layout, press <kbd>Ctrl+1</kbd> through <kbd>Ctrl+7</kbd> for the top row. Add <kbd>Shift</kbd> for the bottom row. For example, <kbd>Ctrl+5</kbd> opens Later and <kbd>Ctrl+Shift+5</kbd> opens Commands.</p>
+          <p>The detailed window shows all enabled tabs. In the default layout, press <kbd>Ctrl+1</kbd> through <kbd>Ctrl+7</kbd> for the top row. Add <kbd>Shift</kbd> for the bottom row. For example, <kbd data-key="position.later">Ctrl+5</kbd> opens Later and <kbd data-key="position.shell">Ctrl+Shift+5</kbd> opens Commands.</p>
           <p>In the list, use <kbd>Alt</kbd> with the first letter of the English tab name. These shortcuts stay the same in every language. Type without a modifier to search. The query stays when you switch tabs.</p>
           <table class="tab-shortcuts" aria-labelledby="tabs">
             <thead><tr><th scope="col" aria-label="Column">#</th><th scope="col">Top · Ctrl</th><th scope="col">Bottom · Ctrl+Shift</th></tr></thead>
@@ -196,7 +196,7 @@ cargo build --release --locked --bin kopipe</pre>
             </tbody>
           </table>
           <p>Favorites holds pins. AI shows prompts and responses. Events combines clipboard and shell history by time. Palette shows colors. Keyring opens the Secret Vault.</p>
-          <p>Numbers follow the order you see after <a href="#config">changing settings</a>. Hover over a tab for both keys. Press <kbd>Ctrl+Shift+P</kbd> to search by English name, translated name or configuration ID.</p>
+          <p>Numbers follow the order you see after <a href="#config">changing settings</a>. Hover over a tab for both keys. Press <kbd data-key="OpenCommandPalette">Ctrl+Shift+P</kbd> to search by English name, translated name or configuration ID.</p>
           <h3>List and editor shortcuts</h3>
           <table>
             <thead>
@@ -219,23 +219,23 @@ cargo build --release --locked --bin kopipe</pre>
                 <td>Skip the simple window and open the <a href="#simple-window">detailed window</a>, after setting up the <a href="#hotkey">Hyprland binding</a>. If the simple window is open, this switches it.</td>
               </tr>
               <tr>
-                <td><code>Tab</code> / <code>Space</code></td>
+                <td><code data-key="NextCategory">Tab</code> / <code data-key="ToggleDetail">Space</code></td>
                 <td>Open the <a href="#simple-window">detailed window</a> from the simple window (<code>Tab</code> works even while typing a search). Press <code>Space</code> with an empty search or after moving to a row to switch back.</td>
               </tr>
               <tr>
-                <td><code>Enter</code></td>
+                <td><code data-key="PasteSelected">Enter</code></td>
                 <td>Paste the row or the selection. On a write failure, the popup stays open. If the result is uncertain, check the destination before retrying.</td>
               </tr>
               <tr>
-                <td><code>Shift+Enter</code></td>
+                <td><code data-key="CopyOnlySelected">Shift+Enter</code></td>
                 <td>Copy to clipboard only without auto-pasting. A selection must hold only texts or only files.</td>
               </tr>
               <tr>
-                <td><code>Alt+1</code> .. <code>Alt+9</code></td>
+                <td><code data-key="QuickPaste1">Alt+1</code> .. <code data-key="QuickPaste9">Alt+9</code></td>
                 <td>Quick paste item 1–9. This and <code>Alt+V</code> pause while rows are selected.</td>
               </tr>
               <tr>
-                <td><code>Alt+V</code> (hold <code>Alt</code>)</td>
+                <td><code data-key="OneHandCycle">Alt+V</code> (hold <code>Alt</code>)</td>
                 <td>Cycle through items with one hand and release <code>Alt</code> to paste</td>
               </tr>
               <tr>
@@ -243,27 +243,27 @@ cargo build --release --locked --bin kopipe</pre>
                 <td>Show shortcuts for the active view (and press any <code>Ctrl</code> shortcut directly without releasing). Click the keyboard button in the toolbar or footer to pin the guide open; click any tab entry inside it to jump directly.</td>
               </tr>
               <tr>
-                <td><code>↓</code> / <code>↑</code> or <code>Ctrl+N</code> / <code>Ctrl+P</code></td>
+                <td><code data-key="SelectNext.2">↓</code> / <code data-key="SelectPrev.2">↑</code> or <code data-key="SelectNext">Ctrl+N</code> / <code data-key="SelectPrev">Ctrl+P</code></td>
                 <td>Move to the row above or below. The keys reach every loaded row, including those past row 120 in Snippets, Commands, Recent Files, Events and Keyring.</td>
               </tr>
               <tr>
-                <td><code>PageUp</code> / <code>PageDown</code></td>
+                <td><code data-key="PageUp">PageUp</code> / <code data-key="PageDown">PageDown</code></td>
                 <td>Move 10 rows and stop at the ends of the list.</td>
               </tr>
               <tr>
-                <td><code>Ctrl+X</code> or <code>Ctrl</code> + click</td>
-                <td><a href="functions.html#paste-in-order">Select a row</a> in any tab except Keyring. <code>Ctrl+X</code> also moves to the next row. Press it on a selected row to remove that row. Search again to add rows from other results. While rows are selected, a plain click adds or removes one. If text in the search field is highlighted, <code>Ctrl+X</code> cuts it instead (Linux and Windows). In the search field, <code>Alt+Enter</code> also selects.</td>
+                <td><code data-key="SelectRow">Ctrl+X</code> or <code>Ctrl</code> + click</td>
+                <td><a href="functions.html#paste-in-order">Select a row</a> in any tab except Keyring. <code data-key="SelectRow">Ctrl+X</code> also moves to the next row. Press it on a selected row to remove that row. Search again to add rows from other results. While rows are selected, a plain click adds or removes one. If text in the search field is highlighted, <code>Ctrl+X</code> cuts it instead (Linux and Windows). In the search field, <code>Alt+Enter</code> also selects.</td>
               </tr>
               <tr>
                 <td>With a selection</td>
-                <td>The bar below the list shows the keys that work. <code>Enter</code> pastes text, images and files one after another in numbered order. <code>Ctrl+D</code> deletes, <code>Ctrl+S</code> pins or unpins, <code>Ctrl+O</code> opens links, <code>Ctrl+B</code> starts a private bundle, <code>Ctrl+M</code> moves snippets and <code>Ctrl+Shift+S</code> saves each row to a file. In Reader View and on an enlarged image, the keys act on the item you see instead. A tab that can’t show the selected rows hides the selection until you return. If you select a row there, a new selection starts.</td>
+                <td>The bar below the list shows the keys that work. <code>Enter</code> pastes text, images and files one after another in numbered order. <code data-key="DeleteSelected">Ctrl+D</code> deletes, <code data-key="TogglePin">Ctrl+S</code> pins or unpins, <code data-key="OpenSelectedUrl">Ctrl+O</code> opens links, <code data-key="CreateBundle">Ctrl+B</code> starts a private bundle, <code data-key="MoveToFolder">Ctrl+M</code> moves snippets and <code data-key="SaveToFile">Ctrl+Shift+S</code> saves each row to a file. In Reader View and on an enlarged image, the keys act on the item you see instead. A tab that can’t show the selected rows hides the selection until you return. If you select a row there, a new selection starts.</td>
               </tr>
               <tr>
-                <td><code>Shift+↓</code> / <code>Shift+↑</code></td>
+                <td><code data-key="ExtendSelectNext">Shift+↓</code> / <code data-key="ExtendSelectPrev">Shift+↑</code></td>
                 <td>Extend or shrink the selection. <code>Enter</code> pastes the full text in numbered order with a newline between clips. In the detailed window, the preview tray lists selected rows; use the up/down arrows to reorder or click a row to remove it. Paste snippets with input fields one at a time. Time fields update when you paste.</td>
               </tr>
               <tr>
-                <td><code>Tab</code> / <code>Shift+Tab</code></td>
+                <td><code data-key="NextCategory">Tab</code> / <code data-key="PrevCategory">Shift+Tab</code></td>
                 <td>Switch categories in the list. Move between fields in snippet and Vault forms. Use arrows to change a focused snippet choice.</td>
               </tr>
               <tr>
@@ -271,43 +271,43 @@ cargo build --release --locked --bin kopipe</pre>
                 <td>Choose a column in the top or bottom row. See the <a href="#tabs">tab shortcuts</a> for each English initial.</td>
               </tr>
               <tr>
-                <td><code>Ctrl+F</code></td>
+                <td><code data-key="CycleScope">Ctrl+F</code></td>
                 <td>Toggle the current app filter in history when the app is known. In Commands, toggle the current directory filter when available.</td>
               </tr>
               <tr>
-                <td><code>Ctrl+B</code></td>
-                <td>Start a <a href="#bundles">private bundle</a> from the selection. <code>Ctrl+Shift+B</code> opens saved bundles.</td>
+                <td><code data-key="CreateBundle">Ctrl+B</code></td>
+                <td>Start a <a href="#bundles">private bundle</a> from the selection. <code data-key="OpenBundles">Ctrl+Shift+B</code> opens saved bundles.</td>
               </tr>
               <tr>
-                <td><code>Ctrl+T</code></td>
+                <td><code data-key="PromotePrompt">Ctrl+T</code></td>
                 <td>Promote selected prompt/text to a reusable snippet with auto-extracted <code>{{url}}</code> / <code>{{file}}</code> placeholders</td>
               </tr>
               <tr>
-                <td><code>Ctrl+Shift+O</code></td>
+                <td><code data-key="GrabScreenText">Ctrl+Shift+O</code></td>
                 <td>Grab unselectable text from any screen region via OCR</td>
               </tr>
               <tr>
-                <td><code>Ctrl+S</code></td>
+                <td><code data-key="TogglePin">Ctrl+S</code></td>
                 <td>Pin or unpin a clip or secret. Save changes in a form. In the inline editor, save and then paste or copy according to your settings.</td>
               </tr>
               <tr>
-                <td><code>Ctrl+E</code></td>
+                <td><code data-key="EditSelected">Ctrl+E</code></td>
                 <td>Edit selected text or an available image. In the image editor, press <code>1</code> to crop, <code>2</code> to highlight, <code>3</code> for mosaic, <code>4</code> for an arrow or <code>5</code> for text labels (with 5 color swatches; press <code>Enter</code> or <code>Esc</code> after typing to return to tool shortcuts). Drag or click on the image to apply the tool. <code>Ctrl+Z</code> undoes and <code>Ctrl+Shift+Z</code> redoes an edit. <code>Ctrl+Shift+S</code> saves in the selected format and <code>Esc</code> asks before discarding edits.</td>
               </tr>
               <tr>
-                <td><code>Ctrl+A</code></td>
-                <td>Select the text in history or bundle search. With an empty History search, start a note for <a href="#paste-later">Later</a>. <code>Ctrl+Shift+A</code> works even while searching. In Snippets, AI or Keyring, it creates the corresponding item. <code>Ctrl+Enter</code> saves and selects it.</td>
+                <td><code data-key="SelectQuery">Ctrl+A</code></td>
+                <td>Select the text in history or bundle search. With an empty History search, start a note for <a href="#paste-later">Later</a>. <code data-key="NewSnippet.2">Ctrl+Shift+A</code> works even while searching. In Snippets, AI or Keyring, it creates the corresponding item. <code>Ctrl+Enter</code> saves and selects it.</td>
               </tr>
               <tr>
-                <td><code>Ctrl+Shift+L</code></td>
-                <td>Open Later. You can also use <code>Alt+L</code> and return to History with <code>Alt+H</code>.</td>
+                <td><code data-key="jump.later">Ctrl+Shift+L</code></td>
+                <td>Open Later. You can also use <code data-key="tab.later">Alt+L</code> and return to History with <code data-key="tab.all">Alt+H</code>.</td>
               </tr>
               <tr>
-                <td><code>Ctrl+Alt+S</code></td>
+                <td><code data-key="SaveOnly">Ctrl+Alt+S</code></td>
                 <td>Save an edit to an existing text clip and return to the list without copying or pasting.</td>
               </tr>
               <tr>
-                <td><code>Ctrl+Shift+E</code></td>
+                <td><code data-key="OpenExternalEditor">Ctrl+Shift+E</code></td>
                 <td>Open a text clip or new note in your <a href="#external-editor">external editor</a>.</td>
               </tr>
               <tr>
@@ -315,11 +315,11 @@ cargo build --release --locked --bin kopipe</pre>
                 <td>In a text editor or snippet body, search and insert from history. In a bundle draft, find more material. In the main list, pick a screen color.</td>
               </tr>
               <tr>
-                <td><code>Ctrl+I</code></td>
+                <td><code data-key="PreviewLink">Ctrl+I</code></td>
                 <td>Look up the page title, description and picture of the selected URL now. kopipe <a href="functions.html#links">looks up most links by itself</a> after you copy them. Use this key for a link that it left alone. A one-time sign-in link stays unused until you do.</td>
               </tr>
               <tr>
-                <td><code>Ctrl+O</code></td>
+                <td><code data-key="OpenSelectedUrl">Ctrl+O</code></td>
                 <td>Open the selected URL in your default browser. With a selection, open all selected URLs.</td>
               </tr>
               <tr>
@@ -327,7 +327,7 @@ cargo build --release --locked --bin kopipe</pre>
                 <td>Switch <a href="functions.html#folders">folders</a> while the search is empty</td>
               </tr>
               <tr>
-                <td><code>Ctrl+M</code> in Snippets</td>
+                <td><code data-key="MoveToFolder">Ctrl+M</code> in Snippets</td>
                 <td>Move the row or the selected snippets to a folder. Type a new name to create one.</td>
               </tr>
               <tr>
@@ -335,40 +335,40 @@ cargo build --release --locked --bin kopipe</pre>
                 <td><a href="functions.html#drag-out">Hand it to another app</a> on Wayland and macOS. Drag a row, the preview or <strong>Drag to an app</strong> in the image editor.</td>
               </tr>
               <tr>
-                <td><code>Ctrl+/</code></td>
+                <td><code data-key="ToggleCompactMode">Ctrl+/</code></td>
                 <td>Toggle Compact single-pane mode</td>
               </tr>
               <tr>
-                <td><code>Ctrl+L</code></td>
+                <td><code data-key="ToggleExpandPreview">Ctrl+L</code></td>
                 <td>Toggle Expanded Preview mode</td>
               </tr>
               <tr>
-                <td><code>Ctrl+R</code></td>
+                <td><code data-key="OpenReaderView">Ctrl+R</code></td>
                 <td>Open <strong>Reader View</strong> at the first matching line of a text clip, or enlarge an image, also in Recent Files. Use <code>n</code>/<code>N</code> for the next or previous hit and <code>/</code> for a separate search. Move with <code>j</code>/<code>k</code>, <code>Space</code>/<code>b</code> or <code>g</code>/<code>G</code>. Use <code>w</code> to wrap, <code>l</code> for line numbers, <code>+/-</code> for size, <code>y</code> to copy, <code>Enter</code> to paste and <code>e</code> to edit a text clip. <code>q</code> or <code>Esc</code> returns to the original search. In Keyring the reader shows and copies only the masked preview.</td>
               </tr>
               <tr>
-                <td><code>Ctrl+Shift+P</code> / <code>Ctrl+Space</code></td>
+                <td><code data-key="OpenCommandPalette">Ctrl+Shift+P</code> / <code data-key="OpenCommandPalette.2">Ctrl+Space</code></td>
                 <td>Open searchable <strong>Command Palette</strong> (actions, tabs, &amp; instant EN/JA/ZH/KO language switch)</td>
               </tr>
               <tr>
-                <td><code>Ctrl+,</code></td>
+                <td><code data-key="OpenSettings">Ctrl+,</code></td>
                 <td>Open Settings. Press <code>/</code> to search across all sections, <code>Tab</code> or <code>Ctrl+1</code> through <code>Ctrl+6</code> to switch sections, <code>↑</code>/<code>↓</code> to select an item, <code>←</code>/<code>→</code> to step options or reorder tabs, <code>Space</code>/<code>Enter</code> to toggle, and <code>Ctrl+S</code> to save.</td>
               </tr>
               <tr>
-                <td><code>Ctrl+D</code></td>
-                <td>Move a clip to Bin. In Bin, Snippets and Keyring, review the item and press <code>Ctrl+Shift+D</code> to delete permanently or <code>Esc</code> to cancel. Snippets and secrets skip Bin.</td>
+                <td><code data-key="DeleteSelected">Ctrl+D</code></td>
+                <td>Move a clip to Bin. In Bin, Snippets and Keyring, review the item and press <code data-key="ConfirmPurge">Ctrl+Shift+D</code> to delete permanently or <code>Esc</code> to cancel. Snippets and secrets skip Bin.</td>
               </tr>
               <tr>
-                <td><code>Ctrl+Enter</code> in Bin</td>
+                <td><code data-key="ConfirmEditPaste">Ctrl+Enter</code> in Bin</td>
                 <td>Restore the clip or the selection. Use <code>Enter</code> to paste or <code>Shift+Enter</code> to copy without restoring it.</td>
               </tr>
               <tr>
-                <td><code>Ctrl+Z</code></td>
+                <td><code data-key="UndoDelete">Ctrl+Z</code></td>
                 <td>Undo the last move to Bin or the last deletion of a snippet folder (also clickable on the toast notification)</td>
               </tr>
               <tr>
-                <td><code>Esc</code></td>
-                <td>Clear a search, including one with no matches, then press again to clear the selection. In a discard prompt, <code>Esc</code> returns to the draft. <code>Ctrl+Shift+D</code> confirms discarding.</td>
+                <td><code data-key="Quit">Esc</code></td>
+                <td>Clear a search, including one with no matches, then press again to clear the selection. In a discard prompt, <code>Esc</code> returns to the draft. <code data-key="ConfirmDiscard">Ctrl+Shift+D</code> confirms discarding.</td>
               </tr>
             </tbody>
           </table>
@@ -379,29 +379,29 @@ cargo build --release --locked --bin kopipe</pre>
           <p><strong>History</strong> lists what you copied. <strong>Later</strong> holds text you wrote in kopipe.
             Search History with the global scope to see both. Pasting a note keeps it available for next time.</p>
           <ol>
-            <li>In History, press <kbd>Ctrl+Shift+A</kbd> and type a message. To edit an existing clip or note, select it and press <kbd>Ctrl+E</kbd>.</li>
-            <li>Press <kbd>Ctrl+K</kbd> to <a href="functions.html#paste-later">find a clip or note</a>.
+            <li>In History, press <kbd data-key="NewSnippet.2">Ctrl+Shift+A</kbd> and type a message. To edit an existing clip or note, select it and press <kbd data-key="EditSelected">Ctrl+E</kbd>.</li>
+            <li>Press <kbd data-key="InsertFromHistory">Ctrl+K</kbd> to <a href="functions.html#paste-later">find a clip or note</a>.
               Use <kbd>Ctrl+N</kbd> and <kbd>Ctrl+P</kbd> to move. Press <kbd>Enter</kbd> or click a result to insert its full text at the cursor, replacing any selection.
               <kbd>Esc</kbd> cancels. This also works in the body of a snippet. Your clipboard stays unchanged.</li>
-            <li>For a new note, use <kbd>Ctrl+S</kbd> or <kbd>Ctrl+Enter</kbd> to save. Open <strong>Later</strong> with <kbd>Alt+L</kbd>.
+            <li>For a new note, use <kbd>Ctrl+S</kbd> or <kbd>Ctrl+Enter</kbd> to save. Open <strong>Later</strong> with <kbd data-key="tab.later">Alt+L</kbd>.
               Choose a note and press <kbd>Enter</kbd> to paste or <kbd>Shift+Enter</kbd> to copy.</li>
           </ol>
           <h3>Keep an edit or paste once</h3>
-          <p>For an existing text item, <kbd>Ctrl+Alt+S</kbd> saves in place without changing the clipboard.
+          <p>For an existing text item, <kbd data-key="SaveOnly">Ctrl+Alt+S</kbd> saves in place without changing the clipboard.
             <kbd>Ctrl+S</kbd> saves and pastes. In copy-only mode it saves and copies.
             If you press <kbd>Ctrl+Enter</kbd> with unsaved text or image changes, check the prompt and press it again to use the edit once.
             The original stays unchanged. Closing the popup or running <code>kopipe toggle</code> with unsaved changes also asks for confirmation.
-            At a discard prompt, <kbd>Esc</kbd> resumes editing and <kbd>Ctrl+Shift+D</kbd> discards the changes.</p>
+            At a discard prompt, <kbd>Esc</kbd> resumes editing and <kbd data-key="ConfirmDiscard">Ctrl+Shift+D</kbd> discards the changes.</p>
           <h3 id="dictation">Dictate into the editor</h3>
           <p>Put the cursor in the message body before you start Superwhisper. Keep the editor focused until the words appear.
-            Select text first to replace it. Save a new note with <kbd>Ctrl+S</kbd> or update an existing clip with <kbd>Ctrl+Alt+S</kbd>.</p>
+            Select text first to replace it. Save a new note with <kbd>Ctrl+S</kbd> or update an existing clip with <kbd data-key="SaveOnly">Ctrl+Alt+S</kbd>.</p>
           <p>On Hyprland with Lua window rules, kopipe opens a focused floating window. If you use Hyprbars, as on Omarchy, kopipe hides the title bar on its own popup for the current session. When you paste a saved note, kopipe sends the shortcut to the original window.
             If Superwhisper reports “A menu or panel had the keyboard”, close any open menus and refocus the editor.
             When the compositor cannot apply the rule, kopipe uses its overlay and automatic dictation paste may be blocked.</p>
           <p>On Linux and Windows the editor accepts
             <kbd>Ctrl+V</kbd>, <kbd>Ctrl+Shift+V</kbd> and <kbd>Shift+Insert</kbd> from paste tools. On macOS use <kbd>⌘V</kbd>.</p>
           <h3 id="external-editor">Use your external editor</h3>
-          <p><kbd>Ctrl+Shift+E</kbd> opens a text item with <code>$VISUAL</code> or <code>$EDITOR</code>.
+          <p><kbd data-key="OpenExternalEditor">Ctrl+Shift+E</kbd> opens a text item with <code>$VISUAL</code> or <code>$EDITOR</code>.
             Save the file to update the original clip or create a note in Later. You can save again while the editor stays open.
             Use a command that waits for the file to close, such as <code>code --wait</code> or <code>emacsclient -t -a ''</code>.
             For a terminal editor on Linux, install a supported terminal such as foot or kitty.</p>
@@ -415,7 +415,7 @@ cargo build --release --locked --bin kopipe</pre>
             the bundle leaves the original in history. Sharing never selects extra material for you.</p>
           <ol>
             <li><strong>Collect.</strong> In History, Events or Commands, select a row or a range
-              and press <kbd>Ctrl+B</kbd>. Press <kbd>Ctrl+K</kbd> for suggestions and full-history
+              and press <kbd data-key="CreateBundle">Ctrl+B</kbd>. Press <kbd>Ctrl+K</kbd> for suggestions and full-history
               search. Check the reason beside each suggestion. A shared path is a clue, and a nearby
               timestamp can still belong to a different task. <kbd>Enter</kbd> adds the chosen row.
               <kbd>Shift+Enter</kbd> keeps the picker open for another.</li>
@@ -423,7 +423,7 @@ cargo build --release --locked --bin kopipe</pre>
               <kbd>Shift+Tab</kbd> for the name, what you tried, the next step and the item list.
               In the list, move with the arrows, reorder with <kbd>Alt+↑</kbd> or <kbd>Alt+↓</kbd>
               and remove with <kbd>Delete</kbd>. <kbd>Ctrl+S</kbd> saves privately.</li>
-            <li><strong>Resume.</strong> Open saved bundles with <kbd>Ctrl+Shift+B</kbd>.
+            <li><strong>Resume.</strong> Open saved bundles with <kbd data-key="OpenBundles">Ctrl+Shift+B</kbd>.
               Search the name, notes or text. Move with <kbd>Ctrl+N</kbd> or <kbd>Ctrl+P</kbd> and press <kbd>Enter</kbd> to edit.
               To delete the saved bundle and its share, select it in the library,
               press <kbd>Ctrl+Shift+D</kbd> and confirm the prompt.</li>
@@ -579,8 +579,13 @@ cargo build --release --locked --bin kopipe</pre>
                 <td>Read full text or image blob path of latest or specific item</td>
               </tr>
               <tr>
-                <td><code>kopipe export [ULID] [output] [--json]</code></td>
-                <td>Export a text or image clipboard item directly to a file</td>
+                <td><code>kopipe export [ID] [--output PATH] [--json]</code></td>
+                <td>Save a text or image clip to a file. An explicit output path overwrites an existing file.</td>
+              </tr>
+              <tr id="bash-completion">
+                <td><code>kopipe completion bash</code></td>
+                <td>Run <code>source &lt;(kopipe completion bash)</code> in Bash to enable completion for this session.
+                  Press <kbd>Tab</kbd> after part of a path. Names with spaces or literal <code>*</code> characters stay in one suggestion.</td>
               </tr>
               <tr>
                 <td><code>kopipe write &lt;text&gt; [--no-record] [--json]</code></td>

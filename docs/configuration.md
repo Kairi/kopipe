@@ -2,11 +2,11 @@
 
 Run `kopipe config path` to locate the active file and `kopipe config show` to see the effective settings. An explicit `XDG_CONFIG_HOME` takes priority. Linux and macOS normally use `~/.config/kopipe/config.toml`. Windows also checks that path before using `%APPDATA%\kopipe\config.toml`.
 
-Use `Ctrl+,` in the popup, `kopipe config set` or a text editor. The daemon watches the configuration file. Changes to installed shortcuts, services and agent connections require separate setup.
+Use <!--key:OpenSettings-->`Ctrl+,` in the popup, `kopipe config set` or a text editor. The daemon watches the configuration file. Changes to installed shortcuts, services and agent connections require separate setup.
 
 History starts with the most recently used clips. The **Favorites** tab shows pins separately. Turn on **Tabs & Layout → Show pinned clips first** to group pins above the other clips when the search is empty. This does not affect search ranking or retention.
 
-With `default_tab = "all"`, kopipe opens the simple window, which shows a search field and the newest copies. `width` and `height` set the size of the detailed window that `Space` opens. The simple window follows the font size and measures 560 × 480 at the default size. With another `default_tab`, kopipe starts in the detailed window.
+With `default_tab = "all"`, kopipe opens the simple window, which shows a search field and the newest copies. `width` and `height` set the size of the detailed window that <!--key:ToggleDetail-->`Space` opens. The simple window follows the font size and measures 560 × 480 at the default size. With another `default_tab`, kopipe starts in the detailed window.
 
 If the file is invalid when the daemon starts, recording stays paused, because the defaults would ignore your exclusions. `kopipe doctor` shows the error. Recording resumes once the file is fixed.
 
@@ -62,7 +62,7 @@ The detailed window shows all enabled tabs in two rows of up to seven. In the li
 | 6 | Events (`Alt+E`) | `timeline` | Palette (`Alt+P`) | `colors` |
 | 7 | Bin (`Alt+B`) | `trash` | Keyring (`Alt+K`) | `secrets` |
 
-Use these IDs in `ui.tabs`, `ui.default_tab` and the CLI. For example, `kopipe ui --tab timeline` opens Events. Exact matches for previous default lists upgrade automatically. Custom lists keep their order. Include `later` to keep Later and its `Ctrl+Shift+L` shortcut available. Disabling recent files, shell history or color picking also hides the corresponding tab.
+Use these IDs in `ui.tabs`, `ui.default_tab` and the CLI. For example, `kopipe ui --tab timeline` opens Events. Exact matches for previous default lists upgrade automatically. Custom lists keep their order. Include `later` to keep Later and its <!--key:jump.later-->`Ctrl+Shift+L` shortcut available. Disabling recent files, shell history or color picking also hides the corresponding tab.
 
 In `cursor` and `mouse` modes, kopipe tries to fit the popup around the target. If it would cross an edge in every direction, it uses the center of the available area. Select `center` to always center it.
 

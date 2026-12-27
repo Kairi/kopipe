@@ -1290,19 +1290,7 @@ impl KopipeWindow {
                             .child(icons::icon_glyph(icons::SETTINGS, rgb(palette.accent)))
                             .child(t.settings_title()),
                     )
-                    .child(
-                        div()
-                            .key_context("KopipeSettingsSearch")
-                            .flex_1()
-                            .max_w(px(300.0))
-                            .min_w(px(140.0))
-                            .child(
-                                Input::new(&self.settings_search_input)
-                                    .id("settings-search-input")
-                                    .small()
-                                    .cleanable(true),
-                            ),
-                    )
+                    .child(div().flex_1())
                     .child(
                         div()
                             .h_flex()
@@ -1347,7 +1335,18 @@ impl KopipeWindow {
                                         .text_color(rgb(palette.accent))
                                         .child(msg),
                                 )
-                            }),
+                            })
+                            .child(
+                                div()
+                                    .key_context("KopipeSettingsSearch")
+                                    .w(px(250.0))
+                                    .child(
+                                        Input::new(&self.settings_search_input)
+                                            .id("settings-search-input")
+                                            .small()
+                                            .cleanable(true),
+                                    ),
+                            ),
                     ),
             )
             // Sidebar + Section content
@@ -1365,7 +1364,7 @@ impl KopipeWindow {
                             .flex_shrink_0()
                             .v_flex()
                             .w(px(
-                                (202.0 * (self.preview_font_size / 16.0)).clamp(180.0, 260.0),
+                                (226.0 * (self.preview_font_size / 16.0)).clamp(204.0, 290.0),
                             ))
                             .h_full()
                             .gap_1()
@@ -1384,8 +1383,8 @@ impl KopipeWindow {
                                     .h_flex()
                                     .items_center()
                                     .justify_between()
-                                    .gap_2()
-                                    .px_2p5()
+                                    .gap_1p5()
+                                    .px_2()
                                     .py_2()
                                     .rounded_md()
                                     .bg(if active {
@@ -1518,6 +1517,7 @@ impl KopipeWindow {
                     .pt_2()
                     .border_t_1()
                     .border_color(rgb(palette.border))
+                    .text_xs()
                     .child(
                         div()
                             .h_flex()
@@ -1536,6 +1536,7 @@ impl KopipeWindow {
                                     chrome::ButtonTone::Secondary,
                                     palette,
                                 )
+                                .text_xs()
                                 .tooltip(move |window, cx| {
                                     gpui_kit::component::tooltip::Tooltip::new(config_path.clone())
                                         .build(window, cx)
@@ -1553,6 +1554,7 @@ impl KopipeWindow {
                                     chrome::ButtonTone::Ghost,
                                     palette,
                                 )
+                                .text_xs()
                                 .on_click(cx.listener(move |this, _, window, cx| {
                                     let defaults = KopipeConfig::default();
                                     this.preview_opacity =
@@ -1599,6 +1601,7 @@ impl KopipeWindow {
                                     chrome::ButtonTone::Secondary,
                                     palette,
                                 )
+                                .text_xs()
                                 .on_click(cx.listener(|this, _, window, cx| {
                                     this.close_settings_discard_preview(window, cx);
                                 })),
@@ -1612,6 +1615,7 @@ impl KopipeWindow {
                                     chrome::ButtonTone::Primary,
                                     palette,
                                 )
+                                .text_xs()
                                 .when(!has_changes, |el| el.opacity(0.85))
                                 .on_click(cx.listener(|this, _, window, cx| {
                                     this.save_settings_draft(window, cx);

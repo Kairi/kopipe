@@ -18,7 +18,7 @@ static KANA_ROMANIZER: LazyLock<HepburnRomanizer> =
 
 static ROMAJI_CONFIG: LazyLock<RomajiMatchConfig<'static>> = LazyLock::new(|| {
     RomajiMatchConfig::builder()
-        .romanizer(&*HEPBURN_ROMANIZER)
+        .romanizer(&HEPBURN_ROMANIZER)
         .case_insensitive(true)
         .partial_word(true)
         .allow_partial_pattern(true)
@@ -27,7 +27,7 @@ static ROMAJI_CONFIG: LazyLock<RomajiMatchConfig<'static>> = LazyLock::new(|| {
 
 static YOMIGANA_ROMAJI_CONFIG: LazyLock<RomajiMatchConfig<'static>> = LazyLock::new(|| {
     RomajiMatchConfig::builder()
-        .romanizer(&*HEPBURN_ROMANIZER)
+        .romanizer(&HEPBURN_ROMANIZER)
         .case_insensitive(true)
         .partial_word(true)
         .allow_partial_pattern(false)

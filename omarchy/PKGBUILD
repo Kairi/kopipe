@@ -1,4 +1,6 @@
 # Maintainer: kairi
+# makepkg reads the package metadata after sourcing this file.
+# shellcheck shell=bash disable=SC2034
 pkgname=kopipe
 pkgver=1.2.0
 pkgrel=1
@@ -17,25 +19,26 @@ source=()
 sha256sums=()
 
 prepare() {
-  cd "$startdir/.."
+  cd "${startdir:?}/.." || return 1
   export RUSTUP_TOOLCHAIN=stable
   cargo fetch --locked
 }
 
 build() {
-  cd "$startdir/.."
+  cd "${startdir:?}/.." || return 1
   export RUSTUP_TOOLCHAIN=stable
   export CARGO_TARGET_DIR=target
   cargo build --frozen --release --bin kopipe
 }
 
 check() {
-  cd "$startdir/.."
+  cd "${startdir:?}/.." || return 1
   cargo test --frozen --workspace
 }
 
 package() {
-  cd "$startdir/.."
+  : "${pkgdir:?}"
+  cd "${startdir:?}/.." || return 1
   install -Dm755 "target/release/kopipe" "$pkgdir/usr/bin/kopipe"
   install -dm755 "$pkgdir/usr/share/bash-completion/completions"
   install -dm755 "$pkgdir/usr/share/zsh/site-functions"

@@ -100,7 +100,7 @@ add-zsh-hook preexec _kopipe_preexec
         "bash" => Ok(r#"# kopipe shell history hook (records command + working directory)
 _kopipe_prompt_cmd() {
   local last_cmd
-  last_cmd=$(HISTTIMEFORMAT= history 1 | sed 's/^[[:space:]]*[0-9][0-9]*[[:space:]]*//')
+  last_cmd=$(HISTTIMEFORMAT='' history 1 | sed 's/^[[:space:]]*[0-9][0-9]*[[:space:]]*//')
   # The first prompt still shows the previous session's last command.
   if [[ -z "${_KOPIPE_LAST_CMD+x}" ]]; then _KOPIPE_LAST_CMD="$last_cmd"; return; fi
   if [[ -n "$last_cmd" && "$last_cmd" != "$_KOPIPE_LAST_CMD" ]]; then
@@ -699,6 +699,7 @@ mod tests {
             .env("PATH", format!("{}:{path}", home.display()))
             .env_remove("HISTFILE")
             .env_remove("HISTCONTROL")
+            .env("HISTTIMEFORMAT", "%F %T ")
             .env_remove("PROMPT_COMMAND")
             .env_remove("_KOPIPE_LAST_CMD")
             .stdin(Stdio::piped())

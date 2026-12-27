@@ -6,7 +6,7 @@ use kopipe_app::{Picked, Row};
 
 #[derive(Clone)]
 pub(super) enum PictureDrag {
-    Row(Picked),
+    Row(Box<Picked>),
     /// Every selected picture, in numbered order.
     Selection,
     /// The picture as the editor shows it.
@@ -77,7 +77,7 @@ impl KopipeWindow {
         let Some(picture) = self.row_picture(&row) else { return el };
         let drag = match self.selection_number(rows, idx) {
             Some(_) => PictureDrag::Selection,
-            None => PictureDrag::Row(row.into()),
+            None => PictureDrag::Row(Box::new(row.into())),
         };
         self.drag_picture(el, drag, picture, cx)
     }

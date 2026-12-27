@@ -95,7 +95,7 @@ fn split_first(text: &str) -> Option<(Unit, &str)> {
     fn part(text: &str, first: char, count: usize) -> Option<(usize, &str)> {
         let mut chars = text.chars();
         let at = (chars.next()? as usize).checked_sub(first as usize)?;
-        (at < count).then(|| (at, chars.as_str()))
+        (at < count).then_some((at, chars.as_str()))
     }
     let mut chars = text.chars();
     let ch = chars.next()?;

@@ -139,7 +139,8 @@ fn commands_have_words_in_each_interface_language(cx: &mut TestAppContext) {
     record_test_clip(&Store::open_default().unwrap(), "text");
     let (win, view) = open_test_kopipe_window(cx, CategoryTab::All);
     interact(cx, win, |w, cx| w.press("ctrl-shift-p", cx));
-    let words: [(&str, &[(&str, &[Id])]); 3] = [
+    type Matches = (&'static str, &'static [Id]);
+    let words: [(&str, &[Matches]); 3] = [
         ("zh", &[
             ("shanchu", &[Id::DeleteSelected]),
             ("刪除", &[Id::DeleteSelected]),

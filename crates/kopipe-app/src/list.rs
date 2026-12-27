@@ -11,6 +11,10 @@ pub enum ListRows {
 }
 
 impl ListRows {
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
     pub fn len(&self) -> usize {
         match self {
             Self::History(rows) | Self::Snippets(rows) | Self::Files(rows)

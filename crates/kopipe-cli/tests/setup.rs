@@ -25,6 +25,27 @@ fn setup_guides_first_paste_even_when_wayland_and_wl_copy_are_missing() {
         .unwrap();
     let entry = fs::read_to_string(home.join("applications/dev.kopipe.Kopipe.desktop")).unwrap();
     assert!(entry.contains("Name=Kopipe") && entry.contains("\" toggle\n"));
+    if Command::new("bash").arg("--version").output().is_ok() {
+        let completion = Command::new("bash")
+            .env_clear()
+            .current_dir(&home)
+            .args([
+                "-ec",
+                r#"
+                source ./bash-completion/completions/kopipe
+                : > 'project *.txt'
+                : > 'unrelated.txt'
+                COMP_WORDS=(kopipe export --output proj)
+                COMP_CWORD=3
+                _kopipe kopipe proj --output
+                printf '%s\n' "${COMPREPLY[@]}"
+            "#,
+            ])
+            .output()
+            .unwrap();
+        assert!(completion.status.success(), "{completion:?}");
+        assert_eq!(completion.stdout, b"project *.txt\n");
+    }
     fs::remove_dir_all(&home).unwrap();
 
     let warnings = String::from_utf8_lossy(&missing.stdout);
