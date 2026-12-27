@@ -46,4 +46,5 @@ chmod +x "$work/kopipe"
 tar -czf "$ARCHIVE" -C "$work" kopipe
 bash install.sh --no-bindings --no-service
 printf '%s\n' "$KOPIPE_BIN_DIR/kopipe" 'setup --no-bindings --no-service' | diff -u - "$HOME/setup"
-test "$(ls -A "$KOPIPE_BIN_DIR")" = kopipe
+installed=$(ls -A "$KOPIPE_BIN_DIR")
+test "$installed" = kopipe

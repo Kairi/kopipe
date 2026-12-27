@@ -18,6 +18,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y \
+            shellcheck \
             pkg-config \
             libwayland-dev \
             libxcb1-dev \
@@ -31,12 +32,17 @@ jobs:
             fonts-noto-cjk
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+      - name: Lint shell scripts
+        run: shellcheck install.sh omarchy/install-local.sh omarchy/PKGBUILD .github/scripts/test-install.sh
       - name: Check installer preserves a working binary on startup failure
         run: bash .github/scripts/test-install.sh
       - name: Run workspace tests (Linux)
         run: cargo test --workspace
       - name: Build release binary (Linux)
         run: cargo build --release --bin kopipe
+      - name: Lint the Bash history hook
+        shell: bash
+        run: ./target/release/kopipe shell-init bash | shellcheck -s bash -
       - name: UI smoke test & screenshot (Linux)
         run: |
           set -euo pipefail
