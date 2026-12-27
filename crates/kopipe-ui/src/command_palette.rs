@@ -112,59 +112,62 @@ fn local_words(id: &PaletteCommandId, t: L10n) -> &'static str {
 impl KopipeWindow {
     pub(crate) fn build_palette_commands(&self) -> Vec<PaletteCommand> {
         let t = self.l10n();
+        let view = t.pick("View", "表示", "视图", "보기");
+        let action = t.pick("Action", "操作", "操作", "동작");
+        let edit = t.pick("Edit", "編集", "编辑", "편집");
         let mut cmds = vec![
             PaletteCommand {
                 id: PaletteCommandId::OpenReaderView,
-                category: "View",
+                category: view,
                 title: t.cmd_reader_view().to_string(),
                 keywords: "reader view read long text scroll vim 長文 閲覧 読む ビュー",
                 shortcut: "Ctrl+R",
             },
             PaletteCommand {
                 id: PaletteCommandId::PasteSelected,
-                category: "Action",
+                category: action,
                 title: t.cmd_paste_selected().to_string(),
                 keywords: "paste insert 貼付 ペースト",
                 shortcut: "Enter",
             },
             PaletteCommand {
                 id: PaletteCommandId::CopyOnlySelected,
-                category: "Action",
+                category: action,
                 title: t.cmd_copy_only().to_string(),
                 keywords: "copy clipboard コピー",
                 shortcut: "Shift+Enter",
             },
             PaletteCommand {
                 id: PaletteCommandId::EditSelected,
-                category: "Edit",
+                category: edit,
                 title: t.cmd_edit_inline().to_string(),
                 keywords: "edit inline modify 編集",
                 shortcut: "Ctrl+E",
             },
             PaletteCommand {
                 id: PaletteCommandId::OpenExternalEditor,
-                category: "Edit",
+                category: edit,
                 title: t.cmd_external_editor().to_string(),
                 keywords: "editor vim nvim code external 外部エディタ",
                 shortcut: "Ctrl+Shift+E",
             },
             PaletteCommand {
                 id: PaletteCommandId::SaveToFile,
-                category: "Action",
+                category: action,
                 title: t.cmd_save_file().to_string(),
                 keywords: "save export file ファイル保存",
                 shortcut: "Ctrl+Shift+S",
             },
             PaletteCommand {
                 id: PaletteCommandId::TogglePin,
-                category: "Action",
+                category: action,
                 title: t.cmd_toggle_pin().to_string(),
                 keywords: "pin star favorite ピン留め",
                 shortcut: "Ctrl+S",
             },
             PaletteCommand {
                 id: PaletteCommandId::DeleteSelected,
-                category: "Action",
+                category: action,
                 title: match self.app.category {
                     CategoryTab::Secrets | CategoryTab::Snippets | CategoryTab::Trash => {
                         t.review_deletion()
@@ -177,21 +180,21 @@ impl KopipeWindow {
             },
             PaletteCommand {
                 id: PaletteCommandId::OpenSelectedUrl,
-                category: "Action",
+                category: action,
                 title: t.cmd_open_url().to_string(),
                 keywords: "url link browser open リンク ブラウザ",
                 shortcut: "Ctrl+O",
             },
             PaletteCommand {
                 id: PaletteCommandId::PreviewLink,
-                category: "Action",
+                category: action,
                 title: t.preview_link().to_string(),
                 keywords: "url link page preview title リンク プレビュー ページ",
                 shortcut: "Ctrl+I",
             },
             PaletteCommand {
                 id: PaletteCommandId::NewHistoryRecord,
-                category: "Create",
+                category: t.pick("Create", "作成", "新建", "만들기"),
                 title: t.new_text_label(self.app.category).to_string(),
                 keywords: "add new history record multiline paste later 追加 履歴 後で貼る",
                 shortcut: if matches!(self.app.category, CategoryTab::Snippets | CategoryTab::Secrets) {
@@ -202,70 +205,70 @@ impl KopipeWindow {
             },
             PaletteCommand {
                 id: PaletteCommandId::NewSnippet,
-                category: "Create",
+                category: t.pick("Create", "作成", "新建", "만들기"),
                 title: t.cmd_new_snippet().to_string(),
                 keywords: "add new snippet template スニペット テンプレート",
                 shortcut: if self.app.category == CategoryTab::Snippets { "Ctrl+Shift+A" } else { "" },
             },
             PaletteCommand {
                 id: PaletteCommandId::NewSecret,
-                category: "Create",
+                category: t.pick("Create", "作成", "新建", "만들기"),
                 title: t.cmd_new_secret().to_string(),
                 keywords: "add new secret vault token api key シークレット 機密",
                 shortcut: if self.app.category == CategoryTab::Secrets { "Ctrl+Shift+A" } else { "" },
             },
             PaletteCommand {
                 id: PaletteCommandId::CreateAgentBundle,
-                category: "Agent",
+                category: t.pick("Agent", "AI 連携", "AI 助手", "AI 연동"),
                 title: t.cmd_agent_bundle().to_string(),
                 keywords: "agent mcp bundle context shared memory バンドル",
                 shortcut: "Ctrl+B",
             },
             PaletteCommand {
                 id: PaletteCommandId::OpenBundles,
-                category: "Agent",
+                category: t.pick("Agent", "AI 連携", "AI 助手", "AI 연동"),
                 title: t.saved_bundles().to_owned(),
                 keywords: "saved resume bundle find work バンドル 作業 再開",
                 shortcut: "Ctrl+Shift+B",
             },
             PaletteCommand {
                 id: PaletteCommandId::PromotePrompt,
-                category: "Agent",
+                category: t.pick("Agent", "AI 連携", "AI 助手", "AI 연동"),
                 title: t.cmd_promote_prompt().to_string(),
                 keywords: "prompt template promote ai プロンプト テンプレ化",
                 shortcut: "Ctrl+T",
             },
             PaletteCommand {
                 id: PaletteCommandId::GrabScreenText,
-                category: "Tool",
+                category: t.pick("Tool", "ツール", "工具", "도구"),
                 title: t.cmd_screen_ocr().to_string(),
                 keywords: "ocr screen capture text grab 画像 テキスト抽出",
                 shortcut: "Ctrl+Shift+O",
             },
             PaletteCommand {
                 id: PaletteCommandId::PickColor,
-                category: "Tool",
+                category: t.pick("Tool", "ツール", "工具", "도구"),
                 title: t.cmd_pick_color().to_string(),
                 keywords: "color picker eyedropper hex rgb カラー ピッカー",
                 shortcut: "Ctrl+K",
             },
             PaletteCommand {
                 id: PaletteCommandId::ToggleExpandPreview,
-                category: "View",
+                category: view,
                 title: t.cmd_expand_preview().to_string(),
                 keywords: "expand fullscreen preview 拡大 プレビュー",
                 shortcut: "Ctrl+L",
             },
             PaletteCommand {
                 id: PaletteCommandId::ToggleCompactMode,
-                category: "View",
+                category: view,
                 title: t.cmd_compact_mode().to_string(),
                 keywords: "compact mode list layout コンパクト",
                 shortcut: "Ctrl+/",
             },
             PaletteCommand {
                 id: PaletteCommandId::ToggleIncognito,
-                category: "App",
+                category: t.pick("App", "アプリ", "应用", "앱"),
                 title: match self.daemon_status {
                     DaemonStatus::Offline | DaemonStatus::Failed(_) => t.refresh_recording(),
                     DaemonStatus::Paused => t.cmd_resume_recording(),
@@ -276,14 +279,14 @@ impl KopipeWindow {
             },
             PaletteCommand {
                 id: PaletteCommandId::OpenSettings,
-                category: "App",
+                category: t.pick("App", "アプリ", "应用", "앱"),
                 title: t.cmd_open_settings().to_string(),
                 keywords: "settings preferences config theme 設定",
                 shortcut: "Ctrl+,",
             },
             PaletteCommand {
                 id: PaletteCommandId::OpenKeyboardGuide,
-                category: "App",
+                category: t.pick("App", "アプリ", "应用", "앱"),
                 title: t.cmd_keyboard_guide().to_string(),
                 keywords: "help shortcuts keybindings guide ヘルプ ショートカット",
                 shortcut: t.pick("Hold Ctrl", "Ctrl 長押し", "长按 Ctrl", "Ctrl 길게 누르기"),
@@ -291,49 +294,49 @@ impl KopipeWindow {
             // Font & Window Size quick controls
             PaletteCommand {
                 id: PaletteCommandId::AdjustFontSize(1),
-                category: "View",
+                category: view,
                 title: t.cmd_font_larger().to_string(),
                 keywords: "font size larger bigger zoom text フォント 文字 大きく 拡大 字体 글꼴",
                 shortcut: "",
             },
             PaletteCommand {
                 id: PaletteCommandId::AdjustFontSize(-1),
-                category: "View",
+                category: view,
                 title: t.cmd_font_smaller().to_string(),
                 keywords: "font size smaller zoom text フォント 文字 小さく 縮小 字体 글꼴",
                 shortcut: "",
             },
             PaletteCommand {
                 id: PaletteCommandId::ResetFontSize,
-                category: "View",
+                category: view,
                 title: t.cmd_font_reset().to_string(),
                 keywords: "font size default reset フォント 文字 標準 リセット 字体 글꼴",
                 shortcut: "",
             },
             PaletteCommand {
                 id: PaletteCommandId::SetWindowSize(820, 540),
-                category: "View",
+                category: view,
                 title: format!("{}: Compact (820×540)", t.cmd_window_size_prefix()),
                 keywords: "window ui size compact small ウィンドウ 大きさ サイズ 小 窗口 창 크기",
                 shortcut: "",
             },
             PaletteCommand {
                 id: PaletteCommandId::SetWindowSize(1060, 680),
-                category: "View",
+                category: view,
                 title: format!("{}: Standard (1060×680)", t.cmd_window_size_prefix()),
                 keywords: "window ui size standard default medium ウィンドウ 大きさ サイズ 標準 窗口 창 크기",
                 shortcut: "",
             },
             PaletteCommand {
                 id: PaletteCommandId::SetWindowSize(1260, 780),
-                category: "View",
+                category: view,
                 title: format!("{}: Wide (1260×780)", t.cmd_window_size_prefix()),
                 keywords: "window ui size wide large ウィンドウ 大きさ サイズ 広 窗口 창 크기",
                 shortcut: "",
             },
             PaletteCommand {
                 id: PaletteCommandId::SetWindowSize(1440, 880),
-                category: "View",
+                category: view,
                 title: format!("{}: Large (1440×880)", t.cmd_window_size_prefix()),
                 keywords: "window ui size large big xl ウィンドウ 大きさ サイズ 大 窗口 창 크기",
                 shortcut: "",
@@ -341,35 +344,35 @@ impl KopipeWindow {
             // Language quick switchers
             PaletteCommand {
                 id: PaletteCommandId::SetLanguage("auto"),
-                category: "Language",
+                category: t.pick("Language", "言語", "语言", "언어"),
                 title: "Language: Auto (OS Locale)".to_string(),
                 keywords: "language locale auto 言語 自動 语言 언어",
                 shortcut: "",
             },
             PaletteCommand {
                 id: PaletteCommandId::SetLanguage("en"),
-                category: "Language",
+                category: t.pick("Language", "言語", "语言", "언어"),
                 title: "Language: English".to_string(),
                 keywords: "language english en 英語 言語",
                 shortcut: "",
             },
             PaletteCommand {
                 id: PaletteCommandId::SetLanguage("ja"),
-                category: "Language",
+                category: t.pick("Language", "言語", "语言", "언어"),
                 title: "Language: 日本語 (Japanese)".to_string(),
                 keywords: "language japanese ja nihongo 日本語 言語",
                 shortcut: "",
             },
             PaletteCommand {
                 id: PaletteCommandId::SetLanguage("zh"),
-                category: "Language",
+                category: t.pick("Language", "言語", "语言", "언어"),
                 title: "Language: 中文 (Chinese)".to_string(),
                 keywords: "language chinese zh zhongwen 中国語 中文 言語",
                 shortcut: "",
             },
             PaletteCommand {
                 id: PaletteCommandId::SetLanguage("ko"),
-                category: "Language",
+                category: t.pick("Language", "言語", "语言", "언어"),
                 title: "Language: 한국어 (Korean)".to_string(),
                 keywords: "language korean ko hanguk 韓国語 한국어 言語",
                 shortcut: "",
@@ -380,7 +383,7 @@ impl KopipeWindow {
             let (shortcut, title) = self.view_key();
             cmds.push(PaletteCommand {
                 id: PaletteCommandId::ToggleDetail,
-                category: "View",
+                category: view,
                 title: title.to_string(),
                 keywords: "simple detail view toggle small window シンプル 詳細 切替",
                 shortcut,
@@ -389,7 +392,7 @@ impl KopipeWindow {
         if self.app.category != CategoryTab::Later {
             cmds.push(PaletteCommand {
                 id: PaletteCommandId::CycleScope,
-                category: "View",
+                category: view,
                 title: t.cmd_cycle_scope().to_string(),
                 keywords: "scope global app filter スコープ 範囲",
                 shortcut: "Ctrl+F",
@@ -398,7 +401,7 @@ impl KopipeWindow {
         if self.app.category != CategoryTab::Secrets && self.app.visible_len() > 0 && self.pending_approval.is_none() {
             cmds.push(PaletteCommand {
                 id: PaletteCommandId::SelectRow,
-                category: "Action",
+                category: action,
                 title: t.cmd_select_row().to_owned(),
                 keywords: "select multi batch pick across searches 選択 複数 追加 解除",
                 shortcut: "Ctrl+X",
@@ -408,7 +411,7 @@ impl KopipeWindow {
         for (tab, shortcut) in self.tabs_with_shortcuts() {
             cmds.push(PaletteCommand {
                 id: PaletteCommandId::SwitchTab(tab),
-                category: "Tab",
+                category: t.pick("Tab", "タブ", "标签页", "탭"),
                 title: format!("{}: {}", t.cmd_tab_prefix(), t.tab_label(tab.as_str())),
                 keywords: tab.as_str(),
                 shortcut,

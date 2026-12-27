@@ -3249,8 +3249,8 @@ impl KopipeWindow {
                         );
                     };
                     let (badge_icon, badge, badge_color) = match entry.source {
-                        TimelineSource::Clipboard => (icons::CLIPBOARD, "CLIPBOARD", rgb(palette.accent)),
-                        TimelineSource::Shell => (icons::TERMINAL, "SHELL", rgb(0x34D399)),
+                        TimelineSource::Clipboard => (icons::CLIPBOARD, self.l10n().pick("Copy", "コピー", "复制", "복사"), rgb(palette.accent)),
+                        TimelineSource::Shell => (icons::TERMINAL, self.l10n().pick("Command", "コマンド", "命令", "명령"), rgb(0x34D399)),
                     };
                     return div()
                         .v_flex()
@@ -4694,8 +4694,8 @@ impl Render for KopipeWindow {
                         None
                     };
                     let (badge_icon, badge, badge_color) = match entry.source {
-                        TimelineSource::Clipboard => (icons::CLIPBOARD, "CLIP", rgb(palette.accent)),
-                        TimelineSource::Shell => (icons::TERMINAL, "SHELL", rgb(0x34D399)),
+                        TimelineSource::Clipboard => (icons::CLIPBOARD, t.pick("Copy", "コピー", "复制", "복사"), rgb(palette.accent)),
+                        TimelineSource::Shell => (icons::TERMINAL, t.pick("Command", "コマンド", "命令", "명령"), rgb(0x34D399)),
                     };
                     let preview = {
                         let line = entry.text.lines().next().unwrap_or("").trim();
