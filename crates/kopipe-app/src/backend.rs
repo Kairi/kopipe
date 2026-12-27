@@ -250,6 +250,89 @@ pub fn recording_status() -> DaemonStatus {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SyncNowSummary {
+    pub hub: String,
+    pub pushed_events: usize,
+    pub pulled_events: usize,
+}
+
+pub fn trigger_sync_now() -> anyhow::Result<SyncNowSummary> {
+    let sock = default_socket_path();
+    match kopipe_ipc::send_request_with_timeout(
+        &sock,
+        &IpcRequest::SyncNow,
+        std::time::Duration::from_secs(15),
+    ) {
+        Ok(IpcResponse::SyncCompleted {
+            hub,
+            pushed_events,
+            pulled_events,
+        }) => {
+            return Ok(SyncNowSummary {
+                hub,
+                pushed_events,
+                pulled_events,
+            });
+        }
+        Ok(IpcResponse::Error { message }) => anyhow::bail!(message),
+        Ok(_) => anyhow::bail!("unexpected sync response from daemon"),
+        Err(_) => {}
+    }
+
+    #[cfg(any(test, feature = "test-support"))]
+    anyhow::bail!("kopipe daemon is not running");
+
+    #[cfg(not(any(test, feature = "test-support")))]
+    {
+        let exe = std::env::current_exe().context("resolve kopipe binary for sync")?;
+        let out = Command::new(exe)
+            .args(["sync", "now", "--json"])
+            .output()
+            .context("run `kopipe sync now --json`")?;
+        if !out.status.success() {
+            let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
+            if stderr.is_empty() {
+                anyhow::bail!("sync failed (exit {})", out.status);
+            }
+            anyhow::bail!(stderr);
+        }
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        let hub = extract_json_str(&stdout, "hub")
+            .or_else(|| extract_json_str(&stdout, "role"))
+            .unwrap_or_else(|| "sync".to_string());
+        let pushed_events = extract_json_usize(&stdout, "pushed_events").unwrap_or(0);
+        let pulled_events = extract_json_usize(&stdout, "pulled_events").unwrap_or(0);
+        Ok(SyncNowSummary {
+            hub,
+            pushed_events,
+            pulled_events,
+        })
+    }
+}
+
+#[cfg(not(any(test, feature = "test-support")))]
+fn extract_json_str(json: &str, key: &str) -> Option<String> {
+    let needle = format!("\"{key}\"");
+    let after_key = json.split_once(&needle)?.1;
+    let after_colon = after_key.split_once(':')?.1.trim_start();
+    let rest = after_colon.strip_prefix('"')?;
+    let end = rest.find('"')?;
+    Some(rest[..end].to_string())
+}
+
+#[cfg(not(any(test, feature = "test-support")))]
+fn extract_json_usize(json: &str, key: &str) -> Option<usize> {
+    let needle = format!("\"{key}\"");
+    let after_key = json.split_once(&needle)?.1;
+    let after_colon = after_key.split_once(':')?.1.trim_start();
+    let digits: String = after_colon
+        .chars()
+        .take_while(|c| c.is_ascii_digit())
+        .collect();
+    digits.parse().ok()
+}
+
 pub fn recent_history() -> Vec<HistoryItem> {
     Store::open_default()
         .and_then(|store| store.popup_history(HISTORY_PAGE))

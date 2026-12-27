@@ -1,0 +1,249 @@
+use super::*;
+use crate::command_palette::PaletteCommandId;
+use kopipe_core::{KopipeConfig, SyncRole};
+use kopipe_ipc::{IpcRequest, IpcResponse, bind_listener, default_socket_path, handle_connection};
+
+#[gpui_kit::test]
+fn remote_hostname_badge_shows_only_for_other_machines_and_host_filter_matches(
+    cx: &mut TestAppContext,
+) {
+    let _env = TempKopipeEnv::new("remote-host-badge");
+    let (win, view) = open_window_at_size(
+        cx,
+        CategoryTab::All,
+        PopupLayoutDirection::TopToBottom,
+        1060.,
+        680.,
+    );
+    cx.run_until_parked();
+
+    let mut local_item = sample_history_item("local cargo build", ContentKind::Text);
+    local_item.source_app = Some("ghostty".to_string());
+    local_item.hostname = "omatop".to_string();
+    let mut remote_item = sample_history_item("remote cargo test", ContentKind::Text);
+    remote_item.source_app = Some("foot".to_string());
+    remote_item.hostname = "omarchy".to_string();
+    remote_item.last_used_at_ms = local_item.last_used_at_ms - 1000;
+
+    interact(cx, win, |w, cx| {
+        view.update(cx, |this, cx| {
+            this.app.load_history(
+                "omatop".to_string(),
+                vec![local_item.clone(), remote_item.clone()],
+                kopipe_core::SnippetBundle {
+                    folders: Vec::new(),
+                    snippets: Vec::new(),
+                },
+            );
+            this.refresh_history_search(cx);
+            cx.notify();
+        });
+        w.render_frame(cx);
+        // Local clip (index 0) must NOT render a remote host badge; remote clip (index 1) MUST.
+        assert!(w.try_find(("row-remote-host", 0usize)).is_none());
+        assert!(w.try_find(("row-remote-host", 1usize)).is_some());
+
+        // `host:omarchy` filters down to only the remote machine's item.
+        view.update(cx, |this, cx| {
+            this.set_search_query_text("host:omarchy".to_string(), w, cx);
+        });
+        w.render_frame(cx);
+        let state = view.read(cx);
+        assert_eq!(state.app.visible_len(), 1);
+        assert_eq!(state.app.visible_history()[0].hostname, "omarchy");
+        assert!(w.try_find(("row-remote-host", 0usize)).is_some());
+
+        // `host:omatop` filters down to only the local machine's item (no remote badge).
+        view.update(cx, |this, cx| {
+            this.set_search_query_text("host:omatop".to_string(), w, cx);
+        });
+        w.render_frame(cx);
+        let state = view.read(cx);
+        assert_eq!(state.app.visible_len(), 1);
+        assert_eq!(state.app.visible_history()[0].hostname, "omatop");
+        assert!(w.try_find(("row-remote-host", 0usize)).is_none());
+    });
+}
+
+#[gpui_kit::test]
+fn command_palette_sync_now_dispatches_ipc_and_shows_result_toast(cx: &mut TestAppContext) {
+    let _env = TempKopipeEnv::new("palette-sync-now");
+    let listener = bind_listener(&default_socket_path()).unwrap();
+    let server = std::thread::spawn(move || {
+        // Expect 1) initial Bootstrap or Status? Open window first or handle 2 connections.
+        let mut saw_sync_now = false;
+        for _ in 0..3 {
+            let Ok(stream) = listener.accept() else {
+                break;
+            };
+            let _ = handle_connection(stream, |req| match req {
+                IpcRequest::SyncNow => {
+                    saw_sync_now = true;
+                    IpcResponse::SyncCompleted {
+                        hub: "omarchy:7384".into(),
+                        pushed_events: 2,
+                        pulled_events: 4,
+                    }
+                }
+                IpcRequest::Bootstrap { .. } => IpcResponse::Bootstrap {
+                    paused: false,
+                    recorder_error: None,
+                    host_id: "h1".into(),
+                    hostname: "omatop".into(),
+                    items: Vec::new(),
+                    trashed_items: Vec::new(),
+                    snippets: kopipe_core::SnippetBundle {
+                        folders: Vec::new(),
+                        snippets: Vec::new(),
+                    },
+                },
+                IpcRequest::ListSecrets { .. } => IpcResponse::SecretList {
+                    secrets: Vec::new(),
+                },
+                _ => IpcResponse::Ok,
+            });
+            if saw_sync_now {
+                // Handle the post-sync Bootstrap refresh if it arrives immediately.
+                if let Ok(stream2) = listener.accept() {
+                    let _ = handle_connection(stream2, |_| IpcResponse::Bootstrap {
+                        paused: false,
+                        recorder_error: None,
+                        host_id: "h1".into(),
+                        hostname: "omatop".into(),
+                        items: Vec::new(),
+                        trashed_items: Vec::new(),
+                        snippets: kopipe_core::SnippetBundle {
+                            folders: Vec::new(),
+                            snippets: Vec::new(),
+                        },
+                    });
+                }
+                break;
+            }
+        }
+        saw_sync_now
+    });
+
+    let (win, view) = open_test_kopipe_window(cx, CategoryTab::All);
+
+    // Command palette lists SyncNow and finds it by English & Japanese keywords.
+    interact(cx, win, |w, cx| {
+        view.update(cx, |this, cx| {
+            this.open_command_palette(w, cx);
+            let cmds = this.build_palette_commands();
+            assert!(cmds.iter().any(|c| c.id == PaletteCommandId::SyncNow));
+            if let Some(pal) = &mut this.command_palette {
+                pal.query = "今すぐ同期".into();
+            }
+            let filtered = this.filtered_palette_commands();
+            assert!(filtered.iter().any(|c| c.id == PaletteCommandId::SyncNow));
+            this.execute_palette_command(PaletteCommandId::SyncNow, w, cx);
+        });
+    });
+
+    cx.run_until_parked();
+    let toast = view.read_with(cx, |v, _| v.toast.clone()).unwrap_or_default();
+    assert!(
+        toast.contains("omarchy:7384") && toast.contains("↑2") && toast.contains("↓4"),
+        "unexpected toast: {toast}"
+    );
+    assert!(server.join().unwrap(), "daemon never received IpcRequest::SyncNow");
+}
+
+#[gpui_kit::test]
+fn settings_sync_and_tailscale_mcp_support_i18n_search_keyboard_and_save(
+    cx: &mut TestAppContext,
+) {
+    let _env = TempKopipeEnv::new("settings-sync-mcp");
+    let (win, view) = open_window_at_size(
+        cx,
+        CategoryTab::All,
+        PopupLayoutDirection::TopToBottom,
+        1100.,
+        760.,
+    );
+    cx.run_until_parked();
+
+    // 1. Open Settings and verify Ctrl+7 jumps directly to SettingsSection::Sync.
+    interact(cx, win, |w, cx| {
+        w.press("ctrl-,", cx);
+        assert!(view.read(cx).settings_open);
+        w.press("ctrl-7", cx);
+        assert_eq!(view.read(cx).settings_section, SettingsSection::Sync);
+    });
+
+    // 2. Verify Settings search catalog finds Sync & Tailscale MCP in all 4 languages.
+    for (lang, query) in [
+        ("en", "Tailscale"),
+        ("ja", "同期"),
+        ("zh", "同步"),
+        ("ko", "동기화"),
+    ] {
+        interact(cx, win, |w, cx| {
+            view.update(cx, |this, cx| {
+                this.settings_draft.ui.language = lang.to_string();
+                this.settings_query = query.to_string();
+                cx.notify();
+            });
+            w.render_frame(cx);
+            let hits = view.read(cx).filtered_settings_search();
+            assert!(
+                hits.iter().any(|h| h.section == SettingsSection::Sync),
+                "expected Sync hit for lang={lang} query={query}"
+            );
+            if lang == "en" {
+                assert!(
+                    hits.iter().any(|h| h.section == SettingsSection::AgentAndMcp),
+                    "expected Tailscale MCP hit in AgentAndMcp for query={query}"
+                );
+            }
+            view.update(cx, |this, cx| {
+                this.settings_clear_search(w, cx);
+                this.settings_draft.ui.language = "auto".to_string();
+            });
+        });
+    }
+
+    // 3. Keyboard navigation & activation in Sync section + AgentAndMcp Tailscale MCP cards.
+    interact(cx, win, |w, cx| {
+        view.update(cx, |this, cx| {
+            this.settings_select_section(SettingsSection::Sync, cx);
+            // Item 0: sync.enabled
+            this.settings_activate_focused_item(w, cx);
+            // Item 1: sync.role (Client -> Hub)
+            this.settings_move_item(1, cx);
+            this.settings_step_focused_item(1, w, cx);
+            // Item 2: sync.interval_secs (5 -> 15)
+            this.settings_move_item(1, cx);
+            this.settings_step_focused_item(1, w, cx);
+            // Item 8: sync.event_retention_days (30 -> 90)
+            this.settings_focus_idx = 8;
+            this.settings_step_focused_item(1, w, cx);
+            // Item 9: sync.max_sync_events (10000 -> 50000)
+            this.settings_focus_idx = 9;
+            this.settings_step_focused_item(1, w, cx);
+
+            // Switch to AgentAndMcp and enable Tailscale HTTP MCP + read-only + bundle-only.
+            this.settings_select_section(SettingsSection::AgentAndMcp, cx);
+            this.settings_focus_idx = 5;
+            this.settings_activate_focused_item(w, cx);
+            this.settings_focus_idx = 6;
+            this.settings_activate_focused_item(w, cx);
+            this.settings_focus_idx = 7;
+            this.settings_activate_focused_item(w, cx);
+
+            this.save_settings_draft(w, cx);
+        });
+    });
+
+    // 4. Verify config.toml persisted all changes.
+    let saved = KopipeConfig::load().unwrap();
+    assert!(saved.sync.enabled);
+    assert_eq!(saved.sync.role, SyncRole::Hub);
+    assert_eq!(saved.sync.interval_secs, 15);
+    assert_eq!(saved.sync.event_retention_days, 90);
+    assert_eq!(saved.sync.max_sync_events, 50_000);
+    assert!(saved.mcp.tailscale_enabled);
+    assert!(saved.mcp.tailscale_read_only);
+    assert!(saved.mcp.tailscale_bundle_only);
+}

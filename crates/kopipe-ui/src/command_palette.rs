@@ -33,6 +33,7 @@ pub(crate) enum PaletteCommandId {
     ToggleExpandPreview,
     CycleScope,
     ToggleIncognito,
+    SyncNow,
     OpenSettings,
     OpenKeyboardGuide,
     AdjustFontSize(i8),
@@ -97,6 +98,7 @@ fn local_words(id: &PaletteCommandId, t: L10n) -> &'static str {
         ToggleExpandPreview => ("放大 全萤幕", "크게 전체화면"),
         CycleScope => ("搜寻 筛选", "필터"),
         ToggleIncognito => ("暂停 恢复 继续 隐私 无痕", "일시정지 재개 멈춤 개인정보"),
+        SyncNow => ("同步 立即 远端 机器", "동기화 지금 원격 머신"),
         OpenSettings => ("偏好 选项 配置 主题", "환경설정 옵션 테마"),
         OpenKeyboardGuide => ("帮助 说明 快速键 键盘", "도움말 키보드"),
         AdjustFontSize(1..) => ("字号 字型 放大", "글자 폰트 확대"),
@@ -387,6 +389,13 @@ impl KopipeWindow {
                 }
                 .to_string(),
                 keywords: "incognito pause resume privacy recording 一時停止 再開",
+                shortcut: "",
+            },
+            PaletteCommand {
+                id: PaletteCommandId::SyncNow,
+                category: app,
+                title: t.cmd_sync_now().to_string(),
+                keywords: "sync now tailscale push pull remote hub 今すぐ同期 同期 今すぐ",
                 shortcut: "",
             },
             PaletteCommand {
@@ -757,6 +766,7 @@ impl KopipeWindow {
                 self.cycle_scope(&crate::CycleScope, window, cx);
             }
             PaletteCommandId::ToggleIncognito => self.toggle_recording(cx),
+            PaletteCommandId::SyncNow => self.trigger_sync_now_action(cx),
             PaletteCommandId::OpenSettings => {
                 self.toggle_settings(&crate::OpenSettings, window, cx);
             }
@@ -795,6 +805,76 @@ impl KopipeWindow {
                 self.toast_saved(saved, format!("{}: {code}", self.l10n().language_title()), cx);
             }
         }
+    }
+
+    fn trigger_sync_now_action(&mut self, cx: &mut Context<Self>) {
+        let t = self.l10n();
+        self.show_toast(
+            t.pick(
+                "Syncing via Tailscale...",
+                "Tailscale 経由で同期中...",
+                "正在通过 Tailscale 同步...",
+                "Tailscale로 동기화 중...",
+            ),
+            cx,
+        );
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async {
+                    let sync_res = backend::trigger_sync_now();
+                    let refreshed = if sync_res.is_ok() {
+                        Some(backend::load_initial_data())
+                    } else {
+                        None
+                    };
+                    (sync_res, refreshed)
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                let t = this.l10n();
+                match result {
+                    (Ok(summary), refreshed) => {
+                        if let Some(data) = refreshed {
+                            this.daemon_status = data.status;
+                            this.app.load_history(data.hostname, data.items, data.snippets);
+                            this.refresh_history_search(cx);
+                            this.scroll_list_to_selected();
+                        }
+                        let msg = match t.0 {
+                            kopipe_core::UiLanguage::En => format!(
+                                "Synced with {} (↑{} ↓{})",
+                                summary.hub, summary.pushed_events, summary.pulled_events
+                            ),
+                            kopipe_core::UiLanguage::Ja => format!(
+                                "{} と同期しました (↑{} ↓{})",
+                                summary.hub, summary.pushed_events, summary.pulled_events
+                            ),
+                            kopipe_core::UiLanguage::Zh => format!(
+                                "已与 {} 同步 (↑{} ↓{})",
+                                summary.hub, summary.pushed_events, summary.pulled_events
+                            ),
+                            kopipe_core::UiLanguage::Ko => format!(
+                                "{} 동기화 완료 (↑{} ↓{})",
+                                summary.hub, summary.pushed_events, summary.pulled_events
+                            ),
+                        };
+                        this.show_toast(msg, cx);
+                    }
+                    (Err(err), _) => {
+                        let prefix = t.pick(
+                            "Sync failed",
+                            "同期に失敗しました",
+                            "同步失败",
+                            "동기화 실패",
+                        );
+                        this.show_toast(format!("{prefix}: {err}"), cx);
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     fn edit_config(&mut self, edit: impl Fn(&mut KopipeConfig)) -> anyhow::Result<()> {

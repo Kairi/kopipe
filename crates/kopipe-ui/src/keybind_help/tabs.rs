@@ -418,7 +418,7 @@ impl KopipeWindow {
                 CategoryTab::Links => "app:firefox  ·  after:7d  ·  uses:>2",
                 CategoryTab::Images | CategoryTab::Colors => "after:today  ·  app:firefox",
                 CategoryTab::Prompts => "app:claude  ·  len:>100  ·  after:24h",
-                CategoryTab::All | CategoryTab::Later | CategoryTab::Trash | CategoryTab::Pinned => "kind:url  ·  after:24h  ·  uses:>2",
+                CategoryTab::All | CategoryTab::Later | CategoryTab::Trash | CategoryTab::Pinned => "kind:url  ·  host:omarchy  ·  after:24h  ·  uses:>2",
             },
         ));
         keys

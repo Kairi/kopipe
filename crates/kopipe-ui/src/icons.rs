@@ -207,6 +207,7 @@ pub fn settings_section_icon(section: SettingsSection) -> &'static str {
         SettingsSection::PrivacyAndSecrets => SHIELD_KEY,
         SettingsSection::AgentAndMcp => ROBOT,
         SettingsSection::HistoryAndPaste => HISTORY,
+        SettingsSection::Sync => SYNC,
     }
 }
 
@@ -246,6 +247,7 @@ pub fn palette_command_icon(id: PaletteCommandId) -> &'static str {
         PaletteCommandId::ToggleExpandPreview => EXPAND,
         PaletteCommandId::CycleScope => FILTER,
         PaletteCommandId::ToggleIncognito => INCOGNITO,
+        PaletteCommandId::SyncNow => SYNC,
         PaletteCommandId::OpenSettings => SETTINGS,
         PaletteCommandId::OpenKeyboardGuide => KEYBOARD,
         PaletteCommandId::SwitchTab(tab) => category_icon(tab),

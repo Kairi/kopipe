@@ -4528,11 +4528,18 @@ impl KopipeWindow {
                                     .text_color(rgb(palette.muted))
                                     .child({
                                         let source = kopipe_app::row_metadata(item, t);
+                                        let remote = kopipe_app::remote_hostname(item, &self.app.hostname)
+                                            .map(|h| format!("@{h}"));
+                                        let base = match remote {
+                                            Some(host) if source.is_empty() => host,
+                                            Some(host) => format!("{source} · {host}"),
+                                            None => source,
+                                        };
                                         if !self.expanded_preview || compact_preview {
-                                            source
+                                            base
                                         } else {
                                             let uses = self.l10n().use_count(item.use_count);
-                                            [source, uses, format_bytes(item.byte_size)].into_iter()
+                                            [base, uses, format_bytes(item.byte_size)].into_iter()
                                                 .filter(|part| !part.is_empty()).collect::<Vec<_>>().join(" · ")
                                         }
                                     }),
@@ -5850,6 +5857,8 @@ impl Render for KopipeWindow {
                         )
                     });
                     let show_number = alt_held && idx < 9 && !this.app.history_pending() && !selecting;
+                    let remote_host = kopipe_app::remote_hostname(item, &this.app.hostname)
+                        .map(|h| format!("@{h}"));
                     let ago = || {
                         div()
                             .flex_shrink_0()
@@ -5980,6 +5989,27 @@ impl Render for KopipeWindow {
                                                 .gap_1p5()
                                                 .when(item.pinned, |el| {
                                                     el.child(pin_icon(rgb(palette.accent)))
+                                                })
+                                                .when_some(remote_host, |el, host| {
+                                                    el.child(
+                                                        div()
+                                                            .id(("row-remote-host", idx))
+                                                            .test_support()
+                                                            .flex_shrink_0()
+                                                            .px_1p5()
+                                                            .py_0p5()
+                                                            .rounded_sm()
+                                                            .bg(hex_alpha(palette.border, 0.35))
+                                                            .text_xs()
+                                                            .text_color(rgb(if is_selected {
+                                                                palette.selection_fg
+                                                            } else {
+                                                                palette.muted
+                                                            }))
+                                                            .max_w(px(110.0))
+                                                            .truncate()
+                                                            .child(host),
+                                                    )
                                                 })
                                                 .when(!show_number, |el| el.child(ago()))
                                                 .when(show_number, |el| {
@@ -6662,6 +6692,7 @@ impl Render for KopipeWindow {
                 let h_dir = t.pick("directory", "フォルダー", "目录", "폴더");
                 let h_len = t.pick("length", "文字数", "长度", "길이");
                 let h_app = t.pick("app", "アプリ", "应用", "앱");
+                let h_host = t.pick("host", "マシン", "主机", "호스트");
                 let h_kind = t.pick("kind", "種類", "类型", "종류");
                 let h_uses = t.pick("uses", "回数", "次数", "사용");
                 let chips: Vec<(&str, &str)> = if self.app.category == CategoryTab::Shell {
@@ -6682,6 +6713,7 @@ impl Render for KopipeWindow {
                         ("after:30d", "30d"),
                         ("before:1d", h_before),
                         ("app:", h_app),
+                        ("host:", h_host),
                         ("kind:url", h_kind),
                         ("len:>100", h_len),
                         ("uses:>2", h_uses),

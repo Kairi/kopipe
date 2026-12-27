@@ -791,6 +791,7 @@ fn dispatch_request(state: &Arc<DaemonState>, req: IpcRequest) -> IpcResponse {
                 message: err.to_string(),
             },
         },
+        IpcRequest::SyncNow => handle_sync_now(state),
         IpcRequest::ListSecrets { query } => with_store(state, |store| {
             Ok(IpcResponse::SecretList { secrets: store.list_secrets(&query)? })
         }),
@@ -1016,6 +1017,66 @@ fn should_quarantine_entry(
         ));
     }
     None
+}
+
+fn handle_sync_now(state: &DaemonState) -> IpcResponse {
+    let cfg = state.current_config();
+    if !cfg.sync.enabled {
+        return IpcResponse::Error {
+            message: "Tailscale sync is disabled (enable it in Settings or run `kopipe sync init`)"
+                .to_string(),
+        };
+    }
+    if cfg.sync.role == kopipe_core::SyncRole::Hub {
+        let _ = state.store.lock().map(|store| {
+            store.compact_sync_events(cfg.sync.max_sync_events, cfg.sync.event_retention_days, true)
+        });
+        return IpcResponse::SyncCompleted {
+            hub: format!("hub ({}:{})", cfg.sync.bind, cfg.sync.port),
+            pushed_events: 0,
+            pulled_events: 0,
+        };
+    }
+    if cfg.sync.hub.trim().is_empty() {
+        return IpcResponse::Error {
+            message: "sync.hub is not configured (run `kopipe sync init --client <host>`)"
+                .to_string(),
+        };
+    }
+    let ts_status = if hub_needs_tailscale(&cfg.sync.hub) {
+        kopipe_platform::query_tailscale_status()
+    } else {
+        kopipe_core::TailscaleStatus::unavailable("direct endpoint")
+    };
+    let report = {
+        let Ok(store) = state.store.lock() else {
+            return IpcResponse::Error {
+                message: "store lock poisoned".to_string(),
+            };
+        };
+        match crate::sync::sync_once_with_hub(&store, &cfg.sync, &cfg.privacy, &ts_status) {
+            Ok(rep) => rep,
+            Err(err) => {
+                return IpcResponse::Error {
+                    message: format!("sync failed: {err:#}"),
+                };
+            }
+        }
+    };
+    if cfg.sync.auto_copy_remote
+        && let Some(item) = report.newest_remote_history
+        && let Ok(paste) = state.prepare(PasteStep::Item {
+            id: item.id,
+            from_trash: false,
+        })
+    {
+        let _ = state.write_clipboard(&paste.payload, ClipboardEcho::Paste(paste.echo));
+    }
+    IpcResponse::SyncCompleted {
+        hub: report.hub,
+        pushed_events: report.pushed_events,
+        pulled_events: report.pulled_events,
+    }
 }
 
 fn handle_write_clipboard(

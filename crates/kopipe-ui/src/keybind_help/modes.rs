@@ -78,7 +78,7 @@ impl KopipeWindow {
                         "Tab / Shift+Tab",
                         t.pick("Next / previous section", "次／前のカテゴリへ", "下一栏 / 上一栏", "다음 / 이전 섹션"),
                     ),
-                    ("Ctrl+1–6", t.pick("Jump to section", "カテゴリを指定", "跳到指定分区", "섹션으로 이동")),
+                    ("Ctrl+1–7", t.pick("Jump to section", "カテゴリを指定", "跳到指定分区", "섹션으로 이동")),
                     ("↑ ↓ / Ctrl+P / Ctrl+N", t.pick("Select setting", "項目を選ぶ", "选择设置项", "설정 항목 선택")),
                     ("← →", t.pick("Step option / reorder tab", "選択肢を変更／タブ並べ替え", "切换选项 / 调整标签顺序", "옵션 변경 / 탭 순서 이동")),
                     ("Enter", t.pick("Toggle or change setting", "設定を切替／変更", "切换或更改设置", "설정 전환 또는 변경")),

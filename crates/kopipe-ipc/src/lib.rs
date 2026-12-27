@@ -115,6 +115,7 @@ pub enum IpcRequest {
     },
     Stats,
     ReloadConfig,
+    SyncNow,
     ListSecrets {
         query: String,
     },
@@ -224,6 +225,11 @@ pub enum IpcResponse {
     },
     SecretAuditList {
         records: Vec<SecretAuditRecord>,
+    },
+    SyncCompleted {
+        hub: String,
+        pushed_events: usize,
+        pulled_events: usize,
     },
     Ok,
     Error {

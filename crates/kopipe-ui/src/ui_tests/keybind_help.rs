@@ -568,7 +568,7 @@ fn ctrl_help_follows_settings_locales_and_snippet_field_focus(cx: &mut TestAppCo
                 state.settings_draft.ui.language = lang.into();
                 let help = guide(state, w, cx);
                 assert_eq!(help.title(), title);
-                check_keys(&help, &["Ctrl+1–6", "Ctrl+S", "Enter"], &["Ctrl+D", "Ctrl+B", "Space", "Ctrl+O"]);
+                check_keys(&help, &["Ctrl+1–7", "Ctrl+S", "Enter"], &["Ctrl+D", "Ctrl+B", "Space", "Ctrl+O"]);
             }
         })
     });

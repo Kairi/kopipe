@@ -22,7 +22,7 @@ fn clicking_a_settings_card_does_the_same_as_enter(cx: &mut TestAppContext) {
     let _env = TempKopipeEnv::new("settings-cards");
     let (win, view) = open_window_at_size(cx, CategoryTab::All, PopupLayoutDirection::TopToBottom, 1200., 1400.);
     cx.run_until_parked();
-    let sections: [(SettingsSection, &[&'static str]); 5] = [
+    let sections: [(SettingsSection, &[&'static str]); 6] = [
         (SettingsSection::TabsAndLayout, &["layout-position", "layout-compact", "layout-pins-first"]),
         (
             SettingsSection::Features,
@@ -31,11 +31,35 @@ fn clicking_a_settings_card_does_the_same_as_enter(cx: &mut TestAppContext) {
         (SettingsSection::PrivacyAndSecrets, &["priv-secret-detect", "priv-pw-mgr", "priv-secret-ttl"]),
         (
             SettingsSection::AgentAndMcp,
-            &["mcp-secret-policy", "mcp-readonly", "agent-cap-enabled", "agent-cap-copy-resp", "agent-cap-copy-prompt"],
+            &[
+                "mcp-secret-policy",
+                "mcp-readonly",
+                "agent-cap-enabled",
+                "agent-cap-copy-resp",
+                "agent-cap-copy-prompt",
+                "mcp-ts-enabled",
+                "mcp-ts-readonly",
+                "mcp-ts-bundle-only",
+            ],
         ),
         (
             SettingsSection::HistoryAndPaste,
             &["paste-default-action", "hist-max-items", "hist-retention", "hist-export-dir"],
+        ),
+        (
+            SettingsSection::Sync,
+            &[
+                "sync-enabled",
+                "sync-role",
+                "sync-interval",
+                "sync-history",
+                "sync-snippets",
+                "sync-bundles",
+                "sync-shell",
+                "sync-auto-copy",
+                "sync-retention",
+                "sync-max-events",
+            ],
         ),
     ];
     for (section, cards) in sections {

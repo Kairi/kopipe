@@ -24,8 +24,8 @@ pub use selection::{Enter, OnMatch, Paste, PendingPaste, Picked, Row, SelectionP
 pub use state::{AppState, Work};
 pub use tabs::{CategoryTab, SearchScope};
 pub use text::{
-    HitOffsets, address_under_title, compact_preview, compact_url, display_text, excerpt, is_structured_filter_token, row_metadata, row_title,
-    search_hits, source_name,
+    HitOffsets, address_under_title, compact_preview, compact_url, display_text, excerpt,
+    is_structured_filter_token, remote_hostname, row_metadata, row_title, search_hits, source_name,
 };
 pub use trash::{Load, Undo, load_trash};
 

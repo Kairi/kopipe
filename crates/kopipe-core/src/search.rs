@@ -1186,12 +1186,13 @@ impl<'a> From<&'a HistoryItem> for HistoryFields<'a> {
 
 /// Multi-term incremental search matcher that finds Japanese, Chinese and Korean text from what someone
 /// has typed so far, with or without an input method (romaji, kana, pinyin, Zhuyin, romaja, Hangul),
-/// and structured filters (`len:>100`, `uses:>2`, `app:firefox`, `after:24h`, `before:2026-12-20`, `kind:url`, `dir:kopipe`).
+/// and structured filters (`len:>100`, `uses:>2`, `app:firefox`, `host:omarchy`, `after:24h`, `before:2026-12-20`, `kind:url`, `dir:kopipe`).
 pub struct KopipeMatcher<'a> {
     terms: Vec<TermQuery<'a>>,
     length_filters: Vec<NumericFilter>,
     uses_filters: Vec<NumericFilter>,
     app_filters: Vec<String>,
+    host_filters: Vec<String>,
     kind_filters: Vec<crate::model::ContentKind>,
     after_ms_filters: Vec<i64>,
     before_ms_filters: Vec<i64>,
@@ -1208,6 +1209,7 @@ impl<'a> KopipeMatcher<'a> {
         let mut length_filters = Vec::new();
         let mut uses_filters = Vec::new();
         let mut app_filters = Vec::new();
+        let mut host_filters = Vec::new();
         let mut kind_filters = Vec::new();
         let mut after_ms_filters = Vec::new();
         let mut before_ms_filters = Vec::new();
@@ -1219,6 +1221,8 @@ impl<'a> KopipeMatcher<'a> {
                 uses_filters.push(uf);
             } else if let Some(app) = tok.strip_prefix("app:").filter(|s| !s.is_empty()) {
                 app_filters.push(app.to_ascii_lowercase());
+            } else if let Some(host) = tok.strip_prefix("host:").filter(|s| !s.is_empty()) {
+                host_filters.push(host.to_ascii_lowercase());
             } else if let Some(dir) = tok
                 .strip_prefix("dir:")
                 .or_else(|| tok.strip_prefix("cwd:"))
@@ -1251,6 +1255,7 @@ impl<'a> KopipeMatcher<'a> {
             length_filters,
             uses_filters,
             app_filters,
+            host_filters,
             kind_filters,
             after_ms_filters,
             before_ms_filters,
@@ -1274,6 +1279,7 @@ impl<'a> KopipeMatcher<'a> {
             && self.length_filters.is_empty()
             && self.uses_filters.is_empty()
             && self.app_filters.is_empty()
+            && self.host_filters.is_empty()
             && self.kind_filters.is_empty()
             && self.after_ms_filters.is_empty()
             && self.before_ms_filters.is_empty()
@@ -1441,6 +1447,12 @@ impl<'a> KopipeMatcher<'a> {
                 .unwrap_or("")
                 .to_ascii_lowercase();
             if !self.app_filters.iter().all(|a| app_lower.contains(a)) {
+                return false;
+            }
+        }
+        if !self.host_filters.is_empty() {
+            let host_lower = item.hostname.to_ascii_lowercase();
+            if !self.host_filters.iter().all(|h| host_lower.contains(h)) {
                 return false;
             }
         }
@@ -2087,6 +2099,40 @@ mod tests {
         let short_only = KopipeMatcher::new("len:<=5");
         assert!(short_only.matches_text("hello"));
         assert!(!short_only.matches_text("hello world"));
+    }
+
+    #[test]
+    fn filters_by_host_syntax_case_insensitively_and_combines_with_terms() {
+        let field = |hostname: &'static str, app: &'static str, text: &'static str| HistoryFields {
+            text_content: Some(text),
+            link_title: None,
+            link_description: None,
+            source_app: Some(app),
+            source_title: None,
+            hostname,
+            kind: ContentKind::Text,
+            use_count: 1,
+            last_used_at_ms: 1_700_000_000_000,
+            pinned: false,
+        };
+
+        let omarchy = field("omarchy", "foot", "cargo test --workspace");
+        let omatop = field("Omatop-Laptop", "ghostty", "cargo test --workspace");
+
+        let only_omarchy = KopipeMatcher::new("host:omarchy");
+        assert!(!only_omarchy.is_empty());
+        assert!(only_omarchy.matches_fields(omarchy));
+        assert!(!only_omarchy.matches_fields(omatop));
+        assert!(only_omarchy.first_match_range("omarchy").is_none());
+
+        let combined = KopipeMatcher::new("host:omatop app:ghostty cargo");
+        assert!(combined.matches_fields(omatop));
+        assert!(!combined.matches_fields(omarchy));
+
+        // Partial prefix `host:` with no value does not panic or filter out items accidentally.
+        let empty_host = KopipeMatcher::new("host:");
+        assert!(!empty_host.is_empty());
+        assert!(!empty_host.matches_fields(omarchy));
     }
 
     #[test]

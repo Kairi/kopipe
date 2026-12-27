@@ -457,10 +457,10 @@ impl L10n {
 
     pub fn settings_kbd_hint(self) -> &'static str {
         self.pick(
-            "Tab / Ctrl+1–6 Sections · ↑↓ Item · ←→ Step · Space/Enter Toggle · / Search · Ctrl+S Save",
-            "Tab / Ctrl+1–6 カテゴリ · ↑↓ 項目 · ←→ 変更 · Space/Enter 切替 · / 検索 · Ctrl+S 保存",
-            "Tab / Ctrl+1–6 分区 · ↑↓ 选项 · ←→ 调整 · Space/Enter 切换 · / 搜索 · Ctrl+S 保存",
-            "Tab / Ctrl+1–6 섹션 · ↑↓ 항목 · ←→ 변경 · Space/Enter 전환 · / 검색 · Ctrl+S 저장",
+            "Tab / Ctrl+1–7 Sections · ↑↓ Item · ←→ Step · Space/Enter Toggle · / Search · Ctrl+S Save",
+            "Tab / Ctrl+1–7 カテゴリ · ↑↓ 項目 · ←→ 変更 · Space/Enter 切替 · / 検索 · Ctrl+S 保存",
+            "Tab / Ctrl+1–7 分区 · ↑↓ 选项 · ←→ 调整 · Space/Enter 切换 · / 搜索 · Ctrl+S 保存",
+            "Tab / Ctrl+1–7 섹션 · ↑↓ 항목 · ←→ 변경 · Space/Enter 전환 · / 검색 · Ctrl+S 저장",
         )
     }
 
@@ -491,16 +491,22 @@ impl L10n {
                 "API 키, 토큰 자동 격리 및 비밀번호 관리자 처리 방식을 제어합니다.",
             ),
             4 => self.pick(
-                "Configure how AI coding agents access your clipboard and secrets.",
-                "AI コーディングエージェント（MCP / Hooks）のアクセス権限と自動記録を設定します。",
-                "配置 AI 编程助手（MCP / Hooks）访问剪贴板与密钥的权限。",
-                "AI 코딩 에이전트(MCP / Hooks)의 클립보드 및 시크릿 접근을 설정합니다.",
+                "Configure how AI coding agents access your clipboard, local/Tailscale MCP, and secrets.",
+                "AI コーディングエージェント（ローカル・Tailscale MCP / Hooks）の権限と自動記録を設定します。",
+                "配置 AI 编程助手（本地/Tailscale MCP 与 Hooks）的访问权限和自动记录。",
+                "AI 코딩 에이전트(로컬/Tailscale MCP 및 Hooks)의 권한과 자동 기록을 설정합니다.",
             ),
-            _ => self.pick(
+            5 => self.pick(
                 "Adjust history retention limits and default Enter behavior.",
                 "履歴の保存件数・保持期間・Enter キーの既定動作を調整します。",
                 "调整历史记录保留上限、保存天数与 Enter 默认行为。",
                 "기록 보관 한도, 보관 기간 및 기본 Enter 동작을 조정합니다.",
+            ),
+            _ => self.pick(
+                "Configure offline-first multi-machine sync over Tailscale. Secrets are never synced.",
+                "Tailscale 経由のオフライン対応マルチマシン同期を設定します。シークレットは同期されません。",
+                "配置基于 Tailscale 的离线优先多机同步。密钥永不同步。",
+                "Tailscale 기반 오프라인 우선 멀티머신 동기화를 설정합니다. 시크릿은 동기화되지 않습니다.",
             ),
         }
     }
@@ -678,8 +684,18 @@ impl L10n {
             2 => self.pick("Features", "機能", "功能", "기능"),
             3 => self.pick("Privacy & Secrets", "プライバシー・機密", "隐私与密钥", "개인정보 및 시크릿"),
             4 => self.pick("Agent & MCP", "Agent・MCP", "Agent 与 MCP", "Agent 및 MCP"),
-            _ => self.pick("History & Paste", "履歴・貼り付け", "历史与粘贴", "기록 및 붙여넣기"),
+            5 => self.pick("History & Paste", "履歴・貼り付け", "历史与粘贴", "기록 및 붙여넣기"),
+            _ => self.pick("Sync", "同期", "同步", "동기화"),
         }
+    }
+
+    pub fn cmd_sync_now(self) -> &'static str {
+        self.pick(
+            "Sync now (Tailscale)",
+            "今すぐ同期 (Tailscale)",
+            "立即同步 (Tailscale)",
+            "지금 동기화 (Tailscale)",
+        )
     }
 
     pub fn help_title(self) -> &'static str {

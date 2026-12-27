@@ -25,7 +25,7 @@ pub fn compact_preview(item: &HistoryItem) -> String {
 pub fn is_structured_filter_token(tok: &str) -> bool {
     let low = tok.to_ascii_lowercase();
     for prefix in [
-        "after:", "before:", "app:", "kind:", "dir:", "cwd:", "len:", "uses:",
+        "after:", "before:", "app:", "host:", "kind:", "dir:", "cwd:", "len:", "uses:",
     ] {
         if let Some(rest) = low.strip_prefix(prefix)
             && !rest.is_empty()
@@ -34,6 +34,17 @@ pub fn is_structured_filter_token(tok: &str) -> bool {
         }
     }
     false
+}
+
+/// Returns the originating hostname when a clip came from another machine.
+pub fn remote_hostname<'a>(item: &'a HistoryItem, local_hostname: &str) -> Option<&'a str> {
+    let host = item.hostname.trim();
+    let local = local_hostname.trim();
+    if host.is_empty() || local.is_empty() || host.eq_ignore_ascii_case(local) {
+        None
+    } else {
+        Some(host)
+    }
 }
 
 /// The address of a link whose row shows the title of its page instead.

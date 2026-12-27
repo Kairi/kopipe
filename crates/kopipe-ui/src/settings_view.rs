@@ -6,7 +6,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use kopipe_core::{
     ALL_TAB_IDS, DefaultPasteAction, KopipeConfig, KopipeMatcher, PasswordManagerPolicy,
-    PasteStrategy, SecretAccessPolicy, THEME_PRESETS, ThemePalette, UiConfig,
+    PasteStrategy, SecretAccessPolicy, SyncRole, THEME_PRESETS, ThemePalette, UiConfig,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -18,16 +18,18 @@ pub enum SettingsSection {
     PrivacyAndSecrets,
     AgentAndMcp,
     HistoryAndPaste,
+    Sync,
 }
 
 impl SettingsSection {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::Appearance,
         Self::TabsAndLayout,
         Self::Features,
         Self::PrivacyAndSecrets,
         Self::AgentAndMcp,
         Self::HistoryAndPaste,
+        Self::Sync,
     ];
 }
 
@@ -376,6 +378,57 @@ impl KopipeWindow {
                 keywords: "prompt copy clipboard プロンプト 提示词 프롬프트",
             },
             SettingsSearchEntry {
+                section: SettingsSection::AgentAndMcp,
+                item_idx: 5,
+                title: t.pick(
+                    "Tailscale HTTP MCP Server",
+                    "Tailscale HTTP MCP サーバー",
+                    "Tailscale HTTP MCP 服务器",
+                    "Tailscale HTTP MCP 서버",
+                ),
+                description: t.pick(
+                    "Expose remote Streamable HTTP MCP over Tailscale (secrets always disabled)",
+                    "Tailscale 経由でリモート HTTP MCP を公開（シークレットは常に無効）",
+                    "通过 Tailscale 暴露远程 Streamable HTTP MCP（始终禁用密钥）",
+                    "Tailscale로 원격 Streamable HTTP MCP 공개(시크릿은 항상 비활성화)",
+                ),
+                keywords: "tailscale http mcp remote server streamable サーバー 远程 원격",
+            },
+            SettingsSearchEntry {
+                section: SettingsSection::AgentAndMcp,
+                item_idx: 6,
+                title: t.pick(
+                    "Tailscale MCP Read-Only Mode",
+                    "Tailscale MCP を読み取り専用にする",
+                    "Tailscale MCP 只读模式",
+                    "Tailscale MCP 읽기 전용 모드",
+                ),
+                description: t.pick(
+                    "Disable write tools for remote Tailscale MCP clients",
+                    "リモートの Tailscale MCP クライアントからの書き込みツールを無効化",
+                    "对远程 Tailscale MCP 客户端禁用写入工具",
+                    "원격 Tailscale MCP 클라이언트의 쓰기 도구 비활성화",
+                ),
+                keywords: "tailscale mcp read only remote 読み取り専用 只读 읽기 전용",
+            },
+            SettingsSearchEntry {
+                section: SettingsSection::AgentAndMcp,
+                item_idx: 7,
+                title: t.pick(
+                    "Tailscale MCP Bundle-Only Mode",
+                    "Tailscale MCP を共有バンドル専用にする",
+                    "Tailscale MCP 仅限共享包模式",
+                    "Tailscale MCP 공유 번들 전용 모드",
+                ),
+                description: t.pick(
+                    "Expose only clipboard_get_bundle over Tailscale HTTP MCP",
+                    "Tailscale HTTP MCP で共有バンドルの取得ツールのみを公開",
+                    "在 Tailscale HTTP MCP 中仅开放 clipboard_get_bundle",
+                    "Tailscale HTTP MCP에서 clipboard_get_bundle만 공개",
+                ),
+                keywords: "tailscale mcp bundle only shared remote バンドル 共享包 번들",
+            },
+            SettingsSearchEntry {
                 section: SettingsSection::HistoryAndPaste,
                 item_idx: 0,
                 title: t.pick("Default Enter Key Action", "Enter キーの既定動作", "Enter 键默认行为", "Enter 키 기본 동작"),
@@ -422,6 +475,176 @@ impl KopipeWindow {
                     "파일 저장과 kopipe export의 저장 폴더",
                 ),
                 keywords: "export folder directory downloads desktop documents pictures 保存先 导出 저장",
+            },
+            SettingsSearchEntry {
+                section: SettingsSection::Sync,
+                item_idx: 0,
+                title: t.pick(
+                    "Tailscale Sync",
+                    "Tailscale 同期",
+                    "Tailscale 同步",
+                    "Tailscale 동기화",
+                ),
+                description: t.pick(
+                    "Enable offline-first multi-machine sync over Tailscale (secrets never sync)",
+                    "Tailscale 経由のオフライン対応マルチマシン同期を有効化（シークレットは対象外）",
+                    "启用基于 Tailscale 的离线优先多机同步（密钥永不同步）",
+                    "Tailscale 기반 오프라인 우선 멀티머신 동기화 활성화(시크릿 제외)",
+                ),
+                keywords: "sync tailscale multi machine remote offline 同期 同步 동기화",
+            },
+            SettingsSearchEntry {
+                section: SettingsSection::Sync,
+                item_idx: 1,
+                title: t.pick(
+                    "Sync Machine Role",
+                    "同期ロール（Client / Hub）",
+                    "同步角色（Client / Hub）",
+                    "동기화 역할 (Client / Hub)",
+                ),
+                description: t.pick(
+                    "Run this machine as a Sync Client or central Sync Hub",
+                    "このマシンを Client または中央の Hub として動作させる",
+                    "将此设备设为同步客户端或中心 Hub",
+                    "이 머신을 동기화 클라이언트 또는 중앙 Hub로 설정",
+                ),
+                keywords: "sync role hub client tailscale ロール 角色 역할",
+            },
+            SettingsSearchEntry {
+                section: SettingsSection::Sync,
+                item_idx: 2,
+                title: t.pick(
+                    "Sync Interval",
+                    "同期間隔",
+                    "同步间隔",
+                    "동기화 간격",
+                ),
+                description: t.pick(
+                    "Background polling interval for Sync Clients",
+                    "Client モードのバックグラウンド同期間隔",
+                    "客户端后台同步轮询间隔",
+                    "클라이언트 백그라운드 동기화 주기",
+                ),
+                keywords: "sync interval seconds polling 間隔 间隔 간격",
+            },
+            SettingsSearchEntry {
+                section: SettingsSection::Sync,
+                item_idx: 3,
+                title: t.pick(
+                    "Sync Clipboard History",
+                    "クリップボード履歴を同期",
+                    "同步剪贴板历史",
+                    "클립보드 기록 동기화",
+                ),
+                description: t.pick(
+                    "Sync clipboard items and Later notes across machines",
+                    "コピー履歴と「後で貼る」メモをマシン間で同期",
+                    "在多台设备间同步剪贴板历史和稍后粘贴笔记",
+                    "기기 간 클립보드 기록 및 나중에 붙여넣기 메모 동기화",
+                ),
+                keywords: "sync history clipboard later notes 履歴 歴史 历史 기록",
+            },
+            SettingsSearchEntry {
+                section: SettingsSection::Sync,
+                item_idx: 4,
+                title: t.pick(
+                    "Sync Snippets & Folders",
+                    "スニペットとフォルダーを同期",
+                    "同步片段与文件夹",
+                    "스니펫 및 폴더 동기화",
+                ),
+                description: t.pick(
+                    "Keep reusable snippets and folder structure in sync",
+                    "スニペットとフォルダー構成をマシン間で同期",
+                    "同步常用片段和文件夹结构",
+                    "재사용 스니펫과 폴더 구조 동기화",
+                ),
+                keywords: "sync snippets folders templates スニペット 片段 스니펫",
+            },
+            SettingsSearchEntry {
+                section: SettingsSection::Sync,
+                item_idx: 5,
+                title: t.pick(
+                    "Sync Context Bundles",
+                    "コンテキストバンドルを同期",
+                    "同步上下文包",
+                    "컨텍스트 번들 동기화",
+                ),
+                description: t.pick(
+                    "Sync saved drafts and shared bundle snapshots",
+                    "保存済みバンドルと共有スナップショットを同期",
+                    "同步已保存的草稿和共享上下文包快照",
+                    "저장된 초안과 공유 번들 스냅샷 동기화",
+                ),
+                keywords: "sync bundles shared notes バンドル 上下文包 번들",
+            },
+            SettingsSearchEntry {
+                section: SettingsSection::Sync,
+                item_idx: 6,
+                title: t.pick(
+                    "Sync Shell History",
+                    "シェル履歴を同期",
+                    "同步终端历史",
+                    "셸 기록 동기화",
+                ),
+                description: t.pick(
+                    "Share non-secret shell commands recorded by kopipe",
+                    "kopipe が記録した機密以外のシェルコマンドを同期",
+                    "同步 kopipe 记录的非敏感终端命令",
+                    "kopipe가 기록한 비민감 셸 명령어 동기화",
+                ),
+                keywords: "sync shell history commands terminal シェル 终端 셸",
+            },
+            SettingsSearchEntry {
+                section: SettingsSection::Sync,
+                item_idx: 7,
+                title: t.pick(
+                    "Auto-Copy Remote Clips",
+                    "他マシンの最新コピーを自動反映",
+                    "自动复制远端最新剪贴项",
+                    "원격 최신 클립 자동 복사",
+                ),
+                description: t.pick(
+                    "Write newest synced remote clip directly to the local OS clipboard",
+                    "他マシンから同期された最新コピーをローカルのクリップボードへ自動コピー",
+                    "将同步到的最新远端内容直接写入本地系统剪贴板",
+                    "동기화된 최신 원격 항목을 로컬 OS 클립보드에 자동 반영",
+                ),
+                keywords: "sync auto copy remote clipboard 自動コピー 自动复制 자동 복사",
+            },
+            SettingsSearchEntry {
+                section: SettingsSection::Sync,
+                item_idx: 8,
+                title: t.pick(
+                    "Sync Event Log Retention",
+                    "同期イベントログの保持期間",
+                    "同步事件日志保留期限",
+                    "동기화 이벤트 로그 보관 기간",
+                ),
+                description: t.pick(
+                    "Days to keep already-synced events before automatic compaction",
+                    "同期済みイベントを自動コンパクションするまでの保持日数",
+                    "自动压缩前保留已同步事件的天数",
+                    "자동 압축 전 동기화된 이벤트를 보관할 일수",
+                ),
+                keywords: "sync compact retention days log events 保持期間 コンパクション 压缩 보관",
+            },
+            SettingsSearchEntry {
+                section: SettingsSection::Sync,
+                item_idx: 9,
+                title: t.pick(
+                    "Sync Event Log Max Events",
+                    "同期イベントログの保持上限",
+                    "同步事件日志最大条数",
+                    "동기화 이벤트 로그 최대 건수",
+                ),
+                description: t.pick(
+                    "Maximum synced events kept before compacting oldest entries",
+                    "古い同期済みイベントを自動整理するまでの最大件数",
+                    "压缩旧条目之前保留的最大已同步事件数",
+                    "오래된 항목을 압축하기 전 유지할 최대 동기화 이벤트 수",
+                ),
+                keywords: "sync compact max events limit cap 上限 最大 최대",
             },
         ]
     }
@@ -716,8 +939,9 @@ impl KopipeWindow {
             }
             SettingsSection::Features => 7,
             SettingsSection::PrivacyAndSecrets => 3,
-            SettingsSection::AgentAndMcp => 5,
+            SettingsSection::AgentAndMcp => 8,
             SettingsSection::HistoryAndPaste => 4,
+            SettingsSection::Sync => 10,
         }
     }
 
@@ -961,6 +1185,18 @@ impl KopipeWindow {
                 self.settings_draft.agent_capture.copy_prompt_to_clipboard =
                     !self.settings_draft.agent_capture.copy_prompt_to_clipboard;
             }
+            (SettingsSection::AgentAndMcp, 5) => {
+                self.settings_draft.mcp.tailscale_enabled =
+                    !self.settings_draft.mcp.tailscale_enabled;
+            }
+            (SettingsSection::AgentAndMcp, 6) => {
+                self.settings_draft.mcp.tailscale_read_only =
+                    !self.settings_draft.mcp.tailscale_read_only;
+            }
+            (SettingsSection::AgentAndMcp, 7) => {
+                self.settings_draft.mcp.tailscale_bundle_only =
+                    !self.settings_draft.mcp.tailscale_bundle_only;
+            }
             (SettingsSection::HistoryAndPaste, 0) => {
                 self.settings_draft.paste.default_action = cycle_step(
                     self.settings_draft.paste.default_action,
@@ -990,6 +1226,54 @@ impl KopipeWindow {
                     .unwrap_or(3);
                 self.settings_draft.ui.export_dir =
                     dirs[step_index(pos, dirs.len(), delta)].to_string();
+            }
+            (SettingsSection::Sync, 0) => {
+                self.settings_draft.sync.enabled = !self.settings_draft.sync.enabled;
+            }
+            (SettingsSection::Sync, 1) => {
+                self.settings_draft.sync.role = cycle_step(
+                    self.settings_draft.sync.role,
+                    &[SyncRole::Client, SyncRole::Hub],
+                    delta,
+                );
+            }
+            (SettingsSection::Sync, 2) => {
+                self.settings_draft.sync.interval_secs = cycle_step(
+                    self.settings_draft.sync.interval_secs,
+                    &[5, 15, 30, 60],
+                    delta,
+                );
+            }
+            (SettingsSection::Sync, 3) => {
+                self.settings_draft.sync.sync_history = !self.settings_draft.sync.sync_history;
+            }
+            (SettingsSection::Sync, 4) => {
+                self.settings_draft.sync.sync_snippets = !self.settings_draft.sync.sync_snippets;
+            }
+            (SettingsSection::Sync, 5) => {
+                self.settings_draft.sync.sync_bundles = !self.settings_draft.sync.sync_bundles;
+            }
+            (SettingsSection::Sync, 6) => {
+                self.settings_draft.sync.sync_shell_history =
+                    !self.settings_draft.sync.sync_shell_history;
+            }
+            (SettingsSection::Sync, 7) => {
+                self.settings_draft.sync.auto_copy_remote =
+                    !self.settings_draft.sync.auto_copy_remote;
+            }
+            (SettingsSection::Sync, 8) => {
+                self.settings_draft.sync.event_retention_days = cycle_step(
+                    self.settings_draft.sync.event_retention_days,
+                    &[7, 30, 90, 0],
+                    delta,
+                );
+            }
+            (SettingsSection::Sync, 9) => {
+                self.settings_draft.sync.max_sync_events = cycle_step(
+                    self.settings_draft.sync.max_sync_events,
+                    &[2_000, 10_000, 50_000, 0],
+                    delta,
+                );
             }
             _ => {}
         }
@@ -1047,6 +1331,7 @@ impl KopipeWindow {
                     || d.history != c.history
                     || d.ui.export_dir != c.ui.export_dir
             }
+            SettingsSection::Sync => d.sync != c.sync,
         }
     }
 
@@ -1255,6 +1540,7 @@ impl KopipeWindow {
                 SettingsSection::PrivacyAndSecrets => self.render_settings_privacy_section(cx),
                 SettingsSection::AgentAndMcp => self.render_settings_agent_section(cx),
                 SettingsSection::HistoryAndPaste => self.render_settings_history_section(cx),
+                SettingsSection::Sync => self.render_settings_sync_section(cx),
             }
         };
 
@@ -2908,7 +3194,7 @@ impl KopipeWindow {
                 pol == SecretAccessPolicy::Deny,
             ),
         ];
-        let setup_commands: [(&'static str, &'static str); 3] = [
+        let setup_commands: [(&'static str, &'static str); 4] = [
             (
                 t.pick(
                     "CLI + Skill (zero token overhead)",
@@ -2926,6 +3212,15 @@ impl KopipeWindow {
                     "공유 번들 전용 MCP",
                 ),
                 "kopipe mcp --bundle-only install --target all",
+            ),
+            (
+                t.pick(
+                    "Tailscale remote MCP client JSON",
+                    "Tailscale リモート MCP 設定 JSON",
+                    "Tailscale 远程 MCP 客户端 JSON",
+                    "Tailscale 원격 MCP 클라이언트 JSON",
+                ),
+                "kopipe mcp print-config --tailscale",
             ),
             (
                 t.pick("Audit log", "監査ログ", "审计日志", "감사 로그"),
@@ -3033,6 +3328,60 @@ impl KopipeWindow {
                 SettingValue::Toggle(draft.agent_capture.copy_prompt_to_clipboard),
                 cx,
             ))
+            .child(self.setting_card(
+                5,
+                "mcp-ts-enabled",
+                t.pick(
+                    "Tailscale HTTP MCP Server",
+                    "Tailscale HTTP MCP サーバー",
+                    "Tailscale HTTP MCP 服务器",
+                    "Tailscale HTTP MCP 서버",
+                ),
+                t.pick(
+                    "Serve Streamable HTTP MCP over your Tailscale IP while daemon runs. Secret Vault tools are unconditionally disabled.",
+                    "daemon 実行中に Tailscale IP 上で Streamable HTTP MCP を公開します。シークレットツールは常に無効です。",
+                    "daemon 运行时在 Tailscale IP 上提供 Streamable HTTP MCP。密钥库工具始终禁用。",
+                    "데몬 실행 중 Tailscale IP에서 Streamable HTTP MCP를 제공합니다. 시크릿 도구는 항상 비활성화됩니다.",
+                ),
+                SettingValue::Toggle(draft.mcp.tailscale_enabled),
+                cx,
+            ))
+            .child(self.setting_card(
+                6,
+                "mcp-ts-readonly",
+                t.pick(
+                    "Tailscale MCP Read-Only Mode",
+                    "Tailscale MCP を読み取り専用にする",
+                    "Tailscale MCP 只读模式",
+                    "Tailscale MCP 읽기 전용 모드",
+                ),
+                t.pick(
+                    "Disable clipboard and snippet write tools for remote Tailscale MCP clients.",
+                    "リモートの Tailscale MCP クライアントからの書き込みツールを無効にします。",
+                    "对远程 Tailscale MCP 客户端禁用剪贴板和片段写入工具。",
+                    "원격 Tailscale MCP 클라이언트의 클립보드 및 스니펫 쓰기 도구를 비활성화합니다.",
+                ),
+                SettingValue::Toggle(draft.mcp.tailscale_read_only),
+                cx,
+            ))
+            .child(self.setting_card(
+                7,
+                "mcp-ts-bundle-only",
+                t.pick(
+                    "Tailscale MCP Bundle-Only Mode",
+                    "Tailscale MCP を共有バンドル専用にする",
+                    "Tailscale MCP 仅限共享包模式",
+                    "Tailscale MCP 공유 번들 전용 모드",
+                ),
+                t.pick(
+                    "Restrict remote Tailscale MCP to `clipboard_get_bundle` with explicit share IDs only.",
+                    "リモート Tailscale MCP を共有 ID 指定の `clipboard_get_bundle` のみに制限します。",
+                    "将远程 Tailscale MCP 限制为仅允许凭共享 ID 调用 `clipboard_get_bundle`。",
+                    "원격 Tailscale MCP를 공유 ID 기반 `clipboard_get_bundle` 전용으로 제한합니다.",
+                ),
+                SettingValue::Toggle(draft.mcp.tailscale_bundle_only),
+                cx,
+            ))
             .child(
                 div()
                     .flex_shrink_0()
@@ -3097,7 +3446,8 @@ impl KopipeWindow {
                                     match ci {
                                         0 => "agent-cmd-copy-0",
                                         1 => "agent-cmd-copy-1",
-                                        _ => "agent-cmd-copy-2",
+                                        2 => "agent-cmd-copy-2",
+                                        _ => "agent-cmd-copy-3",
                                     },
                                     icons::COPY,
                                     t.copy_btn(),
@@ -3267,6 +3617,399 @@ impl KopipeWindow {
                 export_value,
                 cx,
             ))
+            .into_any_element()
+    }
+
+    fn render_settings_sync_section(&self, cx: &mut Context<Self>) -> AnyElement {
+        let palette = &self.palette;
+        let surf = self.surface_alpha();
+        let draft = &self.settings_draft;
+        let sync = &draft.sync;
+        let t = self.l10n();
+
+        let role_options = vec![
+            (
+                t.pick("Client", "クライアント", "客户端", "클라이언트"),
+                sync.role == SyncRole::Client,
+            ),
+            (
+                t.pick("Hub", "ハブ", "中心 Hub", "허브"),
+                sync.role == SyncRole::Hub,
+            ),
+        ];
+        let interval = sync.interval_secs;
+        let interval_options = vec![
+            ("5s", interval == 5),
+            ("15s", interval == 15),
+            ("30s", interval == 30),
+            ("60s", interval == 60),
+        ];
+        let ret = sync.event_retention_days;
+        let ret_options = vec![
+            (t.pick("7d", "7日", "7天", "7일"), ret == 7),
+            (t.pick("30d", "30日", "30天", "30일"), ret == 30),
+            (t.pick("90d", "90日", "90天", "90일"), ret == 90),
+            (t.off_label(), ret == 0),
+        ];
+        let max_ev = sync.max_sync_events;
+        let max_ev_options = vec![
+            ("2000", max_ev == 2_000),
+            ("10000", max_ev == 10_000),
+            ("50000", max_ev == 50_000),
+            (t.off_label(), max_ev == 0),
+        ];
+
+        let endpoint_summary = match sync.role {
+            SyncRole::Client => {
+                let hub_label = if sync.hub.trim().is_empty() {
+                    t.pick("(hub not set)", "（ハブ未設定）", "（未设置 Hub）", "(허브 미설정)")
+                } else {
+                    sync.hub.as_str()
+                };
+                format!("hub={hub_label} · port={}", sync.port)
+            }
+            SyncRole::Hub => format!("bind={}:{}", sync.bind, sync.port),
+        };
+        let auth_label = if sync.auth_token.trim().is_empty() {
+            t.pick("auth: tailnet ACL", "認証: Tailnet ACL", "认证: Tailnet ACL", "인증: Tailnet ACL")
+        } else {
+            t.pick("auth: Bearer token", "認証: Bearer トークン", "认证: Bearer 令牌", "인증: Bearer 토큰")
+        };
+
+        let sync_commands: [(&'static str, &'static str); 3] = [
+            (
+                t.pick(
+                    "Set up this machine as Hub",
+                    "このマシンを Hub に設定",
+                    "将此设备设为 Hub",
+                    "이 머신을 Hub로 설정",
+                ),
+                "kopipe sync init --hub",
+            ),
+            (
+                t.pick(
+                    "Connect as Client to a Hub",
+                    "Client として Hub に接続",
+                    "作为客户端连接到 Hub",
+                    "클라이언트로 Hub에 연결",
+                ),
+                "kopipe sync init --client <hub-host>",
+            ),
+            (
+                t.pick(
+                    "Sync now (with backfill)",
+                    "今すぐ同期（既存データ含む）",
+                    "立即同步（含历史回填）",
+                    "지금 동기화(기존 데이터 포함)",
+                ),
+                "kopipe sync now --backfill",
+            ),
+        ];
+
+        self.settings_cards()
+            .gap_2()
+            .child(self.setting_card(
+                0,
+                "sync-enabled",
+                t.pick(
+                    "Tailscale Sync",
+                    "Tailscale 同期",
+                    "Tailscale 同步",
+                    "Tailscale 동기화",
+                ),
+                t.pick(
+                    "Enable offline-first multi-machine sync over Tailscale. Secrets in Keyring are never synced.",
+                    "Tailscale 経由のオフライン対応マルチマシン同期を有効にします。シークレットは一切同期されません。",
+                    "启用基于 Tailscale 的离线优先多机同步。密钥库中的密钥绝不会同步。",
+                    "Tailscale 기반 오프라인 우선 멀티머신 동기화를 활성화합니다. 시크릿은 절대 동기화되지 않습니다.",
+                ),
+                SettingValue::Toggle(sync.enabled),
+                cx,
+            ))
+            .child(self.setting_card(
+                1,
+                "sync-role",
+                t.pick(
+                    "Sync Machine Role",
+                    "同期ロール（Client / Hub）",
+                    "同步角色（Client / Hub）",
+                    "동기화 역할 (Client / Hub)",
+                ),
+                t.pick(
+                    "Designate one always-on machine as Hub and other machines as Clients.",
+                    "常時起動の 1 台を Hub、その他のマシンを Client として構成します。",
+                    "指定一台常在线设备为 Hub，其余设备作为客户端。",
+                    "항상 켜져 있는 1대를 Hub로, 나머지 기기를 클라이언트로 구성합니다.",
+                ),
+                SettingValue::Segmented {
+                    options: role_options,
+                    on_pick: |this, oi| {
+                        this.settings_draft.sync.role = if oi == 0 {
+                            SyncRole::Client
+                        } else {
+                            SyncRole::Hub
+                        };
+                    },
+                },
+                cx,
+            ))
+            .child(self.setting_card(
+                2,
+                "sync-interval",
+                t.pick("Sync Interval", "同期間隔", "同步间隔", "동기화 간격"),
+                t.pick(
+                    "How often a Sync Client pushes and pulls updates in the background.",
+                    "Client モードでバックグラウンド同期を実行する間隔です。",
+                    "客户端在后台推送和拉取更新的频率。",
+                    "클라이언트가 백그라운드에서 업데이트를 주고받는 주기입니다.",
+                ),
+                SettingValue::Segmented {
+                    options: interval_options,
+                    on_pick: |this, oi| {
+                        this.settings_draft.sync.interval_secs = [5, 15, 30, 60][oi.min(3)];
+                    },
+                },
+                cx,
+            ))
+            .child(self.setting_card(
+                3,
+                "sync-history",
+                t.pick(
+                    "Sync Clipboard History",
+                    "クリップボード履歴を同期",
+                    "同步剪贴板历史",
+                    "클립보드 기록 동기화",
+                ),
+                t.pick(
+                    "Sync non-secret clipboard items and Later notes across machines.",
+                    "機密以外のコピー履歴と「後で貼る」メモをマシン間で同期します。",
+                    "在多台设备间同步非敏感剪贴板历史和稍后粘贴笔记。",
+                    "민감하지 않은 클립보드 기록과 나중에 붙여넣기 메모를 동기화합니다.",
+                ),
+                SettingValue::Toggle(sync.sync_history),
+                cx,
+            ))
+            .child(self.setting_card(
+                4,
+                "sync-snippets",
+                t.pick(
+                    "Sync Snippets & Folders",
+                    "スニペットとフォルダーを同期",
+                    "同步片段与文件夹",
+                    "스니펫 및 폴더 동기화",
+                ),
+                t.pick(
+                    "Keep reusable snippets and folder groups synchronized.",
+                    "スニペットとフォルダー構成をマシン間で同期します。",
+                    "保持常用片段和文件夹分组同步。",
+                    "재사용 스니펫과 폴더 구성을 동기화합니다.",
+                ),
+                SettingValue::Toggle(sync.sync_snippets),
+                cx,
+            ))
+            .child(self.setting_card(
+                5,
+                "sync-bundles",
+                t.pick(
+                    "Sync Context Bundles",
+                    "コンテキストバンドルを同期",
+                    "同步上下文包",
+                    "컨텍스트 번들 동기화",
+                ),
+                t.pick(
+                    "Sync bundle drafts and shared snapshots across machines.",
+                    "バンドルの下書きと共有スナップショットをマシン間で同期します。",
+                    "在多台设备间同步上下文包草稿和共享快照。",
+                    "번들 초안과 공유 스냅샷을 기기 간에 동기화합니다.",
+                ),
+                SettingValue::Toggle(sync.sync_bundles),
+                cx,
+            ))
+            .child(self.setting_card(
+                6,
+                "sync-shell",
+                t.pick(
+                    "Sync Shell History",
+                    "シェル履歴を同期",
+                    "同步终端历史",
+                    "셸 기록 동기화",
+                ),
+                t.pick(
+                    "Share non-secret shell commands recorded by kopipe shell hooks.",
+                    "kopipe シェルフックで記録した機密以外のコマンド履歴を同期します。",
+                    "同步由 kopipe 终端钩子记录的非敏感命令历史。",
+                    "kopipe 셸 훅으로 기록된 비민감 명령어 기록을 동기화합니다.",
+                ),
+                SettingValue::Toggle(sync.sync_shell_history),
+                cx,
+            ))
+            .child(self.setting_card(
+                7,
+                "sync-auto-copy",
+                t.pick(
+                    "Auto-Copy Remote Clips",
+                    "他マシンの最新コピーを自動反映",
+                    "自动复制远端最新剪贴项",
+                    "원격 최신 클립 자동 복사",
+                ),
+                t.pick(
+                    "Automatically place the newest remote copy onto your local OS clipboard.",
+                    "他マシンから届いた最新コピーをローカルの OS クリップボードへ自動でセットします。",
+                    "自动将最新同步的远端内容写入本地系统剪贴板。",
+                    "다른 기기에서 동기화된 최신 복사 항목을 로컬 OS 클립보드에 자동 반영합니다.",
+                ),
+                SettingValue::Toggle(sync.auto_copy_remote),
+                cx,
+            ))
+            .child(self.setting_card(
+                8,
+                "sync-retention",
+                t.pick(
+                    "Sync Event Log Retention",
+                    "同期イベントログの保持期間",
+                    "同步事件日志保留期限",
+                    "동기화 이벤트 로그 보관 기간",
+                ),
+                t.pick(
+                    "Automatically compact already-synced events older than this many days.",
+                    "指定した日数より古い同期済みイベントログを自動でコンパクションします。",
+                    "自动压缩早于此天数的已同步事件日志。",
+                    "지정한 일수보다 오래된 동기화 완료 이벤트 로그를 자동으로 압축합니다.",
+                ),
+                SettingValue::Segmented {
+                    options: ret_options,
+                    on_pick: |this, oi| {
+                        this.settings_draft.sync.event_retention_days = [7, 30, 90, 0][oi.min(3)];
+                    },
+                },
+                cx,
+            ))
+            .child(self.setting_card(
+                9,
+                "sync-max-events",
+                t.pick(
+                    "Sync Event Log Max Events",
+                    "同期イベントログの保持上限",
+                    "同步事件日志最大条数",
+                    "동기화 이벤트 로그 최대 건수",
+                ),
+                t.pick(
+                    "Cap stored synced events before compacting the oldest entries (unsynced offline events are always kept).",
+                    "同期済みイベントログの最大件数を制限します（未同期のオフラインイベントは常に保持されます）。",
+                    "限制已同步事件日志的最大条数（未同步的离线事件始终保留）。",
+                    "동기화된 이벤트 로그의 최대 건수를 제한합니다(미동기화 오프라인 이벤트는 항상 유지).",
+                ),
+                SettingValue::Segmented {
+                    options: max_ev_options,
+                    on_pick: |this, oi| {
+                        this.settings_draft.sync.max_sync_events =
+                            [2_000, 10_000, 50_000, 0][oi.min(3)];
+                    },
+                },
+                cx,
+            ))
+            .child(
+                div()
+                    .flex_shrink_0()
+                    .v_flex()
+                    .gap_2()
+                    .p_3()
+                    .rounded_lg()
+                    .bg(surf)
+                    .border_1()
+                    .border_color(rgb(palette.border))
+                    .child(
+                        div()
+                            .h_flex()
+                            .items_center()
+                            .justify_between()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .h_flex()
+                                    .items_center()
+                                    .gap_1p5()
+                                    .text_xs()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(rgb(palette.accent))
+                                    .child(icons::icon_glyph(icons::SYNC, rgb(palette.accent)))
+                                    .child(t.pick(
+                                        "TAILSCALE SYNC SETUP",
+                                        "TAILSCALE 同期セットアップ",
+                                        "TAILSCALE 同步配置",
+                                        "TAILSCALE 동기화 설정",
+                                    )),
+                            )
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(rgb(palette.muted))
+                                    .child(format!("{endpoint_summary} · {auth_label}")),
+                            ),
+                    )
+                    .children(sync_commands.into_iter().enumerate().map(|(ci, (label, cmd))| {
+                        div()
+                            .h_flex()
+                            .items_center()
+                            .justify_between()
+                            .gap_2()
+                            .px_2p5()
+                            .py_1p5()
+                            .rounded_md()
+                            .bg(self.inner_alpha())
+                            .border_1()
+                            .border_color(hex_alpha(palette.border, 0.6))
+                            .child(
+                                div()
+                                    .v_flex()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .gap_0p5()
+                                    .child(
+                                        div()
+                                            .text_xs()
+                                            .text_color(rgb(palette.muted))
+                                            .child(label),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_xs()
+                                            .font_weight(FontWeight::MEDIUM)
+                                            .text_color(rgb(palette.foreground))
+                                            .truncate()
+                                            .child(cmd),
+                                    ),
+                            )
+                            .child(
+                                chrome::button(
+                                    match ci {
+                                        0 => "sync-cmd-copy-0",
+                                        1 => "sync-cmd-copy-1",
+                                        _ => "sync-cmd-copy-2",
+                                    },
+                                    icons::COPY,
+                                    t.copy_btn(),
+                                    None,
+                                    chrome::ButtonTone::Secondary,
+                                    palette,
+                                )
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    let write = backend::paste_text(
+                                        cmd.to_string(),
+                                        PasteStrategy::CopyOnly,
+                                        None,
+                                    );
+                                    let msg = this.l10n().pick(
+                                        "Command copied",
+                                        "コマンドをコピーしました",
+                                        "已复制命令",
+                                        "명령어를 복사했습니다",
+                                    );
+                                    this.show_copy_result(write, msg, cx);
+                                })),
+                            )
+                    })),
+            )
             .into_any_element()
     }
 }
