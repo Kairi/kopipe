@@ -1,3 +1,5 @@
+#![cfg(target_os = "linux")]
+
 pub mod caret;
 pub mod clipboard;
 pub mod color_picker;

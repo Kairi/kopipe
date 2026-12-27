@@ -346,7 +346,6 @@ fn install_completions(exe: &Path, home: &Path) {
             );
         }
         let _ = home;
-        return;
     }
 
     #[cfg(not(target_os = "windows"))]
