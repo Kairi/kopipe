@@ -62,7 +62,7 @@ if command -v curl >/dev/null 2>&1 && curl -fsSL "${URL}" -o "${TMP_DIR}/${ASSET
   tar -xzf "${TMP_DIR}/${ASSET}" -C "${TMP_DIR}"
   chmod 755 "${TMP_DIR}/kopipe"
 else
-  SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd || true)"
+  SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd)" || SCRIPT_DIR=""
   if [ -n "${SCRIPT_DIR}" ] && [ -f "${SCRIPT_DIR}/Cargo.toml" ] && command -v cargo >/dev/null 2>&1; then
     echo "==> Release archive not available yet; building locally with cargo..."
     cargo build --locked --release --bin kopipe --manifest-path "${SCRIPT_DIR}/Cargo.toml"

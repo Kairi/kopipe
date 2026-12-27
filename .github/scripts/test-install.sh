@@ -48,3 +48,21 @@ bash install.sh --no-bindings --no-service
 printf '%s\n' "$KOPIPE_BIN_DIR/kopipe" 'setup --no-bindings --no-service' | diff -u - "$HOME/setup"
 installed=$(ls -A "$KOPIPE_BIN_DIR")
 test "$installed" = kopipe
+
+# Missing archives can only fall back to a source tree beside the installer.
+export SOURCE_DIR="$work/source tree"
+mkdir -p "$SOURCE_DIR/target/release"
+cp install.sh "$SOURCE_DIR/"
+export ARCHIVE="$work/missing.tar.gz"
+if bash "$SOURCE_DIR/install.sh" 2> "$work/error"; then exit 1; fi
+grep -q 'no local Cargo.toml' "$work/error"
+touch "$SOURCE_DIR/Cargo.toml"
+cat > "$work/stub/cargo" <<'SH'
+#!/usr/bin/env bash
+set -eu
+test "${!#}" = "$SOURCE_DIR/Cargo.toml"
+cp "$KOPIPE_BIN_DIR/kopipe" "$SOURCE_DIR/target/release/kopipe"
+SH
+chmod +x "$work/stub/cargo"
+bash "$SOURCE_DIR/install.sh" --no-service
+tail -n 1 "$HOME/setup" | grep -qx 'setup --no-service'
