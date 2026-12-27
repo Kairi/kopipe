@@ -757,6 +757,7 @@ mod tests {
 
         let readonly = read_share_in_dir(&dir, share_id, 0)?.expect("readonly shared bundle");
         assert_eq!(readonly, shared);
+        drop(store);
         std::fs::remove_dir_all(dir)?;
         Ok(())
     }
