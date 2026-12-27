@@ -5,7 +5,7 @@ use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::*;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use kopipe_core::{KopipeMatcher, PasteStrategy};
+use kopipe_core::{KopipeConfig, KopipeMatcher, PasteStrategy};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum PaletteCommandId {
@@ -640,27 +640,22 @@ impl KopipeWindow {
                     kopipe_core::UiConfig::MIN_FONT_SIZE,
                     kopipe_core::UiConfig::MAX_FONT_SIZE,
                 );
-                self.app.config.ui.font_size = next;
-                self.settings_draft.ui.font_size = next;
+                let saved = self.edit_config(|cfg| cfg.ui.font_size = next);
                 self.set_preview_font_size(next, window, cx);
-                self.save_config_toast(format!("{}: {}px", self.l10n().font_size_title(), next.round() as u32), cx);
+                self.toast_saved(saved, format!("{}: {}px", self.l10n().font_size_title(), next.round() as u32), cx);
             }
             PaletteCommandId::ResetFontSize => {
                 let default_sz = kopipe_core::UiConfig::DEFAULT_FONT_SIZE;
-                self.app.config.ui.font_size = default_sz;
-                self.settings_draft.ui.font_size = default_sz;
+                let saved = self.edit_config(|cfg| cfg.ui.font_size = default_sz);
                 self.set_preview_font_size(default_sz, window, cx);
-                self.save_config_toast(format!("{}: {}px", self.l10n().font_size_title(), default_sz as u32), cx);
+                self.toast_saved(saved, format!("{}: {}px", self.l10n().font_size_title(), default_sz as u32), cx);
             }
             PaletteCommandId::SetWindowSize(w, h) => {
                 let wf = w as f32;
                 let hf = h as f32;
-                self.app.config.ui.width = wf;
-                self.app.config.ui.height = hf;
-                self.settings_draft.ui.width = wf;
-                self.settings_draft.ui.height = hf;
+                let saved = self.edit_config(|cfg| (cfg.ui.width, cfg.ui.height) = (wf, hf));
                 self.set_preview_window_size(wf, hf, cx);
-                self.save_config_toast(format!("{}: {w}×{h}", self.l10n().window_size_title()), cx);
+                self.toast_saved(saved, format!("{}: {w}×{h}", self.l10n().window_size_title()), cx);
             }
             PaletteCommandId::SwitchTab(tab) => {
                 self.settings_open = false;
@@ -668,15 +663,23 @@ impl KopipeWindow {
                 self.switch_to_tab(tab, window, cx);
             }
             PaletteCommandId::SetLanguage(code) => {
-                self.app.config.ui.language = code.to_string();
-                self.settings_draft.ui.language = code.to_string();
-                self.save_config_toast(format!("{}: {code}", self.l10n().language_title()), cx);
+                let saved = self.edit_config(|cfg| cfg.ui.language = code.to_string());
+                self.toast_saved(saved, format!("{}: {code}", self.l10n().language_title()), cx);
             }
         }
     }
 
-    fn save_config_toast(&mut self, done: String, cx: &mut Context<Self>) {
-        let message = match backend::save_and_reload_config(&self.app.config) {
+    fn edit_config(&mut self, edit: impl Fn(&mut KopipeConfig)) -> anyhow::Result<()> {
+        let mut config = self.app.config.clone();
+        edit(&mut config);
+        backend::save_and_reload_config(&self.app.config, &config)?;
+        self.app.config = config;
+        edit(&mut self.settings_draft);
+        Ok(())
+    }
+
+    fn toast_saved(&mut self, saved: anyhow::Result<()>, done: String, cx: &mut Context<Self>) {
+        let message = match saved {
             Ok(()) => done,
             Err(err) => self.config_save_failed(&err),
         };
@@ -806,6 +809,7 @@ impl KopipeWindow {
         Some(
             div()
                 .id("command-palette-backdrop")
+                .occlude()
                 .absolute()
                 .inset_0()
                 .pt_8()

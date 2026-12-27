@@ -57,3 +57,52 @@ fn encrypts_legacy_text_and_rejects_tampering_or_key_loss() -> Result<()> {
     assert!(!path.exists());
     Ok(())
 }
+
+#[test]
+fn an_empty_vault_starts_over_after_its_key_is_lost() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let save = |store: &Store, value: &str| store.record_secret("label".into(), "manual".into(), value.into(), None, 0);
+    let store = Store::open_in_dir(dir.path())?;
+    let id = save(&store, "old value")?.id;
+    drop(store);
+    fs::remove_file(dir.path().join("vault.key"))?;
+    let store = Store::open_in_dir(dir.path())?;
+    assert!(save(&store, "new value").is_err());
+    store.delete_secret(id)?;
+    let id = save(&store, "new value")?.id;
+    drop(store);
+    let store = Store::open_in_dir(dir.path())?;
+    assert_eq!(store.get_secret_item(id)?.unwrap().secret_value, "new value");
+    Ok(())
+}
+
+#[test]
+fn opening_an_old_file_removes_secrets_from_its_unused_space() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let store = Store::open_in_dir(dir.path())?;
+    // v1.1.0 kept plain text and did not clear what it freed.
+    store.conn.execute_batch("DROP TRIGGER vault_insert; PRAGMA secure_delete = OFF; PRAGMA user_version = 0")?;
+    let value = |i: usize| format!("plain-secret-{i}-{}", "x".repeat(200));
+    for i in 0..60 {
+        store.conn.execute(
+            "INSERT INTO secrets(id,label,detector,masked_preview,secret_value,content_hash,pinned,created_at_ms)
+             VALUES (?1,'label','manual','••••••••',?2,?1,1,1)",
+            params![Ulid::new().to_string(), value(i)],
+        )?;
+    }
+    store.conn.execute_batch("DELETE FROM secrets WHERE rowid % 2; PRAGMA wal_checkpoint(TRUNCATE)")?;
+    drop(store);
+    let leaked = || -> Result<bool> {
+        let mut found = false;
+        for name in ["kopipe.db", "kopipe.db-wal"] {
+            let bytes = fs::read(dir.path().join(name)).unwrap_or_default();
+            found |= bytes.windows(13).any(|w| w == b"plain-secret-");
+        }
+        Ok(found)
+    };
+    assert!(leaked()?);
+    let store = Store::open_in_dir(dir.path())?;
+    assert!(!leaked()?);
+    assert_eq!(store.list_secrets("")?.len(), 30);
+    Ok(())
+}

@@ -54,7 +54,9 @@ impl ClipboardBackend for MacosClipboardBackend {
             .cloned()
             .unwrap_or_default();
 
+        // pbcopy reads its input in the locale's encoding, and a LaunchAgent has no locale.
         let mut child = Command::new("pbcopy")
+            .env("LC_ALL", "en_US.UTF-8")
             .stdin(Stdio::piped())
             .spawn()
             .context("spawn pbcopy")?;

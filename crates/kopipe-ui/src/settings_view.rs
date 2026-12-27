@@ -423,7 +423,7 @@ impl KopipeWindow {
     }
 
     pub(crate) fn save_settings_draft(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        match backend::save_and_reload_config(&self.settings_draft) {
+        match backend::save_and_reload_config(&self.app.config, &self.settings_draft) {
             Ok(()) => {
                 self.apply_config(self.settings_draft.clone(), window, cx);
                 self.settings_status = None;

@@ -69,9 +69,6 @@ pub fn run_macos_clipboard_watcher(
         let Some((change, mut entry)) = offer else {
             continue;
         };
-        if !change.accept_content(&entry.content_hash) {
-            continue;
-        }
         entry.source = MacosWindowBackend::new(cfg.clone())
             .active_window()
             .ok()
@@ -102,7 +99,11 @@ fn read_snapshot<'a>(
         (count >= 0).then_some(count)
     })?;
     let count = change.sequence;
-    let types = read_types()?;
+    // An app can declare its types first and write the data a moment later, under the same count.
+    let Some(types) = read_types() else {
+        change.retry();
+        return None;
+    };
     let sensitive = has_sensitive_mime_hint(&types);
     if types.is_empty()
         || (sensitive && cfg.privacy.password_manager_policy == PasswordManagerPolicy::Skip)
@@ -112,15 +113,23 @@ fn read_snapshot<'a>(
         return None;
     }
 
-    let text = read_text()?;
+    let Some(text) = read_text() else {
+        if types.iter().any(|t| t == "public.utf8-plain-text") {
+            change.retry();
+        }
+        return None;
+    };
     // Owners can add types after the initial declaration. Check both the
     // offered types and ownership generation before handing text to the daemon.
     if text.len() > cfg.history.max_blob_bytes
         || text.trim().is_empty()
-        || read_types()? != types
         || !change.is_current()
         || change_count() != count
     {
+        return None;
+    }
+    if read_types().as_ref() != Some(&types) {
+        change.retry();
         return None;
     }
     let mut mime_types = vec!["text/plain;charset=utf-8".into()];
@@ -297,6 +306,23 @@ mod tests {
             )
             .is_none()
         );
+    }
+
+    #[test]
+    fn a_copy_read_before_its_data_arrives_is_read_again() {
+        let cfg = KopipeConfig::default();
+        let poller = ClipboardPoller::default();
+        let read = |types: fn() -> Option<Vec<String>>, text: Option<&str>| {
+            read_snapshot(&poller, &cfg, || 7, types, || text.map(Into::into)).is_some()
+        };
+        assert!(!read(|| None, None));
+        assert!(!read(plain_types, None));
+        assert!(read(plain_types, Some("late")));
+        // A picture has no text to wait for.
+        let poller = ClipboardPoller::default();
+        let picture = || Some(vec!["public.png".into()]);
+        assert!(read_snapshot(&poller, &cfg, || 8, picture, || None).is_none());
+        assert!(poller.begin(|| Some(8)).is_none());
     }
 
     #[test]

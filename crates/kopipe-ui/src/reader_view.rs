@@ -529,6 +529,7 @@ impl KopipeWindow {
         Some(
             div()
                 .id("reader-view-overlay")
+                .occlude()
                 .track_focus(&reader.focus)
                 .key_context("KopipeReaderView")
                 .on_key_down(cx.listener(Self::handle_reader_key_down))

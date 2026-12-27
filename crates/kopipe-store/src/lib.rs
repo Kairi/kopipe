@@ -251,7 +251,9 @@ impl Store {
         self.migrate_enrichment()?;
         self.migrate_bundles()?;
         self.clean_on_open()?;
-        self.encrypt_legacy_values()
+        self.encrypt_legacy_values()?;
+        self.rebuild_once();
+        Ok(())
     }
 
     pub fn record_history(&self, entry: NewHistoryEntry) -> Result<HistoryItem> {

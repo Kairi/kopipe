@@ -1291,9 +1291,10 @@ impl<'a> KopipeMatcher<'a> {
         let Some(dir) = cwd else {
             return false;
         };
-        let dir_lower = dir.to_ascii_lowercase();
-        let home_lower =
-            crate::user_home_dir().map(|p| p.to_string_lossy().to_ascii_lowercase());
+        // A filter ends at the first space, so it names "my project" as "myproject".
+        let plain = |dir: &str| dir.to_ascii_lowercase().replace(char::is_whitespace, "");
+        let dir_lower = plain(dir);
+        let home_lower = crate::user_home_dir().map(|p| plain(&p.to_string_lossy()));
         self.dir_filters.iter().all(|f| {
             if dir_lower.contains(f) {
                 return true;
@@ -2217,5 +2218,7 @@ mod tests {
             Some(dec22),
         ));
         assert!(!shell_m.matches_shell_entry("cargo test", "zsh", None, Some(dec22)));
+        // The popup writes a folder with spaces this way.
+        assert!(KopipeMatcher::new("dir:myproject").matches_dir(Some("/srv/my project")));
     }
 }

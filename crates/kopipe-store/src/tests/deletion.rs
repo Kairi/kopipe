@@ -272,7 +272,7 @@ fn migration_skips_future_schemas_and_retries_failed_cleanup() -> Result<()> {
     log_old_copy(&store)?;
     store.conn.execute_batch(
         "UPDATE secrets SET expires_at_ms = 1;
-         PRAGMA user_version = 4;
+         PRAGMA user_version = 5;
          CREATE TEMP TRIGGER fail_cleanup BEFORE DELETE ON sync_records
          BEGIN SELECT RAISE(ABORT, 'write error'); END;",
     )?;

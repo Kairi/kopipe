@@ -695,6 +695,19 @@ impl KopipeWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // Saving also makes the daemon send the same settings back. Keep what was changed since.
+        let edited = self.settings_open && self.settings_draft != self.app.config && self.settings_draft != cfg;
+        if edited && cfg == self.app.config {
+            return;
+        }
+        if edited {
+            self.settings_status = Some(self.l10n().pick(
+                "config.toml changed. Showing the settings from the file.",
+                "config.toml が変更されたため、ファイルの設定を表示しています。",
+                "config.toml 已更改，正在显示文件中的设置。",
+                "config.toml이 변경되어 파일의 설정을 표시합니다.",
+            ).into());
+        }
         self.compact_mode = cfg.ui.compact_mode;
         self.preview_opacity = cfg.theme.opacity.clamp(0.55, 1.0);
         self.preview_font_size = cfg.ui.clamped_font_size();
@@ -851,8 +864,7 @@ impl KopipeWindow {
     }
 
     fn quick_paste(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
-        if matches!(self.right_mode, RightPaneMode::Preview)
-            && !self.is_covered()
+        if self.is_browsing()
             && !self.app.history_pending() && self.selection().is_empty()
         {
             self.activate_index(index, PasteStrategy::Auto, window, cx);
@@ -1454,7 +1466,7 @@ impl KopipeWindow {
             self.settings_move_item(1, cx);
             return;
         }
-        if self.is_covered() || !matches!(self.right_mode, RightPaneMode::Preview) {
+        if !self.is_browsing() {
             return;
         }
         self.move_selection(1, cx);
@@ -1474,7 +1486,7 @@ impl KopipeWindow {
             self.settings_move_item(-1, cx);
             return;
         }
-        if self.is_covered() || !matches!(self.right_mode, RightPaneMode::Preview) {
+        if !self.is_browsing() {
             return;
         }
         self.move_selection(-1, cx);
@@ -1518,10 +1530,7 @@ impl KopipeWindow {
     }
 
     fn cycle_scope(&mut self, _: &CycleScope, _window: &mut Window, cx: &mut Context<Self>) {
-        if self.app.category == CategoryTab::Later
-            || self.is_covered()
-            || !matches!(self.right_mode, RightPaneMode::Preview)
-        {
+        if self.app.category == CategoryTab::Later || !self.is_browsing() {
             return;
         }
         self.app.show_scope(self.app.scope.next());
@@ -1647,13 +1656,13 @@ impl KopipeWindow {
     }
 
     fn edit_selected(&mut self, _: &EditSelected, window: &mut Window, cx: &mut Context<Self>) {
-        if matches!(self.right_mode, RightPaneMode::Preview) {
+        if self.is_browsing() {
             self.open_inline_edit(window, cx);
         }
     }
 
     fn new_snippet_action(&mut self, _: &NewSnippet, window: &mut Window, cx: &mut Context<Self>) {
-        if matches!(self.right_mode, RightPaneMode::Preview) {
+        if self.is_browsing() {
             match self.app.category {
                 CategoryTab::Snippets => self.open_new_snippet_form(window, cx),
                 CategoryTab::Secrets => self.open_new_secret_form(window, cx),
@@ -1663,7 +1672,7 @@ impl KopipeWindow {
     }
 
     fn pick_color_action(&mut self, _: &PickColor, window: &mut Window, cx: &mut Context<Self>) {
-        if matches!(self.right_mode, RightPaneMode::Preview) {
+        if self.is_browsing() {
             backend::spawn_color_picker_and_reopen();
             self.close_popup(window, cx);
         }
@@ -1675,7 +1684,7 @@ impl KopipeWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if matches!(self.right_mode, RightPaneMode::Preview) {
+        if self.is_browsing() {
             backend::spawn_unselectable_text_grabber();
             self.close_popup(window, cx);
         }
@@ -1686,7 +1695,7 @@ impl KopipeWindow {
     }
 
     fn cycle_rows(&mut self, step: isize, cx: &mut Context<Self>) {
-        if self.settings_open || self.is_covered() || !matches!(self.right_mode, RightPaneMode::Preview) {
+        if !self.is_browsing() {
             return;
         }
         self.app.cycle_rows(step);
@@ -1704,7 +1713,7 @@ impl KopipeWindow {
     }
 
     fn promote_to_snippet(&mut self, rows: &[Picked], window: &mut Window, cx: &mut Context<Self>) {
-        if !matches!(self.right_mode, RightPaneMode::Preview) {
+        if !self.is_browsing() {
             return;
         }
         let Some(clip) = rows.iter().find_map(Picked::clip) else {
@@ -1841,7 +1850,7 @@ impl KopipeWindow {
             self.show_copy_result(write, self.l10n().copied_full_text(), cx);
             return;
         }
-        if !self.settings_open && matches!(self.right_mode, RightPaneMode::Preview) {
+        if self.is_browsing() {
             self.sync_search_input(window, cx);
             self.activate_selected(PasteStrategy::CopyOnly, window, cx);
         }
@@ -4698,6 +4707,7 @@ impl Render for KopipeWindow {
                     div()
                         .id(("timeline-row", idx))
                         .flex_shrink_0()
+                        .w_full()
                         .v_flex()
                         .gap_1()
                         .when_some(sep_label, |el, label| {
@@ -6231,6 +6241,7 @@ impl Render for KopipeWindow {
                 el.child(
                     div()
                         .id("image-lightbox-backdrop")
+                        .occlude()
                         .absolute()
                         .inset_0()
                         .p_4()

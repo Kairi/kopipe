@@ -13,7 +13,6 @@ struct State<S> {
     paused: bool,
     generation: u64,
     last_sequence: Option<S>,
-    last_hash: Option<String>,
 }
 
 pub struct ClipboardChange<'a, S> {
@@ -31,7 +30,6 @@ impl<S: Copy + Eq> ClipboardPoller<S> {
         if let Ok(mut state) = self.0.lock() {
             state.paused = true;
             state.generation = state.generation.wrapping_add(1);
-            state.last_hash = None;
         }
     }
 
@@ -77,16 +75,13 @@ impl<S> ClipboardChange<'_, S> {
             .is_ok_and(|state| state.generation == self.generation)
     }
 
-    /// Deduplicate before any expensive source lookup, as on macOS.
-    pub fn accept_content(&self, hash: &str) -> bool {
+    /// The content could not be read yet, so the next poll must look at this copy again.
+    pub fn retry(self) {
         if let Ok(mut state) = self.poller.0.lock()
             && state.generation == self.generation
-            && state.last_hash.as_deref() != Some(hash)
         {
-            state.last_hash = Some(hash.to_owned());
-            return true;
+            state.last_sequence = None;
         }
-        false
     }
 
     pub fn publish(self, entry: NewHistoryEntry, tx: &Sender<NewHistoryEntry>) -> Result<()> {
@@ -120,23 +115,25 @@ mod tests {
     }
 
     #[test]
-    fn resume_preserves_the_first_new_copy_even_with_the_same_content() {
+    fn every_new_copy_is_read_once_and_a_retry_reads_it_again() {
         let poller = ClipboardPoller::default();
-        let accept = |sequence| {
-            poller
-                .begin(|| Some(sequence))
-                .unwrap()
-                .accept_content("same")
-        };
+        let accept = |sequence| poller.begin(|| Some(sequence)).is_some();
         assert!(accept(1));
-        assert!(!accept(2));
+        assert!(!accept(1));
+        assert!(accept(2));
+        poller.begin(|| Some(3)).unwrap().retry();
+        assert!(accept(3));
+        // A copy made during a pause stays unread, even when an older read asks for a retry.
+        let old = poller.begin(|| Some(4)).unwrap();
         poller.pause();
         assert!(poller.begin(|| panic!("polled during pause")).is_none());
-        poller.resume(|| Some(3)).unwrap();
+        poller.resume(|| Some(5)).unwrap();
+        old.retry();
+        assert!(!accept(5));
         poller
             .resume(|| panic!("redundant resume discarded a copy"))
             .unwrap();
-        assert!(accept(4));
+        assert!(accept(6));
     }
 
     #[test]
@@ -144,7 +141,6 @@ mod tests {
         let poller = ClipboardPoller::default();
         let (tx, rx) = mpsc::channel();
         let pending = poller.begin(|| Some(7)).unwrap();
-        assert!(pending.accept_content("same"));
         poller.pause();
         poller.resume(|| Some(7)).unwrap();
         assert!(!pending.is_current());
@@ -152,7 +148,6 @@ mod tests {
         assert!(rx.try_recv().is_err());
         assert!(poller.begin(|| Some(7)).is_none());
         let fresh = poller.begin(|| Some(8)).unwrap();
-        assert!(fresh.accept_content("same"));
         fresh.publish(entry(), &tx).unwrap();
         assert_eq!(rx.try_recv().unwrap(), entry());
     }

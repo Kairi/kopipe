@@ -1,4 +1,6 @@
 use super::*;
+use gpui_kit::{MouseButton, MouseDownEvent, MouseUpEvent, PlatformInput};
+use kopipe_app::backend::CLIPBOARD_WRITES;
 use kopipe_ipc::{IpcRequest, IpcResponse, bind_listener, default_socket_path, handle_connection};
 
 /// Answers one request like a running daemon. Join the thread to read the request.
@@ -271,4 +273,87 @@ fn an_undelivered_approval_keeps_the_request_on_screen(cx: &mut TestAppContext) 
             IpcRequest::SubmitSecretApproval { request_id, decision } if request_id == "req-1" && decision == expected
         ));
     }
+}
+
+#[gpui_kit::test]
+fn a_click_on_what_covers_the_list_never_reaches_a_row(cx: &mut TestAppContext) {
+    let env = TempKopipeEnv::new("covered-click");
+    let files: Vec<_> = (0..3)
+        .map(|i| kopipe_platform::RecentFile {
+            file_name: format!("{i}.txt"),
+            folder_label: "a".into(),
+            byte_size: 1,
+            modified_ms: 1,
+            is_image: false,
+            file_uri: String::new(),
+            path: env.root.join(format!("{i}.txt")),
+        })
+        .collect();
+    let (win, view) = open_test_kopipe_window(cx, CategoryTab::Files);
+    interact(cx, win, |w, cx| {
+        view.update(cx, |state, _| state.app.recent_files = files);
+        w.render_frame(cx);
+        let row = w.find(("file-row", 2usize)).bounds().center();
+        let click = |w: &mut gpui_kit::Window, cx: &mut App| {
+            let button = MouseButton::Left;
+            w.dispatch_event(PlatformInput::MouseDown(MouseDownEvent { position: row, button, click_count: 1, ..Default::default() }), cx);
+            w.dispatch_event(PlatformInput::MouseUp(MouseUpEvent { position: row, button, click_count: 1, ..Default::default() }), cx);
+            w.render_frame(cx);
+        };
+        view.update(cx, |state, _| state.image_lightbox = Some(env.root.join("none.png")));
+        w.render_frame(cx);
+        click(w, cx);
+        assert!(view.read(cx).image_lightbox.is_none());
+        assert_eq!(view.read(cx).app.selected_idx, 0, "picture");
+        for open in ["ctrl-shift-p", "ctrl-r"] {
+            w.press(open, cx);
+            w.render_frame(cx);
+            assert!(view.read(cx).is_covered(), "{open}");
+            click(w, cx);
+            assert_eq!(view.read(cx).app.selected_idx, 0, "{open}");
+            view.update(cx, |state, _| {
+                state.reader_view = None;
+                state.command_palette = None;
+            });
+            w.render_frame(cx);
+        }
+        click(w, cx);
+        assert_eq!(view.read(cx).app.selected_idx, 2, "the list itself");
+    });
+}
+
+#[gpui_kit::test]
+fn settings_keep_the_list_and_the_unsaved_changes_safe(cx: &mut TestAppContext) {
+    let _env = TempKopipeEnv::new("settings-safe");
+    record_test_clip(&Store::open_default().unwrap(), "hidden row");
+    let (win, view) = open_test_kopipe_window(cx, CategoryTab::All);
+    let written = CLIPBOARD_WRITES.get();
+    interact(cx, win, |w, cx| {
+        view.update(cx, |state, cx| {
+            assert_eq!(state.app.visible_len(), 1);
+            state.settings_open = true;
+            state.settings_draft = state.app.config.clone();
+            state.quick_paste(0, w, cx);
+            state.edit_selected(&crate::EditSelected, w, cx);
+            state.new_snippet_action(&crate::NewSnippet, w, cx);
+            assert!(matches!(state.right_mode, RightPaneMode::Preview));
+            assert_eq!(CLIPBOARD_WRITES.get(), written);
+
+            // The daemon repeats what was just saved.
+            state.settings_draft.ui.compact_mode ^= true;
+            let draft = state.settings_draft.clone();
+            state.apply_config(state.app.config.clone(), w, cx);
+            assert!(state.settings_draft == draft && state.settings_status.is_none());
+
+            // Someone edited the file.
+            let mut file = state.app.config.clone();
+            file.history.max_history_items += 1;
+            file.save().unwrap();
+            state.save_settings_draft(w, cx);
+            assert!(state.settings_status.take().is_some());
+            assert!(kopipe_core::KopipeConfig::load().unwrap() == file);
+            state.apply_config(file.clone(), w, cx);
+            assert!(state.settings_draft == file && state.settings_status.is_some());
+        });
+    });
 }

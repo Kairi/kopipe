@@ -179,6 +179,7 @@ fn assignment(lhs: &str, separator: u8, rhs: &str) -> Option<SecretMatch> {
             && prefix.rsplit('_').next().is_some_and(|p| {
                 p.eq_ignore_ascii_case("api") || p.eq_ignore_ascii_case("secret")
             }));
+    let spaced = lhs.ends_with([' ', '\t']) || rhs.starts_with([' ', '\t']);
     let rhs = rhs.trim_start_matches([' ', '\t']);
     if key.eq_ignore_ascii_case("authorization") {
         // An explicit header gives us stronger evidence than "Bearer" in prose.
@@ -210,6 +211,9 @@ fn assignment(lhs: &str, separator: u8, rhs: &str) -> Option<SecretMatch> {
     if is_reference(value) || value.len() < (if password { 8 } else { 12 }) {
         return None;
     }
+    if !rhs.starts_with(['"', '\'']) && is_code(value, &rhs[value.len()..], spaced) {
+        return None;
+    }
     // Avoid prose such as "password: instructions for ..." while accepting
     // a standalone long ASCII password or an explicitly quoted passphrase.
     if separator == b':'
@@ -230,6 +234,23 @@ fn assignment(lhs: &str, separator: u8, rhs: &str) -> Option<SecretMatch> {
         detector: "env_secret".into(),
         label: format!("Env Secret ({key})"),
     })
+}
+
+/// Source code names a secret far more often than it holds one, as in
+/// `token = request.headers.get("x-token")` or `password: Option<String>`.
+fn is_code(value: &str, rest: &str, spaced: bool) -> bool {
+    let path = value.split(['(', '[', '<']).next().unwrap_or_default();
+    let called = path.len() < value.len();
+    path.len() >= 4
+        && !path.starts_with(|c: char| c.is_ascii_digit())
+        && path.bytes().all(|b| {
+            b.is_ascii_alphabetic()
+                || matches!(b, b'_' | b'.' | b':')
+                || (called && spaced && b.is_ascii_digit())
+        })
+        && (called
+            || path.contains(['.', ':'])
+            || (spaced && rest.starts_with([';', ',', ')'])))
 }
 
 fn has_auth_value(value: &str, min_len: usize) -> bool {
@@ -308,6 +329,11 @@ fn token(text: &str) -> Option<SecretMatch> {
             && text.as_bytes()[prefix.len()..min_len]
                 .iter()
                 .all(|&b| token_byte(b))
+            // Names in code, such as `npm_package_dependencies`, are all lowercase.
+            && text[prefix.len()..]
+                .bytes()
+                .take_while(|&b| token_byte(b))
+                .any(|b| b.is_ascii_uppercase() || b.is_ascii_digit())
         {
             return Some(secret(detector, label));
         }
@@ -561,6 +587,19 @@ mod tests {
             "a-task-with-a-lot-of-hyphenated-words",
             "note: thisisnotghp_1234567890abcdef1234567890abcdef",
             "sk-short, then a long string of unrelated words",
+            "const token = request.headers.get(\"x-token\");",
+            "let token = generateAccessToken(user);",
+            "let token = base64_encode(raw);",
+            "let password = config.database.password.clone();",
+            "let api_key = providedApiKey;",
+            "password = os.environ[\"DB_PASSWORD\"]",
+            "connect(password=os.environ[\"DB_PASSWORD\"])",
+            "access_token = response.json()",
+            "const API_KEY = process.env.OPENAI_API_KEY",
+            "pub access_token: Option<String>,",
+            ".sk-toggleable__label-arrow {",
+            "hf_hub_download_with_retries(1)",
+            "npm_package_dependencies_react",
         ] {
             assert!(detect_secret(text, &[]).is_none(), "{text}");
             assert!(
@@ -568,6 +607,21 @@ mod tests {
                 "{text}"
             );
         }
+    }
+
+    #[test]
+    fn still_finds_values_that_look_a_little_like_code() {
+        for text in [
+            "DB_PASSWORD=hunter2(secret",
+            "password: hunter2.secret.word",
+            "Server=db;Password=correcthorsebattery;",
+            "api_key = 9f8e7d6c5b4a3f2e1d0c",
+            "token = \"request.headers.get\"",
+        ] {
+            assert!(detect_secret(text, &[]).is_some(), "{text}");
+        }
+        // Some providers use letters only.
+        assert!(detect_secret(&format!("hf_{}", "AbCdEf".repeat(6)), &[]).is_some());
     }
 
     #[test]

@@ -356,7 +356,7 @@ mod win32 {
     use windows_sys::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
         GetAsyncKeyState, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, SendInput,
-        VK_CONTROL, VK_ESCAPE, VK_LBUTTON, VK_SHIFT, VK_V,
+        VK_CONTROL, VK_ESCAPE, VK_LBUTTON, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT, VK_V,
     };
     use windows_sys::Win32::UI::Shell::{DROPFILES, DragQueryFileW, HDROP};
     use windows_sys::Win32::UI::WindowsAndMessaging::{
@@ -640,6 +640,10 @@ mod win32 {
         }
     }
 
+    fn key_down(vk: u16) -> bool {
+        (unsafe { GetAsyncKeyState(vk as i32) } as u16 & 0x8000) != 0
+    }
+
     pub fn paste_into(
         config: &KopipeConfig,
         target: Option<&WindowContext>,
@@ -683,6 +687,13 @@ mod win32 {
             ],
         };
 
+        // SendInput adds to the keys still held, so Alt+1 would paste with Ctrl+Alt+V.
+        let deadline = Instant::now() + Duration::from_secs(1);
+        while [VK_MENU, VK_SHIFT, VK_LWIN, VK_RWIN].into_iter().any(key_down) {
+            anyhow::ensure!(Instant::now() < deadline, "a modifier key is still held down");
+            thread::sleep(Duration::from_millis(10));
+        }
+
         // SetForegroundWindow can be denied, and focus may have moved during
         // the delay. SendInput would otherwise type into whichever app won.
         anyhow::ensure!(
@@ -705,7 +716,7 @@ mod win32 {
     pub fn pick_color() -> Result<Option<ColorValue>> {
         // Wait briefly if left mouse button is currently held (e.g. clicked from UI button).
         let release_deadline = Instant::now() + Duration::from_secs(2);
-        while (unsafe { GetAsyncKeyState(VK_LBUTTON as i32) } as u16 & 0x8000) != 0 {
+        while key_down(VK_LBUTTON) {
             if Instant::now() >= release_deadline {
                 break;
             }
@@ -714,10 +725,10 @@ mod win32 {
 
         let deadline = Instant::now() + Duration::from_secs(30);
         while Instant::now() < deadline {
-            if (unsafe { GetAsyncKeyState(VK_ESCAPE as i32) } as u16 & 0x8000) != 0 {
+            if key_down(VK_ESCAPE) {
                 return Ok(None);
             }
-            if (unsafe { GetAsyncKeyState(VK_LBUTTON as i32) } as u16 & 0x8000) != 0 {
+            if key_down(VK_LBUTTON) {
                 let mut pt = POINT { x: 0, y: 0 };
                 if unsafe { GetCursorPos(&mut pt) } != 0 {
                     let hdc = unsafe { GetDC(null_mut()) };
@@ -768,6 +779,7 @@ mod win32 {
             let source = active_window().ok().flatten();
 
             let Ok(_guard) = ClipboardGuard::open() else {
+                change.retry();
                 continue;
             };
 
@@ -806,9 +818,6 @@ mod win32 {
             let Some(entry) = entry else {
                 continue;
             };
-            if !change.accept_content(&entry.content_hash) {
-                continue;
-            }
             if change.publish(entry, &tx).is_err() {
                 break;
             }
@@ -995,7 +1004,8 @@ mod win32 {
             let mon = MonitorFromPoint(
                 POINT {
                     x: ax as i32,
-                    y: ay as i32,
+                    // The top of the anchor can lie on the monitor above.
+                    y: (ay + ch / 2.0) as i32,
                 },
                 MONITOR_DEFAULTTONEAREST,
             );

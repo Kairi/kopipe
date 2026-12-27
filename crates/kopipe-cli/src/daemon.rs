@@ -5,7 +5,7 @@ use kopipe_core::{
     PROGRAM_WRITE_TITLE, detect_secret_with_policy, has_sensitive_mime_hint,
 };
 use kopipe_ipc::{
-    IpcRequest, IpcResponse, RecorderError, UiCommand, bind_listener, default_socket_path,
+    IpcRequest, IpcResponse, RecorderError, UiCommand, UiResponse, bind_listener, default_socket_path,
     default_ui_socket_path, handle_connection, send_ui_command,
 };
 use kopipe_platform::{
@@ -307,8 +307,19 @@ fn watcher_exit_reason(result: thread::Result<Result<()>>) -> RecorderError {
 fn spawn_warm_ui_server() {
     let ui_sock = default_ui_socket_path();
     // Reuse a resident UI without discarding an open draft or approval prompt.
-    if send_ui_command(&ui_sock, &UiCommand::DaemonStarted).is_ok() {
-        return;
+    match send_ui_command(&ui_sock, &UiCommand::DaemonStarted) {
+        Ok(UiResponse::Error { .. }) => {
+            // v1.1.0 does not know this message, so replace that popup with the current one.
+            let _ = send_ui_command(&ui_sock, &UiCommand::Quit);
+            for _ in 0..20 {
+                if !ui_sock.exists() {
+                    break;
+                }
+                thread::sleep(std::time::Duration::from_millis(25));
+            }
+        }
+        Ok(_) => return,
+        Err(_) => {}
     }
     if let Ok(exe) = std::env::current_exe() {
         let mut cmd = std::process::Command::new(exe);
