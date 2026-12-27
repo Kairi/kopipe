@@ -27,7 +27,7 @@ impl Store {
         };
         match version()? {
             0..=2 => {}
-            3 => return self.purge_expired_secrets().map(|_| ()),
+            3 | 4 => return self.purge_expired_secrets().map(|_| ()),
             _ => return Ok(()),
         }
         let changed = self.with_immediate_tx(|| {
@@ -53,6 +53,22 @@ impl Store {
             self.checkpoint_deletion();
         }
         Ok(())
+    }
+
+    /// Releases up to v1.1.0 left deleted text and secrets in unused parts of the file.
+    /// Rewrite it once. If another program is using it, try again on the next open.
+    pub(super) fn rebuild_once(&self) {
+        let version = self
+            .conn
+            .pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0));
+        if self.ephemeral_blobs_dir.is_some() || !matches!(version, Ok(3)) {
+            return;
+        }
+        let _ = self.conn.busy_timeout(Duration::ZERO);
+        if self.conn.execute_batch("VACUUM; PRAGMA user_version = 4").is_ok() {
+            self.checkpoint_deletion();
+        }
+        let _ = self.conn.busy_timeout(BUSY_TIMEOUT);
     }
 
     fn remask_legacy_secrets(&self, now: i64) -> Result<usize> {

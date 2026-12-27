@@ -101,18 +101,19 @@ impl Store {
             .conn
             .query_row("SELECT fingerprint FROM vault_key_v1", [], |r| r.get(0))
             .optional()?;
-        let key = VaultKey::load(path, fingerprint.is_none()).with_context(|| {
+        // Without the old key nothing else can be read, but an empty Vault can start over.
+        let unused = !self.conn.prepare("SELECT 1 FROM secrets")?.exists([])?;
+        let key = VaultKey::load(path, fingerprint.is_none() || unused).with_context(|| {
             format!(
                 "Cannot load Vault key at {}. Restore the original key.",
                 path.display()
             )
         })?;
-        if fingerprint.is_none() {
-            self.conn.execute(
-                "INSERT OR IGNORE INTO vault_key_v1 VALUES (1,?)",
-                [key.fingerprint.as_bytes().as_slice()],
-            )?;
-        }
+        self.conn.execute(
+            "INSERT OR REPLACE INTO vault_key_v1 SELECT 1, ?
+             WHERE NOT EXISTS (SELECT 1 FROM vault_key_v1) OR NOT EXISTS (SELECT 1 FROM secrets)",
+            [key.fingerprint.as_bytes().as_slice()],
+        )?;
         let stored: Vec<u8> =
             self.conn
                 .query_row("SELECT fingerprint FROM vault_key_v1", [], |r| r.get(0))?;
