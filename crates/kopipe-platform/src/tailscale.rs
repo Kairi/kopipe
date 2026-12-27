@@ -188,8 +188,10 @@ fn run_command_with_timeout(
                 if Instant::now() >= deadline {
                     let _ = child.kill();
                     let _ = child.wait();
-                    let _ = stdout_reader.join();
-                    let _ = stderr_reader.join();
+                    // Detach reader threads on timeout: a wrapper/grandchild may still hold
+                    // inherited stdout/stderr pipe descriptors open after the child is killed.
+                    drop(stdout_reader);
+                    drop(stderr_reader);
                     return Err(CommandTimeoutError::TimedOut(timeout));
                 }
                 thread::sleep(Duration::from_millis(10));
@@ -197,8 +199,8 @@ fn run_command_with_timeout(
             Err(err) => {
                 let _ = child.kill();
                 let _ = child.wait();
-                let _ = stdout_reader.join();
-                let _ = stderr_reader.join();
+                drop(stdout_reader);
+                drop(stderr_reader);
                 return Err(CommandTimeoutError::Wait(err));
             }
         }
@@ -559,11 +561,11 @@ mod tests {
     fn timeout_kills_hanging_tailscale_command_and_returns_unavailable() {
         let mut cmd = if cfg!(windows) {
             let mut c = Command::new("cmd");
-            c.args(["/C", "ping -n 10 127.0.0.1 >NUL"]);
+            c.args(["/C", "ping -n 6 127.0.0.1 >NUL"]);
             c
         } else {
             let mut c = Command::new("sh");
-            c.args(["-c", "sleep 10"]);
+            c.args(["-c", "sleep 5 & wait"]);
             c
         };
 
@@ -586,20 +588,29 @@ mod tests {
 
     #[test]
     fn query_with_command_parses_valid_json_and_handles_failure_exit() {
+        let temp_path = std::env::temp_dir().join(format!(
+            "kopipe-ts-status-{}-{}.json",
+            std::process::id(),
+            Instant::now().elapsed().as_nanos()
+        ));
+        std::fs::write(&temp_path, SAMPLE_STATUS).expect("write sample status");
+
         let mut ok_cmd = if cfg!(windows) {
             let mut c = Command::new("cmd");
-            c.args([
-                "/C",
-                r#"echo {"BackendState":"Running","Self":{"HostName":"winbox","DNSName":"winbox.ts.net.","TailscaleIPs":["100.64.0.9"],"OS":"windows","Online":true,"Active":true},"Peer":{}}"#,
-            ]);
+            c.args(["/C", "type"]).arg(&temp_path);
             c
         } else {
-            let mut c = Command::new("sh");
-            c.args(["-c", &format!("printf '%s' '{SAMPLE_STATUS}'")]);
+            let mut c = Command::new("cat");
+            c.arg(&temp_path);
             c
         };
         let status = query_tailscale_status_with_command(&mut ok_cmd, Duration::from_secs(2));
-        assert!(status.available);
+        let _ = std::fs::remove_file(&temp_path);
+        assert!(
+            status.available,
+            "expected available status, got: {}",
+            status.backend_state
+        );
         assert!(status.online);
         assert!(status.self_ipv4().is_some());
 
