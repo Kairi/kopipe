@@ -56,7 +56,7 @@ impl BundleView {
     }
 
     pub(super) fn shared(&self) -> &'static str {
-        self.t.pick("Shared copy", "共有中の版", "共享版本", "공유 버전")
+        self.t.pick("Shared copy", "共有中の内容", "共享版本", "공유 버전")
     }
 
     fn remove_label(&self) -> &'static str {
@@ -247,7 +247,7 @@ impl BundleView {
                     format!("{}   {}", self.next(), line(&b.next))
                 };
                 let status = if b.share_id.is_some() {
-                    t.pick("Has a shared copy", "共有版あり", "另有共享版本", "공유 버전 있음")
+                    t.pick("Has a shared copy", "共有済み", "另有共享版本", "공유 버전 있음")
                 } else { self.private() };
                 (icons::PACKAGE, title, note, status)
             }
@@ -384,7 +384,7 @@ impl BundleView {
         let t = self.t;
         let prompt = if draft.share_id.is_some() {
             t.pick("Only this version will be available via CLI and MCP. The old ID will stop working.",
-                "以下の内容で共有中の版を置き換えます。以前の共有 ID は使えなくなります。",
+                "以下の内容で共有を更新します。以前の共有 ID は使えなくなります。",
                 "将仅通过 CLI 和 MCP 提供以下内容。旧的共享 ID 将失效。",
                 "이 버전만 CLI 및 MCP에서 사용할 수 있습니다. 이전 공유 ID는 만료됩니다.")
         } else {
@@ -431,7 +431,7 @@ impl BundleView {
                     "共享 ID 也将失效。原始历史保留，删除操作无法撤销。", "공유 ID도 해제됩니다. 원본 기록은 남습니다. 이 작업은 취소할 수 없습니다.")),
             Confirmation::Discard => (t.pick("Discard unsaved changes?", "保存せずに閉じますか？", "放弃未保存的更改？", "저장하지 않고 닫을까요?"),
                 t.pick("Esc returns to editing. Your saved and shared copies won't change.",
-                    "Esc で編集に戻れます。保存した内容と共有中の版は変わりません。",
+                    "Esc で編集に戻れます。保存済みの内容と共有中の内容は変わりません。",
                     "按 Esc 返回编辑。已保存和共享的内容不会改变。", "Esc로 편집을 계속합니다. 저장된 버전과 공유 버전은 바뀌지 않습니다.")),
         };
         let name = if library { self.selected_bundle().map(|b| b.name.as_str()).unwrap_or_default() } else { &self.draft.name };
