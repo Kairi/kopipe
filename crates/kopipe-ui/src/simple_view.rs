@@ -16,7 +16,58 @@ pub(super) fn selected_row_bg(selection: Rgba, palette: &ThemePalette) -> Rgba {
     selection.blend(hex_alpha(palette.accent, 0.20))
 }
 
+pub(super) fn is_saved(item: &HistoryItem) -> bool {
+    item.paste_later || item.pinned
+}
+
 impl KopipeWindow {
+    /// Of these rows, favorites and then Later, each with the last used one nearest to the newest copy.
+    pub(super) fn saved_indices(&self, rows: &[usize]) -> Vec<usize> {
+        let source = self.active_history_slice();
+        let mut saved: Vec<usize> = rows.iter().rev().copied().filter(|&i| is_saved(&source[i])).collect();
+        saved.sort_by_key(|&i| source[i].paste_later);
+        saved
+    }
+
+    /// Whether going past the newest copy brings out Later and the favorites.
+    pub(super) fn has_saved_above(&self) -> bool {
+        self.is_simple()
+            && !self.saved_above
+            && !self.history_pending()
+            && self.query.trim().is_empty()
+            && self.items.iter().any(is_saved)
+    }
+
+    /// Puts Later and the favorites before the newest copy and goes to the nearest one.
+    pub(super) fn show_saved_above(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.selected_idx != 0 || !self.has_saved_above() {
+            return false;
+        }
+        let current = self.history_cursor();
+        self.saved_above = true;
+        // The newest copy can be a favorite itself.
+        let nearest = self
+            .visible_history()
+            .iter()
+            .enumerate()
+            .take_while(|(_, item)| is_saved(item))
+            .filter(|(_, item)| Some(item.id) != current)
+            .last()
+            .map(|(idx, _)| idx);
+        let Some(nearest) = nearest else {
+            self.saved_above = false;
+            return false;
+        };
+        self.anchor_history_cursor();
+        self.color_adjust = (0.0, 0.0, 0.0);
+        // Show some of the saved rows further on too, with their headings.
+        self.selected_idx = nearest.saturating_sub(5);
+        self.scroll_list_to_selected();
+        self.selected_idx = nearest;
+        cx.notify();
+        true
+    }
+
     /// Whether the simple window is showing. It holds recent copies only, so
     /// everything else takes the detailed window.
     pub(super) fn is_simple(&self) -> bool {
