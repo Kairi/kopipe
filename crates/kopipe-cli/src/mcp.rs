@@ -400,10 +400,29 @@ impl<B: McpBackend> McpServer<B> {
                 return Some(json_rpc_error(Value::Null, -32700, format!("Parse error: {err}")));
             }
         };
+        self.handle_value(req)
+    }
+
+    pub fn handle_value(&self, req: Value) -> Option<Value> {
+        if !req.is_object() {
+            return Some(json_rpc_error(
+                Value::Null,
+                -32600,
+                "Invalid Request: expected JSON object".into(),
+            ));
+        }
 
         let id = req.get("id").cloned();
         let Some(method) = req.get("method").and_then(|m| m.as_str()) else {
-            return id.map(|id| json_rpc_error(id, -32600, "Invalid Request: missing method".into()));
+            return id
+                .map(|id| json_rpc_error(id, -32600, "Invalid Request: missing method".into()))
+                .or_else(|| {
+                    Some(json_rpc_error(
+                        Value::Null,
+                        -32600,
+                        "Invalid Request: missing method".into(),
+                    ))
+                });
         };
 
         // JSON-RPC notifications have no `id` and MUST NOT receive a response.

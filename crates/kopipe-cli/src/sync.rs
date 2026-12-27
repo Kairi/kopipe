@@ -1,6 +1,6 @@
 use crate::http_util::{
-    HttpRequest, check_bearer_auth, http_request, read_http_request, write_http_response,
-    write_json_bytes, write_json_response,
+    HttpRequest, check_bearer_auth, http_request, read_http_request, write_http_read_error,
+    write_http_response, write_json_bytes, write_json_response, write_json_response_with_headers,
 };
 use anyhow::{Context, Result, bail};
 use kopipe_core::{
@@ -95,7 +95,15 @@ fn handle_hub_connection(
     cfg: &KopipeConfig,
 ) -> Result<()> {
     let max_body = cfg.sync.max_blob_bytes.max(MAX_JSON_BODY);
-    let req = read_http_request(&stream, max_body)?;
+    let req = match read_http_request(&stream, max_body) {
+        Ok(req) => req,
+        Err(err) => {
+            if write_http_read_error(&mut stream, &err)? {
+                return Ok(());
+            }
+            return Err(err);
+        }
+    };
 
     if req.method == "GET" && req.path == "/health" {
         let (host_id, hostname) = {
@@ -118,10 +126,11 @@ fn handle_hub_connection(
     }
 
     if !check_bearer_auth(&req, &cfg.sync.auth_token) {
-        return write_json_response(
+        return write_json_response_with_headers(
             &mut stream,
             401,
             "Unauthorized",
+            &[("WWW-Authenticate", "Bearer")],
             &json!({ "error": "unauthorized" }),
         );
     }
