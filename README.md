@@ -77,7 +77,7 @@ A shortcut bound to `kopipe ui --one-shot` lets you paste a saved clip even when
 
 You can paste both in one visit, even if you copied other notes in between. Search for `fri` and press `Ctrl+X` on the time. Then press `Ctrl+A`, type `design` and press `Ctrl+X` on the link. Press `Esc` to clear the search and check the numbers. `Enter` pastes both.
 
-Search with `kensaku` for 検索, `zhongwen` for 中文 or `annyeong` for 안녕하세요. If a Japanese input method turns “hello” into `へっぉ`, that can still find “hello”. Use `app:firefox after:24h` when the source app is available. A local matcher handles these queries.
+Search with `kensaku` for 検索, `zhongwen` for 中文 or `annyeong` for 안녕하세요. If a Japanese input method turns “hello” into `へっぉ`, that can still find “hello”. Use `app:firefox host:laptop after:24h` when the source app or origin machine is available. A local matcher handles these queries.
 
 With an input method on, kopipe changes the list with each key, before you confirm the word. It also finds these spellings.
 
@@ -98,10 +98,12 @@ You can also type the same keys with the input method off. `rjator` finds 검색
 - A numbered selection of any rows. Paste, delete, pin or move them together.
 - Folders for text and image snippets, draggable into other apps.
 - Images that you can mark up (`1`–`5` tools for crop, highlight, mosaic, arrow, and text labels, 5 annotation colors, `Ctrl+Z` / `Ctrl+Shift+Z` undo/redo) and drag into another app, also after an edit.
-- Searchable Settings (`Ctrl+,`, press `/` to search across all sections, `←` / `→` to step options or reorder tabs, and 1-click segmented pills).
+- Searchable Settings (`Ctrl+,`, `Ctrl+1`–`Ctrl+7` including **Sync** and **AI & MCP** Tailscale HTTP options, `/` to search across all sections, `←` / `→` to step options or reorder tabs, 1-click segmented pills, and live reload inside `kopipe daemon`).
 - Private work bundles and reviewed sharing by ID (including notes-only bundles without attached clips).
-- Offline-first Tailscale sync (Atuin-inspired hub/client event log) for clipboard history, snippets, bundles and shell history — Secrets/Vault are never synced, and offline use is unaffected.
-- Optional Tailscale Streamable HTTP MCP server (`kopipe mcp serve` / `mcp.tailscale_enabled`) with Secret Vault tools unconditionally disabled for remote clients.
+- Offline-first Tailscale sync (Atuin-inspired hub/client event log with watermark-safe compaction via `sync.max_sync_events` / `sync.event_retention_days`) for clipboard history, snippets, bundles and shell history. Secrets/Vault are never synced, and offline use is unaffected.
+- Multi-machine search and UI: filter by origin machine with `host:<name>`, spot synced remote clips by their subtle `@hostname` badge, and trigger **Sync now** from the Command Palette (`Ctrl+Shift+P` / `Ctrl+Space`).
+- Optional Tailscale Streamable HTTP MCP server (`kopipe mcp serve` / `mcp.tailscale_enabled`) with chunked request support, Bearer auth, and Secret Vault tools unconditionally disabled for remote clients.
+- `kopipe doctor` diagnostics for Tailscale CLI availability, tailnet status, Sync configuration/event log counts, and Tailscale HTTP MCP settings.
 
 The [changelog](CHANGELOG.md) has the full list.
 
@@ -175,7 +177,7 @@ Hold `Ctrl` for half a second to see shortcuts for the current tab and selection
 | Drag an image into another app | Drag a row, the preview or **Drag to an app** in the image editor (Wayland and macOS). On Windows and X11, save the image to a file with <!--key:SaveToFile-->`Ctrl+Shift+S`. |
 | Switch snippet folders, move snippets | `←` / `→` with an empty search, <!--key:MoveToFolder-->`Ctrl+M` |
 | Paste a file URI or copy its path in Recent Files | `Enter` or `Shift+Enter` |
-| Find a command or tab by name | <!--key:OpenCommandPalette-->`Ctrl+Shift+P` or <!--key:OpenCommandPalette.2-->`Ctrl+Space` |
+| Find a command, tab or **Sync now** by name | <!--key:OpenCommandPalette-->`Ctrl+Shift+P` or <!--key:OpenCommandPalette.2-->`Ctrl+Space` |
 | Pin a clip, move it to Bin, undo | <!--key:TogglePin-->`Ctrl+S`, <!--key:DeleteSelected-->`Ctrl+D`, <!--key:UndoDelete-->`Ctrl+Z` |
 | Paste from Bin or restore without pasting | `Enter` or `Ctrl+Enter` |
 | Delete permanently in Bin, Snippets or Keyring | <!--key:DeleteSelected-->`Ctrl+D` to review, <!--key:ConfirmPurge-->`Ctrl+Shift+D` to confirm, `Esc` to cancel |
@@ -187,7 +189,7 @@ Hold `Ctrl` for half a second to see shortcuts for the current tab and selection
 | Edit an existing text item | <!--key:EditSelected-->`Ctrl+E`, then <!--key:SaveOnly-->`Ctrl+Alt+S` to save in place or `Ctrl+S` to save and paste (save and copy in copy-only mode) |
 | Edit with Emacs keys in text editors | Movement: `Ctrl+A` / `Ctrl+E` (line start / end), `Ctrl+F` / `Ctrl+B` / `Ctrl+N` / `Ctrl+P`, `Alt+F` / `Alt+B`, `Alt+<` / `Alt+>`. Editing: `Ctrl+D` / `Ctrl+H`, `Ctrl+K` / `Ctrl+U` / `Ctrl+W` / `Alt+Backspace` / `Alt+D` (in-memory kill buffer), `Ctrl+Y` (yank, or OS paste when empty), `Ctrl+/` or `Ctrl+_` (undo), `Ctrl+Shift+Z` (redo). Search bars keep their normal shortcuts. |
 | Open a clip or note in an external editor | <!--key:OpenExternalEditor-->`Ctrl+Shift+E`. File saves update the same item while the editor stays open. |
-| Open settings | <!--key:OpenSettings-->`Ctrl+,` (`/` searches all sections, `←` / `→` steps options or reorders tabs, `Ctrl+S` saves) |
+| Open settings | <!--key:OpenSettings-->`Ctrl+,` (`/` searches all 7 sections, `Ctrl+1`–`Ctrl+7` switch sections, `←` / `→` steps options or reorders tabs, `Ctrl+S` saves and live-reloads daemon workers) |
 
 In Snippets, save `Hello {{name}}, see you on {{day|Tuesday|Friday}}.` and press `Enter` on the newly selected template. Type a name, press `Tab`, choose Friday with `→` and press `Enter`. More [examples](https://kairi.github.io/kopipe/examples.html) cover the shell, OCR, screenshots, colors and themes.
 
@@ -249,7 +251,9 @@ kopipe sync peers
 kopipe sync status
 ```
 
-To expose kopipe's MCP server inside your tailnet over Streamable HTTP (Secret Vault tools are always disabled on remote MCP):
+Synced clips from another machine display a subtle `@hostname` badge in the list and preview, and can be filtered with `host:<name>`. Trigger an immediate sync from the Command Palette (`Ctrl+Shift+P` → **Sync now**), or adjust Sync (`Ctrl+7`) and Tailscale MCP (`Ctrl+5`) settings in Settings (`Ctrl+,`) with live daemon reload. Synced event logs compact automatically according to `sync.max_sync_events` (default `10000`) and `sync.event_retention_days` (default `30`) while protecting unsynced local client events. Run `kopipe doctor` to inspect Tailscale CLI detection, connection state, sync log health, and remote MCP settings.
+
+To expose kopipe's MCP server inside your tailnet over stateless Streamable HTTP (`POST /mcp`, Secret Vault tools always disabled on remote connections):
 
 ```sh
 kopipe config set mcp.tailscale_enabled true
@@ -300,7 +304,7 @@ After a workspace run, `python3 scripts/test-fast.py --lib ui_tests::keybind_hel
 
 The default and fast profiles optimize GPUI, search dependencies and SQLite while keeping workspace crates incremental.
 
-On Linux, Cargo and the fast runner passed the same 517 tests, including 229 in the UI crate. The [history workflow tests](crates/kopipe-ui/src/ui_tests/history_workflows.rs) cover selecting across searches, rapid input, mixed image and text selections, reader navigation, 500 pinned clips and clearing a snippet search. On an isolated Wayland desktop, selected text and images reached another app in numbered order, without the note between them. Images dragged from the list, the preview, Recent Files and the image editor reached a GTK app.
+On Linux, Cargo and the fast runner passed the same 558 tests, including 241 in the UI crate. The [history workflow tests](crates/kopipe-ui/src/ui_tests/history_workflows.rs) cover selecting across searches, rapid input, mixed image and text selections, reader navigation, 500 pinned clips and clearing a snippet search. On an isolated Wayland desktop, selected text and images reached another app in numbered order, without the note between them. Images dragged from the list, the preview, Recent Files and the image editor reached a GTK app.
 
 The [tab tests](crates/kopipe-ui/src/ui_tests/layout.rs) check both rows, custom order, all four languages and search text across switches. On isolated Hyprland and X11 desktops, all 14 numeric shortcuts, 14 letters and the existing `Ctrl+Shift+L` worked with US and Japanese keyboard layouts.
 

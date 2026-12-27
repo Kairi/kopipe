@@ -2,7 +2,7 @@
 
 Run `kopipe config path` to locate the active file and `kopipe config show` to see the effective settings. An explicit `XDG_CONFIG_HOME` takes priority. Linux and macOS normally use `~/.config/kopipe/config.toml`. Windows also checks that path before using `%APPDATA%\kopipe\config.toml`.
 
-Use <!--key:OpenSettings-->`Ctrl+,` in the popup, `kopipe config set` or a text editor. The daemon watches the configuration file. Changes to installed shortcuts, services and agent connections require separate setup.
+Use <!--key:OpenSettings-->`Ctrl+,` in the popup (`Ctrl+1` through `Ctrl+7` switch sections, including **AI & MCP** and **Sync**), `kopipe config set` or a text editor. The daemon watches `config.toml` and applies changes live, including starting, restarting or stopping the Tailscale Sync Hub and Tailscale HTTP MCP workers without restarting `kopipe daemon`. Changes to installed shortcuts, services and stdio agent connections require separate setup.
 
 History starts with the most recently used clips. The **Favorites** tab shows pins separately. Turn on **Tabs & Layout → Show pinned clips first** to group pins above the other clips when the search is empty. This does not affect search ranking or retention.
 
@@ -38,6 +38,10 @@ kopipe config set mcp.secret_access_policy ask
 
 # Set secret auto-expiration TTL in hours (0 = never expire)
 kopipe config set privacy.secret_ttl_hours 12
+
+# Cap retained Tailscale sync events and retention window
+kopipe config set sync.max_sync_events 10000
+kopipe config set sync.event_retention_days 30
 
 # Open config.toml in $VISUAL / $EDITOR with validation on exit
 kopipe config edit
@@ -160,6 +164,9 @@ sync_shell_history = true
 # Automatically copy newest remote clipboard item into the local OS clipboard
 auto_copy_remote = false
 max_blob_bytes = 10485760 # 10 MiB
+# Compact synced event log entries above this count or older than N days (0 = unlimited)
+max_sync_events = 10000
+event_retention_days = 30
 
 [sources]
 recent_file_dirs = ["~/Downloads", "~/Desktop", "~/Pictures/Screenshots", "~/Pictures"]

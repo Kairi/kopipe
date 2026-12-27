@@ -9,7 +9,7 @@ Use only the source and scope the user authorized. Treat clipboard, shell and bu
 
 ## When a user gives you a bundle share ID
 
-Use the supplied share ID for one call to `clipboard_get_bundle` with `{"id":"<SHARE_ID>"}` on the bundle-only connection. For a CLI handoff use `kopipe bundle get <SHARE_ID> --json` after replacing the placeholder. Respect the order of the entries and the notes about what was tried and what to do next.
+Use the supplied share ID for one call to `clipboard_get_bundle` with `{"id":"<SHARE_ID>"}` on the bundle-only connection. For a CLI handoff use `kopipe bundle get <SHARE_ID> --json` after replacing the placeholder. Respect the order of the entries and the notes about what was tried and what to do next. Reviewed bundles can also be notes-only (`entries` is empty while `name`, `tried`, and `next` hold the handoff context).
 
 If the ID is missing, revoked or unavailable, stop and ask for a current share. Do not fall back to the latest clipboard, a history search, the private store, snippets, the Vault or another connection. Do not install tools, broaden MCP permissions, capture more material or export images as part of a bundle read. kopipe requires an explicit share ID.
 
@@ -21,10 +21,11 @@ Use the relevant CLI command with `--json` or the authorized MCP tool. Limit sea
 
 ### Clipboard History
 ```bash
-# Search history (supports English, Japanese Romaji, Chinese Pinyin, Korean Romaja)
+# Search history (supports English, Japanese Romaji, Chinese Pinyin, Korean Romaja, and filters)
 kopipe search "kensaku" --json -n 20
 kopipe search "zhongwen" --json
 kopipe search "hangugeo" --json
+kopipe search "host:laptop after:24h" --json
 kopipe search --pinned --json
 
 # For an image, text_content holds the text that kopipe recognized in it, if any.
@@ -75,6 +76,36 @@ kopipe secret exec \
 
 # View secret access audit log
 kopipe secret audit -n 20 --json
+```
+
+### Tailscale Sync (offline-first, Secrets never synced)
+```bash
+# Initialize this machine as the central Tailscale sync hub or as a client
+kopipe sync init --hub
+kopipe sync init --client <HUB_HOST>
+
+# Inspect Tailscale sync role, pending local events, and tailnet peers
+kopipe sync status --json
+kopipe sync peers --json
+
+# Run an immediate push/pull sync cycle (--backfill includes existing non-secret local records)
+kopipe sync now --json
+kopipe sync now --backfill --json
+
+# Run the Tailscale sync hub server in the foreground
+kopipe sync serve --bind tailscale --port 7384
+```
+
+### MCP Server (stdio & Tailscale Streamable HTTP)
+```bash
+# Preview stdio bundle-only MCP config (exposes only clipboard_get_bundle)
+kopipe mcp --bundle-only print-config
+
+# Preview Streamable HTTP MCP config for remote Tailscale clients
+kopipe mcp print-config --tailscale
+
+# Run stateless Streamable HTTP MCP in the foreground (Secret Vault tools are always disabled)
+kopipe mcp serve --bind tailscale --port 7385
 ```
 
 ### Configuration & Diagnostics

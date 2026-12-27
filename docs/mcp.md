@@ -70,18 +70,32 @@ With `mcp.secret_access_policy = "ask"`, a request without an applicable grant o
 
 ## Expose MCP over Tailscale (Streamable HTTP)
 
-You can expose kopipe's MCP server to other machines inside your Tailscale tailnet over Streamable HTTP (`POST /mcp`). By default kopipe binds exclusively to your local Tailscale IP (`100.x.y.z`), and **`secret_list` / `secret_get` are unconditionally disabled** on remote HTTP connections.
+You can expose kopipe's MCP server to other machines in your Tailscale tailnet over stateless Streamable HTTP (`POST /mcp`). By default kopipe binds exclusively to your local Tailscale IP (`100.x.y.z`), and **`secret_list` and `secret_get` are unconditionally disabled** on remote HTTP connections.
 
 ```sh
 # Enable inside `kopipe daemon`
 kopipe config set mcp.tailscale_enabled true
 # Optional: require a Bearer token
 kopipe config set mcp.tailscale_auth_token "replace-with-random-token"
-# Print client JSON snippet pointing to your Tailscale MagicDNS / IP
+# Optional: restrict remote tools to read-only or reviewed bundles only
+kopipe config set mcp.tailscale_bundle_only true
+# Print client JSON snippet pointing to your Tailscale MagicDNS name or IP
 kopipe mcp print-config --tailscale
 
 # Or run standalone in the foreground
 kopipe mcp serve --port 7385
 ```
 
-When Tailscale is offline, `kopipe daemon` continues operating locally without error and retries binding once Tailscale comes back online.
+### HTTP endpoints and client compatibility
+
+- `POST /mcp` accepts single JSON-RPC 2.0 requests and batches with `Content-Type: application/json` (including `Transfer-Encoding: chunked`). Notifications and notification-only batches return `202 Accepted`. Wrong `Content-Type` returns `415`, malformed JSON or empty batches return `400`, oversized headers return `431`, and oversized bodies return `413`.
+- `GET /mcp` returns `405 Method Not Allowed` with `Allow: POST, DELETE` (this server is stateless and does not open SSE streams).
+- `DELETE /mcp` returns `204 No Content`.
+- `GET /health` returns server status JSON without requiring a JSON-RPC payload.
+- When `mcp.tailscale_auth_token` (or `--token`) is set, missing or invalid `Authorization: Bearer <token>` headers return `401 Unauthorized` with `WWW-Authenticate: Bearer`.
+
+### Live reload and diagnostics
+
+You can configure all `mcp.tailscale_*` options from Settings (`Ctrl+,` → **AI & MCP**, `Ctrl+5`), `kopipe config set`, or `config.toml`. `kopipe daemon` stops, starts, or restarts the HTTP listener live when these settings change.
+
+When Tailscale is offline, `kopipe daemon` continues operating locally without error and retries binding once Tailscale comes back online. Run `kopipe doctor` to check Tailscale CLI availability, tailnet status, and remote MCP configuration warnings (such as an empty token on a remote bind).

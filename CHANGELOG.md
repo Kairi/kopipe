@@ -1,5 +1,29 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- **Tailscale offline-first sync.** Sync clipboard history, snippets, bundles, and shell history across machines in your Tailscale tailnet using an Atuin-inspired append-only `sync_events` log (`kopipe sync init --hub|--client`, `kopipe sync status`, `kopipe sync peers`, `kopipe sync now [--backfill]`, `kopipe sync serve`). Local operations write to SQLite first and work normally while offline. Secret Vault entries are never synced.
+- **Tailscale Streamable HTTP MCP server.** Expose kopipe's MCP server over stateless Streamable HTTP (`POST /mcp`, `DELETE /mcp`, `GET /health`) bound to your Tailscale IP by default (`kopipe mcp serve`, `kopipe mcp print-config --tailscale`, `mcp.tailscale_enabled`). Supports `Transfer-Encoding: chunked`, Bearer auth, `--read-only` / `--bundle-only` modes, and unconditionally disables `secret_list` and `secret_get` for remote clients.
+- **Multi-machine search and UI.** Filter clips by origin machine with `host:<name>`, see a subtle `@hostname` badge on clips synced from another machine, trigger **Sync now** from the Command Palette (`Ctrl+Shift+P` / `Ctrl+Space`), and configure Tailscale Sync (`Ctrl+7`) and Tailscale HTTP MCP (`Ctrl+5`) inside Settings (`Ctrl+,`) in all four UI languages.
+- **Notes-only bundle sharing.** Review and share bundles that contain task notes (`name`, `tried`, `next`) without requiring attached clips.
+- **Emacs editing keybindings.** Move and edit inside text editors and forms with Emacs shortcuts (`Ctrl+A`/`E`, `Ctrl+F`/`B`/`N`/`P`, `Alt+F`/`B`, `Alt+<`/`>`, `Ctrl+D`/`H`, `Ctrl+K`/`U`/`W`, `Alt+Backspace`/`Alt+D`, `Ctrl+Y`, `Ctrl+/`/`Ctrl+_`, `Ctrl+Shift+Z`) backed by an in-memory kill buffer that leaves the OS clipboard untouched.
+- **Sync log compaction and diagnostics.** Added `sync.max_sync_events` (default `10000`) and `sync.event_retention_days` (default `30`) with watermark-safe compaction that protects unsynced local client events, plus Tailscale, Sync, and Tailscale HTTP MCP checks in `kopipe doctor`.
+- **Development workflow commands.** Added `just` workflows (`just check`, `just test`, `just test-ui`, `just screenshot`, `just sync`, `just docs`, `just lint`, `just verify`), shortcut doc sync from Rust bindings, and Linux GPUI screenshot regression checks.
+
+### Changed
+
+- **Settings UX overhaul.** Added `/` cross-section search across all seven Settings sections (`Ctrl+1`–`Ctrl+7`), `←` / `→` option stepping and tab reordering, 1-click segmented pills, and live reload of Sync Hub and Tailscale HTTP MCP workers inside `kopipe daemon` without restarting the daemon.
+- **Cross-OS Tailscale CLI lookup and timeouts.** `kopipe-platform` now falls back to standard Tailscale binary locations on macOS (`/Applications/Tailscale.app/Contents/MacOS/Tailscale`, Homebrew), Windows (`%ProgramFiles%\Tailscale\tailscale.exe`, `%LOCALAPPDATA%`), and Linux, with a 4-second timeout to prevent hangs.
+- **HTTP request hardening.** Bounded request-line bytes, header-line bytes, and header count in `http_util`, added `Transfer-Encoding: chunked` request/response decoding, and returned compliant status codes (`405` with `Allow` on `GET /mcp`, `415` on bad `Content-Type`, `400` on malformed JSON/empty batch, `401` with `WWW-Authenticate: Bearer`, `413`/`431` on oversized inputs).
+
+### Fixed
+
+- **Exact history-event purging.** `purge_history_sync_events` now validates parsed JSON payloads instead of substring matching and preserves `sync_watermarks` so per-host sequence numbers never regress.
+- **Windows bundle test cleanup.** Dropped the SQLite store before removing the temporary directory in `notes_only_bundle_without_entries_can_be_shared_and_read` to fix Windows file-lock failures (`os error 32`).
+- **Non-Linux workspace builds and shell safety.** Kept Wayland dependencies out of non-Linux checks, fixed Bash completion quoting for spaces and globs, and enforced ShellCheck and Clippy (`-D warnings`) in CI.
+
 ## [1.2.0] - 2026-12-27
 
 ### Before you upgrade

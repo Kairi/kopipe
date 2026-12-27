@@ -64,13 +64,29 @@ Hyprland では起動元の貼り付け先を記録してから、クラス名�
 
 編集中に閉じる操作を受けたら、変更を破棄するか本人に確認する。`kopipe toggle` も常駐画面と単発起動の画面にそれぞれのソケットで閉じる要求を送る。外部エディターを使う間は単発起動の画面を閉じても保存を続ける。
 
+## テキスト編集の Emacs キーバインド
+
+本文やフォームの入力欄では Emacs キーバインドで移動と編集ができる。行頭・行末（`Ctrl+A` / `Ctrl+E`）、文字・行・単語・文書端の移動（`Ctrl+F` / `Ctrl+B` / `Ctrl+N` / `Ctrl+P` / `Alt+F` / `Alt+B` / `Alt+<` / `Alt+>`）、1 文字削除（`Ctrl+D` / `Ctrl+H`）、アンドゥ・リドゥ（`Ctrl+/` / `Ctrl+_` / `Ctrl+Shift+Z`）を扱う。
+
+行末削除（`Ctrl+K`）、行頭削除（`Ctrl+U`）、単語削除（`Ctrl+W` / `Alt+Backspace` / `Alt+D`）は、OS クリップボードではなくアプリ内のインメモリキルバッファに積む。OS クリップボードや kopipe 履歴を汚さないためである。`Ctrl+Y` はキルバッファの内容を貼り付け、キルバッファが空のときだけ OS クリップボードの貼り付けにフォールバックする。検索バーでは一覧操作との競合を避けるため、既存のショートカット（`Ctrl+A` 全選択、`Ctrl+P` / `Ctrl+N` 移動など）を維持する。
+
 ## 作業の再開と共有
 
-履歴のコピー元、時刻、共通のパスから候補を提案し、理由を表示する。候補は利用者が選んだときだけバンドルに入る。バンドルには作業名、試したこと、次の一手、順序付きの資料を保存する。履歴を完全に削除しても、すでに保存したバンドルには独立したコピーが残る。
+履歴のコピー元、時刻、共通のパスから候補を提案し、理由を表示する。候補は利用者が選んだときだけバンドルに入る。バンドルには作業名、試したこと、次の一手、順序付きの資料を保存する。添付項目が 0 件のメモのみバンドルも保存・確認・共有できる。履歴を完全に削除しても、すでに保存したバンドルには独立したコピーが残る。
 
 自分用のバンドルと、確認画面で共有を確定した版を別に保存する。共有 ID を指定して取得できるのは確認済みの版だけ。自分用の編集は既存の共有に反映しない。再共有すると前の ID が無効になる。取り消しは以後の取得を止める。相手が受け取った内容や書き出したファイルは残る。
 
 `kopipe mcp --bundle-only` は共有の取得だけを提供する。通常の MCP や `--read-only` では履歴とシークレットの要求も扱う。接続単位の制限であり、同じ端末上のファイルやシェルにアクセスできるツールの権限は別に確認する。[MCP の手順](mcp.md)
+
+## Tailscale 同期とリモート HTTP MCP
+
+Tailscale 同期はオフライン優先で動く。すべてのコピー、編集、削除、スニペット、バンドル、シェル履歴はまずローカル SQLite に書き込み、追記型の `sync_events` テーブルにホスト単位の連番（`host_id`, `seq`）で記録する。オフライン中も操作は一切止まらず、Tailscale とハブに到達できるようになった時点で差分をプッシュ・プルする。**シークレット（Vault）は同期イベントを生成せず、ネットワークへ送らない。**
+
+- **ログ肥大化の防止と連番保証**: `sync_watermarks` テーブルが各ホストの最大連番とコンパクション済み連番を保持する。履歴の完全削除時に `purge_history_sync_events` が該当 ID のイベントだけを JSON ペイロード検証付きで削除しても、連番は後退しない。同期済みの古いイベントは `sync.max_sync_events` と `sync.event_retention_days` に従ってコンパクションし、クライアントモードではハブへ未送信のローカルイベントを保護する。
+- **他マシン由来の識別**: 履歴項目にはコピー元のホスト名を保持する。検索構文 `host:<name>` で絞り込め、ローカルと異なるホスト名の項目には一覧とプレビューに控えめな `@hostname` を表示する。コマンドパレットの「今すぐ同期」は IPC 経由で常駐デーモンの同期を即時実行する。
+- **Tailscale CLI の検出とタイムアウト**: `kopipe-platform` は `PATH` に加え、macOS の `/Applications/Tailscale.app/Contents/MacOS/Tailscale` や Windows の `%ProgramFiles%\Tailscale\tailscale.exe` などの標準パスを探索し、サブプロセスのハングに対して 4 秒のタイムアウトを設ける。
+- **Tailscale Streamable HTTP MCP**: リモート接続は既定でローカルの Tailscale IP（`100.x.y.z`）にのみバインドし、`secret_list` と `secret_get` を無条件に遮断する。HTTP 層は `Transfer-Encoding: chunked` とリクエストライン・ヘッダ長・件数の上限を検証し、`POST /mcp` のほか `GET /mcp`（`405` + `Allow: POST, DELETE`）、`DELETE /mcp`（`204`）、`GET /health`、Bearer 認証（`401` + `WWW-Authenticate: Bearer`）に対応する。
+- **ライブ設定リロード**: `kopipe daemon` は `WorkerGate` で Sync Hub と Tailscale HTTP MCP のリスナースレッドを管理する。設定画面（`Ctrl+,`）、`kopipe config set`、`config.toml` の編集を検知すると、デーモン全体を再起動せずに該当ワーカーだけを安全に停止・再起動する。
 
 ## 保存先と権限
 
@@ -87,10 +103,10 @@ Hyprland では起動元の貼り付け先を記録してから、クラス名�
 | `crates/kopipe-ipc` | ローカルの要求と応答、常駐プロセスとの通信 |
 | `crates/kopipe-platform` | 実行環境ごとの処理を選択 |
 | `crates/kopipe-platform-linux` | Wayland data control、Hyprland、Omarchy、貼り付け |
-| `crates/kopipe-platform-macos` | macOS のテキスト監視と貼り付け |
+| `crates/kopipe-platform-macos` | macOS のテキスト・画像監視と貼り付け |
 | `crates/kopipe-platform-windows` | Windows のテキスト・画像監視と貼り付け |
 | `crates/kopipe-app` | 画面の状態と操作。一覧、検索、選択、貼り付け待ち、下書き、タブ移動と、保存や貼り付けの呼び出し、表示言語を持つ。GPUI などの UI ライブラリには依存しない |
-| `crates/kopipe-ui` | GPUI、キーボード操作、プレビュー、編集、確認画面 |
-| `crates/kopipe-cli` | バイナリ、常駐処理、導入、CLI、stdio MCP、フック |
+| `crates/kopipe-ui` | GPUI、キーボード操作、プレビュー、編集、確認画面、設定画面 |
+| `crates/kopipe-cli` | バイナリ、常駐処理、導入、CLI、stdio / Tailscale HTTP MCP、Tailscale 同期、フック |
 | `omarchy/` | QML プラグインと設定例 |
 | `site/` | 日英トップ、使い方、実画面と動画 |
