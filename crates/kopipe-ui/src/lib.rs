@@ -459,6 +459,8 @@ pub struct KopipeWindow {
     search_help_open: bool,
     one_hand_paste_armed: bool,
     steps_before_load: isize,
+    /// A picture was dragged to another app. That moves the focus too, and more may follow.
+    dragged_out: bool,
     /// Set for a popup that a shortcut opened. Until then its keys count as held.
     opening_until: Option<std::time::Instant>,
     keys_released_at: Option<std::time::Instant>,
@@ -548,8 +550,12 @@ impl KopipeWindow {
                 if let Some(picker) = &mut this.insert_picker {
                     picker.insert_when_ready = false;
                 }
-            } else if this.items.is_empty() {
-                this.refresh_recording(cx);
+                this.close_when_left(window, cx);
+            } else {
+                this.dragged_out = false;
+                if this.items.is_empty() {
+                    this.refresh_recording(cx);
+                }
             }
         });
         let keystroke_sub = cx.observe_keystrokes(|this, event, _window, cx| {
@@ -766,6 +772,7 @@ impl KopipeWindow {
             search_help_open: false,
             one_hand_paste_armed: false,
             steps_before_load: 0,
+            dragged_out: false,
             opening_until: None,
             keys_released_at: None,
             reader_view: None,

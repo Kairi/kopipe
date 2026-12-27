@@ -113,6 +113,7 @@ impl KopipeWindow {
     }
 
     fn hand_over(&mut self, drag: &PictureDrag, cx: &mut Context<Self>) -> Vec<PathBuf> {
+        self.dragged_out = true;
         self.copy_pictures(drag).unwrap_or_else(|err| {
             let failed = self.l10n().pick(
                 "Could not hand over the picture",

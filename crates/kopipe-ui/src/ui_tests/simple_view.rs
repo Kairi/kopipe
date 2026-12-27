@@ -423,3 +423,37 @@ fn names_that_kopipe_records_are_shown_in_plain_words() {
     item.text_content = Some("合計 12,300円".into());
     assert_eq!(crate::history_preview::row_title(&item, None, ja), "合計 12,300円");
 }
+
+#[gpui_kit::test]
+fn the_popup_closes_when_another_window_takes_the_focus(cx: &mut TestAppContext) {
+    let env = TempKopipeEnv::new("focus-loss");
+    env.seed_sample_store();
+    #[derive(Debug, PartialEq)]
+    enum Leave { Browsing, ComesBack, Draft, Settings, Drag }
+    for case in [Leave::Browsing, Leave::ComesBack, Leave::Draft, Leave::Settings, Leave::Drag] {
+        let (win, view) = open_popup(cx);
+        let (other, _) = open_popup(cx);
+        interact(cx, win, |w, cx| {
+            w.activate_window();
+            w.render_frame(cx);
+        });
+        interact(cx, win, |w, cx| {
+            assert!(w.is_window_active());
+            match case {
+                Leave::Draft => w.press("ctrl-shift-a", cx),
+                Leave::Settings => w.press("ctrl-,", cx),
+                Leave::Drag => view.update(cx, |state, _| state.dragged_out = true),
+                _ => {}
+            }
+        });
+        interact(cx, other, |w, _| w.activate_window());
+        if case == Leave::ComesBack {
+            interact(cx, win, |w, _| w.activate_window());
+        }
+        cx.executor().advance_clock(std::time::Duration::from_millis(400));
+        cx.run_until_parked();
+        cx.update(|cx| assert_eq!(cx.windows().contains(&win.into()), case != Leave::Browsing, "{case:?}"));
+        cx.update(|cx| cx.windows().into_iter().for_each(|w| drop(w.update(cx, |_, w, _| w.remove_window()))));
+        cx.run_until_parked();
+    }
+}
