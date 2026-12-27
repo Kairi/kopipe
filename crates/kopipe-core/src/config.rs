@@ -443,6 +443,10 @@ pub struct SyncConfig {
     pub auto_copy_remote: bool,
     /// Maximum single image blob size eligible for sync (default 10 MiB).
     pub max_blob_bytes: usize,
+    /// Maximum number of synced events retained in `sync_events` before compaction (0 = unlimited).
+    pub max_sync_events: usize,
+    /// Number of days to retain synced events in `sync_events` before compaction (0 = unlimited).
+    pub event_retention_days: u64,
 }
 
 impl Default for SyncConfig {
@@ -461,6 +465,8 @@ impl Default for SyncConfig {
             sync_shell_history: true,
             auto_copy_remote: false,
             max_blob_bytes: 10 * 1024 * 1024,
+            max_sync_events: 10_000,
+            event_retention_days: 30,
         }
     }
 }

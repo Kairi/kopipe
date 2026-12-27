@@ -44,7 +44,35 @@ impl Store {
                 ON sync_events(synced_at_ms) WHERE synced_at_ms IS NULL;
             CREATE INDEX IF NOT EXISTS idx_sync_events_host_seq
                 ON sync_events(host_id, seq);
+            CREATE TABLE IF NOT EXISTS sync_watermarks (
+                host_id TEXT PRIMARY KEY,
+                max_seq INTEGER NOT NULL,
+                compacted_seq INTEGER NOT NULL DEFAULT 0
+            );
+            INSERT INTO sync_watermarks (host_id, max_seq, compacted_seq)
+            SELECT host_id, MAX(seq), 0 FROM sync_events GROUP BY host_id
+            ON CONFLICT(host_id) DO UPDATE SET
+                max_seq = MAX(sync_watermarks.max_seq, excluded.max_seq);
             "#,
+        )?;
+        Ok(())
+    }
+
+    fn record_sync_watermark(
+        &self,
+        host_id: &str,
+        max_seq: i64,
+        compacted_seq: i64,
+    ) -> Result<()> {
+        self.conn.execute(
+            r#"
+            INSERT INTO sync_watermarks (host_id, max_seq, compacted_seq)
+            VALUES (?1, ?2, ?3)
+            ON CONFLICT(host_id) DO UPDATE SET
+                max_seq = MAX(sync_watermarks.max_seq, excluded.max_seq),
+                compacted_seq = MAX(sync_watermarks.compacted_seq, excluded.compacted_seq)
+            "#,
+            params![host_id, max_seq, compacted_seq],
         )?;
         Ok(())
     }
@@ -53,11 +81,21 @@ impl Store {
     /// Runs inside the caller's SQLite transaction (or standalone) with zero network I/O.
     pub(super) fn append_local_sync_event(&self, payload: SyncPayload) -> Result<()> {
         let now = now_ms();
-        let next_seq: i64 = self.conn.query_row(
-            "SELECT COALESCE(MAX(seq), 0) + 1 FROM sync_events WHERE host_id = ?1",
+        let events_max: i64 = self.conn.query_row(
+            "SELECT COALESCE(MAX(seq), 0) FROM sync_events WHERE host_id = ?1",
             [&self.host_id],
             |row| row.get(0),
         )?;
+        let watermark_max: i64 = self
+            .conn
+            .query_row(
+                "SELECT max_seq FROM sync_watermarks WHERE host_id = ?1",
+                [&self.host_id],
+                |row| row.get(0),
+            )
+            .optional()?
+            .unwrap_or(0);
+        let next_seq = events_max.max(watermark_max) + 1;
         let json = serde_json::to_string(&payload)?;
         self.conn.execute(
             r#"
@@ -74,6 +112,7 @@ impl Store {
                 json,
             ],
         )?;
+        self.record_sync_watermark(&self.host_id, next_seq, 0)?;
         Ok(())
     }
 
@@ -99,18 +138,133 @@ impl Store {
         Ok(true)
     }
 
-    /// Remove prior local HistoryUpsert payloads for a permanently purged clip so
-    /// purged text does not linger in the local sync log, then append a purge tombstone.
+    /// Remove prior History payloads targeting a permanently purged clip so purged text
+    /// does not linger in the sync log, while preserving per-host sequence watermarks and
+    /// ignoring unrelated clips whose text merely mentions the ULID, then append a purge tombstone.
     pub(super) fn purge_history_sync_events(&self, id: Ulid) -> Result<()> {
         let pattern = format!("%\"{id}\"%");
-        self.conn.execute(
-            "DELETE FROM sync_events WHERE tag = 'history' AND payload LIKE ?1",
-            [pattern],
-        )?;
+        let candidates: Vec<(String, String, i64, String)> = {
+            let mut stmt = self.conn.prepare(
+                "SELECT id, host_id, seq, payload FROM sync_events WHERE tag = 'history' AND payload LIKE ?1",
+            )?;
+            let rows = stmt.query_map([&pattern], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, i64>(2)?,
+                    row.get::<_, String>(3)?,
+                ))
+            })?;
+            rows.collect::<rusqlite::Result<Vec<_>>>()?
+        };
+
+        for (event_id, host_id, seq, payload_str) in candidates {
+            let Ok(payload) = serde_json::from_str::<SyncPayload>(&payload_str) else {
+                continue;
+            };
+            if history_payload_target_id(&payload) == Some(id) {
+                self.record_sync_watermark(&host_id, seq, seq)?;
+                self.conn
+                    .execute("DELETE FROM sync_events WHERE id = ?1", [&event_id])?;
+            }
+        }
         self.append_local_sync_event(SyncPayload::HistoryPurge {
             id,
             purged_at_ms: now_ms(),
         })
+    }
+
+    /// Safely prune old or excess rows from `sync_events` while preserving per-host
+    /// monotonic sequence watermarks (`sync_watermarks`).
+    /// When `include_unsynced_local` is `false` (client mode), unsynced local events
+    /// (`synced_at_ms IS NULL`) are never pruned so offline edits are never lost.
+    pub fn compact_sync_events(
+        &self,
+        max_events: usize,
+        retention_days: u64,
+        include_unsynced_local: bool,
+    ) -> Result<usize> {
+        self.compact_sync_events_at(max_events, retention_days, include_unsynced_local, now_ms())
+    }
+
+    pub fn compact_sync_events_at(
+        &self,
+        max_events: usize,
+        retention_days: u64,
+        include_unsynced_local: bool,
+        now_ms: i64,
+    ) -> Result<usize> {
+        if max_events == 0 && retention_days == 0 {
+            return Ok(0);
+        }
+        let mut removed = 0usize;
+        self.with_immediate_tx(|| {
+            // 1. Age-based compaction
+            if retention_days > 0 {
+                let cutoff_ms =
+                    now_ms.saturating_sub((retention_days as i64).saturating_mul(86_400_000));
+                let sql = if include_unsynced_local {
+                    "SELECT id, host_id, seq FROM sync_events WHERE timestamp_ms < ?1"
+                } else {
+                    "SELECT id, host_id, seq FROM sync_events WHERE synced_at_ms IS NOT NULL AND timestamp_ms < ?1"
+                };
+                let stale: Vec<(String, String, i64)> = {
+                    let mut stmt = self.conn.prepare(sql)?;
+                    let rows = stmt.query_map([cutoff_ms], |row| {
+                        Ok((
+                            row.get::<_, String>(0)?,
+                            row.get::<_, String>(1)?,
+                            row.get::<_, i64>(2)?,
+                        ))
+                    })?;
+                    rows.collect::<rusqlite::Result<Vec<_>>>()?
+                };
+                for (event_id, host_id, seq) in stale {
+                    self.record_sync_watermark(&host_id, seq, seq)?;
+                    removed += self
+                        .conn
+                        .execute("DELETE FROM sync_events WHERE id = ?1", [&event_id])?;
+                }
+            }
+
+            // 2. Count-based retention cap
+            if max_events > 0 {
+                let count_sql = if include_unsynced_local {
+                    "SELECT COUNT(*) FROM sync_events"
+                } else {
+                    "SELECT COUNT(*) FROM sync_events WHERE synced_at_ms IS NOT NULL"
+                };
+                let current_count: i64 =
+                    self.conn.query_row(count_sql, [], |row| row.get(0))?;
+                let excess = (current_count as usize).saturating_sub(max_events);
+                if excess > 0 {
+                    let select_sql = if include_unsynced_local {
+                        "SELECT id, host_id, seq FROM sync_events ORDER BY timestamp_ms ASC, seq ASC LIMIT ?1"
+                    } else {
+                        "SELECT id, host_id, seq FROM sync_events WHERE synced_at_ms IS NOT NULL ORDER BY timestamp_ms ASC, seq ASC LIMIT ?1"
+                    };
+                    let oldest: Vec<(String, String, i64)> = {
+                        let mut stmt = self.conn.prepare(select_sql)?;
+                        let rows = stmt.query_map([excess as i64], |row| {
+                            Ok((
+                                row.get::<_, String>(0)?,
+                                row.get::<_, String>(1)?,
+                                row.get::<_, i64>(2)?,
+                            ))
+                        })?;
+                        rows.collect::<rusqlite::Result<Vec<_>>>()?
+                    };
+                    for (event_id, host_id, seq) in oldest {
+                        self.record_sync_watermark(&host_id, seq, seq)?;
+                        removed += self
+                            .conn
+                            .execute("DELETE FROM sync_events WHERE id = ?1", [&event_id])?;
+                    }
+                }
+            }
+            Ok(())
+        })?;
+        Ok(removed)
     }
 
     /// Backfill existing non-secret local history, folders, snippets, and bundles
@@ -175,18 +329,34 @@ impl Store {
         Ok(added)
     }
 
-    /// Return `{ host_id -> max_seq }` across all known sync events.
+    /// Return `{ host_id -> max_seq }` across all known sync events and compacted watermarks.
     pub fn sync_host_seqs(&self) -> Result<BTreeMap<String, i64>> {
-        let mut stmt = self
-            .conn
-            .prepare("SELECT host_id, MAX(seq) FROM sync_events GROUP BY host_id")?;
         let mut map = BTreeMap::new();
-        let rows = stmt.query_map([], |row| {
-            Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))
-        })?;
-        for row in rows {
-            let (host_id, seq) = row?;
-            map.insert(host_id, seq);
+        {
+            let mut stmt = self
+                .conn
+                .prepare("SELECT host_id, max_seq FROM sync_watermarks")?;
+            let rows = stmt.query_map([], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))
+            })?;
+            for row in rows {
+                let (host_id, seq) = row?;
+                map.insert(host_id, seq);
+            }
+        }
+        {
+            let mut stmt = self
+                .conn
+                .prepare("SELECT host_id, MAX(seq) FROM sync_events GROUP BY host_id")?;
+            let rows = stmt.query_map([], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))
+            })?;
+            for row in rows {
+                let (host_id, seq) = row?;
+                map.entry(host_id)
+                    .and_modify(|prev| *prev = (*prev).max(seq))
+                    .or_insert(seq);
+            }
         }
         Ok(map)
     }
@@ -332,7 +502,20 @@ impl Store {
                     result.skipped += 1;
                     continue;
                 }
-                // Check if already recorded (idempotent by (host_id, seq) or id).
+                // Check if already recorded or previously compacted (idempotent by (host_id, seq) or id).
+                let compacted_seq: i64 = self
+                    .conn
+                    .query_row(
+                        "SELECT compacted_seq FROM sync_watermarks WHERE host_id = ?1",
+                        [&event.host_id],
+                        |row| row.get(0),
+                    )
+                    .optional()?
+                    .unwrap_or(0);
+                if event.seq <= compacted_seq {
+                    result.skipped += 1;
+                    continue;
+                }
                 let exists: bool = self.conn.query_row(
                     "SELECT EXISTS (SELECT 1 FROM sync_events WHERE (host_id = ?1 AND seq = ?2) OR id = ?3)",
                     params![event.host_id, event.seq, event.id.to_string()],
@@ -360,6 +543,7 @@ impl Store {
                         now,
                     ],
                 )?;
+                self.record_sync_watermark(&event.host_id, event.seq, 0)?;
 
                 if tag_enabled(event.tag, sync_cfg) {
                     self.apply_remote_payload(&event.payload, &mut result)?;
@@ -768,6 +952,17 @@ pub(super) fn draft_to_sync_record(draft: &BundleDraft, updated_at_ms: i64) -> S
     }
 }
 
+fn history_payload_target_id(payload: &SyncPayload) -> Option<Ulid> {
+    match payload {
+        SyncPayload::HistoryUpsert { item } => Some(item.id),
+        SyncPayload::HistoryPin { id, .. }
+        | SyncPayload::HistoryDelete { id, .. }
+        | SyncPayload::HistoryRestore { id, .. }
+        | SyncPayload::HistoryPurge { id, .. } => Some(*id),
+        _ => None,
+    }
+}
+
 fn tag_enabled(tag: SyncTag, cfg: &SyncConfig) -> bool {
     match tag {
         SyncTag::History => cfg.sync_history,
@@ -909,6 +1104,174 @@ mod tests {
         let shell_ingest = omatop.ingest_remote_events(&shell_events, &sync_cfg, &privacy)?;
         assert_eq!(shell_ingest.remote_shell_commands.len(), 1);
         assert_eq!(shell_ingest.remote_shell_commands[0].command, "cargo test");
+        Ok(())
+    }
+
+    #[test]
+    fn purge_history_sync_events_preserves_monotonic_seq_and_ignores_text_mentions() -> Result<()> {
+        let host_a = Store::open_in_memory()?;
+        let host_b = Store::open_in_memory()?;
+        let sync_cfg = SyncConfig {
+            enabled: true,
+            ..Default::default()
+        };
+        let privacy = PrivacyConfig::default();
+
+        // Record clip A, then clip B whose text mentions clip A's quoted ULID.
+        let clip_a = host_a.record_history(NewHistoryEntry::text(
+            "foot",
+            "term",
+            "sensitive-to-purge".into(),
+        ))?;
+        let clip_b = host_a.record_history(NewHistoryEntry::text(
+            "foot",
+            "term",
+            format!("reference log mentioning \"{}\"", clip_a.id),
+        ))?;
+
+        // Sync both to host_b first so host_b knows clip_a's seq.
+        let initial_events =
+            host_a.sync_events_to_push(&host_b.sync_host_seqs()?, &sync_cfg, &privacy, 100)?;
+        let initial_ids: Vec<_> = initial_events.iter().map(|e| e.id).collect();
+        host_b.ingest_remote_events(&initial_events, &sync_cfg, &privacy)?;
+        host_a.mark_sync_events_pushed(&initial_ids)?;
+
+        // Record clip C as the highest-seq local event, sync it, then soft-delete and purge it.
+        let clip_c = host_a.record_history(NewHistoryEntry::text(
+            "foot",
+            "term",
+            "latest-clip-to-purge".into(),
+        ))?;
+        let c_events =
+            host_a.sync_events_to_push(&host_b.sync_host_seqs()?, &sync_cfg, &privacy, 100)?;
+        let c_ids: Vec<_> = c_events.iter().map(|e| e.id).collect();
+        host_b.ingest_remote_events(&c_events, &sync_cfg, &privacy)?;
+        host_a.mark_sync_events_pushed(&c_ids)?;
+        let seq_before_purge = host_a.sync_host_seqs()?[host_a.host_id()];
+
+        // Soft-delete and permanently purge clip A and clip C on host_a.
+        assert!(host_a.soft_delete(clip_a.id)?);
+        assert!(host_a.purge_history_item(clip_a.id)?);
+        assert!(host_a.soft_delete(clip_c.id)?);
+        assert!(host_a.purge_history_item(clip_c.id)?);
+
+        // Sequence number must strictly increase even after deleting the highest-seq event.
+        let seq_after_purge = host_a.sync_host_seqs()?[host_a.host_id()];
+        assert!(seq_after_purge > seq_before_purge);
+
+        // Clip B's HistoryUpsert must remain intact in sync_events despite containing clip A's ULID in text.
+        let remaining_payloads: Vec<String> = {
+            let mut stmt = host_a.conn.prepare("SELECT payload FROM sync_events")?;
+            stmt.query_map([], |r| r.get(0))?
+                .collect::<rusqlite::Result<Vec<_>>>()?
+        };
+        assert!(
+            remaining_payloads
+                .iter()
+                .all(|p| !p.contains("sensitive-to-purge") && !p.contains("latest-clip-to-purge"))
+        );
+        assert!(
+            remaining_payloads
+                .iter()
+                .any(|p| p.contains(&format!("reference log mentioning \\\"{}\\\"", clip_a.id)))
+        );
+
+        // Pushing the purge tombstones to host_b propagates deletion cleanly.
+        let purge_events =
+            host_a.sync_events_to_push(&host_b.sync_host_seqs()?, &sync_cfg, &privacy, 100)?;
+        assert!(!purge_events.is_empty());
+        host_b.ingest_remote_events(&purge_events, &sync_cfg, &privacy)?;
+        assert!(host_b.get_history_item(clip_a.id)?.is_none());
+        assert!(host_b.get_history_item(clip_c.id)?.is_none());
+        assert!(host_b.get_history_item(clip_b.id)?.is_some());
+
+        // Purging a remote-origin clip on host_b must not regress host_a's watermark on host_b.
+        let remote_seq_before = host_b.sync_host_seqs()?[host_a.host_id()];
+        assert!(host_b.soft_delete(clip_b.id)?);
+        assert!(host_b.purge_history_item(clip_b.id)?);
+        let remote_seq_after = host_b.sync_host_seqs()?[host_a.host_id()];
+        assert_eq!(remote_seq_after, remote_seq_before);
+        Ok(())
+    }
+
+    #[test]
+    fn compact_sync_events_prunes_old_synced_rows_protects_unsynced_and_preserves_watermarks()
+    -> Result<()> {
+        let client = Store::open_in_memory()?;
+        let remote = Store::open_in_memory()?;
+        let sync_cfg = SyncConfig {
+            enabled: true,
+            ..Default::default()
+        };
+        let privacy = PrivacyConfig::default();
+
+        // Create 5 local events on client, mark first 4 synced, leave 5th unsynced (offline).
+        for i in 0..5 {
+            client.record_history(NewHistoryEntry::text(
+                "ghostty",
+                "term",
+                format!("local-clip-{i}"),
+            ))?;
+        }
+        let all_local =
+            client.sync_events_to_push(&BTreeMap::new(), &sync_cfg, &privacy, 100)?;
+        assert_eq!(all_local.len(), 5);
+        let synced_ids: Vec<_> = all_local[..4].iter().map(|e| e.id).collect();
+        client.mark_sync_events_pushed(&synced_ids)?;
+
+        // Backdate the first 2 synced events to 45 days ago.
+        let now = now_ms();
+        let old_ts = now - 45 * 86_400_000;
+        for id in &synced_ids[..2] {
+            client.conn.execute(
+                "UPDATE sync_events SET timestamp_ms = ?1 WHERE id = ?2",
+                params![old_ts, id.to_string()],
+            )?;
+        }
+
+        // Also ingest 3 remote events from another machine.
+        for i in 0..3 {
+            remote.record_history(NewHistoryEntry::text(
+                "foot",
+                "hub",
+                format!("remote-clip-{i}"),
+            ))?;
+        }
+        let remote_events =
+            remote.sync_events_to_push(&BTreeMap::new(), &sync_cfg, &privacy, 100)?;
+        client.ingest_remote_events(&remote_events, &sync_cfg, &privacy)?;
+
+        let seqs_before = client.sync_host_seqs()?;
+        assert_eq!(client.sync_pending_count()?, 1);
+        assert_eq!(client.sync_total_count()?, 8);
+
+        // Client compaction: retention 30 days, max 2 synced events, protect unsynced local.
+        let pruned = client.compact_sync_events_at(2, 30, false, now)?;
+        // 2 old synced removed by age, then 5 remaining synced trimmed to 2 -> 3 more removed = 5 total.
+        assert_eq!(pruned, 5);
+        // 2 synced + 1 protected unsynced local = 3 total rows remaining.
+        assert_eq!(client.sync_total_count()?, 3);
+        assert_eq!(client.sync_pending_count()?, 1);
+
+        // Watermarks must NOT regress after compaction!
+        assert_eq!(client.sync_host_seqs()?, seqs_before);
+
+        // New local event gets strictly monotonic seq > previous max.
+        client.record_history(NewHistoryEntry::text("ghostty", "term", "after-compact".into()))?;
+        let local_seq_after = client.sync_host_seqs()?[client.host_id()];
+        assert_eq!(local_seq_after, seqs_before[client.host_id()] + 1);
+
+        // Re-ingesting already-compacted remote events must be skipped (idempotent).
+        let reingest = client.ingest_remote_events(&remote_events, &sync_cfg, &privacy)?;
+        assert_eq!(reingest.accepted, 0);
+        assert_eq!(reingest.skipped, remote_events.len());
+
+        // Hub mode (`include_unsynced_local = true`) can also cap local rows while keeping watermarks.
+        let hub_seqs_before = client.sync_host_seqs()?;
+        let hub_pruned = client.compact_sync_events_at(1, 0, true, now)?;
+        assert!(hub_pruned >= 1);
+        assert_eq!(client.sync_total_count()?, 1);
+        assert_eq!(client.sync_host_seqs()?, hub_seqs_before);
         Ok(())
     }
 }

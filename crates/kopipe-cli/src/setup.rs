@@ -161,7 +161,7 @@ pub fn run_doctor() -> Result<()> {
 
     // 2. Config file
     let cfg_path = kopipe_core::default_config_path();
-    match KopipeConfig::load() {
+    let effective_cfg = match KopipeConfig::load() {
         Ok(cfg) => {
             let status = if cfg_path.exists() {
                 "loaded"
@@ -174,13 +174,15 @@ pub fn run_doctor() -> Result<()> {
                 cfg.normalized_tabs().len(),
                 cfg.mcp.secret_access_policy.as_str()
             );
+            cfg
         }
         Err(err) => {
             println!("[FAIL] Config: {} ({err:#})", cfg_path.display());
+            KopipeConfig::default()
         }
-    }
+    };
 
-    print_ocr_status(UiLanguage::resolve(&KopipeConfig::load_or_default().ui.language));
+    print_ocr_status(UiLanguage::resolve(&effective_cfg.ui.language));
 
     // 3. Data dir & DB
     let data_dir = kopipe_core::default_data_dir();
@@ -251,7 +253,151 @@ pub fn run_doctor() -> Result<()> {
     }
     println!("For shared bundles only, run `kopipe mcp --bundle-only install --target all`.");
 
+    // 6. Tailscale, Sync, and Tailscale HTTP MCP
+    let ts_cli = kopipe_platform::find_tailscale_cli();
+    let ts_status = kopipe_platform::query_tailscale_status();
+    let (pending_events, total_events) = if db_path.exists() {
+        kopipe_store::Store::open_default()
+            .ok()
+            .and_then(|s| Some((s.sync_pending_count().ok()?, s.sync_total_count().ok()?)))
+            .map(|(p, t)| (Some(p), Some(t)))
+            .unwrap_or((None, None))
+    } else {
+        (None, None)
+    };
+    for line in format_tailscale_sync_diagnostics(
+        &effective_cfg,
+        &ts_status,
+        ts_cli.as_deref(),
+        pending_events,
+        total_events,
+    ) {
+        println!("{line}");
+    }
+
     Ok(())
+}
+
+fn format_tailscale_sync_diagnostics(
+    cfg: &KopipeConfig,
+    ts: &kopipe_core::TailscaleStatus,
+    cli_path: Option<&Path>,
+    pending_events: Option<u64>,
+    total_events: Option<u64>,
+) -> Vec<String> {
+    let mut lines = Vec::new();
+    let needs_ts = cfg.sync.enabled || cfg.mcp.tailscale_enabled;
+    let cli_label = cli_path
+        .map(|p| p.display().to_string())
+        .unwrap_or_else(|| "not found".to_string());
+
+    if ts.online {
+        let online_peers = ts.peers.iter().filter(|p| p.online).count();
+        let ip = ts.self_ipv4().unwrap_or("unknown");
+        lines.push(format!(
+            "[ OK ] Tailscale: online ({}, ip={ip}, peers={online_peers}/{}, cli={cli_label})",
+            ts.backend_state,
+            ts.peers.len()
+        ));
+    } else if ts.available {
+        let level = if needs_ts { "WARN" } else { "INFO" };
+        let tail = if needs_ts {
+            " — sync / remote MCP will wait until Tailscale is online"
+        } else {
+            " — optional"
+        };
+        lines.push(format!(
+            "[{level}] Tailscale: offline ({}, cli={cli_label}){tail}",
+            ts.backend_state
+        ));
+    } else if needs_ts {
+        lines.push(format!(
+            "[WARN] Tailscale: unavailable ({}) — install Tailscale or bind to an explicit IP",
+            ts.backend_state
+        ));
+    } else {
+        lines.push(
+            "[INFO] Tailscale: not installed (optional for multi-machine sync & remote MCP)"
+                .to_string(),
+        );
+    }
+
+    if !cfg.sync.enabled {
+        lines.push(
+            "[INFO] Sync: disabled (run `kopipe sync init --hub` or `--client <host>` to enable)"
+                .to_string(),
+        );
+    } else {
+        let retention = match (cfg.sync.event_retention_days, cfg.sync.max_sync_events) {
+            (0, 0) => "unlimited".to_string(),
+            (d, 0) => format!("{d}d"),
+            (0, m) => format!("max {m} events"),
+            (d, m) => format!("{d}d / max {m} events"),
+        };
+        match cfg.sync.role {
+            kopipe_core::SyncRole::Client if cfg.sync.hub.trim().is_empty() => {
+                lines.push(
+                    "[WARN] Sync: enabled (role=client) but sync.hub is empty — set sync.hub or run `kopipe sync init --client <host>`"
+                        .to_string(),
+                );
+            }
+            kopipe_core::SyncRole::Client => {
+                lines.push(format!(
+                    "[ OK ] Sync: enabled (role=client, hub={}, port={}, interval={}s, retention={retention}, secrets=excluded)",
+                    cfg.sync.hub, cfg.sync.port, cfg.sync.interval_secs
+                ));
+            }
+            kopipe_core::SyncRole::Hub => {
+                lines.push(format!(
+                    "[ OK ] Sync: enabled (role=hub, bind={}:{}, retention={retention}, secrets=excluded)",
+                    cfg.sync.bind, cfg.sync.port
+                ));
+            }
+        }
+        if let (Some(pending), Some(total)) = (pending_events, total_events) {
+            lines.push(format!(
+                "       Sync log: pending={pending}, total={total}"
+            ));
+        }
+        if cfg.sync.auth_token.trim().is_empty() {
+            lines.push(
+                "[INFO] Sync auth_token: empty (relying on tailnet ACLs; set sync.auth_token for Bearer auth)"
+                    .to_string(),
+            );
+        }
+    }
+
+    if !cfg.mcp.tailscale_enabled {
+        lines.push(
+            "[INFO] Tailscale MCP: disabled (enable with `kopipe config set mcp.tailscale_enabled true`)"
+                .to_string(),
+        );
+    } else {
+        let mode = if cfg.mcp.tailscale_bundle_only {
+            "bundle_only"
+        } else if cfg.mcp.tailscale_read_only || cfg.mcp.default_read_only {
+            "read_only"
+        } else {
+            "read_write"
+        };
+        let auth = if cfg.mcp.tailscale_auth_token.trim().is_empty() {
+            "none"
+        } else {
+            "bearer"
+        };
+        lines.push(format!(
+            "[ OK ] Tailscale MCP: enabled (bind={}:{}, mode={mode}, auth={auth}, secrets=disabled)",
+            cfg.mcp.tailscale_bind, cfg.mcp.tailscale_port
+        ));
+        if cfg.mcp.tailscale_auth_token.trim().is_empty() {
+            lines.push(
+                "[WARN] Tailscale MCP: mcp.tailscale_auth_token is empty — set a Bearer token for remote access"
+                    .to_string(),
+            );
+        }
+    }
+
+    lines
 }
 
 mod launcher;
@@ -812,5 +958,92 @@ mod tests {
         )
         .unwrap_err();
         assert!(err.to_string().contains("Invalid dispatcher"));
+    }
+}
+
+#[cfg(test)]
+mod doctor_tests {
+    use super::*;
+    use kopipe_core::{SyncRole, TailscalePeer, TailscaleStatus};
+
+    #[test]
+    fn doctor_diagnostics_cover_disabled_offline_and_online_sync_and_mcp_states() {
+        // 1. Default disabled config without Tailscale emits INFO lines (no WARN/FAIL).
+        let cfg = KopipeConfig::default();
+        let missing = TailscaleStatus::unavailable("tailscale CLI not found");
+        let lines = format_tailscale_sync_diagnostics(&cfg, &missing, None, None, None);
+        assert!(lines.iter().any(|l| l.starts_with("[INFO] Tailscale:")));
+        assert!(lines.iter().any(|l| l.starts_with("[INFO] Sync: disabled")));
+        assert!(lines.iter().any(|l| l.starts_with("[INFO] Tailscale MCP: disabled")));
+        assert!(!lines.iter().any(|l| l.starts_with("[WARN]")));
+
+        // 2. Enabled client without hub + enabled MCP without token + offline Tailscale emits WARNs.
+        let mut enabled_cfg = KopipeConfig::default();
+        enabled_cfg.sync.enabled = true;
+        enabled_cfg.sync.role = SyncRole::Client;
+        enabled_cfg.mcp.tailscale_enabled = true;
+        enabled_cfg.mcp.tailscale_read_only = true;
+        let offline = TailscaleStatus {
+            available: true,
+            online: false,
+            backend_state: "Stopped".into(),
+            self_node: None,
+            peers: Vec::new(),
+        };
+        let warn_lines = format_tailscale_sync_diagnostics(
+            &enabled_cfg,
+            &offline,
+            Some(Path::new("/usr/bin/tailscale")),
+            Some(3),
+            Some(12),
+        );
+        assert!(warn_lines.iter().any(|l| l.starts_with("[WARN] Tailscale: offline")));
+        assert!(warn_lines.iter().any(|l| l.contains("sync.hub is empty")));
+        assert!(warn_lines.iter().any(|l| l.contains("pending=3, total=12")));
+        assert!(warn_lines.iter().any(|l| l.contains("mode=read_only") && l.contains("secrets=disabled")));
+        assert!(warn_lines.iter().any(|l| l.starts_with("[WARN] Tailscale MCP: mcp.tailscale_auth_token is empty")));
+
+        // 3. Fully configured online Hub + bundle-only MCP with Bearer token reports OK.
+        let mut hub_cfg = KopipeConfig::default();
+        hub_cfg.sync.enabled = true;
+        hub_cfg.sync.role = SyncRole::Hub;
+        hub_cfg.sync.auth_token = "tok".into();
+        hub_cfg.mcp.tailscale_enabled = true;
+        hub_cfg.mcp.tailscale_bundle_only = true;
+        hub_cfg.mcp.tailscale_auth_token = "mcp-tok".into();
+        let online = TailscaleStatus {
+            available: true,
+            online: true,
+            backend_state: "Running".into(),
+            self_node: Some(TailscalePeer {
+                host_name: "omarchy".into(),
+                dns_name: "omarchy.ts.net.".into(),
+                tailscale_ips: vec!["100.64.0.1".into()],
+                os: "linux".into(),
+                online: true,
+                active: true,
+                is_self: true,
+            }),
+            peers: vec![TailscalePeer {
+                host_name: "omatop".into(),
+                dns_name: "omatop.ts.net.".into(),
+                tailscale_ips: vec!["100.64.0.2".into()],
+                os: "linux".into(),
+                online: true,
+                active: false,
+                is_self: false,
+            }],
+        };
+        let ok_lines = format_tailscale_sync_diagnostics(
+            &hub_cfg,
+            &online,
+            Some(Path::new("/usr/bin/tailscale")),
+            Some(0),
+            Some(42),
+        );
+        assert!(ok_lines.iter().any(|l| l.starts_with("[ OK ] Tailscale: online") && l.contains("ip=100.64.0.1") && l.contains("peers=1/1")));
+        assert!(ok_lines.iter().any(|l| l.starts_with("[ OK ] Sync: enabled (role=hub")));
+        assert!(ok_lines.iter().any(|l| l.starts_with("[ OK ] Tailscale MCP: enabled") && l.contains("mode=bundle_only") && l.contains("auth=bearer")));
+        assert!(!ok_lines.iter().any(|l| l.starts_with("[WARN]")));
     }
 }

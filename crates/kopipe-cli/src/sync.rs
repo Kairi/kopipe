@@ -187,6 +187,11 @@ fn handle_hub_push(
     let (ingest, host_seqs): (SyncIngestResult, _) = {
         let guard = store.lock().ok().context("store lock poisoned")?;
         let res = guard.ingest_remote_events(&push.events, &cfg.sync, &cfg.privacy)?;
+        let _ = guard.compact_sync_events(
+            cfg.sync.max_sync_events,
+            cfg.sync.event_retention_days,
+            true,
+        );
         let seqs = guard.sync_host_seqs()?;
         (res, seqs)
     };
@@ -532,6 +537,12 @@ pub fn sync_once_to_endpoint(
             break;
         }
     }
+
+    let _ = store.compact_sync_events(
+        sync_cfg.max_sync_events,
+        sync_cfg.event_retention_days,
+        false,
+    );
 
     Ok(report)
 }
