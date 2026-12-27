@@ -87,7 +87,8 @@ def tab_table(path, text, tabs):
 def sync(path, text, keys, tabs):
     if path in TABLES:
         text = tab_table(path, text, tabs)
-    text = re.sub(r'(<!--key:([\w.]+)-->`)[^`]*`', lambda m: m[1] + keys[m[2]] + "`", text)
+    if path.endswith(".md"):
+        return re.sub(r'(?<!`)(<!--key:([\w.]+)-->`)[^`\n]+`', lambda m: m[1] + keys[m[2]] + "`", text)
     return re.sub(r'(data-key="([\w.]+)">)[^<]*', lambda m: m[1] + html.escape(keys[m[2]]), text)
 
 

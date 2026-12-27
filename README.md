@@ -242,7 +242,26 @@ This connection offers one tool. `--read-only` also exposes history and secret r
 
 ## Development and testing
 
-Run `cargo test --workspace --locked`, including [headless GPUI tests](crates/kopipe-ui/src/ui_tests.rs). The [CI workflow](.github/workflows/ci.yml) also builds the release binary and opens the popup on Linux, macOS and Windows.
+Run `cargo test --workspace --locked` for the standard suite, including [headless GPUI tests](crates/kopipe-ui/src/ui_tests.rs). The [CI workflow](.github/workflows/ci.yml) also builds and opens the release binary on Linux, macOS and Windows. Documentation-only changes run the shortcut, site and tooling checks. A new push to a pull request cancels its older run.
+
+For a shorter development loop, install `just` and Python 3.9+ alongside Rust. Run `just` to list the [commands](justfile).
+
+| Command | What it runs |
+| --- | --- |
+| `just check` / `just watch` | Type-check all targets once or after each batch of saves. Stop the watcher with Ctrl+C. |
+| `just settings` / `just test-ui` | Run the settings tests or the full headless UI suite. |
+| `just test` | Run the fast workspace suite, including doctests. |
+| `just ui` | Open the popup with temporary sample data and a stub clipboard backend. Esc closes it. |
+| `just screenshot` | Compare the simple window, detailed window and settings against [reference images](tests/screenshots) on Linux. |
+| `just docs` / `just sync` | Check local site links and documented shortcuts. `sync` also updates the tab tables and marked keys from Rust. |
+| `just lint` | Run ShellCheck on scripts and generated Bash, then Clippy on all targets with warnings treated as errors. |
+| `just verify` | Check docs, lint, development tools and the standard Cargo suite. Linux also runs installer and screenshot checks. |
+
+The commands use `sccache` from your PATH when available. Each worktree keeps its own `target` directory and can reuse cached compilations. An existing `RUSTC_WRAPPER` takes precedence. Set it to an empty string to disable the wrapper.
+
+Linting requires Bash, ShellCheck and Clippy. Tests use `curl` against a local server. On Ubuntu, install `xvfb xauth xdotool imagemagick mesa-vulkan-drivers fonts-noto-cjk` for screenshots. Inspect the images and differences under `target/screenshots/` before running `just update-screenshots` for an intentional change.
+
+For new shortcut references, use `<kbd data-key="OpenSettings">Ctrl+,</kbd>` in HTML or `<!--key:OpenSettings-->` immediately before the Markdown code span. Use the Rust action name, append `.2` for the second binding, or use `tab.later` and `position.later` for a tab’s letter and default position. Review the surrounding text after `just sync`.
 
 For repeated builds, run `cargo build --profile fast --locked --bin kopipe`. The `fast` profile caches builds in `target/fast` and keeps incremental compilation and debug assertions. It omits debug symbols. CI uses this profile for tests. The default profiles keep full debug information for workspace crates and show dependency file names and line numbers in backtraces.
 
@@ -250,7 +269,7 @@ For repeated local tests, run `python3 scripts/test-fast.py` with Python 3.9 or 
 
 After a workspace run, `python3 scripts/test-fast.py --lib ui_tests::keybind_help::` reuses the library test binaries to run just the keyboard guide tests. Add `-p kopipe-ui` to build only that package and its dependencies. Cargo can rebuild dependencies when the package selection changes. Name filters still run matching UI tests in parallel. Options such as `-- --list` and `-- --nocapture` go directly to the test harness.
 
-The default and fast profiles optimize GPUI, search dependencies and SQLite while keeping workspace crates incremental. Linux CI runs ShellCheck on the shell installers, the installer test, the Arch package and the generated Bash history hook and completions.
+The default and fast profiles optimize GPUI, search dependencies and SQLite while keeping workspace crates incremental.
 
 On Linux, Cargo and the fast runner passed the same 517 tests, including 229 in the UI crate. The [history workflow tests](crates/kopipe-ui/src/ui_tests/history_workflows.rs) cover selecting across searches, rapid input, mixed image and text selections, reader navigation, 500 pinned clips and clearing a snippet search. On an isolated Wayland desktop, selected text and images reached another app in numbered order, without the note between them. Images dragged from the list, the preview, Recent Files and the image editor reached a GTK app.
 
