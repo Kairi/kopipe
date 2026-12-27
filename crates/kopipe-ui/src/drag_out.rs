@@ -2,7 +2,7 @@
 
 use super::*;
 use kopipe_store::BlobStore;
-use selection::{Picked, Row};
+use kopipe_app::{Picked, Row};
 
 #[derive(Clone)]
 pub(super) enum PictureDrag {
@@ -72,7 +72,7 @@ impl KopipeWindow {
         idx: usize,
         cx: &Context<Self>,
     ) -> Stateful<Div> {
-        let Some(row) = self.row(rows, idx) else { return el };
+        let Some(row) = self.app.row(rows, idx) else { return el };
         let Some(picture) = self.row_picture(&row) else { return el };
         let drag = match self.selection_number(rows, idx) {
             Some(_) => PictureDrag::Selection,

@@ -11,12 +11,12 @@ impl KopipeWindow {
     }
 
     fn update_recording(&mut self, clicked: Option<DaemonStatus>, cx: &mut Context<Self>) {
-        if !self.history_loaded || self.changing_recording {
+        if !self.app.history_loaded || self.changing_recording {
             return;
         }
         self.recording_refresh_pending = false;
         let toggle = clicked.filter(|state| state.can_toggle());
-        let first_copies = self.items.iter().all(|item| item.paste_later);
+        let first_copies = self.app.items.iter().all(|item| item.paste_later);
         // A previous status read must not overwrite a newer pause/resume.
         self.recording_refresh = None;
         self.changing_recording = toggle.is_some();
@@ -36,12 +36,8 @@ impl KopipeWindow {
                 this.changing_recording = false;
                 this.recording_refresh = None;
                 this.daemon_status = status;
-                // A draft may be open, or a new entry saved, while the read is in flight.
-                if this.items.iter().all(|item| item.paste_later) && !items.is_empty() {
-                    merge_initial_rows(&mut this.items, items, |item| item.id);
-                    this.order_recent_history();
-                    this.history_changed(cx);
-                }
+                this.app.load_first_copies(items);
+                this.run_work(cx);
                 let t = this.l10n();
                 if this.recording_refresh_pending {
                     this.refresh_recording(cx);
@@ -87,17 +83,17 @@ impl KopipeWindow {
     }
 
     pub(super) fn show_empty_guide(&self) -> bool {
-        if self.category.is_active_history() {
-            return !self.history_pending();
+        if self.app.category.is_active_history() {
+            return !self.app.history_pending();
         }
         // Keep loading and failed reads distinct from a completed search.
-        !self.query.trim().is_empty() && match self.category {
-            CategoryTab::Snippets => self.history_loaded,
-            CategoryTab::Files => self.files_loaded,
-            CategoryTab::Shell => self.shell_loaded,
-            CategoryTab::Timeline => self.history_loaded && self.shell_loaded,
-            CategoryTab::Secrets => self.secrets_loaded,
-            CategoryTab::Trash => matches!(self.trash_load, trash::Load::Ready),
+        !self.app.query.trim().is_empty() && match self.app.category {
+            CategoryTab::Snippets => self.app.history_loaded,
+            CategoryTab::Files => self.app.files_loaded,
+            CategoryTab::Shell => self.app.shell_loaded,
+            CategoryTab::Timeline => self.app.history_loaded && self.app.shell_loaded,
+            CategoryTab::Secrets => self.app.secrets_loaded,
+            CategoryTab::Trash => matches!(self.app.trash_load, kopipe_app::Load::Ready),
             _ => false,
         }
     }
@@ -105,9 +101,9 @@ impl KopipeWindow {
     pub(super) fn empty_results(&self, cx: &mut Context<Self>) -> AnyElement {
         let p = &self.palette;
         let t = self.l10n();
-        let all = self.visible_tabs().contains(&CategoryTab::All);
-        let can_broaden = self.category.is_active_history()
-            && (self.category != CategoryTab::All || self.scope != SearchScope::Global);
+        let all = self.app.visible_tabs().contains(&CategoryTab::All);
+        let can_broaden = self.app.category.is_active_history()
+            && (self.app.category != CategoryTab::All || self.app.scope != SearchScope::Global);
         let mut panel = div()
             .id("history-guide")
             .v_flex()
@@ -121,15 +117,15 @@ impl KopipeWindow {
             .p_4()
             .overflow_y_scroll()
             .child(div().flex_1());
-        if self.category == CategoryTab::Later && self.query.trim().is_empty() {
+        if self.app.category == CategoryTab::Later && self.app.query.trim().is_empty() {
             panel = panel
                 .child(div().text_sm().child(t.tab_description("later")))
                 .child(div().mt_3().text_xs().child(
-                    action_button_with_icon(icons::PLUS, &format!("{}  Ctrl+Shift+A", t.new_text_label(self.category)), true, p, "new-later")
+                    action_button_with_icon(icons::PLUS, &format!("{}  Ctrl+Shift+A", t.new_text_label(self.app.category)), true, p, "new-later")
                         .on_click(cx.listener(|this, _, w, cx| this.open_new_history_form(w, cx)))
                         .test_support(),
                 ));
-        } else if !can_broaden && self.query.trim().is_empty() {
+        } else if !can_broaden && self.app.query.trim().is_empty() {
             panel = panel.child(self.first_paste_guide(cx));
         } else {
             panel = panel.child(
@@ -166,12 +162,10 @@ impl KopipeWindow {
                                         "broaden-history",
                                     )
                                     .on_click(cx.listener(move |this, _, window, cx| {
-                                        this.pending_paste = None;
-                                        this.scope = SearchScope::Global;
-                                        if this.category == CategoryTab::All {
-                                            this.reset_search_selection();
-                                            cx.notify();
-                                        } else {
+                                        this.app.pending_paste = None;
+                                        this.app.show_scope(SearchScope::Global);
+                                        this.settle(cx);
+                                        if this.app.category != CategoryTab::All {
                                             this.switch_to_tab(CategoryTab::All, window, cx);
                                         }
                                         window.focus(&this.search_input.focus_handle(cx), cx);
@@ -179,7 +173,7 @@ impl KopipeWindow {
                                     .test_support(),
                                 )
                             })
-                            .when(!self.query.trim().is_empty(), |el| {
+                            .when(!self.app.query.trim().is_empty(), |el| {
                                 el.child(
                                     action_button(
                                         t.pick(
@@ -378,7 +372,7 @@ impl KopipeWindow {
                     .child(
                         action_button_with_icon(
                             icons::PLUS,
-                            &format!("{}  Ctrl+Shift+A", t.new_text_label(self.category)),
+                            &format!("{}  Ctrl+Shift+A", t.new_text_label(self.app.category)),
                             false,
                             p,
                             "first-add",

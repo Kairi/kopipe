@@ -165,7 +165,7 @@ impl KopipeWindow {
             PaletteCommand {
                 id: PaletteCommandId::DeleteSelected,
                 category: "Action",
-                title: match self.category {
+                title: match self.app.category {
                     CategoryTab::Secrets | CategoryTab::Snippets | CategoryTab::Trash => {
                         t.review_deletion()
                     }
@@ -192,9 +192,9 @@ impl KopipeWindow {
             PaletteCommand {
                 id: PaletteCommandId::NewHistoryRecord,
                 category: "Create",
-                title: t.new_text_label(self.category).to_string(),
+                title: t.new_text_label(self.app.category).to_string(),
                 keywords: "add new history record multiline paste later 追加 履歴 後で貼る",
-                shortcut: if matches!(self.category, CategoryTab::Snippets | CategoryTab::Secrets) {
+                shortcut: if matches!(self.app.category, CategoryTab::Snippets | CategoryTab::Secrets) {
                     ""
                 } else {
                     "Ctrl+Shift+A"
@@ -205,14 +205,14 @@ impl KopipeWindow {
                 category: "Create",
                 title: t.cmd_new_snippet().to_string(),
                 keywords: "add new snippet template スニペット テンプレート",
-                shortcut: if self.category == CategoryTab::Snippets { "Ctrl+Shift+A" } else { "" },
+                shortcut: if self.app.category == CategoryTab::Snippets { "Ctrl+Shift+A" } else { "" },
             },
             PaletteCommand {
                 id: PaletteCommandId::NewSecret,
                 category: "Create",
                 title: t.cmd_new_secret().to_string(),
                 keywords: "add new secret vault token api key シークレット 機密",
-                shortcut: if self.category == CategoryTab::Secrets { "Ctrl+Shift+A" } else { "" },
+                shortcut: if self.app.category == CategoryTab::Secrets { "Ctrl+Shift+A" } else { "" },
             },
             PaletteCommand {
                 id: PaletteCommandId::CreateAgentBundle,
@@ -386,7 +386,7 @@ impl KopipeWindow {
                 shortcut,
             });
         }
-        if self.category != CategoryTab::Later {
+        if self.app.category != CategoryTab::Later {
             cmds.push(PaletteCommand {
                 id: PaletteCommandId::CycleScope,
                 category: "View",
@@ -395,7 +395,7 @@ impl KopipeWindow {
                 shortcut: "Ctrl+F",
             });
         }
-        if self.category != CategoryTab::Secrets && self.visible_len() > 0 && self.pending_approval.is_none() {
+        if self.app.category != CategoryTab::Secrets && self.app.visible_len() > 0 && self.pending_approval.is_none() {
             cmds.push(PaletteCommand {
                 id: PaletteCommandId::SelectRow,
                 category: "Action",
@@ -431,7 +431,7 @@ impl KopipeWindow {
         if query.is_empty() {
             return all;
         }
-        let matcher = KopipeMatcher::with_romaji(query, self.config.features.romaji_search);
+        let matcher = KopipeMatcher::with_romaji(query, self.app.config.features.romaji_search);
         all.into_iter()
             .filter(|cmd| {
                 let english_tab = match cmd.id {
@@ -563,7 +563,7 @@ impl KopipeWindow {
 
         match id {
             PaletteCommandId::Folder(step) => self.run_folder_step(step, typed, window, cx),
-            PaletteCommandId::OpenReaderView if self.category == CategoryTab::Files => self.view_selected(window, cx),
+            PaletteCommandId::OpenReaderView if self.app.category == CategoryTab::Files => self.view_selected(window, cx),
             // For a copied picture this opens the text that was read in it.
             PaletteCommandId::OpenReaderView => self.open_reader_view(window, cx),
             PaletteCommandId::PasteSelected => {
@@ -636,18 +636,18 @@ impl KopipeWindow {
                 self.toggle_keybind_overlay(cx);
             }
             PaletteCommandId::AdjustFontSize(delta) => {
-                let next = (self.config.ui.clamped_font_size() + delta as f32).clamp(
+                let next = (self.app.config.ui.clamped_font_size() + delta as f32).clamp(
                     kopipe_core::UiConfig::MIN_FONT_SIZE,
                     kopipe_core::UiConfig::MAX_FONT_SIZE,
                 );
-                self.config.ui.font_size = next;
+                self.app.config.ui.font_size = next;
                 self.settings_draft.ui.font_size = next;
                 self.set_preview_font_size(next, window, cx);
                 self.save_config_toast(format!("{}: {}px", self.l10n().font_size_title(), next.round() as u32), cx);
             }
             PaletteCommandId::ResetFontSize => {
                 let default_sz = kopipe_core::UiConfig::DEFAULT_FONT_SIZE;
-                self.config.ui.font_size = default_sz;
+                self.app.config.ui.font_size = default_sz;
                 self.settings_draft.ui.font_size = default_sz;
                 self.set_preview_font_size(default_sz, window, cx);
                 self.save_config_toast(format!("{}: {}px", self.l10n().font_size_title(), default_sz as u32), cx);
@@ -655,8 +655,8 @@ impl KopipeWindow {
             PaletteCommandId::SetWindowSize(w, h) => {
                 let wf = w as f32;
                 let hf = h as f32;
-                self.config.ui.width = wf;
-                self.config.ui.height = hf;
+                self.app.config.ui.width = wf;
+                self.app.config.ui.height = hf;
                 self.settings_draft.ui.width = wf;
                 self.settings_draft.ui.height = hf;
                 self.set_preview_window_size(wf, hf, cx);
@@ -668,7 +668,7 @@ impl KopipeWindow {
                 self.switch_to_tab(tab, window, cx);
             }
             PaletteCommandId::SetLanguage(code) => {
-                self.config.ui.language = code.to_string();
+                self.app.config.ui.language = code.to_string();
                 self.settings_draft.ui.language = code.to_string();
                 self.save_config_toast(format!("{}: {code}", self.l10n().language_title()), cx);
             }
@@ -676,7 +676,7 @@ impl KopipeWindow {
     }
 
     fn save_config_toast(&mut self, done: String, cx: &mut Context<Self>) {
-        let message = match backend::save_and_reload_config(&self.config) {
+        let message = match backend::save_and_reload_config(&self.app.config) {
             Ok(()) => done,
             Err(err) => self.config_save_failed(&err),
         };

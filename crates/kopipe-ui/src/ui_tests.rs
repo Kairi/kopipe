@@ -1,6 +1,6 @@
 use super::{
     CategoryTab, EMBEDDED_CJK_FONT_FAMILY, EMBEDDED_FONT_FAMILY, KopipeWindow, RightPaneMode,
-    SecretApprovalPrompt, bind_kopipe_keys, configure_system_fonts, filter_history_indices,
+    SecretApprovalPrompt, bind_kopipe_keys, configure_system_fonts,
     fit_popup_size_to_display, settings_view::SettingsSection,
 };
 use gpui_kit::base::Root;
@@ -10,7 +10,7 @@ use kopipe_core::{
     ContentKind, HistoryItem, NewHistoryEntry, PopupLayoutDirection, ThemePalette, WindowContext,
 };
 use kopipe_store::{Store, now_ms};
-pub(crate) use kopipe_app::testing::TempKopipeEnv;
+pub(crate) use kopipe_app::testing::{TempKopipeEnv, sample_history_item};
 use std::path::PathBuf;
 use ulid::Ulid;
 
@@ -106,33 +106,6 @@ fn open_first_view(
     (window, content.expect("KopipeWindow created"))
 }
 
-fn sample_history_item(text: &str, kind: ContentKind) -> HistoryItem {
-    let now = now_ms();
-    HistoryItem {
-        id: Ulid::new(),
-        paste_later: false,
-        host_id: "test-host".to_string(),
-        hostname: "test-machine".to_string(),
-        source_app: Some("ghostty".to_string()),
-        source_title: Some("shell".to_string()),
-        kind,
-        mime_types: vec!["text/plain;charset=utf-8".to_string()],
-        text_content: Some(text.to_string()),
-        blob_hash: None,
-        byte_size: text.len() as u64,
-        image_width: None,
-        image_height: None,
-        content_hash: format!("hash-{text}"),
-        pinned: false,
-        use_count: 0,
-        created_at_ms: now,
-        last_used_at_ms: now,
-        updated_at_ms: now,
-        deleted_at_ms: None,
-        link: None,
-    }
-}
-
 #[gpui_kit::test]
 fn renders_main_window_and_cycles_all_tabs(cx: &mut TestAppContext) {
     let env = TempKopipeEnv::new("tabs");
@@ -155,32 +128,32 @@ fn renders_main_window_and_cycles_all_tabs(cx: &mut TestAppContext) {
         );
         assert_eq!(view.read(cx).ui_font.as_ref(), EMBEDDED_FONT_FAMILY);
         for (language, first) in [("zh", "PingFang SC"), ("en", EMBEDDED_CJK_FONT_FAMILY)] {
-            view.update(cx, |state, _| state.config.ui.language = language.into());
+            view.update(cx, |state, _| state.app.config.ui.language = language.into());
             let fonts = view.read(cx).ui_font_fallbacks();
             let fonts = fonts.fallback_list();
             assert_eq!((fonts[0].as_str(), fonts.last().unwrap().as_str()), (first, EMBEDDED_CJK_FONT_FAMILY));
         }
 
-        let visible_tabs = CategoryTab::visible_tabs_from_config(&view.read(cx).config);
+        let visible_tabs = CategoryTab::visible_tabs_from_config(&view.read(cx).app.config);
         assert!(visible_tabs.len() >= 3);
-        assert_eq!(view.read(cx).category, CategoryTab::All);
-        assert!(view.read(cx).items.len() >= 5);
+        assert_eq!(view.read(cx).app.category, CategoryTab::All);
+        assert!(view.read(cx).app.items.len() >= 5);
 
         // Cycle forward through every visible tab and render each one.
         for expected in visible_tabs.iter().skip(1) {
             window.press("tab", cx);
-            assert_eq!(view.read(cx).category, *expected);
+            assert_eq!(view.read(cx).app.category, *expected);
         }
 
         // Cycle back to the first tab.
         window.press("tab", cx);
-        assert_eq!(view.read(cx).category, visible_tabs[0]);
+        assert_eq!(view.read(cx).app.category, visible_tabs[0]);
 
         // Direct Ctrl+2 / Ctrl+1 tab shortcuts.
         window.press("ctrl-2", cx);
-        assert_eq!(view.read(cx).category, visible_tabs[1]);
+        assert_eq!(view.read(cx).app.category, visible_tabs[1]);
         window.press("ctrl-1", cx);
-        assert_eq!(view.read(cx).category, visible_tabs[0]);
+        assert_eq!(view.read(cx).app.category, visible_tabs[0]);
     })
     .expect("window update succeeded");
     cx.run_until_parked();
@@ -197,11 +170,11 @@ fn searches_with_romaji_navigates_and_renders_settings(cx: &mut TestAppContext) 
         window.render_frame(cx);
 
         // Selection navigation.
-        assert_eq!(view.read(cx).selected_idx, 0);
+        assert_eq!(view.read(cx).app.selected_idx, 0);
         window.press("down", cx);
-        assert_eq!(view.read(cx).selected_idx, 1);
+        assert_eq!(view.read(cx).app.selected_idx, 1);
         window.press("up", cx);
-        assert_eq!(view.read(cx).selected_idx, 0);
+        assert_eq!(view.read(cx).app.selected_idx, 0);
 
         // Romaji search narrows results to the Japanese entry.
         window.click("kopipe-search-input", cx);
@@ -215,9 +188,9 @@ fn searches_with_romaji_navigates_and_renders_settings(cx: &mut TestAppContext) 
         window.render_frame(cx);
         {
             let state = view.read(cx);
-            assert_eq!(state.query, "kurippu");
+            assert_eq!(state.app.query, "kurippu");
             assert_eq!(
-                filter_history_indices(&state.items, state.category, &state.query, None, true).len(),
+                kopipe_app::filter_history_indices(&state.app.items, state.app.category, &state.app.query, None, true).len(),
                 1
             );
         }
@@ -259,7 +232,7 @@ fn manual_history_save_keeps_private_text_in_the_form(cx: &mut TestAppContext) {
     config.privacy.secret_patterns.push("internal-only".into());
     config.save().unwrap();
     cx.update_window(win.into(), |_, w, cx| {
-        view.update(cx, |state, _| state.config.ui.language = "ja".into());
+        view.update(cx, |state, _| state.app.config.ui.language = "ja".into());
         w.render_frame(cx);
         w.press("ctrl-shift-a", cx);
         let RightPaneMode::NewHistoryForm { body_input, .. } = &view.read(cx).right_mode else {
@@ -301,7 +274,7 @@ fn manual_history_save_keeps_private_text_in_the_form(cx: &mut TestAppContext) {
         w.click("new-hist-save", cx);
         assert_eq!(store.history_count().unwrap(), 1);
         assert!(matches!(view.read(cx).right_mode, RightPaneMode::Preview));
-        assert_eq!(view.read(cx).items[0].text_content.as_deref(), Some("internal-only"));
+        assert_eq!(view.read(cx).app.items[0].text_content.as_deref(), Some("internal-only"));
     })
     .unwrap();
 }
@@ -349,7 +322,7 @@ fn manual_history_edit_failure_keeps_the_editor_open(cx: &mut TestAppContext) {
     let id = record_test_clip(&store, "original").id;
     let (win, view) = open_test_kopipe_window(cx, CategoryTab::All);
     cx.update_window(win.into(), |_, w, cx| {
-        view.update(cx, |state, _| state.config.ui.language = "en".into());
+        view.update(cx, |state, _| state.app.config.ui.language = "en".into());
         w.render_frame(cx);
         w.press("ctrl-e", cx);
         let RightPaneMode::InlineTextEdit { editor, .. } = &view.read(cx).right_mode else {
@@ -383,8 +356,8 @@ fn renders_inline_editor_new_snippet_and_secret_approval_modal(cx: &mut TestAppC
     cx.update_window(handle.into(), |_, window, cx| {
         // Ensure a text item is first so Ctrl+E opens InlineTextEdit deterministically.
         view.update(cx, |this, cx| {
-            this.items.insert(0, sample_history_item("editable text", ContentKind::Text));
-            this.selected_idx = 0;
+            this.app.items.insert(0, sample_history_item("editable text", ContentKind::Text));
+            this.app.selected_idx = 0;
             cx.notify();
         });
         window.render_frame(cx);
@@ -411,7 +384,7 @@ fn renders_inline_editor_new_snippet_and_secret_approval_modal(cx: &mut TestAppC
         assert!(matches!(view.read(cx).right_mode, RightPaneMode::Preview));
 
         window.press("ctrl-3", cx); // Snippets
-        assert_eq!(view.read(cx).category, CategoryTab::Snippets);
+        assert_eq!(view.read(cx).app.category, CategoryTab::Snippets);
         window.click("kopipe-search-input", cx);
         window.press("ctrl-a", cx);
         assert!(matches!(
@@ -422,7 +395,7 @@ fn renders_inline_editor_new_snippet_and_secret_approval_modal(cx: &mut TestAppC
         assert!(matches!(view.read(cx).right_mode, RightPaneMode::Preview));
 
         window.press("ctrl-shift-7", cx); // Secrets
-        assert_eq!(view.read(cx).category, CategoryTab::Secrets);
+        assert_eq!(view.read(cx).app.category, CategoryTab::Secrets);
         window.click("kopipe-search-input", cx);
         window.press("ctrl-a", cx);
         assert!(matches!(
@@ -523,15 +496,15 @@ fn trash_requires_explicit_confirmation_for_the_original_clip(cx: &mut TestAppCo
     let (handle, view) = open_test_kopipe_window(cx, CategoryTab::Trash);
     cx.update_window(handle.into(), |_, window, cx| {
         window.render_frame(cx);
-        let target = view.read(cx).visible_history()[0].id;
-        let other = view.read(cx).visible_history()[1].id;
+        let target = view.read(cx).app.visible_history()[0].id;
+        let other = view.read(cx).app.visible_history()[1].id;
         for key in ["ctrl-d", "ctrl-d", "down", "enter", "escape"] {
             window.press(key, cx);
         }
         assert!(view.read(cx).pending_purge.is_none());
-        assert_eq!(view.read(cx).selected_idx, 0);
+        assert_eq!(view.read(cx).app.selected_idx, 0);
         assert_eq!(store.list_trashed_history(10).unwrap().len(), 2);
-        assert_eq!(view.read(cx).visible_history().len(), 2);
+        assert_eq!(view.read(cx).app.visible_history().len(), 2);
         window.press("ctrl-d", cx);
         assert!(view.read(cx).pending_purge.is_some());
         view.update(cx, |this, cx| {
@@ -547,11 +520,11 @@ fn trash_requires_explicit_confirmation_for_the_original_clip(cx: &mut TestAppCo
             this.request_secret_approval(prompt, std::time::Instant::now(), window, cx);
             assert!(this.pending_approval.is_none());
         });
-        view.update(cx, |this, _| this.trashed_items.reverse());
+        view.update(cx, |this, _| this.app.trashed_items.reverse());
         window.press("ctrl-shift-d", cx);
         assert!(view.read(cx).pending_purge.is_none());
-        assert_eq!(view.read(cx).visible_history().len(), 1);
-        assert_eq!(view.read(cx).visible_history()[0].id, other);
+        assert_eq!(view.read(cx).app.visible_history().len(), 1);
+        assert_eq!(view.read(cx).app.visible_history()[0].id, other);
         let trash = store.list_trashed_history(10).unwrap();
         assert_eq!(trash.len(), 1);
         assert_eq!(trash[0].id, other);
@@ -564,7 +537,7 @@ fn trash_requires_explicit_confirmation_for_the_original_clip(cx: &mut TestAppCo
         assert_eq!(store.list_trashed_history(10).unwrap().len(), 1);
         window.click("trash-confirm-btn", cx);
         assert!(store.list_trashed_history(10).unwrap().is_empty());
-        assert!(view.read(cx).visible_history().is_empty());
+        assert!(view.read(cx).app.visible_history().is_empty());
     })
     .unwrap();
 }
@@ -578,22 +551,22 @@ fn failed_trash_operations_leave_rows_in_place(cx: &mut TestAppContext) {
     assert!(store.soft_delete(trashed).unwrap());
     let (handle, view) = open_test_kopipe_window(cx, CategoryTab::Trash);
     cx.update_window(handle.into(), |_, window, cx| {
-        view.update(cx, |this, _| this.config.ui.language = "ja".into());
+        view.update(cx, |this, _| this.app.config.ui.language = "ja".into());
         window.render_frame(cx);
         window.press("ctrl-d", cx);
         assert!(store.restore_history_item(trashed).unwrap());
         window.press("ctrl-shift-d", cx);
-        assert_eq!(view.read(cx).visible_history()[0].id, trashed);
+        assert_eq!(view.read(cx).app.visible_history()[0].id, trashed);
         assert_eq!(view.read(cx).toast.as_deref(), Some("完全削除できませんでした"));
         window.click("trash-restore-btn", cx);
-        assert_eq!(view.read(cx).visible_history()[0].id, trashed);
+        assert_eq!(view.read(cx).app.visible_history()[0].id, trashed);
         assert_eq!(view.read(cx).toast.as_deref(), Some("復元できませんでした"));
         assert!(store.get_history_item(trashed).unwrap().is_some());
 
         window.press("ctrl-1", cx);
         assert!(store.soft_delete(active).unwrap());
         window.press("ctrl-d", cx);
-        assert_eq!(view.read(cx).visible_history()[0].id, active);
+        assert_eq!(view.read(cx).app.visible_history()[0].id, active);
         assert!(view.read(cx).undo.is_none());
         assert_eq!(view.read(cx).toast.as_deref(), Some("ゴミ箱に移動できませんでした"));
     })
@@ -610,25 +583,25 @@ fn ctrl_d_moves_item_to_trash_and_shortcuts_reach_both_tab_rows(cx: &mut TestApp
 
     cx.update_window(handle.into(), |_, window, cx| {
         view.update(cx, |this, cx| {
-            this.selected_idx = this.visible_history().iter().position(|row| row.id == target).unwrap();
+            this.app.selected_idx = this.app.visible_history().iter().position(|row| row.id == target).unwrap();
             cx.notify();
         });
         window.render_frame(cx);
 
         // Press Ctrl+D while search input is focused -> moves selected item to Trash.
         window.click("kopipe-search-input", cx);
-        assert_eq!(view.read(cx).visible_history()[view.read(cx).selected_idx].id, target);
+        assert_eq!(view.read(cx).app.visible_history()[view.read(cx).app.selected_idx].id, target);
         window.press("ctrl-d", cx);
 
-        assert!(!view.read(cx).items.iter().any(|item| item.id == target));
-        assert_eq!(view.read(cx).trashed_items.len(), 1);
+        assert!(!view.read(cx).app.items.iter().any(|item| item.id == target));
+        assert_eq!(view.read(cx).app.trashed_items.len(), 1);
 
         assert_eq!(store.list_trashed_history(1).unwrap()[0].id, target);
         window.press("ctrl-z", cx);
         assert!(store.get_history_item(target).unwrap().is_some());
-        assert!(view.read(cx).trashed_items.is_empty());
+        assert!(view.read(cx).app.trashed_items.is_empty());
         view.update(cx, |this, cx| {
-            this.selected_idx = 0;
+            this.app.selected_idx = 0;
             cx.notify();
         });
         window.click("history-trash-btn", cx);
@@ -636,17 +609,17 @@ fn ctrl_d_moves_item_to_trash_and_shortcuts_reach_both_tab_rows(cx: &mut TestApp
 
         // Jump between the two rows and wrap around from Keyring to History.
         window.press("ctrl-6", cx);
-        assert_eq!(view.read(cx).category, CategoryTab::Timeline);
+        assert_eq!(view.read(cx).app.category, CategoryTab::Timeline);
         window.press("ctrl-shift-5", cx);
-        assert_eq!(view.read(cx).category, CategoryTab::Shell);
+        assert_eq!(view.read(cx).app.category, CategoryTab::Shell);
         window.press("ctrl-shift-6", cx);
-        assert_eq!(view.read(cx).category, CategoryTab::Colors);
+        assert_eq!(view.read(cx).app.category, CategoryTab::Colors);
         window.press("ctrl-shift-7", cx);
-        assert_eq!(view.read(cx).category, CategoryTab::Secrets);
+        assert_eq!(view.read(cx).app.category, CategoryTab::Secrets);
         window.press("tab", cx);
-        assert_eq!(view.read(cx).category, CategoryTab::All);
+        assert_eq!(view.read(cx).app.category, CategoryTab::All);
         window.press("ctrl-7", cx);
-        assert_eq!(view.read(cx).category, CategoryTab::Trash);
+        assert_eq!(view.read(cx).app.category, CategoryTab::Trash);
 
         // Search inside Trash finds the deleted item.
         window.click("kopipe-search-input", cx);
@@ -658,11 +631,11 @@ fn ctrl_d_moves_item_to_trash_and_shortcuts_reach_both_tab_rows(cx: &mut TestApp
 
     cx.update_window(handle.into(), |_, window, cx| {
         window.render_frame(cx);
-        assert_eq!(view.read(cx).visible_history().len(), 1);
+        assert_eq!(view.read(cx).app.visible_history().len(), 1);
         // Switching back to All does NOT show the trashed item in search.
         window.press("ctrl-1", cx);
-        assert_eq!(view.read(cx).category, CategoryTab::All);
-        assert_eq!(view.read(cx).visible_history().len(), 0);
+        assert_eq!(view.read(cx).app.category, CategoryTab::All);
+        assert_eq!(view.read(cx).app.visible_history().len(), 0);
     })
     .expect("trash search isolation verified");
     cx.run_until_parked();
@@ -718,7 +691,7 @@ fn opening_or_canceling_a_bundle_never_shares_the_selection(cx: &mut TestAppCont
         window.press("ctrl-b", cx);
         window.press("escape", cx);
         assert!(view.read(cx).bundle_view.is_none());
-        assert_eq!(view.read(cx).visible_len(), 5);
+        assert_eq!(view.read(cx).app.visible_len(), 5);
         assert_eq!(picked_rows(view.read(cx)), [0, 1]);
     })
     .expect("cancel bundle");
@@ -729,7 +702,7 @@ fn opening_or_canceling_a_bundle_never_shares_the_selection(cx: &mut TestAppCont
 
 /// The selected rows of the current tab, in the order of the selection.
 fn picked_rows(state: &KopipeWindow) -> Vec<usize> {
-    let rows = state.visible_rows();
+    let rows = state.app.visible_rows();
     let mut picked: Vec<_> =
         (0..rows.len()).filter_map(|i| Some((state.selection_number(&rows, i)?, i))).collect();
     picked.sort();
@@ -784,8 +757,8 @@ fn first_paste_guide_follows_recording_state_and_manual_entry(cx: &mut TestAppCo
     });
     interact(cx, window, |w, cx| {
         assert!(w.try_find("first-paste-guide").is_none());
-        assert_eq!(view.read(cx).items.len(), 1);
-        assert_eq!(view.read(cx).items[0].text_content.as_deref(), Some("My first note"));
+        assert_eq!(view.read(cx).app.items.len(), 1);
+        assert_eq!(view.read(cx).app.items[0].text_content.as_deref(), Some("My first note"));
     });
 }
 
@@ -845,7 +818,7 @@ fn first_paste_refresh_finds_first_copies_and_daemon_stop(cx: &mut TestAppContex
     interact(cx, window, |w, cx| w.click("refresh-recording", cx));
     interact(cx, window, |w, cx| {
         assert_eq!(view.read(cx).daemon_status, DaemonStatus::Offline);
-        assert_eq!(view.read(cx).items.len(), 5);
+        assert_eq!(view.read(cx).app.items.len(), 5);
         assert!(w.try_find("first-paste-guide").is_none());
     });
 }
@@ -870,7 +843,7 @@ fn first_paste_daemon_start_preserves_unsaved_text(cx: &mut TestAppContext) {
     cx.run_until_parked();
     interact(cx, window, |_, cx| {
         let state = view.read(cx);
-        assert_eq!(state.items.len(), 5);
+        assert_eq!(state.app.items.len(), 5);
         let RightPaneMode::NewHistoryForm { body_input, .. } = &state.right_mode else {
             panic!("refresh closed the draft");
         };
@@ -911,22 +884,22 @@ fn empty_search_can_broaden_or_clear_without_retyping(cx: &mut TestAppContext) {
     interact(cx, window, |w, cx| {
         assert!(w.try_find("first-paste-guide").is_none());
         w.click("broaden-history", cx);
-        assert_eq!(view.read(cx).query, "kensaku");
-        assert_eq!(view.read(cx).category, CategoryTab::All);
-        assert_eq!(view.read(cx).visible_len(), 1);
+        assert_eq!(view.read(cx).app.query, "kensaku");
+        assert_eq!(view.read(cx).app.category, CategoryTab::All);
+        assert_eq!(view.read(cx).app.visible_len(), 1);
         w.press("ctrl-a", cx);
         w.input("no-such-record", cx);
     });
     interact(cx, window, |w, cx| {
         assert!(w.try_find("broaden-history").is_none());
         w.click("clear-empty-search", cx);
-        assert!(view.read(cx).query.is_empty());
-        assert_eq!(view.read(cx).visible_len(), 5);
+        assert!(view.read(cx).app.query.is_empty());
+        assert_eq!(view.read(cx).app.visible_len(), 5);
         w.input("github", cx);
     });
     view.read_with(cx, |view, _| {
-        assert_eq!(view.query, "github");
-        assert_eq!(view.visible_len(), 1);
+        assert_eq!(view.app.query, "github");
+        assert_eq!(view.app.visible_len(), 1);
     });
 }
 
@@ -946,7 +919,7 @@ fn bundle_review_cancel_reopen_and_revoke_with_only_the_keyboard(cx: &mut TestAp
         w.press("ctrl-b", cx);
     });
     let selected = view.read_with(cx, |view, _| {
-        view.visible_history().iter().take(3).map(|i| i.id).collect::<Vec<_>>()
+        view.app.visible_history().iter().take(3).map(|i| i.id).collect::<Vec<_>>()
     });
     interact(cx, window, |w, cx| {
         w.input("Search task", cx);
@@ -1072,7 +1045,7 @@ fn bundle_add_by_search_then_cancel_discard_or_delete_privately(cx: &mut TestApp
     interact(cx, window, |w, cx| {
         w.press("escape", cx);
         assert!(view.read(cx).bundle_view.is_none());
-        assert_eq!(view.read(cx).category, CategoryTab::Links);
+        assert_eq!(view.read(cx).app.category, CategoryTab::Links);
         w.click("saved-bundles-btn", cx);
     });
     interact(cx, window, |w, cx| {
@@ -1119,17 +1092,17 @@ fn disabled_shell_history_and_unreadable_config_fail_closed(cx: &mut TestAppCont
     let (window, view) = open_test_kopipe_window(cx, CategoryTab::Links);
     interact(cx, window, |w, cx| {
         view.update(cx, |this, cx| {
-            this.shell_history = vec![kopipe_platform::ShellHistoryEntry {
+            this.app.shell_history = vec![kopipe_platform::ShellHistoryEntry {
                 command: "echo hiddencommand".to_string(),
                 cwd: None,
                 shell: "bash".to_string(),
                 timestamp_ms: Some(now_ms()),
                 frequency: 1,
             }];
-            let mut config = this.config.clone();
+            let mut config = this.app.config.clone();
             config.features.shell_history = false;
             this.apply_config(config, w, cx);
-            assert!(this.shell_history.is_empty());
+            assert!(this.app.shell_history.is_empty());
         });
         w.click("kopipe-search-input", cx);
         w.press("ctrl-b", cx);
@@ -1166,16 +1139,16 @@ fn supports_one_hand_cycle_agent_bundle_and_prompt_promotion(cx: &mut TestAppCon
         window.render_frame(cx);
 
         // One-hand Alt+V arms one-hand paste and advances selection.
-        assert!(!view.read(cx).one_hand_paste_armed);
-        assert_eq!(view.read(cx).selected_idx, 0);
+        assert!(!view.read(cx).app.one_hand_paste_armed);
+        assert_eq!(view.read(cx).app.selected_idx, 0);
         window.click("kopipe-search-input", cx);
         window.press("alt-v", cx);
-        assert!(view.read(cx).one_hand_paste_armed);
-        assert_eq!(view.read(cx).selected_idx, 1);
+        assert!(view.read(cx).app.one_hand_paste_armed);
+        assert_eq!(view.read(cx).app.selected_idx, 1);
 
         window.press("alt-l", cx);
-        assert_eq!(view.read(cx).category, CategoryTab::Later);
-        assert!(!view.read(cx).one_hand_paste_armed, "releasing Alt must not paste after switching tabs");
+        assert_eq!(view.read(cx).app.category, CategoryTab::Later);
+        assert!(!view.read(cx).app.one_hand_paste_armed, "releasing Alt must not paste after switching tabs");
         window.press("alt-h", cx);
         window.press("ctrl-b", cx);
         assert!(view.read(cx).bundle_view.is_some());
@@ -1184,14 +1157,14 @@ fn supports_one_hand_cycle_agent_bundle_and_prompt_promotion(cx: &mut TestAppCon
 
         // Ctrl+T promotes selected text with URL/file path into a templated NewSnippetForm.
         view.update(cx, |this, cx| {
-            this.items.insert(
+            this.app.items.insert(
                 0,
                 sample_history_item(
                     "Review crates/kopipe-ui/src/lib.rs and https://github.com/Kairi/kopipe",
                     ContentKind::Text,
                 ),
             );
-            this.selected_idx = 0;
+            this.app.selected_idx = 0;
             cx.notify();
         });
         window.render_frame(cx);
@@ -1220,7 +1193,7 @@ fn renders_ui_and_settings_in_all_four_languages(cx: &mut TestAppContext) {
             ("ko", "설정"),
         ] {
             view.update(cx, |this, cx| {
-                this.config.ui.language = code.to_string();
+                this.app.config.ui.language = code.to_string();
                 this.settings_draft.ui.language = code.to_string();
                 this.settings_open = false;
                 this.keybind_overlay_open = true;
@@ -1266,9 +1239,9 @@ fn keyboard_only_reader_view_and_command_palette_work(cx: &mut TestAppContext) {
 
     cx.update_window(handle.into(), |_, window, cx| {
         view.update(cx, |this, cx| {
-            this.items
+            this.app.items
                 .insert(0, sample_history_item(&long_doc, ContentKind::Text));
-            this.selected_idx = 0;
+            this.app.selected_idx = 0;
             cx.notify();
         });
         window.render_frame(cx);
@@ -1371,9 +1344,9 @@ fn bottom_to_top_layout_renders_and_reverses_vertical_navigation(cx: &mut TestAp
     cx.update_window(handle.into(), |_, window, cx| {
         window.render_frame(cx);
 
-        let len = view.read(cx).visible_len();
+        let len = view.read(cx).app.visible_len();
         assert!(len >= 5);
-        assert_eq!(view.read(cx).selected_idx, 0);
+        assert_eq!(view.read(cx).app.selected_idx, 0);
         // Logical index 0 sits at the bottom child (after child 0 spacer); last item sits at child 1.
         assert_eq!(view.read(cx).list_scroll_child_index(0, len), Some(len + 1));
         assert_eq!(view.read(cx).list_scroll_child_index(len - 1, len), Some(2));
@@ -1407,44 +1380,44 @@ fn bottom_to_top_layout_renders_and_reverses_vertical_navigation(cx: &mut TestAp
 
         // Visual Up (SelectPrev) walks away from the bottom search bar: 0 -> 1 -> 2.
         window.press("up", cx);
-        assert_eq!(view.read(cx).selected_idx, 1);
+        assert_eq!(view.read(cx).app.selected_idx, 1);
         window.press("ctrl-p", cx);
-        assert_eq!(view.read(cx).selected_idx, 2);
+        assert_eq!(view.read(cx).app.selected_idx, 2);
 
         // Visual Down (SelectNext) walks back toward the bottom search bar and wraps: 2 -> 1 -> 0 -> len-1.
         window.press("down", cx);
-        assert_eq!(view.read(cx).selected_idx, 1);
+        assert_eq!(view.read(cx).app.selected_idx, 1);
         window.press("ctrl-n", cx);
-        assert_eq!(view.read(cx).selected_idx, 0);
+        assert_eq!(view.read(cx).app.selected_idx, 0);
         window.press("down", cx);
-        assert_eq!(view.read(cx).selected_idx, len - 1);
+        assert_eq!(view.read(cx).app.selected_idx, len - 1);
         window.press("up", cx);
-        assert_eq!(view.read(cx).selected_idx, 0);
+        assert_eq!(view.read(cx).app.selected_idx, 0);
 
         // Shift+Up extends multi-selection upward (0 -> 1 -> 2); Shift+Down walks back and clamps at 0.
         window.press("shift-up", cx);
-        assert_eq!(view.read(cx).selected_idx, 1);
+        assert_eq!(view.read(cx).app.selected_idx, 1);
         assert_eq!(picked_rows(view.read(cx)), [0, 1]);
         window.press("shift-up", cx);
-        assert_eq!(view.read(cx).selected_idx, 2);
+        assert_eq!(view.read(cx).app.selected_idx, 2);
         assert_eq!(picked_rows(view.read(cx)), [0, 1, 2]);
         window.press("shift-down", cx);
-        assert_eq!(view.read(cx).selected_idx, 1);
+        assert_eq!(view.read(cx).app.selected_idx, 1);
         window.press("shift-down", cx);
-        assert_eq!(view.read(cx).selected_idx, 0);
+        assert_eq!(view.read(cx).app.selected_idx, 0);
         window.press("shift-down", cx);
-        assert_eq!(view.read(cx).selected_idx, 0);
+        assert_eq!(view.read(cx).app.selected_idx, 0);
 
         // Alt+V (OneHandCycle) preserves logical forward cycling 0 -> 1 -> 2.
         window.click("kopipe-search-input", cx);
         window.press("alt-v", cx);
-        assert_eq!(view.read(cx).selected_idx, 1);
+        assert_eq!(view.read(cx).app.selected_idx, 1);
         window.press("alt-v", cx);
-        assert_eq!(view.read(cx).selected_idx, 2);
-        view.update(cx, |this, _| this.one_hand_paste_armed = false);
+        assert_eq!(view.read(cx).app.selected_idx, 2);
+        view.update(cx, |this, _| this.app.one_hand_paste_armed = false);
 
         // Render across visible tabs and Settings in BottomToTop layout without panic.
-        let visible_tabs = CategoryTab::visible_tabs_from_config(&view.read(cx).config);
+        let visible_tabs = CategoryTab::visible_tabs_from_config(&view.read(cx).app.config);
         for _ in 0..visible_tabs.len() {
             window.press("tab", cx);
         }
@@ -1463,10 +1436,10 @@ fn bottom_to_top_layout_renders_and_reverses_vertical_navigation(cx: &mut TestAp
 
         // Empty list returns None for list_scroll_child_index.
         view.update(cx, |this, cx| {
-            this.query = "no-such-item-xyz-99999".to_string();
+            this.app.query = "no-such-item-xyz-99999".to_string();
             cx.notify();
         });
-        let len = view.read(cx).visible_len();
+        let len = view.read(cx).app.visible_len();
         assert_eq!(view.read(cx).list_scroll_child_index(0, len), None);
         window.render_frame(cx);
     })
@@ -1522,8 +1495,8 @@ fn customizes_font_size_and_window_size_live_with_discard_and_save(cx: &mut Test
         });
         window.render_frame(cx);
 
-        assert_eq!(view.read(cx).config.ui.font_size, 17.0);
-        assert_eq!(view.read(cx).config.ui.width, 1140.0);
+        assert_eq!(view.read(cx).app.config.ui.font_size, 17.0);
+        assert_eq!(view.read(cx).app.config.ui.width, 1140.0);
         assert_eq!(window.rem_size(), px(17.0));
 
         let persisted = kopipe_core::KopipeConfig::load().expect("reload saved config");
@@ -1545,10 +1518,10 @@ fn customizes_font_size_and_window_size_live_with_discard_and_save(cx: &mut Test
         });
         window.render_frame(cx);
 
-        assert_eq!(view.read(cx).config.ui.font_size, 18.0);
+        assert_eq!(view.read(cx).app.config.ui.font_size, 18.0);
         assert_eq!(window.rem_size(), px(18.0));
-        assert_eq!(view.read(cx).config.ui.width, 820.0);
-        assert_eq!(view.read(cx).config.ui.height, 540.0);
+        assert_eq!(view.read(cx).app.config.ui.width, 820.0);
+        assert_eq!(view.read(cx).app.config.ui.height, 540.0);
     })
     .expect("UI sizing test succeeded");
 
@@ -1572,7 +1545,7 @@ fn japanese_help_overlay_stays_within_window_bounds(cx: &mut TestAppContext) {
             ("ko", 18.0f32, 820.0f32, 540.0f32),
         ] {
             view.update(cx, |this, cx| {
-                this.config.ui.language = lang.to_string();
+                this.app.config.ui.language = lang.to_string();
                 this.settings_draft.ui.language = lang.to_string();
                 this.keybind_overlay_open = true;
                 this.keybind_overlay_pinned = true;
@@ -1617,15 +1590,15 @@ fn settings_keyboard_nav_date_separators_and_highlighting_work(cx: &mut TestAppC
                 ContentKind::Code,
             );
             old_item.last_used_at_ms = now_ms() - 3 * 86_400_000;
-            this.items.push(old_item);
-            this.query = "kopipe".to_string();
+            this.app.items.push(old_item);
+            this.app.query = "kopipe".to_string();
             cx.notify();
         });
         window.render_frame(cx);
 
         // Render Timeline with multi-day items and syntax/search highlights.
         window.press("ctrl-6", cx);
-        assert_eq!(view.read(cx).category, CategoryTab::Timeline);
+        assert_eq!(view.read(cx).app.category, CategoryTab::Timeline);
 
         // Open Settings and verify pure keyboard navigation: Tab, Ctrl+3, Down, Enter (toggle), Ctrl+S.
         window.press("ctrl-,", cx);
@@ -1652,7 +1625,7 @@ fn settings_keyboard_nav_date_separators_and_highlighting_work(cx: &mut TestAppC
         // Ctrl+S saves & applies Settings directly from keyboard.
         window.press("ctrl-s", cx);
         assert_eq!(
-            view.read(cx).config.features.auto_paste,
+            view.read(cx).app.config.features.auto_paste,
             !initial_auto_paste
         );
     })
@@ -1700,9 +1673,9 @@ fn excludes_prompts_from_text_and_timeline_and_supports_dir_and_search_help(
             now - 1_000,
         );
         view.update(cx, |view, cx| {
-            view.items = vec![clip, prompt];
-            view.shell_loaded = true;
-            view.shell_history = vec![
+            view.app.items = vec![clip, prompt];
+            view.app.shell_loaded = true;
+            view.app.shell_history = vec![
                 kopipe_platform::ShellHistoryEntry {
                     command: "cargo test --workspace".to_string(),
                     shell: "zsh".to_string(),
@@ -1720,75 +1693,75 @@ fn excludes_prompts_from_text_and_timeline_and_supports_dir_and_search_help(
             ];
 
             // 1. Text tab excludes AI prompts
-            view.category = CategoryTab::Text;
-            let text_items = view.visible_history();
+            view.app.category = CategoryTab::Text;
+            let text_items = view.app.visible_history();
             assert_eq!(text_items.len(), 1);
             assert_eq!(text_items[0].text_content.as_deref(), Some("plain clipboard note"));
 
             // 2. Timeline tab includes Clipboard + Shell, excludes AI prompts
-            view.category = CategoryTab::Timeline;
-            let tl = view.visible_timeline();
+            view.app.category = CategoryTab::Timeline;
+            let tl = view.app.visible_timeline();
             assert_eq!(tl.len(), 3);
             assert!(tl.iter().all(|e| !e.text.contains("USER_REQUEST")));
             assert!(tl.iter().any(|e| matches!(e.source, super::TimelineSource::Shell)));
             assert!(tl.iter().any(|e| matches!(e.source, super::TimelineSource::Clipboard)));
 
             // 3. Prompts tab shows cleaned prompt without XML wrapper
-            view.category = CategoryTab::Prompts;
-            let prompts = view.visible_history();
+            view.app.category = CategoryTab::Prompts;
+            let prompts = view.app.visible_history();
             assert_eq!(prompts.len(), 1);
-            assert_eq!(super::compact_preview(prompts[0]), "Summarize this PR");
+            assert_eq!(kopipe_app::compact_preview(prompts[0]), "Summarize this PR");
 
             // 4. Shell tab supports directory filtering & search filter guide bar
-            view.category = CategoryTab::Shell;
+            view.app.category = CategoryTab::Shell;
             view.search_help_open = true;
-            view.set_shell_dir_filter(Some("/home/kairi/kopipe"), window, cx);
-            let filtered_shell = view.visible_shell_history();
+            view.set_search_query_text(view.app.query_in_dir(Some("/home/kairi/kopipe")), window, cx);
+            let filtered_shell = view.app.visible_shell_history();
             assert_eq!(filtered_shell.len(), 1);
             assert_eq!(filtered_shell[0].command, "cargo test --workspace");
 
             // 5. Insert date filter token from search guide
-            view.insert_search_filter_token("after:24h", window, cx);
-            assert!(view.query.contains("after:24h"));
-            assert_eq!(view.visible_shell_history().len(), 1);
+            view.set_search_query_text(view.app.query_with_filter("after:24h"), window, cx);
+            assert!(view.app.query.contains("after:24h"));
+            assert_eq!(view.app.visible_shell_history().len(), 1);
 
             // 6. Active filter chips & individual removal
-            let pills = view.active_search_filter_tokens();
+            let pills = view.app.active_search_filter_tokens();
             assert!(pills.iter().any(|p| p == "after:24h"));
-            view.remove_search_filter_token("after:24h", window, cx);
-            assert!(!view.query.contains("after:24h"));
+            view.set_search_query_text(view.app.query_without_filter("after:24h"), window, cx);
+            assert!(!view.app.query.contains("after:24h"));
 
             // 7. Esc clears search query first before closing popup
             view.search_help_open = false;
-            assert!(!view.query.is_empty());
+            assert!(!view.app.query.is_empty());
             view.handle_escape(window, cx);
-            assert!(view.query.is_empty());
+            assert!(view.app.query.is_empty());
 
             // 8. Shell active working directory scope filtering
-            view.active_shell_cwd = Some("/home/kairi/kopipe".to_string());
-            view.scope = super::SearchScope::CurrentApp;
-            assert_eq!(view.visible_shell_history().len(), 1);
-            view.scope = super::SearchScope::Global;
+            view.app.active_shell_cwd = Some("/home/kairi/kopipe".to_string());
+            view.app.scope = super::SearchScope::CurrentApp;
+            assert_eq!(view.app.visible_shell_history().len(), 1);
+            view.app.scope = super::SearchScope::Global;
 
             // 9. Prompts role filter (All / Prompts / Responses)
             let response_item = make_item("Here is the PR summary", "agy:response", now - 500);
-            view.items.push(response_item);
-            view.category = CategoryTab::Prompts;
-            view.prompt_role_filter = super::PromptRoleFilter::All;
-            assert_eq!(view.visible_history().len(), 2);
-            view.prompt_role_filter = super::PromptRoleFilter::Prompts;
-            assert_eq!(view.visible_history().len(), 1);
-            view.prompt_role_filter = super::PromptRoleFilter::Responses;
-            assert_eq!(view.visible_history().len(), 1);
+            view.app.items.push(response_item);
+            view.app.category = CategoryTab::Prompts;
+            view.app.prompt_role_filter = super::PromptRoleFilter::All;
+            assert_eq!(view.app.visible_history().len(), 2);
+            view.app.prompt_role_filter = super::PromptRoleFilter::Prompts;
+            assert_eq!(view.app.visible_history().len(), 1);
+            view.app.prompt_role_filter = super::PromptRoleFilter::Responses;
+            assert_eq!(view.app.visible_history().len(), 1);
 
             // 10. Delete -> Undo (Ctrl+Z) restores item immediately
-            view.category = CategoryTab::All;
-            let count_before = view.items.len();
+            view.app.category = CategoryTab::All;
+            let count_before = view.app.items.len();
             view.delete_selected(&super::DeleteSelected, window, cx);
-            assert_eq!(view.items.len(), count_before - 1);
+            assert_eq!(view.app.items.len(), count_before - 1);
             assert!(view.undo.is_some());
             view.undo_last_delete(&super::UndoDelete, window, cx);
-            assert_eq!(view.items.len(), count_before);
+            assert_eq!(view.app.items.len(), count_before);
 
             cx.notify();
         });
@@ -1831,12 +1804,12 @@ fn finds_the_501st_clip_when_typing_immediately(cx: &mut TestAppContext) {
     cx.run_until_parked();
     cx.update_window(win.into(), |_, window, cx| {
         let state = view.read(cx);
-        assert_eq!(state.query, "kensaku");
-        assert_eq!(state.visible_len(), 1);
-        assert_eq!(state.visible_history()[0].id, old_id);
-        assert_eq!(state.tab_item_count(CategoryTab::All), 1);
-        assert_eq!(state.tab_item_count(CategoryTab::Text), 1);
-        assert_eq!(state.tab_item_count(CategoryTab::Pinned), 0);
+        assert_eq!(state.app.query, "kensaku");
+        assert_eq!(state.app.visible_len(), 1);
+        assert_eq!(state.app.visible_history()[0].id, old_id);
+        assert_eq!(state.app.tab_item_count(CategoryTab::All), 1);
+        assert_eq!(state.app.tab_item_count(CategoryTab::Text), 1);
+        assert_eq!(state.app.tab_item_count(CategoryTab::Pinned), 0);
         window.press("escape", cx);
         window.input("へっぉ", cx);
     })
@@ -1844,15 +1817,15 @@ fn finds_the_501st_clip_when_typing_immediately(cx: &mut TestAppContext) {
     cx.run_until_parked();
     cx.update_window(win.into(), |_, window, cx| {
         let state = view.read(cx);
-        assert_eq!(state.query, "へっぉ");
-        assert_eq!(state.visible_history()[0].id, old_id);
+        assert_eq!(state.app.query, "へっぉ");
+        assert_eq!(state.app.visible_history()[0].id, old_id);
         window.press("ctrl-r", cx);
         assert!(view.read(cx).reader_view.is_some());
         window.press("escape", cx);
         window.press("ctrl-d", cx);
         assert!(
             view.read(cx)
-                .trashed_items
+                .app.trashed_items
                 .iter()
                 .any(|item| item.id == old_id)
         );
@@ -1860,7 +1833,7 @@ fn finds_the_501st_clip_when_typing_immediately(cx: &mut TestAppContext) {
     .unwrap();
     cx.run_until_parked();
     win.update(cx, |_, _, cx| {
-        assert!(view.read(cx).visible_history().is_empty());
+        assert!(view.read(cx).app.visible_history().is_empty());
     })
     .unwrap();
 }
@@ -1875,7 +1848,7 @@ fn renders_the_keyboard_selection_beyond_120_in_both_directions(cx: &mut TestApp
         let (win, view) = open_test_kopipe_window_with_layout(cx, CategoryTab::All, direction);
         cx.update_window(win.into(), |_, window, cx| {
             view.update(cx, |state, cx| {
-                state.items = (0..150)
+                state.app.items = (0..150)
                     .map(|i| sample_history_item(&format!("row {i}"), ContentKind::Text))
                     .collect();
                 cx.notify();
@@ -1890,7 +1863,7 @@ fn renders_the_keyboard_selection_beyond_120_in_both_directions(cx: &mut TestApp
                 cx,
             );
             window.render_frame(cx);
-            assert_eq!(view.read(cx).selected_idx, 149);
+            assert_eq!(view.read(cx).app.selected_idx, 149);
             let list = &view.read(cx).virtual_list;
             let idx = if direction.is_reversed() { 0 } else { 149 };
             let row = list.bounds_for_item(idx).unwrap_or_else(|| {
@@ -1902,7 +1875,7 @@ fn renders_the_keyboard_selection_beyond_120_in_both_directions(cx: &mut TestApp
             });
             assert!(list.viewport_bounds().contains(&row.center()));
             view.update(cx, |state, cx| {
-                state.selected_idx = 119;
+                state.app.selected_idx = 119;
                 state.scroll_list_to_selected();
                 cx.notify();
             });
@@ -1916,7 +1889,7 @@ fn renders_the_keyboard_selection_beyond_120_in_both_directions(cx: &mut TestApp
                 cx,
             );
             window.render_frame(cx);
-            assert_eq!(view.read(cx).selected_idx, 120);
+            assert_eq!(view.read(cx).app.selected_idx, 120);
             let list = &view.read(cx).virtual_list;
             let idx = if direction.is_reversed() { 29 } else { 120 };
             let row = list.bounds_for_item(idx).expect("row 121 rendered");
@@ -1937,15 +1910,15 @@ fn secondary_lists_reveal_rows_beyond_120_in_both_directions(cx: &mut TestAppCon
         let (win, view) = open_test_kopipe_window_with_layout(cx, CategoryTab::Shell, direction);
         interact(cx, win, |window, cx| {
             view.update(cx, |state, _| {
-                state.items.clear();
-                state.shell_loaded = true;
-                state.shell_history = (0..260).map(|i| kopipe_platform::ShellHistoryEntry {
+                state.app.items.clear();
+                state.app.shell_loaded = true;
+                state.app.shell_history = (0..260).map(|i| kopipe_platform::ShellHistoryEntry {
                     command: if i % 2 == 0 { format!("command-{i}") } else { format!("skip-{i}") },
                     shell: "bash".into(), timestamp_ms: Some(260 - i), cwd: None, frequency: 1,
                 }).collect();
-                state.snippets.snippets = vec![state.snippets.snippets[0].clone(); 130];
-                state.secrets = vec![state.secrets[0].clone(); 130];
-                state.recent_files = (0..130).map(|i| kopipe_platform::RecentFile {
+                state.app.snippets.snippets = vec![state.app.snippets.snippets[0].clone(); 130];
+                state.app.secrets = vec![state.app.secrets[0].clone(); 130];
+                state.app.recent_files = (0..130).map(|i| kopipe_platform::RecentFile {
                     path: env.root.join(format!("file-{i}")), file_name: format!("file-{i}"),
                     folder_label: "test".into(), byte_size: 10, modified_ms: 1,
                     is_image: false, file_uri: format!("file:///file-{i}"),
@@ -1959,7 +1932,7 @@ fn secondary_lists_reveal_rows_beyond_120_in_both_directions(cx: &mut TestAppCon
                 (CategoryTab::Files, "file-row"),
             ] {
                 view.update(cx, |state, cx| {
-                    state.category = tab;
+                    state.app.category = tab;
                     let query = match tab {
                         CategoryTab::Shell | CategoryTab::Timeline => "command",
                         _ => "",
@@ -1967,14 +1940,14 @@ fn secondary_lists_reveal_rows_beyond_120_in_both_directions(cx: &mut TestAppCon
                     state.set_search_query_text(query.into(), window, cx);
                 });
                 window.render_frame(cx);
-                assert_eq!(view.read(cx).visible_len(), 130, "{tab:?}");
+                assert_eq!(view.read(cx).app.visible_len(), 130, "{tab:?}");
                 window.press(if direction.is_reversed() { "down" } else { "up" }, cx);
-                assert_eq!(view.read(cx).selected_idx, 129, "{tab:?}");
+                assert_eq!(view.read(cx).app.selected_idx, 129, "{tab:?}");
                 let row = window.find((row_id, 129usize)).bounds();
                 assert!(view.read(cx).virtual_list.viewport_bounds().contains(&row.center()));
                 assert!(window.try_find((row_id, 0usize)).is_none());
                 window.click((row_id, 128usize), cx);
-                assert_eq!(view.read(cx).selected_idx, 128, "{tab:?}");
+                assert_eq!(view.read(cx).app.selected_idx, 128, "{tab:?}");
                 if matches!(tab, CategoryTab::Shell | CategoryTab::Timeline) {
                     window.press("ctrl-r", cx);
                     assert_eq!(view.read(cx).reader_view.as_ref().unwrap().text, "command-256");
@@ -1994,20 +1967,22 @@ fn search_follows_the_best_match_until_the_user_moves_the_cursor(cx: &mut TestAp
             let log = sample_history_item(&format!("needle {}", "log ".repeat(1300)), ContentKind::Text);
             let a = sample_history_item("needle one", ContentKind::Text);
             let b = sample_history_item("needle two", ContentKind::Text);
-            state.items = vec![log.clone(), a.clone(), b.clone()];
+            state.app.items = vec![log.clone(), a.clone(), b.clone()];
             state.set_search_query_text("needle".into(), window, cx);
-            assert_eq!(state.visible_history()[0].id, a.id);
-            let token = state.current_search().unwrap().token.clone();
+            assert_eq!(state.app.visible_history()[0].id, a.id);
+            let token = state.app.current_search().unwrap().request();
             let rows = vec![log.clone(), a.clone(), b.clone()];
-            state.apply_history_matches(&token, rows.clone(), Default::default());
-            assert_eq!(state.visible_history()[state.selected_idx].id, log.id);
+            state.app.finish_search(&token, Ok((rows.clone(), Default::default()))).unwrap();
+            state.run_work(cx);
+            assert_eq!(state.app.visible_history()[state.app.selected_idx].id, log.id);
 
             state.set_search_query_text("need".into(), window, cx);
             state.select_next(&super::SelectNext, window, cx);
             state.select_prev(&super::SelectPrev, window, cx);
-            let token = state.current_search().unwrap().token.clone();
-            state.apply_history_matches(&token, rows, Default::default());
-            assert_eq!(state.visible_history()[state.selected_idx].id, a.id);
+            let token = state.app.current_search().unwrap().request();
+            state.app.finish_search(&token, Ok((rows, Default::default()))).unwrap();
+            state.run_work(cx);
+            assert_eq!(state.app.visible_history()[state.app.selected_idx].id, a.id);
         });
     });
 }
@@ -2028,7 +2003,7 @@ fn search_enter_does_not_retry_a_failed_clipboard_write(cx: &mut TestAppContext)
         view.read_with(cx, |state, _| {
             let error = state.l10n().clipboard_error(kopipe_ipc::ClipboardWriteError::Failed);
             assert_eq!(state.toast.as_deref(), Some(error));
-            assert!(state.pending_paste.is_none());
+            assert!(state.app.pending_paste.is_none());
         });
     }
 }
@@ -2062,7 +2037,7 @@ fn ctrl_enter_restores_only_one_clip_without_pasting_the_next(cx: &mut TestAppCo
         assert!(store.soft_delete(record_test_clip(&store, text).id).unwrap());
     }
     let (win, view) = open_test_kopipe_window(cx, CategoryTab::Trash);
-    let selected = view.read_with(cx, |state, _| state.visible_history()[0].id);
+    let selected = view.read_with(cx, |state, _| state.app.visible_history()[0].id);
     CLIPBOARD_WRITES.set(0);
     interact(cx, win, |w, cx| w.press("ctrl-enter", cx));
     assert!(store.get_history_item(selected).unwrap().is_some());
@@ -2075,17 +2050,17 @@ fn typing_and_enter_in_one_frame_wait_for_the_typed_query(cx: &mut TestAppContex
     let _env = TempKopipeEnv::new("startup-enter-query");
     let (win, view) = open_test_kopipe_window(cx, CategoryTab::All);
     interact(cx, win, |w, cx| {
-        view.update(cx, |state, _| state.history_loaded = false);
+        view.update(cx, |state, _| state.app.history_loaded = false);
         w.input("kensaku", cx);
         w.press("enter", cx);
     });
     interact(cx, win, |w, cx| {
         let state = view.read(cx);
-        assert_eq!(state.query, "kensaku");
-        assert!(state.pending_paste.is_some());
+        assert_eq!(state.app.query, "kensaku");
+        assert!(state.app.pending_paste.is_some());
         w.input("x", cx);
     });
-    view.read_with(cx, |state, _| assert!(state.pending_paste.is_none()));
+    view.read_with(cx, |state, _| assert!(state.app.pending_paste.is_none()));
 }
 
 #[gpui_kit::test]
@@ -2093,14 +2068,14 @@ fn enter_at_startup_waits_for_the_initial_list_and_cancels_on_typing(cx: &mut Te
     let _env = TempKopipeEnv::new("startup-enter");
     let (win, view) = open_test_kopipe_window(cx, CategoryTab::All);
     interact(cx, win, |w, cx| {
-        view.update(cx, |state, _| state.history_loaded = false);
+        view.update(cx, |state, _| state.app.history_loaded = false);
         w.press("enter", cx);
     });
     interact(cx, win, |w, cx| {
-        assert!(view.read(cx).pending_paste.is_some());
+        assert!(view.read(cx).app.pending_paste.is_some());
         w.input("other", cx);
     });
-    view.read_with(cx, |state, _| assert!(state.pending_paste.is_none()));
+    view.read_with(cx, |state, _| assert!(state.app.pending_paste.is_none()));
 }
 
 #[gpui_kit::test]
@@ -2114,7 +2089,7 @@ fn snippets_with_user_fields_never_paste_blanks_in_a_batch(cx: &mut TestAppConte
         assert_eq!(picked_rows(view.read(cx)), [0, 1]);
         assert!(w.try_find("selection-hint").is_some());
         assert!(w.try_find("selection-paste").is_none());
-        assert!(view.read(cx).selected_text().is_none());
+        assert!(view.read(cx).app.selected_text().is_none());
         w.press("enter", cx);
         assert_eq!(picked_rows(view.read(cx)), [0, 1]);
         assert!(view.read(cx).toast.is_some());
@@ -2127,20 +2102,20 @@ fn shell_and_timeline_navigation_never_select_unrendered_commands(cx: &mut TestA
     let (win, view) = open_test_kopipe_window(cx, CategoryTab::Shell);
     interact(cx, win, |window, cx| {
         view.update(cx, |state, cx| {
-            state.shell_loaded = true;
-            state.shell_history = (0..200).map(|i| kopipe_platform::ShellHistoryEntry {
+            state.app.shell_loaded = true;
+            state.app.shell_history = (0..200).map(|i| kopipe_platform::ShellHistoryEntry {
                 command: format!("command-{i}"), shell: "bash".into(),
                 timestamp_ms: Some(i), cwd: None, frequency: 1,
             }).collect();
             for tab in [CategoryTab::Shell, CategoryTab::Timeline] {
-                state.category = tab;
-                state.selected_idx = 0;
+                state.app.category = tab;
+                state.app.selected_idx = 0;
                 state.select_prev(&super::SelectPrev, window, cx);
-                assert_eq!(state.selected_idx + 1, state.visible_len());
+                assert_eq!(state.app.selected_idx + 1, state.app.visible_len());
                 state.extend_select_next(&super::ExtendSelectNext, window, cx);
-                assert!(state.picked.is_empty());
+                assert!(state.app.picked.is_empty());
                 state.one_hand_cycle(&super::OneHandCycle, window, cx);
-                assert_eq!(state.selected_idx, 0);
+                assert_eq!(state.app.selected_idx, 0);
             }
         });
     });
@@ -2151,25 +2126,25 @@ fn entering_a_query_then_changing_course_cancels_the_early_paste(cx: &mut TestAp
     let _env = TempKopipeEnv::new("paste-cancel");
     let (win, view) = open_test_kopipe_window(cx, CategoryTab::All);
     interact(cx, win, |w, cx| {
-        view.update(cx, |state, _| state.history_loaded = false);
+        view.update(cx, |state, _| state.app.history_loaded = false);
         w.input("kensaku", cx);
     });
     for (key, change) in [("enter", "more"), ("shift-enter", "escape"), ("enter", "tab")] {
         interact(cx, win, |w, cx| w.press(key, cx));
         interact(cx, win, |w, cx| {
-            assert!(view.read(cx).pending_paste.is_some(), "{key} with query {}", view.read(cx).query);
+            assert!(view.read(cx).app.pending_paste.is_some(), "{key} with query {}", view.read(cx).app.query);
             match change {
                 "more" => w.input(change, cx),
                 _ => w.press(change, cx),
             }
         });
         interact(cx, win, |w, cx| {
-            assert!(view.read(cx).pending_paste.is_none());
+            assert!(view.read(cx).app.pending_paste.is_none());
             if change == "escape" { w.input("kensaku", cx); }
         });
     }
     cx.update(|cx| {
-        assert!(view.read(cx).pending_paste.is_none());
+        assert!(view.read(cx).app.pending_paste.is_none());
     });
 }
 
@@ -2181,13 +2156,13 @@ fn changing_romaji_search_cancels_a_queued_paste(cx: &mut TestAppContext) {
         view.update(cx, |state, cx| {
             state.set_search_query_text("kensaku".into(), window, cx);
             state.activate_selected(super::PasteStrategy::Auto, window, cx);
-            let mut config = state.config.clone();
+            let mut config = state.app.config.clone();
             state.apply_config(config.clone(), window, cx);
-            assert!(state.pending_paste.is_some());
+            assert!(state.app.pending_paste.is_some());
 
             config.features.romaji_search = !config.features.romaji_search;
             state.apply_config(config, window, cx);
-            assert!(state.pending_paste.is_none());
+            assert!(state.app.pending_paste.is_none());
         });
     });
 }
@@ -2200,27 +2175,28 @@ fn changing_scope_or_tab_waits_for_the_best_match_of_the_same_scan(cx: &mut Test
         view.update(cx, |state, cx| {
             let a = sample_history_item("match A", ContentKind::Text);
             let b = sample_history_item("match B", ContentKind::Text);
-            state.items = vec![a.clone(), b.clone()];
+            state.app.items = vec![a.clone(), b.clone()];
             state.set_search_query_text("match".into(), window, cx);
-            let token = state.current_search().unwrap().token.clone();
+            let token = state.app.current_search().unwrap().request();
 
             state.select_next(&super::SelectNext, window, cx);
             state.cycle_scope(&super::CycleScope, window, cx);
-            assert!(state.waiting_for_best_match());
+            assert!(state.app.waiting_for_best_match());
             state.activate_selected(super::PasteStrategy::Auto, window, cx);
-            assert!(state.pending_paste.is_some());
+            assert!(state.app.pending_paste.is_some());
             state.next_category(&super::NextCategory, window, cx);
             state.prev_category(&super::PrevCategory, window, cx);
-            assert!(state.pending_paste.is_none());
+            assert!(state.app.pending_paste.is_none());
 
             state.select_next(&super::SelectNext, window, cx);
             state.switch_to_tab(CategoryTab::Text, window, cx);
-            assert!(state.waiting_for_best_match());
+            assert!(state.app.waiting_for_best_match());
             let best = sample_history_item("match", ContentKind::Text);
-            state.apply_history_matches(&token, vec![best.clone(), a, b], Default::default());
-            assert_eq!(state.visible_history()[state.selected_idx].id, best.id);
+            state.app.finish_search(&token, Ok((vec![best.clone(), a, b], Default::default()))).unwrap();
+            state.run_work(cx);
+            assert_eq!(state.app.visible_history()[state.app.selected_idx].id, best.id);
             state.cycle_scope(&super::CycleScope, window, cx);
-            assert!(!state.history_pending());
+            assert!(!state.app.history_pending());
         });
     });
 }
@@ -2237,8 +2213,8 @@ fn replace_the_current_query_without_creating_a_record(cx: &mut TestAppContext) 
     });
     interact(cx, win, |w, cx| {
         assert!(matches!(view.read(cx).right_mode, RightPaneMode::Preview));
-        assert_eq!(view.read(cx).query, "kensaku");
-        assert_eq!(view.read(cx).visible_len(), 1);
+        assert_eq!(view.read(cx).app.query, "kensaku");
+        assert_eq!(view.read(cx).app.visible_len(), 1);
         w.press("ctrl-shift-a", cx);
         assert!(matches!(view.read(cx).right_mode, RightPaneMode::NewHistoryForm { .. }));
     });
@@ -2251,24 +2227,24 @@ fn timeline_pastes_all_selected_text_and_never_substitutes_ocr(cx: &mut TestAppC
     interact(cx, win, |w, cx| {
         view.update(cx, |state, cx| {
             let item = sample_history_item("schedule", ContentKind::Text);
-            state.shell_history = vec![kopipe_platform::ShellHistoryEntry {
+            state.app.shell_history = vec![kopipe_platform::ShellHistoryEntry {
                 command: "date -u".into(), shell: "bash".into(), cwd: None,
                 timestamp_ms: Some(item.last_used_at_ms - 1000), frequency: 1,
             }];
-            state.items = vec![item];
+            state.app.items = vec![item];
             cx.notify();
         });
         w.render_frame(cx);
         w.press("shift-down", cx);
         assert!(w.try_find("selection-tray").is_some());
-        assert_eq!(view.read(cx).selected_text().as_deref(), Some("schedule\ndate -u"));
+        assert_eq!(view.read(cx).app.selected_text().as_deref(), Some("schedule\ndate -u"));
         w.press("shift-up", cx);
         view.update(cx, |state, cx| {
-            state.items[0].kind = ContentKind::Image;
+            state.app.items[0].kind = ContentKind::Image;
             cx.notify();
         });
         w.press("shift-down", cx);
-        assert!(view.read(cx).selected_text().is_none());
+        assert!(view.read(cx).app.selected_text().is_none());
         w.press("shift-enter", cx);
         assert!(view.read(cx).toast.is_some());
     });
@@ -2279,28 +2255,28 @@ fn timeline_keeps_the_newest_150_and_source_order_on_ties(cx: &mut TestAppContex
     let _env = TempKopipeEnv::new("timeline-order");
     let (_, view) = open_test_kopipe_window(cx, CategoryTab::Timeline);
     view.update(cx, |state, _| {
-        state.items = (0..100)
+        state.app.items = (0..100)
             .map(|i| {
                 let mut item = sample_history_item(&format!("clip {i}"), ContentKind::Text);
                 item.last_used_at_ms = 1_000 - i / 2;
                 item
             })
             .collect();
-        state.shell_history = (0..100)
+        state.app.shell_history = (0..100)
             .map(|i| kopipe_platform::ShellHistoryEntry {
                 command: format!("command {i}"), shell: "bash".into(), cwd: None,
                 timestamp_ms: Some(1_000 - i / 2), frequency: 1,
             })
             .collect();
-        let texts: Vec<_> = state.visible_timeline().into_iter().map(|entry| entry.text).collect();
+        let texts: Vec<_> = state.app.visible_timeline().into_iter().map(|entry| entry.text).collect();
         let expected: Vec<_> = (0..50)
             .flat_map(|t| ["clip", "command"].map(|kind| [2 * t, 2 * t + 1].map(|i| format!("{kind} {i}"))))
             .flatten()
             .take(150)
             .collect();
         assert_eq!(texts, expected);
-        state.query = "command 9".into();
-        assert_eq!(state.visible_timeline().len(), 19);
+        state.app.query = "command 9".into();
+        assert_eq!(state.app.visible_timeline().len(), 19);
     });
 }
 
@@ -2310,7 +2286,7 @@ fn selection_follows_the_order_of_the_meeting_invitation(cx: &mut TestAppContext
     let (win, view) = open_test_kopipe_window(cx, CategoryTab::All);
     interact(cx, win, |w, cx| {
         view.update(cx, |state, cx| {
-            state.items = vec![
+            state.app.items = vec![
                 sample_history_item("Exclude me", ContentKind::Text),
                 sample_history_item("https://example.org/room/34", ContentKind::Url),
                 sample_history_item("Thursday at 2", ContentKind::Text),
@@ -2324,7 +2300,7 @@ fn selection_follows_the_order_of_the_meeting_invitation(cx: &mut TestAppContext
         w.press("shift-up", cx);
         w.press("shift-down", cx);
         assert_eq!(picked_rows(view.read(cx)), [2, 1]);
-        assert_eq!(view.read(cx).selected_text().unwrap(), "Thursday at 2\nhttps://example.org/room/34");
+        assert_eq!(view.read(cx).app.selected_text().unwrap(), "Thursday at 2\nhttps://example.org/room/34");
         w.press("ctrl-b", cx);
     });
     interact(cx, win, |w, cx| w.press("ctrl-s", cx));
@@ -2377,19 +2353,21 @@ fn late_results_preserve_selected_ids_and_ignore_superseded_queries(cx: &mut Tes
             let a = sample_history_item("match one", ContentKind::Text);
             let b = sample_history_item("match two", ContentKind::Text);
             let extra = sample_history_item("match three", ContentKind::Text);
-            state.items = vec![a.clone(), b.clone()];
+            state.app.items = vec![a.clone(), b.clone()];
             state.set_search_query_text("match".into(), window, cx);
-            let stale = state.current_search().unwrap().token.clone();
+            let stale = state.app.current_search().unwrap().request();
             state.set_search_query_text("different".into(), window, cx);
             state.set_search_query_text("match".into(), window, cx);
-            let latest = state.current_search().unwrap().token.clone();
+            let latest = state.app.current_search().unwrap().request();
             state.toggle_row(0, cx);
             state.toggle_row(1, cx);
-            state.apply_history_matches(&latest, vec![extra, a, b.clone()], Default::default());
-            state.apply_history_matches(&stale, vec![], Default::default());
-            let rows = state.visible_history();
+            state.app.finish_search(&latest, Ok((vec![extra, a, b.clone()], Default::default()))).unwrap();
+            state.run_work(cx);
+            state.app.finish_search(&stale, Ok((vec![], Default::default()))).unwrap();
+            state.run_work(cx);
+            let rows = state.app.visible_history();
             assert_eq!(rows.len(), 3);
-            assert_eq!(rows[state.selected_idx].id, b.id);
+            assert_eq!(rows[state.app.selected_idx].id, b.id);
             assert_eq!(picked_rows(state), [1, 2]);
         });
     })
@@ -2408,11 +2386,11 @@ fn distinguishes_links_locally_without_fetching_them(cx: &mut TestAppContext) {
                 ContentKind::Url,
             );
             link.source_title = Some("Weekly meeting".into());
-            let title = super::compact_preview(&link);
+            let title = kopipe_app::compact_preview(&link);
             assert!(title.starts_with("meet.example.org"));
             assert!(title.ends_with("room-42"));
-            assert!(super::history::row_metadata(&link, state.l10n()).contains("Weekly meeting"));
-            state.items = vec![link];
+            assert!(kopipe_app::row_metadata(&link, state.l10n()).contains("Weekly meeting"));
+            state.app.items = vec![link];
             cx.notify();
         });
         window.render_frame(cx);
@@ -2429,7 +2407,7 @@ fn ctrl_i_requests_only_the_selected_link_and_shows_the_page(cx: &mut TestAppCon
     let (win, view) = open_test_kopipe_window(cx, CategoryTab::All);
     cx.update_window(win.into(), |_, window, cx| {
         view.update(cx, |state, cx| {
-            state.items = vec![
+            state.app.items = vec![
                 sample_history_item(url, ContentKind::Url),
                 sample_history_item("plain", ContentKind::Text),
             ];
@@ -2438,7 +2416,7 @@ fn ctrl_i_requests_only_the_selected_link_and_shows_the_page(cx: &mut TestAppCon
         window.render_frame(cx);
         assert!(window.try_find("link-card").is_some());
         window.press("ctrl-i", cx);
-        let link = view.read(cx).items[0].id;
+        let link = view.read(cx).app.items[0].id;
         assert_eq!(view.read(cx).loading_pages, [link]);
         window.press("down", cx);
         window.press("ctrl-i", cx);
@@ -2485,12 +2463,12 @@ fn pinning_a_deep_search_result_preserves_the_selection_during_refresh(cx: &mut 
             window.render_frame(cx);
             window.press("up", cx);
             let state = view.read(cx);
-            assert_eq!(state.selected_idx, 30);
-            let id = state.visible_history()[30].id;
-            assert!(!state.items.iter().any(|row| row.id == id));
+            assert_eq!(state.app.selected_idx, 30);
+            let id = state.app.visible_history()[30].id;
+            assert!(!state.app.items.iter().any(|row| row.id == id));
             window.press("ctrl-s", cx);
             let state = view.read(cx);
-            let row = state.visible_history()[state.selected_idx];
+            let row = state.app.visible_history()[state.app.selected_idx];
             assert_eq!(row.id, id);
             assert!(row.pinned);
             id
@@ -2499,12 +2477,12 @@ fn pinning_a_deep_search_result_preserves_the_selection_during_refresh(cx: &mut 
     cx.run_until_parked();
     cx.update_window(win.into(), |_, window, cx| {
         let state = view.read(cx);
-        assert_eq!(state.visible_history()[state.selected_idx].id, selected);
+        assert_eq!(state.app.visible_history()[state.app.selected_idx].id, selected);
         window.press("escape", cx);
         window.press("ctrl-2", cx);
         assert!(
             view.read(cx)
-                .visible_history()
+                .app.visible_history()
                 .iter()
                 .any(|item| item.id == selected)
         );
@@ -2520,7 +2498,7 @@ fn returning_to_a_query_edited_on_another_tab_restarts_the_search(cx: &mut TestA
     win.update(cx, |_, window, cx| {
         view.update(cx, |state, cx| {
             state.set_search_query_text("kensaku".into(), window, cx);
-            state.category = CategoryTab::Snippets;
+            state.app.category = CategoryTab::Snippets;
             state.set_search_query_text("other".into(), window, cx);
         });
     })
@@ -2536,8 +2514,8 @@ fn returning_to_a_query_edited_on_another_tab_restarts_the_search(cx: &mut TestA
     .unwrap();
     cx.run_until_parked();
     win.update(cx, |_, _, cx| {
-        assert!(!view.read(cx).current_search().unwrap().pending());
-        assert_eq!(view.read(cx).visible_len(), 1);
+        assert!(!view.read(cx).app.current_search().unwrap().pending());
+        assert_eq!(view.read(cx).app.visible_len(), 1);
     })
     .unwrap();
 }
@@ -2554,26 +2532,24 @@ fn a_late_ocr_update_keeps_batch_selection_and_changing_filters_disarms_paste(
             let a = sample_history_item("match A", ContentKind::Text);
             let b = sample_history_item("match B", ContentKind::Text);
             let mut image = sample_history_item("match image", ContentKind::Image);
-            state.items = vec![a.clone(), b.clone(), image.clone()];
+            state.app.items = vec![a.clone(), b.clone(), image.clone()];
             state.set_search_query_text("match".into(), window, cx);
             state.toggle_row(0, cx);
             state.toggle_row(1, cx);
             image.text_content = Some("match from OCR".into());
-            state.patch_history_item(
-                image.id,
-                |row| row.text_content = image.text_content.clone(),
-                cx,
-            );
-            assert!(state.history_pending());
-            assert_eq!(state.visible_history()[1].id, b.id);
+            state.app.patch_history_item(image.id, |row| row.text_content = image.text_content.clone());
+            state.run_work(cx);
+            assert!(state.app.history_pending());
+            assert_eq!(state.app.visible_history()[1].id, b.id);
             assert_eq!(picked_rows(state), [0, 1]);
-            let latest = state.current_search().unwrap().token.clone();
-            state.apply_history_matches(&latest, vec![image, a, b.clone()], Default::default());
-            assert_eq!(state.visible_history()[state.selected_idx].id, b.id);
+            let latest = state.app.current_search().unwrap().request();
+            state.app.finish_search(&latest, Ok((vec![image, a, b.clone()], Default::default()))).unwrap();
+            state.run_work(cx);
+            assert_eq!(state.app.visible_history()[state.app.selected_idx].id, b.id);
             assert_eq!(picked_rows(state), [1, 2]);
-            state.one_hand_paste_armed = true;
+            state.app.one_hand_paste_armed = true;
             state.set_search_query_text("other".into(), window, cx);
-            assert!(!state.one_hand_paste_armed);
+            assert!(!state.app.one_hand_paste_armed);
             assert_eq!(state.selection().len(), 2);
         });
     })
@@ -2756,7 +2732,7 @@ fn resident_commands_target_content_and_expire_approvals(cx: &mut TestAppContext
     cfg.save().unwrap();
     cx.update(|cx| {
         send(UiCommand::ReloadConfig, cx);
-        assert!(!view.read(cx).config.features.romaji_search);
+        assert!(!view.read(cx).app.config.features.romaji_search);
     });
     interact(cx, window, |w, cx| w.press("ctrl-b", cx));
     cx.update(|cx| send(prompt(), cx));
@@ -2810,7 +2786,7 @@ fn shows_the_matching_log_context_and_keeps_the_full_reader_text(cx: &mut TestAp
     cx.update_window(win.into(), |_, window, cx| {
         window.render_frame(cx);
         let state = view.read(cx);
-        let item = state.visible_history()[0];
+        let item = state.app.visible_history()[0];
         assert_eq!(item.id, row.id);
         assert!(state.history_row_title(item).contains("検索 failed"));
         let preview = state.text_preview.as_ref().unwrap();
@@ -2820,7 +2796,7 @@ fn shows_the_matching_log_context_and_keeps_the_full_reader_text(cx: &mut TestAp
         assert!(preview.text.chars().count() <= 4002);
         assert_eq!(preview.line_count, log.lines().count());
         assert_eq!(preview.char_count, log.chars().count());
-        assert_eq!(state.history_action_text(item.id).unwrap(), log.as_str());
+        assert_eq!(state.app.history_action_text(item.id).unwrap(), log.as_str());
         assert_eq!(item.text_content.as_deref(), Some(log.as_str()));
         window.press("ctrl-r", cx);
         assert_eq!(view.read(cx).reader_view.as_ref().unwrap().text, log);
@@ -2837,8 +2813,8 @@ fn bundle_reload_disarms_removed_command_until_the_user_selects_a_row(cx: &mut T
     let mut active = Some(ResidentPopup::new(window.into(), &view));
     interact(cx, window, |w, cx| {
         view.update(cx, |this, _| {
-            this.shell_loaded = true;
-            this.shell_history = vec![kopipe_platform::ShellHistoryEntry {
+            this.app.shell_loaded = true;
+            this.app.shell_history = vec![kopipe_platform::ShellHistoryEntry {
                 command: "echo Windows".into(),
                 cwd: None,
                 shell: "bash".into(),
@@ -2969,9 +2945,9 @@ fn mixed_bundle_selection_keeps_safe_items_in_selection_order(cx: &mut TestAppCo
     let expected = [second.id, first.id];
     interact(cx, window, |w, cx| {
         view.update(cx, |state, cx| {
-            state.config.privacy.secret_patterns.push("private-marker".into());
-            state.config.privacy.excluded_apps.push("hiddenapp".into());
-            state.items = vec![
+            state.app.config.privacy.secret_patterns.push("private-marker".into());
+            state.app.config.privacy.excluded_apps.push("hiddenapp".into());
+            state.app.items = vec![
                 first, sample_history_item("private-marker", ContentKind::Text),
                 second, excluded, sample_history_item("", ContentKind::Image),
             ];
@@ -3007,7 +2983,7 @@ fn review_warns_about_notes_and_numbered_items_before_explicit_override(cx: &mut
         w.input("Next marker", cx);
         w.press("ctrl-enter", cx);
         assert!(w.try_find("bundle-confirm").is_some());
-        let mut cfg = view.read(cx).config.clone();
+        let mut cfg = view.read(cx).app.config.clone();
         cfg.privacy.secret_patterns = vec!["marker".into(), "github.com".into()];
         cfg.save().unwrap();
         view.update(cx, |state, cx| state.apply_config(cfg, w, cx));
@@ -3040,7 +3016,7 @@ fn publishing_checks_for_changed_privacy_rules_before_writing(cx: &mut TestAppCo
     interact(cx, window, |w, cx| {
         w.input("Private marker", cx);
         w.press("ctrl-enter", cx);
-        let mut cfg = view.read(cx).config.clone();
+        let mut cfg = view.read(cx).app.config.clone();
         cfg.privacy.secret_patterns = vec!["marker".into()];
         cfg.save().unwrap();
         w.press("ctrl-shift-enter", cx);
@@ -3048,7 +3024,7 @@ fn publishing_checks_for_changed_privacy_rules_before_writing(cx: &mut TestAppCo
     assert!(Store::open_default().unwrap().find_bundles("", false).unwrap().is_empty());
     interact(cx, window, |w, cx| {
         assert!(w.try_find("bundle-secret-warning").is_some());
-        let mut cfg = view.read(cx).config.clone();
+        let mut cfg = view.read(cx).app.config.clone();
         cfg.privacy.secret_detection = false;
         cfg.save().unwrap();
         view.update(cx, |state, cx| state.apply_config(cfg, w, cx));
@@ -3067,7 +3043,7 @@ fn large_review_waits_for_detection_and_escape_cancels_the_pending_check(cx: &mu
     let (window, view) = open_test_kopipe_window(cx, CategoryTab::All);
     interact(cx, window, |w, cx| {
         view.update(cx, |state, cx| {
-            state.items = vec![sample_history_item(&"log entry  ".repeat(3200), ContentKind::Text)];
+            state.app.items = vec![sample_history_item(&"log entry  ".repeat(3200), ContentKind::Text)];
             cx.notify();
         });
         w.press("ctrl-b", cx);
@@ -3098,8 +3074,8 @@ fn bundle_keep_adding_retains_filter_skips_added_rows_and_returns_to_last(cx: &m
     let (window, view) = open_test_kopipe_window(cx, CategoryTab::Shell);
     interact(cx, window, |w, cx| {
         view.update(cx, |state, cx| {
-            state.shell_loaded = true;
-            state.shell_history = ["needle seed", "needle first", "needle last", "needle wrapped", "unrelated"]
+            state.app.shell_loaded = true;
+            state.app.shell_history = ["needle seed", "needle first", "needle last", "needle wrapped", "unrelated"]
                 .into_iter().zip([2000, 3000, 1000, 4000, 500])
                 .map(|(command, time)| kopipe_platform::ShellHistoryEntry {
                     shell: "bash".into(), command: command.into(), cwd: None,
@@ -3385,17 +3361,17 @@ fn missing_image_keeps_popup_and_selection_for_retry(cx: &mut TestAppContext) {
     let (win, view) = open_test_kopipe_window(cx, CategoryTab::All);
     interact(cx, win, |w, cx| {
         view.update(cx, |state, _| {
-            state.config.ui.language = "en".into();
-            state.items = vec![
+            state.app.config.ui.language = "en".into();
+            state.app.items = vec![
                 sample_history_item("first", ContentKind::Text),
                 sample_history_item("private caption", ContentKind::Image),
             ];
-            state.selected_idx = 1;
+            state.app.selected_idx = 1;
         });
         w.press("enter", cx);
         let state = view.read(cx);
         assert_eq!(state.toast.as_deref(), Some("Couldn't copy. Try again."));
-        assert_eq!(state.selected_idx, 1);
+        assert_eq!(state.app.selected_idx, 1);
         assert!(state.search_input.focus_handle(cx).is_focused(w));
     });
 }
@@ -3409,7 +3385,7 @@ fn failed_copy_keeps_batch_and_inline_draft_focused(cx: &mut TestAppContext) {
     record_test_clip(&store, "second");
     let (win, view) = open_test_kopipe_window(cx, CategoryTab::All);
     interact(cx, win, |w, cx| {
-        view.update(cx, |state, _| state.config.ui.language = "ja".into());
+        view.update(cx, |state, _| state.app.config.ui.language = "ja".into());
         w.press("shift-down", cx);
         assert_eq!(picked_rows(view.read(cx)), [0, 1]);
         w.press("shift-enter", cx);
@@ -3440,7 +3416,7 @@ fn saved_edit_survives_failed_paste_without_a_discard_prompt(cx: &mut TestAppCon
     let id = record_test_clip(&store, "original").id;
     let (win, view) = open_test_kopipe_window(cx, CategoryTab::All);
     interact(cx, win, |w, cx| {
-        view.update(cx, |state, _| state.config.ui.language = "en".into());
+        view.update(cx, |state, _| state.app.config.ui.language = "en".into());
         w.press("ctrl-e", cx);
         let RightPaneMode::InlineTextEdit { editor, .. } = &view.read(cx).right_mode else {
             panic!("missing inline editor")
@@ -3452,7 +3428,7 @@ fn saved_edit_survives_failed_paste_without_a_discard_prompt(cx: &mut TestAppCon
         w.press("escape", cx);
         assert!(view.read(cx).pending_discard.is_none());
         assert!(matches!(view.read(cx).right_mode, RightPaneMode::Preview));
-        assert_eq!(view.read(cx).visible_history()[0].text_content.as_deref(), Some("saved edit"));
+        assert_eq!(view.read(cx).app.visible_history()[0].text_content.as_deref(), Some("saved edit"));
     });
 }
 
@@ -3468,12 +3444,12 @@ fn one_key_pins_or_unpins_the_whole_selection(cx: &mut TestAppContext) {
     interact(cx, win, |w, cx| {
         w.press("shift-down", cx);
         w.press("ctrl-s", cx);
-        assert_eq!(view.read(cx).visible_len(), 1);
+        assert_eq!(view.read(cx).app.visible_len(), 1);
         assert_eq!(saved(), 1);
         // The unpinned clips left this tab, and one key still reaches both.
         assert_eq!(view.read(cx).selection().len(), 2);
         w.press("ctrl-s", cx);
-        assert_eq!(view.read(cx).visible_len(), 3);
+        assert_eq!(view.read(cx).app.visible_len(), 3);
         assert_eq!(saved(), 3);
     });
 }
@@ -3491,20 +3467,20 @@ fn batch_after_cancelled_promotion_does_not_select_unrelated_snippets(cx: &mut T
     let (win, view) = open_test_kopipe_window(cx, CategoryTab::All);
     interact(cx, win, |w, cx| {
         w.press("shift-down", cx);
-        let focused = view.read(cx).visible_history()[1].id;
+        let focused = view.read(cx).app.visible_history()[1].id;
         w.press("ctrl-t", cx);
         assert!(matches!(view.read(cx).right_mode, RightPaneMode::NewSnippetForm { .. }));
         w.click("new-snip-cancel", cx);
         let state = view.read(cx);
         assert!(matches!(state.right_mode, RightPaneMode::Preview));
-        assert_eq!(state.category, CategoryTab::All);
-        assert_eq!(state.visible_history()[state.selected_idx].id, focused);
+        assert_eq!(state.app.category, CategoryTab::All);
+        assert_eq!(state.app.visible_history()[state.app.selected_idx].id, focused);
         assert_eq!(picked_rows(state), [0, 1]);
         w.press("ctrl-t", cx);
         w.press("ctrl-enter", cx);
         let state = view.read(cx);
-        assert_eq!(state.category, CategoryTab::Snippets);
-        assert_eq!(state.visible_snippets()[state.selected_idx].body, "second\nfirst");
-        assert!(state.picked.is_empty());
+        assert_eq!(state.app.category, CategoryTab::Snippets);
+        assert_eq!(state.app.visible_snippets()[state.app.selected_idx].body, "second\nfirst");
+        assert!(state.app.picked.is_empty());
     });
 }

@@ -56,7 +56,7 @@ pub(super) fn bind_keys(cx: &mut App) {
 
 impl KopipeWindow {
     pub(super) fn tabs_with_shortcuts(&self) -> impl ExactSizeIterator<Item = (CategoryTab, &'static str)> {
-        self.visible_tabs().into_iter().zip(POSITIONS.map(|(_, label)| label))
+        self.app.visible_tabs().into_iter().zip(POSITIONS.map(|(_, label)| label))
     }
 
     pub(super) fn jump_to_tab(&mut self, jump: &JumpTab, window: &mut Window, cx: &mut Context<Self>) {
@@ -87,7 +87,7 @@ impl KopipeWindow {
                 COLUMNS + column
             }
         };
-        if let Some(&tab) = self.visible_tabs().get(index) {
+        if let Some(&tab) = self.app.visible_tabs().get(index) {
             self.switch_to_tab(tab, window, cx);
         }
     }
@@ -110,7 +110,7 @@ impl KopipeWindow {
             .gap_1()
             .text_size(px(font_size))
             .children(self.tabs_with_shortcuts().map(|(tab, number)| {
-                let active = self.category == tab;
+                let active = self.app.category == tab;
                 let label = t.tab_label(tab.as_str());
                 let alt = tab.mnemonic().1;
                 let fg = rgb(if active { p.background } else { p.muted });

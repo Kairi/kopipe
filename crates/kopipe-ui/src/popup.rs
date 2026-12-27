@@ -46,7 +46,7 @@ impl KopipeWindow {
             && self.selection().is_empty()
             && matches!(self.right_mode, RightPaneMode::Preview);
         // The first press with Shift asks for the details. After that, Shift goes back.
-        if !held || !can_cycle || back && self.is_simple() && !self.one_hand_paste_armed {
+        if !held || !can_cycle || back && self.is_simple() && !self.app.one_hand_paste_armed {
             return false;
         }
         self.cycle_rows(if back && self.is_simple() { -1 } else { 1 }, cx);
@@ -77,7 +77,7 @@ impl KopipeWindow {
     }
 
     pub(super) fn paste_cycled(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if std::mem::take(&mut self.one_hand_paste_armed) {
+        if std::mem::take(&mut self.app.one_hand_paste_armed) {
             self.activate_selected(PasteStrategy::Auto, window, cx);
         }
     }
@@ -102,7 +102,7 @@ impl KopipeWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.pending_paste = None;
+        self.app.pending_paste = None;
         let request_id = prompt.request_id.clone();
         let remaining = Duration::from_secs(30).saturating_sub(received.elapsed());
         if self.bundle_view.is_some()
@@ -236,7 +236,7 @@ pub(super) fn dispatch(
                         return false;
                     }
                     if window.is_window_active() {
-                        previous_target = Some(view.target_window.clone());
+                        previous_target = Some(view.app.target_window.clone());
                     }
                     window.remove_window();
                     true

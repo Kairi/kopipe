@@ -68,14 +68,14 @@ impl KopipeWindow {
         }
     }
 
-    pub(crate) fn discard_help(&self, prompt: &drafts::DiscardPrompt) -> Help {
+    pub(crate) fn discard_help(&self) -> Help {
         let t = self.l10n();
         Help::new(
             icons::PENCIL,
             t.unsaved_changes(),
             vec![
                 ("Esc", t.pick("Keep editing", "編集を続ける", "继续编辑", "계속 편집")),
-                if prompt.paste_once() {
+                if self.pastes_once() {
                     ("Ctrl+Enter", self.paste_once_label())
                 } else {
                     ("Ctrl+Shift+D", t.pick("Discard changes", "変更を破棄する", "放弃更改", "변경 사항 버리기"))
@@ -132,7 +132,7 @@ impl KopipeWindow {
             ("y / Shift+Enter", t.pick("Copy full text", "全文をコピー", "复制全文", "전체 복사")),
             (
                 "Enter",
-                if self.default_copies() {
+                if self.app.default_copies() {
                     t.copy_btn()
                 } else {
                     t.pick("Paste full text", "全文を貼り付け", "粘贴全文", "전체 붙여넣기")
@@ -141,8 +141,8 @@ impl KopipeWindow {
         ]);
         if let reader_view::ReaderSource::Clip(id) = reader.source
             && let ListRows::History(indices) = rows
-            && let Some(&index) = indices.get(self.selected_idx)
-            && self.active_history_slice()[index].id == id
+            && let Some(&index) = indices.get(self.app.selected_idx)
+            && self.app.active_history_slice()[index].id == id
         {
             keys.push(("e", t.cmd_edit_inline()));
         }
@@ -171,7 +171,7 @@ impl KopipeWindow {
         let newline = ("Enter", t.pick("Insert line break", "改行", "换行", "줄 바꿈"));
         let (icon, title, mut keys) = match &self.right_mode {
             RightPaneMode::Preview => unreachable!(),
-            RightPaneMode::NewHistoryForm { .. } => (icons::CLIPBOARD, t.new_text_label(self.category),
+            RightPaneMode::NewHistoryForm { .. } => (icons::CLIPBOARD, t.new_text_label(self.app.category),
                 vec![save, newline, ("Ctrl+Shift+E", t.cmd_external_editor())]),
             RightPaneMode::NewSecretForm { .. } => (
                 icons::LOCK,
@@ -196,7 +196,7 @@ impl KopipeWindow {
                 }
                 (icons::CODE_TAGS, t.cmd_new_snippet(), keys)
             }
-            RightPaneMode::SnippetVariableForm { strategy, fields, .. } => {
+            RightPaneMode::SnippetVariableForm { fields, .. } => {
                 let mut keys = Vec::new();
                 if fields.len() > 1 {
                     keys.push(next_field);
@@ -207,9 +207,11 @@ impl KopipeWindow {
                 {
                     keys.push(("← → / ↑ ↓", t.pick("Select option", "候補を選ぶ", "选择选项", "옵션 선택")));
                 }
-                let submit = if *strategy == PasteStrategy::CopyOnly
-                    || (*strategy == PasteStrategy::Auto && self.default_copies())
-                {
+                let copies = matches!(
+                    &self.app.draft,
+                    Some(Draft { kind: DraftKind::Fields { strategy, .. }, .. }) if self.app.copies(*strategy)
+                );
+                let submit = if copies {
                     t.pick("Copy filled snippet", "入力した内容でコピー", "复制填好的片段", "입력한 스니펫 복사")
                 } else {
                     t.pick("Paste filled snippet", "入力した内容で貼り付け", "粘贴填好的片段", "입력한 스니펫 붙여넣기")
@@ -257,7 +259,7 @@ impl KopipeWindow {
         }
         keys.push((
             "Esc",
-            if self.right_mode.changed(cx) {
+            if self.draft_changed(cx) {
                 t.pick("Review unsaved changes", "変更を破棄するか確認", "确认是否放弃更改", "변경 사항 버리기 확인")
             } else {
                 t.cancel_btn()

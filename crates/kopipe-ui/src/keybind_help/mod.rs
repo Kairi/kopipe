@@ -56,11 +56,6 @@ impl Help {
 }
 
 impl KopipeWindow {
-    pub(super) fn default_copies(&self) -> bool {
-        let app = self.target_window.as_ref().map(|w| w.app_class.as_str());
-        self.config.effective_paste_strategy(app) == PasteStrategy::CopyOnly
-    }
-
     fn handle_modifiers_changed(&mut self, event: &ModifiersChangedEvent, window: &mut Window, cx: &mut Context<Self>) {
         let m = event.modifiers;
         let was_down = self.ctrl_pressed;
@@ -77,7 +72,7 @@ impl KopipeWindow {
             cx.spawn(async move |this, cx| {
                 cx.background_executor().timer(std::time::Duration::from_millis(500)).await;
                 let _ = this.update(cx, |this, cx| {
-                    if this.ctrl_pressed && !this.ctrl_used_combo && !this.one_hand_paste_armed && this.ctrl_hold_gen == generation {
+                    if this.ctrl_pressed && !this.ctrl_used_combo && !this.app.one_hand_paste_armed && this.ctrl_hold_gen == generation {
                         this.keybind_overlay_open = true;
                         this.help_scroll.set_offset(point(px(0.), px(0.)));
                         cx.notify();
@@ -138,7 +133,7 @@ impl KopipeWindow {
             .capture_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                 this.cancel_ctrl_hold(cx);
                 // The held keys keep the usual Escape binding from matching.
-                if event.keystroke.key == "escape" && std::mem::take(&mut this.one_hand_paste_armed) {
+                if event.keystroke.key == "escape" && std::mem::take(&mut this.app.one_hand_paste_armed) {
                     cx.stop_propagation();
                     this.close_popup(window, cx);
                 }

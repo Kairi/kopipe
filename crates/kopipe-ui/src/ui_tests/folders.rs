@@ -14,7 +14,7 @@ fn open_snippets(
 }
 
 fn listed(view: &Entity<KopipeWindow>, cx: &App) -> Vec<String> {
-    let mut titles: Vec<_> = view.read(cx).visible_snippets().iter().map(|s| s.title.clone()).collect();
+    let mut titles: Vec<_> = view.read(cx).app.visible_snippets().iter().map(|s| s.title.clone()).collect();
     titles.sort();
     titles
 }
@@ -59,7 +59,7 @@ fn chips_and_arrow_keys_show_one_folder_at_a_time(cx: &mut TestAppContext) {
         w.press("left", cx);
         w.input("x", cx);
     });
-    interact(cx, win, |_, cx| assert_eq!(view.read(cx).query, "yxz"));
+    interact(cx, win, |_, cx| assert_eq!(view.read(cx).app.query, "yxz"));
 }
 
 #[gpui_kit::test]
@@ -80,7 +80,7 @@ fn selected_snippets_move_together_to_a_typed_or_listed_folder(cx: &mut TestAppC
         assert!(view.read(cx).selection().is_empty());
         // The last chip lists the one that is left. Its folder is the first choice now.
         w.press("left", cx);
-        assert_eq!(view.read(cx).visible_len(), 1);
+        assert_eq!(view.read(cx).app.visible_len(), 1);
         w.press("ctrl-m", cx);
         w.press("enter", cx);
     });
@@ -101,7 +101,7 @@ fn the_move_prompt_keeps_the_snippet_it_was_opened_for(cx: &mut TestAppContext) 
     let (win, view) = open_snippets(cx, &[(Some("Work"), "a"), (None, "b"), (None, "c"), (None, "d")]);
     let mut chosen = String::new();
     interact(cx, win, |w, cx| {
-        let rows = view.read(cx).visible_snippets();
+        let rows = view.read(cx).app.visible_snippets();
         let row = rows.iter().position(|snippet| snippet.folder_id.is_none()).unwrap();
         chosen = rows[row].title.clone();
         for _ in 0..row {
@@ -194,7 +194,7 @@ fn many_long_folder_names_stay_on_one_line(cx: &mut TestAppContext) {
             w.press("right", cx);
             w.render_frame(cx);
         }
-        assert_eq!(view.read(cx).visible_len(), 1);
+        assert_eq!(view.read(cx).app.visible_len(), 1);
         w.render_frame(cx);
         let bar = w.find("folder-bar").bounds();
         let chip = w.find(("folder-chip", 30usize)).bounds();

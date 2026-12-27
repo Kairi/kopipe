@@ -392,7 +392,7 @@ impl KopipeWindow {
 
     fn settings_section_modified(&self, sec: SettingsSection) -> bool {
         let d = &self.settings_draft;
-        let c = &self.config;
+        let c = &self.app.config;
         match sec {
             SettingsSection::Appearance => {
                 d.ui.language != c.ui.language
@@ -440,7 +440,7 @@ impl KopipeWindow {
         let palette = &self.palette;
         let t = self.l10n();
         let section = self.settings_section;
-        let has_changes = self.settings_draft != self.config;
+        let has_changes = self.settings_draft != self.app.config;
 
         let body_content = match section {
             SettingsSection::Appearance => self.render_settings_appearance_section(cx),

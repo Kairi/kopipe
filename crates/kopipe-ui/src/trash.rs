@@ -1,14 +1,6 @@
 use super::*;
 use gpui_kit::base::TestSupportExt as _;
-use selection::Picked;
-use std::sync::Arc;
-
-pub(super) enum Load {
-    Idle,
-    Loading(Arc<()>),
-    Ready,
-    Failed,
-}
+use kopipe_app::Picked;
 
 pub(super) enum PurgeTarget {
     /// Clips in the Bin, or snippets.
@@ -65,71 +57,6 @@ impl PurgePrompt {
 }
 
 impl KopipeWindow {
-    // Before the snapshot loads, trashed_items only holds local moves for Undo.
-    // Never expose a partial list whose selection could shift on completion.
-    pub(super) fn trash_rows(&self) -> &[HistoryItem] {
-        match self.trash_load {
-            Load::Ready => &self.trashed_items,
-            _ => &[],
-        }
-    }
-
-    pub(super) fn cancel_trash_load(&mut self) {
-        if !matches!(self.trash_load, Load::Ready) {
-            self.trash_load = Load::Idle;
-        }
-    }
-
-    pub(super) fn refresh_trash(&mut self, cx: &mut Context<Self>) {
-        if self.category != CategoryTab::Trash {
-            self.cancel_trash_load();
-            return;
-        }
-        if !self.history_loaded || !matches!(self.trash_load, Load::Idle) {
-            return;
-        }
-        let token = Arc::new(());
-        let request = Arc::downgrade(&token);
-        self.trash_load = Load::Loading(token);
-        cx.spawn(async move |this, cx| {
-            if request.strong_count() == 0 {
-                return;
-            }
-            let scan = request.clone();
-            let rows = cx
-                .background_executor()
-                .spawn(async move {
-                    kopipe_store::load_trashed_history(&kopipe_core::default_data_dir(), || {
-                        scan.strong_count() == 0
-                    })
-                })
-                .await;
-            let Some(token) = request.upgrade() else {
-                return;
-            };
-            let _ = this.update(cx, |this, cx| {
-                if !matches!(&this.trash_load, Load::Loading(active) if Arc::ptr_eq(&token, active))
-                {
-                    return;
-                }
-                if this.category != CategoryTab::Trash {
-                    this.cancel_trash_load();
-                    return;
-                }
-                match rows {
-                    Ok(rows) => {
-                        this.trashed_items = rows;
-                        this.trash_load = Load::Ready;
-                        this.scroll_list_to_selected();
-                    }
-                    Err(_) => this.trash_load = Load::Failed,
-                }
-                cx.notify();
-            });
-        })
-        .detach();
-    }
-
     pub(super) fn move_to_trash_button(
         &self,
         id: Ulid,
@@ -155,7 +82,7 @@ impl KopipeWindow {
                 // The button belongs to the clip in the preview, not to a selection.
                 if event.click_count() == 1
                     && this.pending_approval.is_none()
-                    && let Some(item) = this.visible_history().into_iter().find(|item| item.id == id)
+                    && let Some(item) = this.app.visible_history().into_iter().find(|item| item.id == id)
                 {
                     let row = Picked::Clip(item.clone());
                     this.move_to_trash(vec![row], cx);
@@ -197,10 +124,10 @@ impl KopipeWindow {
     }
 
     pub(super) fn ask_clip_purge(&mut self, id: Ulid, window: &mut Window, cx: &mut Context<Self>) {
-        if self.category != CategoryTab::Trash {
+        if self.app.category != CategoryTab::Trash {
             return;
         }
-        let Some(item) = self.trashed_items.iter().find(|row| row.id == id) else {
+        let Some(item) = self.app.trashed_items.iter().find(|row| row.id == id) else {
             return;
         };
         let row = Picked::Clip(item.clone());
@@ -217,8 +144,8 @@ impl KopipeWindow {
             return;
         }
         let focus = cx.focus_handle();
-        self.pending_paste = None;
-        self.one_hand_paste_armed = false;
+        self.app.pending_paste = None;
+        self.app.one_hand_paste_armed = false;
         self.cancel_ctrl_hold(cx);
         self.pending_purge = Some(PurgePrompt {
             target,
@@ -243,13 +170,9 @@ impl KopipeWindow {
         let t = self.l10n();
         let (message, done, total) = match target {
             PurgeTarget::Secret { id, .. } => {
-                let done = backend::delete_secret(id);
-                if done {
-                    self.secrets.retain(|item| item.id != id);
-                }
                 let message =
                     t.pick("Secret deleted", "シークレットを削除しました", "已删除密钥", "시크릿을 삭제했습니다");
-                (message, done.into(), 1)
+                (message, self.app.purge_secret(id), 1)
             }
             PurgeTarget::Rows(rows) => {
                 let message = if matches!(rows[0], Picked::Snippet(_)) {
@@ -257,17 +180,7 @@ impl KopipeWindow {
                 } else {
                     t.pick("Permanently deleted from Bin", "完全削除しました", "已永久删除", "영구 삭제했습니다")
                 };
-                let purge = |row: &Picked| match row {
-                    Picked::Clip(item) => backend::purge_history_item(item.id).then_some(item.id),
-                    Picked::Snippet(snippet) => backend::delete_snippet(snippet.id).then_some(snippet.id),
-                    _ => None,
-                };
-                let gone: Vec<Ulid> = rows.iter().filter_map(purge).collect();
-                self.keep_cursor_without(&gone);
-                self.trashed_items.retain(|item| !gone.contains(&item.id));
-                self.snippets.snippets.retain(|item| !gone.contains(&item.id));
-                self.drop_picks(&gone);
-                (message, gone.len(), rows.len())
+                (message, self.app.purge_rows(&rows), rows.len())
             }
         };
         if done == 0 {
@@ -282,8 +195,7 @@ impl KopipeWindow {
             );
             return;
         }
-        self.one_hand_paste_armed = false;
-        self.clamp_after_removal(cx);
+        self.settle(cx);
         self.show_toast(done_of(message, done, total), cx);
     }
 

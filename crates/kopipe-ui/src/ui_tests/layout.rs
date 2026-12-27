@@ -21,7 +21,7 @@ fn all_enabled_tabs_are_visible_and_stay_put_when_switching(cx: &mut TestAppCont
                 assert!(positions[index - 7].bottom() < bounds.top());
             }
             w.click(("cat-tab", tab as usize), cx);
-            assert_eq!(view.read(cx).category, tab);
+            assert_eq!(view.read(cx).app.category, tab);
             assert_eq!(CategoryTab::ALL.map(|t| w.find(("cat-tab", t as usize)).bounds()), positions);
         }
     });
@@ -36,7 +36,7 @@ fn tab_hints_stay_inside_their_cells_when_icons_appear(cx: &mut TestAppContext) 
         interact(cx, win, |w, cx| {
             for language in ["en", "ja", "zh", "ko"] {
                 view.update(cx, |state, cx| {
-                    state.config.ui.language = language.into();
+                    state.app.config.ui.language = language.into();
                     state.set_preview_font_size(16., w, cx);
                 });
                 w.render_frame(cx);
@@ -63,17 +63,17 @@ fn numbers_select_the_matching_column_in_both_rows(cx: &mut TestAppContext) {
         for reverse in [false, true] {
             if reverse {
                 view.update(cx, |state, cx| {
-                    state.config.ui.tabs.reverse();
+                    state.app.config.ui.tabs.reverse();
                     cx.notify();
                 });
                 w.render_frame(cx);
             }
-            let tabs = view.read(cx).visible_tabs();
+            let tabs = view.read(cx).app.visible_tabs();
             for (i, key) in ["ctrl-1", "ctrl-2", "ctrl-3", "ctrl-4", "ctrl-5", "ctrl-6", "ctrl-7",
                              "ctrl-shift-1", "ctrl-shift-2", "ctrl-shift-3", "ctrl-shift-4",
                              "ctrl-shift-5", "ctrl-shift-6", "ctrl-shift-7"].into_iter().enumerate() {
                 w.press(key, cx);
-                assert_eq!(view.read(cx).category, tabs[i], "{key}, reverse={reverse}");
+                assert_eq!(view.read(cx).app.category, tabs[i], "{key}, reverse={reverse}");
             }
         }
     });
@@ -86,7 +86,7 @@ fn shifted_digit_symbols_select_the_lower_row(cx: &mut TestAppContext) {
     interact(cx, handle, |w, cx| {
         for (i, key) in ["ctrl-!", "ctrl-@", "ctrl-#", "ctrl-$", "ctrl-%", "ctrl-^", "ctrl-&"].into_iter().enumerate() {
             w.press(key, cx);
-            assert_eq!(view.read(cx).category, CategoryTab::ALL[7 + i], "{key}");
+            assert_eq!(view.read(cx).app.category, CategoryTab::ALL[7 + i], "{key}");
         }
     });
 }
@@ -99,8 +99,8 @@ fn english_initials_follow_the_tab_across_languages_and_preserve_the_query(cx: &
     interact(cx, handle, |w, cx| {
         for lang in ["ja", "en", "zh", "ko"] {
             view.update(cx, |state, cx| {
-                state.config.ui.language = lang.into();
-                state.config.ui.tabs.reverse();
+                state.app.config.ui.language = lang.into();
+                state.app.config.ui.tabs.reverse();
                 cx.notify();
             });
             w.render_frame(cx);
@@ -109,20 +109,20 @@ fn english_initials_follow_the_tab_across_languages_and_preserve_the_query(cx: &
             for (tab, key) in CategoryTab::ALL.into_iter().zip(keys) {
                 assert!(tab.english_label().to_ascii_lowercase().starts_with(&key[4..]));
                 w.press(key, cx);
-                assert_eq!(view.read(cx).category, tab, "{lang} {key}");
-                assert_eq!(view.read(cx).query, "history");
+                assert_eq!(view.read(cx).app.category, tab, "{lang} {key}");
+                assert_eq!(view.read(cx).app.query, "history");
             }
         }
         w.press("alt-h", cx);
         view.update(cx, |state, cx| {
-            state.config.ui.tabs = vec!["all".into(), "text".into()];
+            state.app.config.ui.tabs = vec!["all".into(), "text".into()];
             cx.notify();
         });
         w.press("alt-k", cx);
         w.press("ctrl-shift-7", cx);
-        assert_eq!(view.read(cx).category, CategoryTab::All);
+        assert_eq!(view.read(cx).app.category, CategoryTab::All);
         w.press("alt-t", cx);
-        assert_eq!(view.read(cx).category, CategoryTab::Text);
+        assert_eq!(view.read(cx).app.category, CategoryTab::Text);
     });
 }
 
@@ -135,7 +135,7 @@ fn small_editor_keeps_the_draft_and_all_save_actions_in_view(cx: &mut TestAppCon
         cx.run_until_parked();
         interact(cx, win, |w, cx| {
             view.update(cx, |state, cx| {
-                state.config.ui.language = language.into();
+                state.app.config.ui.language = language.into();
                 state.set_preview_font_size(font_size, w, cx);
                 cx.notify();
             });
@@ -208,7 +208,7 @@ fn opening_a_late_tab_keeps_the_current_category_visible(cx: &mut TestAppContext
         let bounds = w.find(("cat-tab", CategoryTab::Secrets as usize)).bounds();
         let tab_bar = w.find("category-tabs").bounds();
         assert!(tab_bar.contains(&bounds.center()));
-        assert_eq!(view.read(cx).category, CategoryTab::Secrets);
+        assert_eq!(view.read(cx).app.category, CategoryTab::Secrets);
     });
 }
 
@@ -225,7 +225,7 @@ fn narrow_popup_keeps_the_query_selection_and_preview_readable(cx: &mut TestAppC
     cx.run_until_parked();
     interact(cx, window, |w, cx| {
         view.update(cx, |this, cx| {
-            this.items = (0..40)
+            this.app.items = (0..40)
                 .map(|i| {
                     sample_history_item(
                         &format!("https://example.org/organization/qa/invitations/meeting-{i}"),
@@ -233,7 +233,7 @@ fn narrow_popup_keeps_the_query_selection_and_preview_readable(cx: &mut TestAppC
                     )
                 })
                 .collect();
-            this.config.ui.language = "ja".into();
+            this.app.config.ui.language = "ja".into();
             this.settings_draft.ui.language = "ja".into();
             this.set_preview_font_size(16., w, cx);
             cx.notify();
@@ -289,16 +289,16 @@ fn command_palette_can_still_search_for_a_tab(cx: &mut TestAppContext) {
         window.press("ctrl-shift-p", cx);
         let state = view.read(cx);
         let choices = state.filtered_palette_commands();
-        assert_eq!(choices.iter().filter(|cmd| cmd.category == "Tab").count(), state.visible_tabs().len());
+        assert_eq!(choices.iter().filter(|cmd| cmd.category == "Tab").count(), state.app.visible_tabs().len());
         view.update(cx, |state, cx| {
-            state.config.ui.language = "ja".into();
+            state.app.config.ui.language = "ja".into();
             cx.notify();
         });
         window.input("tab keyring", cx);
     });
     interact(cx, handle, |window, cx| {
         window.press("enter", cx);
-        assert_eq!(view.read(cx).category, CategoryTab::Secrets);
+        assert_eq!(view.read(cx).app.category, CategoryTab::Secrets);
         assert!(view.read(cx).command_palette.is_none());
         window.press("alt-h", cx);
         window.press("ctrl-shift-p", cx);
@@ -306,7 +306,7 @@ fn command_palette_can_still_search_for_a_tab(cx: &mut TestAppContext) {
     });
     interact(cx, handle, |window, cx| {
         window.press("enter", cx);
-        assert_eq!(view.read(cx).category, CategoryTab::Secrets);
+        assert_eq!(view.read(cx).app.category, CategoryTab::Secrets);
     });
 }
 

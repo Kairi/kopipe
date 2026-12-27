@@ -1,6 +1,6 @@
 //! Keeps tests away from the user's data and settings.
 
-use kopipe_core::{NewHistoryEntry, WindowContext, classify_text};
+use kopipe_core::{ContentKind, HistoryItem, NewHistoryEntry, WindowContext, classify_text};
 use kopipe_store::Store;
 use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard};
@@ -135,5 +135,32 @@ impl Drop for TempKopipeEnv {
             }
         }
         let _ = std::fs::remove_dir_all(&self.root);
+    }
+}
+
+pub fn sample_history_item(text: &str, kind: ContentKind) -> HistoryItem {
+    let now = kopipe_store::now_ms();
+    HistoryItem {
+        id: Ulid::new(),
+        paste_later: false,
+        host_id: "test-host".to_string(),
+        hostname: "test-machine".to_string(),
+        source_app: Some("ghostty".to_string()),
+        source_title: Some("shell".to_string()),
+        kind,
+        mime_types: vec!["text/plain;charset=utf-8".to_string()],
+        text_content: Some(text.to_string()),
+        blob_hash: None,
+        byte_size: text.len() as u64,
+        image_width: None,
+        image_height: None,
+        content_hash: format!("hash-{text}"),
+        pinned: false,
+        use_count: 0,
+        created_at_ms: now,
+        last_used_at_ms: now,
+        updated_at_ms: now,
+        deleted_at_ms: None,
+        link: None,
     }
 }

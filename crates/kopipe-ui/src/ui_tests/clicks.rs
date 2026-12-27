@@ -44,7 +44,7 @@ fn clicking_a_settings_card_does_the_same_as_enter(cx: &mut TestAppContext) {
                         state.settings_open = true;
                         state.settings_section = section;
                         state.settings_focus_idx = 0;
-                        state.settings_draft = state.config.clone();
+                        state.settings_draft = state.app.config.clone();
                         state.settings_status = Some("old".into());
                         cx.notify();
                     })
@@ -53,7 +53,7 @@ fn clicking_a_settings_card_does_the_same_as_enter(cx: &mut TestAppContext) {
                 w.render_frame(cx);
                 w.click(card, cx);
                 let clicked = view.read(cx).settings_draft.clone();
-                assert!(clicked != view.read(cx).config, "{card}");
+                assert!(clicked != view.read(cx).app.config, "{card}");
                 assert!(view.read(cx).settings_status.is_none(), "{card}");
                 assert_eq!(view.read(cx).settings_focus_idx, idx, "{card}");
 
@@ -104,8 +104,8 @@ fn clicking_a_row_adds_it_to_the_selection_and_drops_the_colour_adjustment(cx: &
     let (win, view) = open_test_kopipe_window(cx, CategoryTab::All);
     interact(cx, win, |w, cx| {
         view.update(cx, |state, cx| {
-            state.config.ui.tabs = CategoryTab::ALL.map(|tab| tab.as_str().to_owned()).to_vec();
-            state.shell_history = ["one", "two", "three"].map(|command| kopipe_platform::ShellHistoryEntry {
+            state.app.config.ui.tabs = CategoryTab::ALL.map(|tab| tab.as_str().to_owned()).to_vec();
+            state.app.shell_history = ["one", "two", "three"].map(|command| kopipe_platform::ShellHistoryEntry {
                 command: command.into(), shell: "bash".into(), cwd: None, timestamp_ms: Some(1), frequency: 1,
             }).to_vec();
             cx.notify();
@@ -121,23 +121,23 @@ fn clicking_a_row_adds_it_to_the_selection_and_drops_the_colour_adjustment(cx: &
             w.press("shift-down", cx);
             view.update(cx, |state, cx| {
                 assert_eq!(picked_rows(state), [0, 1], "{row}");
-                state.color_adjust = (15.0, 0.0, 0.0);
+                state.app.color_adjust = (15.0, 0.0, 0.0);
                 cx.notify();
             });
             w.render_frame(cx);
             w.click((row, 2usize), cx);
             let state = view.read(cx);
-            assert_eq!(state.selected_idx, 2, "{row}");
+            assert_eq!(state.app.selected_idx, 2, "{row}");
             assert_eq!(picked_rows(state), [0, 1, 2], "{row}");
-            assert_eq!(state.color_adjust, (0.0, 0.0, 0.0), "{row}");
+            assert_eq!(state.app.color_adjust, (0.0, 0.0, 0.0), "{row}");
             w.press("escape", cx);
-            assert!(view.read(cx).picked.is_empty(), "{row}");
+            assert!(view.read(cx).app.picked.is_empty(), "{row}");
         }
 
         view.update(cx, |state, cx| {
-            state.color_adjust = (15.0, 0.0, 0.0);
+            state.app.color_adjust = (15.0, 0.0, 0.0);
             state.switch_to_tab(CategoryTab::Colors, w, cx);
-            assert_eq!(state.color_adjust, (0.0, 0.0, 0.0));
+            assert_eq!(state.app.color_adjust, (0.0, 0.0, 0.0));
         });
     });
 }
@@ -156,7 +156,7 @@ fn clicking_the_selected_row_pastes_it_except_in_the_timeline(cx: &mut TestAppCo
             (CategoryTab::Timeline, "timeline-row-body", 0),
         ] {
             view.update(cx, |state, cx| {
-                state.config.ui.tabs = CategoryTab::ALL.map(|tab| tab.as_str().to_owned()).to_vec();
+                state.app.config.ui.tabs = CategoryTab::ALL.map(|tab| tab.as_str().to_owned()).to_vec();
                 state.switch_to_tab(tab, w, cx);
             });
             w.render_frame(cx);
@@ -176,15 +176,15 @@ fn ctrl_click_and_ordinary_click_send_only_the_numbered_clips(cx: &mut TestAppCo
     let (win, view) = open_test_kopipe_window(cx, CategoryTab::All);
     interact(cx, win, |w, cx| {
         view.update(cx, |state, cx| {
-            state.items = ["room", "unrelated", "date"].map(|text| sample_history_item(text, ContentKind::Text)).to_vec();
+            state.app.items = ["room", "unrelated", "date"].map(|text| sample_history_item(text, ContentKind::Text)).to_vec();
             cx.notify();
         });
         w.render_frame(cx);
         w.click_with_modifiers(("history-row-body", 2usize), gpui_kit::Modifiers::control(), cx);
         w.click(("history-row-body", 0usize), cx);
-        assert_eq!(view.read(cx).selected_text().as_deref(), Some("date\nroom"));
+        assert_eq!(view.read(cx).app.selected_text().as_deref(), Some("date\nroom"));
         w.click(("history-row-body", 0usize), cx);
-        assert_eq!(view.read(cx).selected_text().as_deref(), Some("date"));
+        assert_eq!(view.read(cx).app.selected_text().as_deref(), Some("date"));
         w.click(("history-row-body", 0usize), cx);
     });
     let daemon = serve_once();
@@ -210,8 +210,8 @@ fn timeline_buttons_paste_the_image_itself(cx: &mut TestAppContext) {
         let daemon = serve_once();
         interact(cx, win, |w, cx| {
             view.update(cx, |state, cx| {
-                state.items = vec![image.clone()];
-                state.shell_history.clear();
+                state.app.items = vec![image.clone()];
+                state.app.shell_history.clear();
                 cx.notify();
             });
             w.render_frame(cx);

@@ -30,23 +30,23 @@ fn the_list_follows_each_key_of_an_input_method(cx: &mut TestAppContext) {
         for step in steps {
             interact(cx, win, |w, cx| compose(&input, step, w, cx));
             view.read_with(cx, |state, _| {
-                let rows: Vec<_> = state.visible_history().iter().map(|item| item.text_content.clone().unwrap()).collect();
+                let rows: Vec<_> = state.app.visible_history().iter().map(|item| item.text_content.clone().unwrap()).collect();
                 assert_eq!(rows, [found], "{step}");
             });
         }
         // Escape in the input method takes the text back.
         interact(cx, win, |w, cx| compose(&input, "", w, cx));
         view.read_with(cx, |state, _| {
-            assert_eq!(state.query, "");
-            assert_eq!(state.visible_len(), 5);
+            assert_eq!(state.app.query, "");
+            assert_eq!(state.app.visible_len(), 5);
         });
     }
     // The space before the composed text is one that someone typed.
     interact(cx, win, |w, cx| w.input("中文 ", cx));
     interact(cx, win, |w, cx| compose(&input, "shu r", w, cx));
     view.read_with(cx, |state, _| {
-        assert_eq!(state.query, "中文 shur");
-        assert_eq!(state.visible_len(), 1);
+        assert_eq!(state.app.query, "中文 shur");
+        assert_eq!(state.app.visible_len(), 1);
     });
     // The list follows a conversion in Japanese, but not the first guess of a Zhuyin input method.
     for (step, query) in [
@@ -62,10 +62,10 @@ fn the_list_follows_each_key_of_an_input_method(cx: &mut TestAppContext) {
         ("鐘", "中文 ㄓㄨㄥ"),
     ] {
         interact(cx, win, |w, cx| compose(&input, step, w, cx));
-        view.read_with(cx, |state, _| assert_eq!(state.query, query));
+        view.read_with(cx, |state, _| assert_eq!(state.app.query, query));
     }
     interact(cx, win, |w, cx| w.input("鐘", cx));
-    view.read_with(cx, |state, _| assert_eq!(state.query, "中文 鐘"));
+    view.read_with(cx, |state, _| assert_eq!(state.app.query, "中文 鐘"));
 }
 
 #[gpui_kit::test]
@@ -162,7 +162,7 @@ fn commands_have_words_in_each_interface_language(cx: &mut TestAppContext) {
     for (language, words) in words {
         for (word, commands) in words {
             view.update(cx, |state, _| {
-                state.config.ui.language = language.into();
+                state.app.config.ui.language = language.into();
                 state.command_palette.as_mut().unwrap().query = (*word).into();
                 let found: Vec<_> = state.filtered_palette_commands().iter().map(|command| command.id).collect();
                 assert_eq!(found, *commands, "{language} {word}");
