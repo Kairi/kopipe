@@ -3,14 +3,18 @@ mod ocr;
 mod page;
 mod paste;
 pub mod shell_history;
+pub mod tailscale;
 
 pub use files::{RecentFile, scan_recent_files};
 pub use ocr::{ocr_language_data, ocr_languages, read_image_text};
 pub use page::{LinkAccess, PageError, WebPage, read_page};
 pub use paste::paste_in_order;
 pub use shell_history::{
-    ShellHistoryEntry, record_shell_command, scan_shell_history, shell_init_script,
-    shorten_display_dir,
+    ShellHistoryEntry, record_remote_shell_command, record_shell_command, scan_shell_history,
+    shell_init_script, shorten_display_dir,
+};
+pub use tailscale::{
+    parse_tailscale_status_json, query_tailscale_status, resolve_bind_addr, resolve_hub_endpoint,
 };
 
 use anyhow::Result;

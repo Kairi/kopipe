@@ -119,7 +119,6 @@ fn validate<'a>(
 ) -> Result<()> {
     ensure!(!name.trim().is_empty(), "Enter a bundle name");
     if let Some(mut remaining) = share_limit {
-        ensure!(entries.len() > 0, "Select at least one item to share");
         for content in entries.clone() {
             if let BundleContent::Image { png } = content {
                 remaining = remaining
@@ -185,7 +184,15 @@ mod tests {
         assert_eq!(image::guess_format(png)?, ImageFormat::Png);
         let total = 2 * png.len();
         let mut draft = BundleDraft::new("test".into());
-        assert!(draft.validate_for_share(0).is_err());
+        draft.validate_for_share(0)?;
+        let empty_shared = SharedBundle {
+            id: Ulid::new(),
+            name: "notes only".into(),
+            tried: "checked logs".into(),
+            next: "fix bug".into(),
+            entries: Vec::new(),
+        };
+        empty_shared.validate(0)?;
         draft.entries = vec![
             BundleEntry {
                 history_id: None,

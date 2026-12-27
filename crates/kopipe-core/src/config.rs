@@ -365,6 +365,19 @@ pub struct McpConfig {
     pub secret_access_policy: SecretAccessPolicy,
     pub secret_allow_rules: Vec<String>,
     pub max_image_bytes: usize,
+    /// Expose kopipe MCP over Streamable HTTP on Tailscale when daemon runs.
+    /// Remote MCP never exposes secret_list or secret_get.
+    pub tailscale_enabled: bool,
+    /// Port for the Tailscale Streamable HTTP MCP server.
+    pub tailscale_port: u16,
+    /// Bind mode: "tailscale" (auto-detected Tailscale IP), "127.0.0.1", or explicit IP.
+    pub tailscale_bind: String,
+    /// Optional Bearer token required for remote Tailscale MCP requests.
+    pub tailscale_auth_token: String,
+    /// Restrict remote Tailscale MCP to read-only tools.
+    pub tailscale_read_only: bool,
+    /// Restrict remote Tailscale MCP to shared bundle retrieval only.
+    pub tailscale_bundle_only: bool,
 }
 
 impl Default for McpConfig {
@@ -374,6 +387,80 @@ impl Default for McpConfig {
             secret_access_policy: SecretAccessPolicy::Ask,
             secret_allow_rules: Vec::new(),
             max_image_bytes: 4 * 1024 * 1024,
+            tailscale_enabled: false,
+            tailscale_port: 7385,
+            tailscale_bind: "tailscale".to_string(),
+            tailscale_auth_token: String::new(),
+            tailscale_read_only: false,
+            tailscale_bundle_only: false,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum SyncRole {
+    #[default]
+    Client,
+    Hub,
+}
+
+impl SyncRole {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Client => "client",
+            Self::Hub => "hub",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SyncConfig {
+    /// Enable offline-first Tailscale sync (Secrets/Vault are never synced).
+    pub enabled: bool,
+    /// Machine role: "hub" (central sync server, e.g. Omarchy) or "client" (e.g. omatop).
+    pub role: SyncRole,
+    /// Hub Tailscale hostname, MagicDNS name, or host:port (used when role = "client").
+    pub hub: String,
+    /// Sync hub HTTP port (default 7384).
+    pub port: u16,
+    /// Hub bind address: "tailscale" (auto-detected Tailscale IP), "127.0.0.1", or explicit IP.
+    pub bind: String,
+    /// Optional shared Bearer token between hub and clients.
+    pub auth_token: String,
+    /// Background sync polling interval in seconds (minimum 1).
+    pub interval_secs: u64,
+    /// Sync clipboard history and Later notes (Secrets are always excluded).
+    pub sync_history: bool,
+    /// Sync snippets and snippet folders.
+    pub sync_snippets: bool,
+    /// Sync private bundles and shared bundle snapshots.
+    pub sync_bundles: bool,
+    /// Sync shell command history recorded by kopipe.
+    pub sync_shell_history: bool,
+    /// Automatically write newest remote clipboard item to the local OS clipboard.
+    pub auto_copy_remote: bool,
+    /// Maximum single image blob size eligible for sync (default 10 MiB).
+    pub max_blob_bytes: usize,
+}
+
+impl Default for SyncConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            role: SyncRole::Client,
+            hub: String::new(),
+            port: 7384,
+            bind: "tailscale".to_string(),
+            auth_token: String::new(),
+            interval_secs: 5,
+            sync_history: true,
+            sync_snippets: true,
+            sync_bundles: true,
+            sync_shell_history: true,
+            auto_copy_remote: false,
+            max_blob_bytes: 10 * 1024 * 1024,
         }
     }
 }
@@ -454,6 +541,7 @@ pub struct KopipeConfig {
     pub privacy: PrivacyConfig,
     pub paste: PasteConfig,
     pub mcp: McpConfig,
+    pub sync: SyncConfig,
     pub agent_capture: AgentCaptureConfig,
     pub sources: SourcesConfig,
 }

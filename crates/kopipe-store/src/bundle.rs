@@ -189,11 +189,15 @@ impl Store {
                 )?;
             }
             self.prune_bundle_versions(&id)?;
-            Ok(BundleDraft {
+            let saved = BundleDraft {
                 revision: revision + 1,
                 share_id: publish.or(old_share.map(|s| s.parse()).transpose()?),
                 ..draft.clone()
-            })
+            };
+            self.append_local_sync_event(kopipe_core::SyncPayload::BundleUpsert {
+                bundle: crate::sync::draft_to_sync_record(&saved, now),
+            })?;
+            Ok(saved)
         })
     }
 
@@ -298,23 +302,34 @@ impl Store {
                 params![id, revision],
             )?;
             ensure!(changed == 1, "Bundle changed or is no longer shared");
+            let now = now_ms();
             self.conn.execute(
                 "UPDATE bundle_versions SET revision = revision + 1, updated_at_ms = ?
                  WHERE bundle_id = ? AND revision = ?",
-                params![now_ms(), id, revision],
+                params![now, id, revision],
             )?;
-            self.prune_bundle_versions(&id)
+            self.prune_bundle_versions(&id)?;
+            self.append_local_sync_event(kopipe_core::SyncPayload::BundleRevoke {
+                bundle_id: id.parse()?,
+                revision: revision + 1,
+                updated_at_ms: now,
+            })
         })
     }
 
     pub fn delete_bundle(&self, id: Ulid, revision: u64) -> Result<()> {
-        let changed = self.conn.execute(
-            "DELETE FROM bundle_versions WHERE bundle_id = ?1 AND
-             (SELECT MAX(revision) FROM bundle_versions WHERE bundle_id = ?1) = ?2",
-            params![id.to_string(), revision],
-        )?;
-        ensure!(changed > 0, "Bundle changed or was deleted");
-        Ok(())
+        self.with_immediate_tx(|| {
+            let changed = self.conn.execute(
+                "DELETE FROM bundle_versions WHERE bundle_id = ?1 AND
+                 (SELECT MAX(revision) FROM bundle_versions WHERE bundle_id = ?1) = ?2",
+                params![id.to_string(), revision],
+            )?;
+            ensure!(changed > 0, "Bundle changed or was deleted");
+            self.append_local_sync_event(kopipe_core::SyncPayload::BundleDelete {
+                bundle_id: id,
+                deleted_at_ms: now_ms(),
+            })
+        })
     }
 }
 
@@ -357,7 +372,7 @@ fn load_share(conn: &Connection, id: Ulid) -> Result<Option<SharedBundle>> {
     let mut stmt = conn.prepare(
         "SELECT name, tried, next, kind, body, png, entry_count, ordinal
              FROM bundle_shares JOIN bundle_versions USING (snapshot, bundle_id)
-             JOIN bundle_entries USING (snapshot) WHERE id = ? ORDER BY ordinal",
+             LEFT JOIN bundle_entries USING (snapshot) WHERE id = ? ORDER BY ordinal",
     )?;
     let mut rows = stmt.query([id.to_string()])?;
     let Some(row) = rows.next()? else {
@@ -369,12 +384,15 @@ fn load_share(conn: &Connection, id: Ulid) -> Result<Option<SharedBundle>> {
         name: row.get(0)?,
         tried: row.get(1)?,
         next: row.get(2)?,
-        entries: vec![read_content(row, 0)?],
+        entries: Vec::new(),
     };
-    while let Some(row) = rows.next()? {
-        bundle
-            .entries
-            .push(read_content(row, bundle.entries.len())?);
+    if row.get::<_, Option<usize>>("ordinal")?.is_some() {
+        bundle.entries.push(read_content(row, 0)?);
+        while let Some(row) = rows.next()? {
+            bundle
+                .entries
+                .push(read_content(row, bundle.entries.len())?);
+        }
     }
     ensure!(bundle.entries.len() == count, "Incomplete shared bundle");
     Ok(Some(bundle))
@@ -718,6 +736,27 @@ mod tests {
             assert_eq!(shared.tried, "英語では成功");
             assert_eq!(shared.next, "日本語で再現");
         }
+        std::fs::remove_dir_all(dir)?;
+        Ok(())
+    }
+
+    #[test]
+    fn notes_only_bundle_without_entries_can_be_shared_and_read() -> Result<()> {
+        let dir = std::env::temp_dir().join(format!("kopipe-bundle-empty-{}", Ulid::new()));
+        let store = Store::open_in_dir(&dir)?;
+        let mut notes = BundleDraft::new("Handoff note".into());
+        notes.tried = "Checked daemon logs".into();
+        notes.next = "Enable Tailscale sync".into();
+        let published = store.publish_bundle(&notes, 0)?;
+        let share_id = published.share_id.expect("share id");
+        let shared = store.get_shared_bundle(share_id)?.expect("shared bundle");
+        assert_eq!(shared.name, "Handoff note");
+        assert_eq!(shared.tried, "Checked daemon logs");
+        assert_eq!(shared.next, "Enable Tailscale sync");
+        assert!(shared.entries.is_empty());
+
+        let readonly = read_share_in_dir(&dir, share_id, 0)?.expect("readonly shared bundle");
+        assert_eq!(readonly, shared);
         std::fs::remove_dir_all(dir)?;
         Ok(())
     }

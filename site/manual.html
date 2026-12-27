@@ -435,8 +435,8 @@ cargo build --release --locked --bin kopipe</pre>
               Search the name, notes or text. Move with <kbd>Ctrl+N</kbd> or <kbd>Ctrl+P</kbd> and press <kbd>Enter</kbd> to edit.
               To delete the saved bundle and its share, select it in the library,
               press <kbd>Ctrl+Shift+D</kbd> and confirm the prompt.</li>
-            <li><strong>Review.</strong> Press <kbd>Ctrl+Enter</kbd>. Read the name, both notes and
-              the items in order. Scroll with the arrows or <kbd>Page Down</kbd>. Use <kbd>I</kbd>
+            <li><strong>Review.</strong> Press <kbd>Ctrl+Enter</kbd> (notes-only bundles without attached items can also be shared). Read the name, both notes and
+              any items in order. Scroll with the arrows or <kbd>Page Down</kbd>. Use <kbd>I</kbd>
               to inspect images, <kbd>Space</kbd> to zoom, arrows to pan and <kbd>Tab</kbd> to switch
               images. <kbd>Esc</kbd> backs out of the image or exits review without publishing.</li>
             <li><strong>Share this version.</strong> <kbd>Ctrl+Shift+Enter</kbd> confirms the reviewed
@@ -490,6 +490,15 @@ cargo build --release --locked --bin kopipe</pre>
           <p>This limits that MCP connection. Separate shell or filesystem permissions can allow access to other local data.
             <code>--read-only</code> permits history and Vault tools. The unrestricted server can also make changes.
             Avoid <code>setup --mcp</code> if the client should only read reviewed shares.</p>
+          <h3 id="tailscale-sync">Tailscale sync &amp; remote MCP</h3>
+          <p>To sync clipboard history, snippets, bundles and shell history across machines in your Tailscale tailnet
+            (offline-first, Atuin-inspired; <strong>Secret Vault entries are never synced</strong>), initialize one hub and one or more clients:</p>
+          <div class="code-box"><pre>kopipe sync init --hub          # on your central machine (e.g. Omarchy)
+kopipe sync init --client omarchy  # on another Tailscale machine
+kopipe sync now --backfill</pre></div>
+          <p>To expose MCP inside your tailnet over Streamable HTTP (Secret Vault tools are always disabled on remote MCP),
+            run <code>kopipe mcp serve</code> or set <code>mcp.tailscale_enabled = true</code> and inspect the URL with
+            <code>kopipe mcp print-config --tailscale</code>.</p>
           <p><a href="index.html#agents">Back to the shipping fee example</a></p>
         </section>
 

@@ -46,7 +46,7 @@ struct Paste {
 }
 
 struct DaemonState {
-    store: Mutex<Store>,
+    store: Arc<Mutex<Store>>,
     config: Arc<RwLock<KopipeConfig>>,
     recording: ClipboardRecording,
     recorder_error: OnceLock<RecorderError>,
@@ -202,7 +202,7 @@ pub fn run_daemon() -> Result<()> {
     }
 
     let state = Arc::new(DaemonState {
-        store: Mutex::new(store),
+        store: Arc::new(Mutex::new(store)),
         config: config.clone(),
         recording: recording.clone(),
         recorder_error: OnceLock::new(),
@@ -285,6 +285,12 @@ pub fn run_daemon() -> Result<()> {
         }
     });
 
+    // Spawn offline-first Tailscale sync worker (hub server or client sync loop).
+    spawn_sync_worker(state.clone());
+
+    // Spawn optional Tailscale Streamable HTTP MCP server (Secret Vault tools always disabled).
+    spawn_tailscale_mcp_worker(state.clone());
+
     tracing::info!("kopipe daemon listening on {}", socket_path.display());
     loop {
         match listener.accept() {
@@ -301,6 +307,103 @@ pub fn run_daemon() -> Result<()> {
             }
         }
     }
+}
+
+fn spawn_sync_worker(state: Arc<DaemonState>) {
+    thread::spawn(move || {
+        loop {
+            let cfg = state.current_config();
+            if !cfg.sync.enabled {
+                thread::sleep(Duration::from_secs(3));
+                continue;
+            }
+            match cfg.sync.role {
+                kopipe_core::SyncRole::Hub => {
+                    let shutdown = Arc::new(std::sync::atomic::AtomicBool::new(false));
+                    match crate::sync::run_sync_hub(state.store.clone(), cfg.clone(), shutdown) {
+                        Ok(()) => {}
+                        Err(err) => {
+                            tracing::debug!(
+                                "sync hub waiting (offline or Tailscale unavailable): {err:#}"
+                            );
+                        }
+                    }
+                    thread::sleep(Duration::from_secs(5));
+                }
+                kopipe_core::SyncRole::Client => {
+                    let interval = Duration::from_secs(cfg.sync.interval_secs.max(1));
+                    if !cfg.sync.hub.trim().is_empty() {
+                        let ts_status = kopipe_platform::query_tailscale_status();
+                        let report = state.store.lock().ok().and_then(|store| {
+                            match crate::sync::sync_once_with_hub(
+                                &store,
+                                &cfg.sync,
+                                &cfg.privacy,
+                                &ts_status,
+                            ) {
+                                Ok(rep) => Some(rep),
+                                Err(err) => {
+                                    tracing::debug!(
+                                        "sync cycle skipped (offline or hub unreachable): {err:#}"
+                                    );
+                                    None
+                                }
+                            }
+                        });
+                        if let Some(rep) = report {
+                            if rep.pushed_events > 0 || rep.pulled_events > 0 {
+                                tracing::info!(
+                                    hub = %rep.hub,
+                                    pushed = rep.pushed_events,
+                                    pulled = rep.pulled_events,
+                                    "completed Tailscale sync cycle"
+                                );
+                            }
+                            if cfg.sync.auto_copy_remote
+                                && let Some(item) = rep.newest_remote_history
+                                && let Ok(paste) = state.prepare(PasteStep::Item {
+                                    id: item.id,
+                                    from_trash: false,
+                                })
+                            {
+                                let _ = state.write_clipboard(
+                                    &paste.payload,
+                                    ClipboardEcho::Paste(paste.echo),
+                                );
+                            }
+                        }
+                    }
+                    thread::sleep(interval);
+                }
+            }
+        }
+    });
+}
+
+fn spawn_tailscale_mcp_worker(state: Arc<DaemonState>) {
+    thread::spawn(move || {
+        loop {
+            let cfg = state.current_config();
+            if !cfg.mcp.tailscale_enabled {
+                thread::sleep(Duration::from_secs(3));
+                continue;
+            }
+            let http_cfg = crate::mcp_http::TailscaleMcpConfig {
+                bind: cfg.mcp.tailscale_bind.clone(),
+                port: cfg.mcp.tailscale_port,
+                auth_token: cfg.mcp.tailscale_auth_token.clone(),
+                read_only: cfg.mcp.tailscale_read_only || cfg.mcp.default_read_only,
+                bundle_only: cfg.mcp.tailscale_bundle_only,
+            };
+            let shutdown = Arc::new(std::sync::atomic::AtomicBool::new(false));
+            if let Err(err) = crate::mcp_http::run_tailscale_mcp_server(http_cfg, shutdown) {
+                tracing::debug!(
+                    "Tailscale MCP HTTP server waiting (offline or Tailscale unavailable): {err:#}"
+                );
+            }
+            thread::sleep(Duration::from_secs(5));
+        }
+    });
 }
 
 fn watcher_exit_reason(result: thread::Result<Result<()>>) -> RecorderError {
@@ -1062,7 +1165,7 @@ mod tests {
 
     pub(super) fn test_state(store: Store) -> Arc<DaemonState> {
         Arc::new(DaemonState {
-            store: Mutex::new(store),
+            store: Arc::new(Mutex::new(store)),
             config: Default::default(),
             recording: Default::default(),
             recorder_error: OnceLock::new(),

@@ -419,9 +419,7 @@ impl BundleView {
         if !matches!(self.screen, Screen::Edit) || self.busy || self.preparing { return; }
         let draft = self.snapshot(cx);
         let mut remaining = self.config.mcp.max_image_bytes;
-        if draft.entries.is_empty() {
-            self.error = Some(self.t.pick("Add an item before sharing", "資料を追加してから共有してください", "请先添加资料", "자료를 먼저 추가하세요"));
-        } else if draft.entries.iter().any(|e| {
+        if draft.entries.iter().any(|e| {
             let BundleContent::Image { png } = &e.content else { return false };
             let Some(rest) = remaining.checked_sub(png.len()) else { return true };
             remaining = rest;

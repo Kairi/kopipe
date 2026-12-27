@@ -99,7 +99,9 @@ You can also type the same keys with the input method off. `rjator` finds 검색
 - Folders for text and image snippets, draggable into other apps.
 - Images that you can mark up (`1`–`5` tools for crop, highlight, mosaic, arrow, and text labels, 5 annotation colors, `Ctrl+Z` / `Ctrl+Shift+Z` undo/redo) and drag into another app, also after an edit.
 - Searchable Settings (`Ctrl+,`, press `/` to search across all sections, `←` / `→` to step options or reorder tabs, and 1-click segmented pills).
-- Private work bundles and reviewed sharing by ID.
+- Private work bundles and reviewed sharing by ID (including notes-only bundles without attached clips).
+- Offline-first Tailscale sync (Atuin-inspired hub/client event log) for clipboard history, snippets, bundles and shell history — Secrets/Vault are never synced, and offline use is unaffected.
+- Optional Tailscale Streamable HTTP MCP server (`kopipe mcp serve` / `mcp.tailscale_enabled`) with Secret Vault tools unconditionally disabled for remote clients.
 
 The [changelog](CHANGELOG.md) has the full list.
 
@@ -216,7 +218,7 @@ An **Unsaved** indicator follows edits. When pasting unsaved changes to an exist
 
 ### Share only the version you reviewed
 
-Press `Ctrl+Enter` in the draft. Check the notes and ordered items, use `I` to inspect images, or press `Esc` to go back without sharing. Confirm with `Ctrl+Shift+Enter`. The shared version gets its own ID.
+Press `Ctrl+Enter` in the draft (even for a notes-only bundle without attached clips). Check the notes and any ordered items, use `I` to inspect images, or press `Esc` to go back without sharing. Confirm with `Ctrl+Shift+Enter`. The shared version gets its own ID.
 
 - `Enter` or `Ctrl+Shift+C` copies a request for an MCP client. `Ctrl+C` copies a CLI command.
 - `kopipe bundle get <SHARE_ID> --json` or `clipboard_get_bundle` with `{"id":"<SHARE_ID>"}` reads that version in one call. Missing or revoked IDs fail.
@@ -230,6 +232,31 @@ kopipe mcp --bundle-only install --target codex
 ```
 
 This connection offers one tool. `--read-only` also exposes history and secret requests. A shell, file access or another MCP connection can give the assistant broader access. See the [MCP guide](docs/mcp.md) and [CLI skill](skills/kopipe/SKILL.md).
+
+### Sync across Tailscale machines & expose MCP in your tailnet
+
+kopipe includes an Atuin-inspired, offline-first sync engine over Tailscale. All local actions write to SQLite first and stay 100% functional while offline; changes push and pull automatically once Tailscale and the hub are reachable. **Secret Vault entries are never synced.**
+
+```sh
+# On your central hub machine (e.g. Omarchy):
+kopipe sync init --hub
+kopipe sync now --backfill
+
+# On another machine in your tailnet (e.g. omatop):
+kopipe sync init --client omarchy
+kopipe sync now --backfill
+kopipe sync peers
+kopipe sync status
+```
+
+To expose kopipe's MCP server inside your tailnet over Streamable HTTP (Secret Vault tools are always disabled on remote MCP):
+
+```sh
+kopipe config set mcp.tailscale_enabled true
+kopipe mcp print-config --tailscale
+# Or run standalone in the foreground:
+kopipe mcp serve
+```
 
 ## Where your data goes
 

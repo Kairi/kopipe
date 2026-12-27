@@ -174,7 +174,7 @@ const total = subtotal;</pre></noscript>
           </nav>
           <details>
             <summary>Can I keep the rest of my history private?</summary>
-            <p>Yes. With <code>kopipe mcp --bundle-only</code>, that connection can only read a reviewed bundle by its share ID. Check your agent's shell and file permissions too, and note that revoking an ID stops future reads only.</p>
+            <p>Yes. With <code>kopipe mcp --bundle-only</code>, that connection can only read a reviewed bundle by its share ID (including notes-only bundles). When you enable optional <a href="manual.html#tailscale-sync">Tailscale sync or remote MCP</a>, Secret Vault entries are never synced or exposed remotely, and offline use is unaffected.</p>
           </details>
         </section>
 

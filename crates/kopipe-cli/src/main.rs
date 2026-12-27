@@ -1,8 +1,11 @@
 mod bundle;
 mod daemon;
 mod hooks;
+mod http_util;
 mod mcp;
+mod mcp_http;
 mod setup;
+mod sync;
 
 use anyhow::Result;
 use clap::{CommandFactory, Parser, Subcommand, ValueEnum};
@@ -189,12 +192,17 @@ enum CommandArg {
         #[command(subcommand)]
         action: BundleAction,
     },
-    /// Run or configure a stdio MCP server for AI agents
+    /// Run or configure a stdio or Tailscale HTTP MCP server for AI agents
     Mcp {
         #[command(flatten)]
         options: mcp::McpOptions,
         #[command(subcommand)]
         action: Option<McpAction>,
+    },
+    /// Atuin-inspired offline-first Tailscale sync (Secrets are never synced)
+    Sync {
+        #[command(subcommand)]
+        action: SyncAction,
     },
     /// Manage quarantined secrets (API keys, tokens) and view MCP access audit logs
     Secret {
@@ -303,12 +311,73 @@ enum BundleAction {
 #[derive(Debug, Subcommand)]
 enum McpAction {
     /// Print ready-to-paste MCP client configuration JSON
-    PrintConfig,
+    PrintConfig {
+        /// Print Streamable HTTP configuration for remote Tailscale clients
+        #[arg(long)]
+        tailscale: bool,
+    },
     /// Register MCP for clients. Retains existing --bundle-only and --read-only restrictions.
     Install {
         /// Target agent (claude, antigravity, cursor, codex, all)
         #[arg(long, default_value = "all")]
         target: String,
+    },
+    /// Serve kopipe MCP over Streamable HTTP on Tailscale (Secret Vault tools are always disabled)
+    Serve {
+        /// Bind target: "tailscale" (auto-detected Tailscale IP), "127.0.0.1", or explicit IP
+        #[arg(long)]
+        bind: Option<String>,
+        /// HTTP listen port (default from config: 7385)
+        #[arg(long)]
+        port: Option<u16>,
+        /// Optional Bearer token required for remote requests
+        #[arg(long)]
+        token: Option<String>,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum SyncAction {
+    /// Configure this machine as a Tailscale sync hub (e.g. Omarchy) or client (e.g. omatop)
+    #[command(group(clap::ArgGroup::new("mode").required(true).args(["hub", "client"])))]
+    Init {
+        /// Configure this machine as the central Tailscale sync hub
+        #[arg(long)]
+        hub: bool,
+        /// Configure this machine as a sync client pointing to a Tailscale hub hostname or IP (e.g. omarchy)
+        #[arg(long, value_name = "HUB_HOST")]
+        client: Option<String>,
+        /// Override sync hub port (default 7384)
+        #[arg(long)]
+        port: Option<u16>,
+        /// Optional shared Bearer token between hub and clients
+        #[arg(long)]
+        token: Option<String>,
+        /// Automatically reflect newest remote clipboard copies into the local OS clipboard
+        #[arg(long)]
+        auto_copy: bool,
+    },
+    /// Show Tailscale status, sync role, pending local events, and hub connectivity
+    Status,
+    /// List machines in your Tailscale tailnet and probe kopipe sync hubs
+    Peers,
+    /// Run one push/pull sync cycle with the configured Tailscale hub immediately
+    Now {
+        /// Backfill existing non-secret local history, snippets, and bundles before syncing
+        #[arg(long)]
+        backfill: bool,
+    },
+    /// Run the Tailscale sync hub HTTP server in the foreground
+    Serve {
+        /// Bind target: "tailscale" (auto-detected Tailscale IP), "127.0.0.1", or explicit IP
+        #[arg(long)]
+        bind: Option<String>,
+        /// HTTP listen port (default from config: 7384)
+        #[arg(long)]
+        port: Option<u16>,
+        /// Optional shared Bearer token required from clients
+        #[arg(long)]
+        token: Option<String>,
     },
 }
 
@@ -784,6 +853,22 @@ fn main() -> Result<()> {
         }
         CommandArg::ShellRecord { shell, cwd, cmd } => {
             record_shell_command(&cmd, &shell, cwd.as_deref())?;
+            let cfg = KopipeConfig::load_or_default();
+            if cfg.sync.enabled && cfg.sync.sync_shell_history {
+                let ts = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_millis() as i64)
+                    .unwrap_or(0);
+                if let Ok(store) = kopipe_store::Store::open_default() {
+                    let _ = store.record_shell_sync_event(
+                        cmd,
+                        shell,
+                        cwd,
+                        ts,
+                        &cfg.privacy,
+                    );
+                }
+            }
         }
         CommandArg::Stats => {
             let summary = match send_request(&sock, &IpcRequest::Stats) {
@@ -835,14 +920,39 @@ fn main() -> Result<()> {
         CommandArg::Mcp { options, action } => {
             let options = options.with_defaults()?;
             match action {
-                Some(McpAction::PrintConfig) => mcp::print_mcp_config(options)?,
+                Some(McpAction::PrintConfig { tailscale: true }) => {
+                    let cfg = KopipeConfig::load_or_default();
+                    mcp_http::print_tailscale_mcp_config(&mcp_http::TailscaleMcpConfig {
+                        bind: cfg.mcp.tailscale_bind,
+                        port: cfg.mcp.tailscale_port,
+                        auth_token: cfg.mcp.tailscale_auth_token,
+                        read_only: options.read_only || cfg.mcp.tailscale_read_only,
+                        bundle_only: options.bundle_only || cfg.mcp.tailscale_bundle_only,
+                    });
+                }
+                Some(McpAction::PrintConfig { tailscale: false }) => mcp::print_mcp_config(options)?,
                 Some(McpAction::Install { target }) => mcp::install_mcp_config(&target, options)?,
+                Some(McpAction::Serve { bind, port, token }) => {
+                    let cfg = KopipeConfig::load_or_default();
+                    let http_cfg = mcp_http::TailscaleMcpConfig {
+                        bind: bind.unwrap_or(cfg.mcp.tailscale_bind),
+                        port: port.unwrap_or(cfg.mcp.tailscale_port),
+                        auth_token: token.unwrap_or(cfg.mcp.tailscale_auth_token),
+                        read_only: options.read_only || cfg.mcp.tailscale_read_only,
+                        bundle_only: options.bundle_only || cfg.mcp.tailscale_bundle_only,
+                    };
+                    mcp_http::run_tailscale_mcp_server(
+                        http_cfg,
+                        std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
+                    )?;
+                }
                 None => {
                     let server = mcp::McpServer::new(mcp::LiveMcpBackend::default_live(), options);
                     server.serve_stdio()?;
                 }
             }
         }
+        CommandArg::Sync { action } => handle_sync_cli(action, as_json)?,
         CommandArg::Secret { action } => handle_secret_cli(&sock, action, as_json)?,
         CommandArg::Hook { action } => match action {
             HookAction::Prompt { agent, text, copy } => hooks::handle_hook_event(
@@ -1463,6 +1573,271 @@ fn handle_ocr(
         );
     } else {
         println!("{text}");
+    }
+    Ok(())
+}
+
+fn handle_sync_cli(action: SyncAction, as_json: bool) -> Result<()> {
+    match action {
+        SyncAction::Init {
+            hub,
+            client,
+            port,
+            token,
+            auto_copy,
+        } => {
+            let mut cfg = KopipeConfig::load_or_default();
+            cfg.sync.enabled = true;
+            if let Some(p) = port {
+                cfg.sync.port = p;
+            }
+            if let Some(t) = token {
+                cfg.sync.auth_token = t;
+            }
+            if hub {
+                cfg.sync.role = kopipe_core::SyncRole::Hub;
+                cfg.sync.bind = "tailscale".to_string();
+            } else if let Some(hub_host) = client {
+                cfg.sync.role = kopipe_core::SyncRole::Client;
+                cfg.sync.hub = hub_host;
+                cfg.sync.auto_copy_remote = auto_copy;
+            }
+            cfg.save()?;
+            let _ = send_request(&default_socket_path(), &IpcRequest::ReloadConfig);
+            if as_json {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&json!({
+                        "ok": true,
+                        "role": cfg.sync.role.as_str(),
+                        "hub": cfg.sync.hub,
+                        "port": cfg.sync.port,
+                        "bind": cfg.sync.bind,
+                        "auto_copy_remote": cfg.sync.auto_copy_remote,
+                        "secrets_synced": false,
+                    }))?
+                );
+            } else {
+                println!("Configured kopipe Tailscale sync:");
+                println!("  role:             {}", cfg.sync.role.as_str());
+                if cfg.sync.role == kopipe_core::SyncRole::Client {
+                    println!("  hub:              {}", cfg.sync.hub);
+                    println!("  auto_copy_remote: {}", cfg.sync.auto_copy_remote);
+                } else {
+                    println!("  bind:             {}:{}", cfg.sync.bind, cfg.sync.port);
+                }
+                println!("  secrets:          NEVER synced (local Vault only)");
+                println!("Restart or run `kopipe daemon` to keep syncing in the background, or run `kopipe sync now --backfill`.");
+            }
+        }
+        SyncAction::Status => {
+            let cfg = KopipeConfig::load_or_default();
+            let ts = kopipe_platform::query_tailscale_status();
+            let store = kopipe_store::Store::open_default()?;
+            let pending = store.sync_pending_count()?;
+            let total = store.sync_total_count()?;
+            let host_seqs = store.sync_host_seqs()?;
+            let hub_health = if cfg.sync.role == kopipe_core::SyncRole::Client
+                && !cfg.sync.hub.trim().is_empty()
+            {
+                kopipe_platform::resolve_hub_endpoint(&cfg.sync.hub, cfg.sync.port, &ts)
+                    .ok()
+                    .and_then(|(h, p)| sync::probe_hub_health(&h, p))
+            } else {
+                None
+            };
+            if as_json {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&json!({
+                        "enabled": cfg.sync.enabled,
+                        "role": cfg.sync.role.as_str(),
+                        "hub": cfg.sync.hub,
+                        "port": cfg.sync.port,
+                        "auto_copy_remote": cfg.sync.auto_copy_remote,
+                        "secrets_synced": false,
+                        "host_id": store.host_id(),
+                        "hostname": store.hostname(),
+                        "pending_events": pending,
+                        "total_events": total,
+                        "known_hosts": host_seqs,
+                        "tailscale": ts,
+                        "hub_health": hub_health,
+                    }))?
+                );
+            } else {
+                println!(
+                    "kopipe sync: {} | role={} | host={} ({})",
+                    if cfg.sync.enabled { "ENABLED" } else { "DISABLED" },
+                    cfg.sync.role.as_str(),
+                    store.hostname(),
+                    store.host_id()
+                );
+                println!(
+                    "Tailscale:   {} ({}){}",
+                    if ts.online { "ONLINE" } else { "OFFLINE" },
+                    ts.backend_state,
+                    ts.self_ipv4()
+                        .map(|ip| format!(" | ip={ip}"))
+                        .unwrap_or_default()
+                );
+                if cfg.sync.role == kopipe_core::SyncRole::Client {
+                    println!(
+                        "Hub:         {} | reachable={}",
+                        if cfg.sync.hub.is_empty() {
+                            "(not set)"
+                        } else {
+                            &cfg.sync.hub
+                        },
+                        hub_health.is_some()
+                    );
+                } else {
+                    println!("Hub bind:    {}:{}", cfg.sync.bind, cfg.sync.port);
+                }
+                println!(
+                    "Events:      pending={} | total={} | hosts={} | secrets=excluded",
+                    pending,
+                    total,
+                    host_seqs.len()
+                );
+            }
+        }
+        SyncAction::Peers => {
+            let cfg = KopipeConfig::load_or_default();
+            let ts = kopipe_platform::query_tailscale_status();
+            let mut rows = Vec::new();
+            for peer in ts.self_node.iter().chain(ts.peers.iter()) {
+                let ip = peer
+                    .tailscale_ips
+                    .iter()
+                    .find(|ip| !ip.contains(':'))
+                    .or_else(|| peer.tailscale_ips.first())
+                    .cloned()
+                    .unwrap_or_default();
+                let hub_ok = if peer.online && !ip.is_empty() {
+                    sync::probe_hub_health(&ip, cfg.sync.port).is_some()
+                } else {
+                    false
+                };
+                rows.push(json!({
+                    "host_name": peer.host_name,
+                    "dns_name": peer.dns_name,
+                    "ip": ip,
+                    "os": peer.os,
+                    "online": peer.online,
+                    "is_self": peer.is_self,
+                    "kopipe_hub": hub_ok,
+                }));
+            }
+            if as_json {
+                println!("{}", serde_json::to_string_pretty(&rows)?);
+            } else if !ts.available {
+                println!("Tailscale is unavailable ({}). Local kopipe continues normally.", ts.backend_state);
+            } else {
+                for row in &rows {
+                    let marker = if row["is_self"].as_bool().unwrap_or(false) {
+                        " (self)"
+                    } else {
+                        ""
+                    };
+                    let state = if row["online"].as_bool().unwrap_or(false) {
+                        "online"
+                    } else {
+                        "offline"
+                    };
+                    let hub = if row["kopipe_hub"].as_bool().unwrap_or(false) {
+                        " [kopipe hub]"
+                    } else {
+                        ""
+                    };
+                    println!(
+                        "{:<22} {:<16} {:<8} {:<8}{}{}",
+                        row["host_name"].as_str().unwrap_or(""),
+                        row["ip"].as_str().unwrap_or(""),
+                        row["os"].as_str().unwrap_or(""),
+                        state,
+                        marker,
+                        hub
+                    );
+                }
+            }
+        }
+        SyncAction::Now { backfill } => {
+            let cfg = KopipeConfig::load_or_default();
+            let store = kopipe_store::Store::open_default()?;
+            let backfilled = if backfill {
+                store.backfill_sync_events(&cfg.privacy)?
+            } else {
+                0
+            };
+            if cfg.sync.role == kopipe_core::SyncRole::Hub {
+                if as_json {
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&json!({
+                            "ok": true,
+                            "role": "hub",
+                            "backfilled": backfilled,
+                            "total_events": store.sync_total_count()?,
+                        }))?
+                    );
+                } else {
+                    println!(
+                        "Hub local store ready (backfilled={backfilled}, total_events={}).",
+                        store.sync_total_count()?
+                    );
+                }
+                return Ok(());
+            }
+            let ts = kopipe_platform::query_tailscale_status();
+            let report = sync::sync_once_with_hub(&store, &cfg.sync, &cfg.privacy, &ts)?;
+            if as_json {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&json!({
+                        "ok": true,
+                        "hub": report.hub,
+                        "backfilled": backfilled,
+                        "pushed_events": report.pushed_events,
+                        "pushed_blobs": report.pushed_blobs,
+                        "pulled_events": report.pulled_events,
+                        "pulled_blobs": report.pulled_blobs,
+                    }))?
+                );
+            } else {
+                println!(
+                    "Synced with {} (backfilled={}, pushed={} events / {} blobs, pulled={} events / {} blobs)",
+                    report.hub,
+                    backfilled,
+                    report.pushed_events,
+                    report.pushed_blobs,
+                    report.pulled_events,
+                    report.pulled_blobs
+                );
+            }
+        }
+        SyncAction::Serve { bind, port, token } => {
+            let mut cfg = KopipeConfig::load_or_default();
+            cfg.sync.enabled = true;
+            cfg.sync.role = kopipe_core::SyncRole::Hub;
+            if let Some(b) = bind {
+                cfg.sync.bind = b;
+            }
+            if let Some(p) = port {
+                cfg.sync.port = p;
+            }
+            if let Some(t) = token {
+                cfg.sync.auth_token = t;
+            }
+            let store = std::sync::Arc::new(std::sync::Mutex::new(
+                kopipe_store::Store::open_default()?,
+            ));
+            sync::run_sync_hub(
+                store,
+                cfg,
+                std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            )?;
+        }
     }
     Ok(())
 }

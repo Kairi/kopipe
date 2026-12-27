@@ -5,9 +5,11 @@ mod bundle;
 mod deletion;
 mod enrichment;
 mod folders;
+mod sync;
 mod vault;
 
 pub use blob::BlobStore;
+pub use sync::{RemoteShellCommand, SyncIngestResult};
 
 use anyhow::{Context, Result};
 use kopipe_core::{
@@ -252,6 +254,7 @@ impl Store {
         self.migrate_enrichment()?;
         self.migrate_bundles()?;
         self.migrate_snippet_images()?;
+        self.migrate_sync()?;
         self.clean_on_open()?;
         self.encrypt_legacy_values()?;
         self.rebuild_once();
@@ -301,6 +304,9 @@ impl Store {
                         existing.id.to_string(),
                     ],
                 )?;
+                self.append_local_sync_event(kopipe_core::SyncPayload::HistoryUpsert {
+                    item: Box::new((&existing).into()),
+                })?;
                 return Ok((existing, false));
             }
 
@@ -366,6 +372,9 @@ impl Store {
                     item.paste_later,
                 ],
             )?;
+            self.append_local_sync_event(kopipe_core::SyncPayload::HistoryUpsert {
+                item: Box::new((&item).into()),
+            })?;
             Ok((item, true))
         })
     }
@@ -492,6 +501,11 @@ impl Store {
                 "UPDATE history_items SET pinned = ?1, updated_at_ms = ?2 WHERE id = ?3",
                 params![if new_pinned { 1i64 } else { 0i64 }, now, id.to_string()],
             )?;
+            self.append_local_sync_event(kopipe_core::SyncPayload::HistoryPin {
+                id,
+                pinned: new_pinned,
+                updated_at_ms: now,
+            })?;
             Ok(Some(new_pinned))
         })
     }
@@ -526,6 +540,12 @@ impl Store {
                  WHERE id = ?2 AND deleted_at_ms IS NOT NULL",
                 params![now, id.to_string()],
             )?;
+            if affected > 0 {
+                self.append_local_sync_event(kopipe_core::SyncPayload::HistoryRestore {
+                    id,
+                    updated_at_ms: now,
+                })?;
+            }
             Ok(affected > 0)
         })
     }
@@ -541,6 +561,7 @@ impl Store {
             }
 
             self.clear_sync_records()?;
+            self.purge_history_sync_events(id)?;
             Ok(true)
         })?;
         if removed {
@@ -558,6 +579,10 @@ impl Store {
                 params![now, id.to_string()],
             )?;
             if affected > 0 {
+                self.append_local_sync_event(kopipe_core::SyncPayload::HistoryDelete {
+                    id,
+                    deleted_at_ms: now,
+                })?;
                 Ok(true)
             } else {
                 Ok(false)
@@ -610,6 +635,9 @@ impl Store {
                     id.to_string(),
                 ],
             )?;
+            self.append_local_sync_event(kopipe_core::SyncPayload::HistoryUpsert {
+                item: Box::new((&item).into()),
+            })?;
             Ok(Some(item))
         })
     }
@@ -685,7 +713,7 @@ impl Store {
                 ],
                 |row| row.get(0),
             )?;
-            Ok(Snippet {
+            let saved = Snippet {
                 id,
                 folder_id,
                 title,
@@ -695,7 +723,11 @@ impl Store {
                 use_count,
                 updated_at_ms: now,
                 deleted_at_ms: None,
-            })
+            };
+            self.append_local_sync_event(kopipe_core::SyncPayload::SnippetUpsert {
+                snippet: saved.clone(),
+            })?;
+            Ok(saved)
         })
     }
 
@@ -749,6 +781,10 @@ impl Store {
                 return Ok(false);
             }
             self.clear_sync_records()?;
+            self.append_local_sync_event(kopipe_core::SyncPayload::SnippetDelete {
+                id,
+                deleted_at_ms: now_ms(),
+            })?;
             Ok(true)
         })?;
         if removed {

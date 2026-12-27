@@ -308,10 +308,13 @@ const GET_BUNDLE: &str = "clipboard_get_bundle";
 pub struct McpOptions {
     /// Disable writes. History and Secret Vault tools remain available.
     #[arg(long, global = true)]
-    read_only: bool,
+    pub read_only: bool,
     /// Allow only clipboard_get_bundle with a user-provided share ID.
     #[arg(long, global = true)]
-    bundle_only: bool,
+    pub bundle_only: bool,
+    /// Disable Secret Vault tools (`secret_list`, `secret_get`). Always enforced for Tailscale HTTP MCP.
+    #[arg(skip)]
+    pub disable_secrets: bool,
 }
 
 impl McpOptions {
@@ -511,7 +514,9 @@ impl<B: McpBackend> McpServer<B> {
                     }
                 }
             }),
-            json!({
+        ];
+        if !self.options.disable_secrets {
+            tools.push(json!({
                 "name": "secret_list",
                 "description": "List quarantined secrets (API keys, tokens) with masked previews and metadata ONLY. Never returns raw secret values.",
                 "inputSchema": {
@@ -520,8 +525,8 @@ impl<B: McpBackend> McpServer<B> {
                         "query": { "type": "string", "description": "Optional filter by label, detector, or source app" }
                     }
                 }
-            }),
-            json!({
+            }));
+            tools.push(json!({
                 "name": "secret_get",
                 "description": "Request permissioned access to a specific quarantined secret by ID. Triggers interactive user approval or policy check and writes an audit log.",
                 "inputSchema": {
@@ -533,8 +538,8 @@ impl<B: McpBackend> McpServer<B> {
                         "reason": { "type": "string", "description": "Brief explanation shown to the user in the approval prompt" }
                     }
                 }
-            }),
-        ];
+            }));
+        }
 
         if !self.options.read_only {
             tools.push(json!({
@@ -625,6 +630,9 @@ impl<B: McpBackend> McpServer<B> {
             "snippet_save" => self.tool_snippet_save(&args),
             "snippet_delete" => self.tool_snippet_delete(&args),
             "shell_history_search" => self.tool_shell_history_search(&args),
+            "secret_list" | "secret_get" if self.options.disable_secrets => {
+                Err(anyhow::anyhow!("Secret Vault tools are disabled on remote Tailscale MCP"))
+            }
             "secret_list" => self.tool_secret_list(&args),
             "secret_get" => self.tool_secret_get(&args),
             "clipboard_stats" => self.tool_clipboard_stats(),
@@ -1590,6 +1598,7 @@ mod tests {
                 McpOptions {
                     read_only,
                     bundle_only: true,
+                    ..Default::default()
                 },
             );
             let listed = server
@@ -1626,5 +1635,109 @@ mod tests {
         assert_eq!(base64_encode(b"fo"), "Zm8=");
         assert_eq!(base64_encode(b"foo"), "Zm9v");
         assert_eq!(base64_encode(b"foobar"), "Zm9vYmFy");
+    }
+
+    #[test]
+    fn tailscale_http_mcp_serves_tools_and_always_disables_secrets() -> Result<()> {
+        let backend = InMemoryBackend::new();
+        backend.write_clipboard("shared over tailscale mcp".into(), true, None)?;
+        let (addr, shutdown, handle) = crate::mcp_http::spawn_test_mcp_http(
+            backend,
+            McpOptions::default(),
+            "mcp-token-123".into(),
+        )?;
+
+        // Health endpoint works without auth and reports secrets_enabled = false.
+        let health = crate::http_util::http_request(
+            "127.0.0.1",
+            addr.port(),
+            "GET",
+            "/health",
+            "",
+            None,
+            &[],
+            4096,
+        )?;
+        assert_eq!(health.status, 200);
+        let hjson: Value = serde_json::from_slice(&health.body)?;
+        assert_eq!(hjson["secrets_enabled"], false);
+
+        // Missing or wrong Bearer token returns 401.
+        let unauth = crate::http_util::http_request(
+            "127.0.0.1",
+            addr.port(),
+            "POST",
+            "/mcp",
+            "wrong-token",
+            Some("application/json"),
+            br#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#,
+            65536,
+        )?;
+        assert_eq!(unauth.status, 401);
+
+        // Authorized tools/list omits secret_list and secret_get.
+        let listed = crate::http_util::http_request(
+            "127.0.0.1",
+            addr.port(),
+            "POST",
+            "/mcp",
+            "mcp-token-123",
+            Some("application/json"),
+            br#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#,
+            65536,
+        )?;
+        assert_eq!(listed.status, 200);
+        let ljson: Value = serde_json::from_slice(&listed.body)?;
+        let tools = ljson["result"]["tools"].as_array().unwrap();
+        assert!(tools.iter().any(|t| t["name"] == "clipboard_search"));
+        assert!(tools.iter().any(|t| t["name"] == "clipboard_get_bundle"));
+        assert!(!tools.iter().any(|t| t["name"] == "secret_list"));
+        assert!(!tools.iter().any(|t| t["name"] == "secret_get"));
+
+        // Direct call to secret_list is rejected even with valid token.
+        let secret_call = crate::http_util::http_request(
+            "127.0.0.1",
+            addr.port(),
+            "POST",
+            "/mcp",
+            "mcp-token-123",
+            Some("application/json"),
+            br#"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"secret_list","arguments":{}}}"#,
+            65536,
+        )?;
+        assert_eq!(secret_call.status, 200);
+        let sjson: Value = serde_json::from_slice(&secret_call.body)?;
+        assert_eq!(sjson["result"]["isError"], true);
+        assert!(
+            sjson["result"]["content"][0]["text"]
+                .as_str()
+                .unwrap()
+                .contains("disabled")
+        );
+
+        // clipboard_search works over HTTP.
+        let search_call = crate::http_util::http_request(
+            "127.0.0.1",
+            addr.port(),
+            "POST",
+            "/mcp",
+            "mcp-token-123",
+            Some("application/json"),
+            br#"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"clipboard_search","arguments":{"query":"tailscale"}}}"#,
+            65536,
+        )?;
+        assert_eq!(search_call.status, 200);
+        let srjson: Value = serde_json::from_slice(&search_call.body)?;
+        assert_eq!(srjson["result"]["isError"], false);
+        assert!(
+            srjson["result"]["content"][0]["text"]
+                .as_str()
+                .unwrap()
+                .contains("shared over tailscale mcp")
+        );
+
+        shutdown.store(true, std::sync::atomic::Ordering::Relaxed);
+        let _ = handle.join();
+        Ok(())
     }
 }

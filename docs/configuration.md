@@ -134,6 +134,32 @@ secret_access_policy = "ask"
 # Optional pre-approved requester/label/detector substrings (e.g. ["claude-code"])
 secret_allow_rules = []
 max_image_bytes = 4194304
+# Expose Streamable HTTP MCP on the machine's Tailscale IP (Secret Vault tools are always disabled)
+tailscale_enabled = false
+tailscale_port = 7385
+tailscale_bind = "tailscale"
+tailscale_auth_token = ""
+tailscale_read_only = false
+tailscale_bundle_only = false
+
+[sync]
+# Offline-first Tailscale sync (Atuin-inspired append-only event log; Secrets are never synced)
+enabled = false
+# "hub" (central server, e.g. Omarchy) | "client" (e.g. omatop)
+role = "client"
+# Hub Tailscale hostname, MagicDNS name, or host:port (when role = "client")
+hub = ""
+port = 7384
+bind = "tailscale"
+auth_token = ""
+interval_secs = 5
+sync_history = true
+sync_snippets = true
+sync_bundles = true
+sync_shell_history = true
+# Automatically copy newest remote clipboard item into the local OS clipboard
+auto_copy_remote = false
+max_blob_bytes = 10485760 # 10 MiB
 
 [sources]
 recent_file_dirs = ["~/Downloads", "~/Desktop", "~/Pictures/Screenshots", "~/Pictures"]

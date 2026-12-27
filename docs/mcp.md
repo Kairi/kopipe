@@ -67,3 +67,21 @@ The Vault is a separate table in the local SQLite database. Its values are encry
 With `mcp.secret_access_policy = "ask"`, a request without an applicable grant or allow rule needs approval. Check the requester, secret label, reason and requested scope. A missing approval UI or timeout does not grant access. Use `"deny"` to reject requests. The `"allow_session"` policy grants requests automatically. Allow rules can match substrings of requester, label or detector. Requester text is supplied by the caller, so it does not establish identity.
 
 `kopipe secret list --json` shows masked entries. `kopipe secret audit -n 20` shows recorded decisions. An approved `secret_get` returns the raw value. `kopipe secret exec` can instead pass an approved value through a child process environment. The child can still read, print or transmit the value. The approval prompt shows the full command, so keep secrets out of its arguments.
+
+## Expose MCP over Tailscale (Streamable HTTP)
+
+You can expose kopipe's MCP server to other machines inside your Tailscale tailnet over Streamable HTTP (`POST /mcp`). By default kopipe binds exclusively to your local Tailscale IP (`100.x.y.z`), and **`secret_list` / `secret_get` are unconditionally disabled** on remote HTTP connections.
+
+```sh
+# Enable inside `kopipe daemon`
+kopipe config set mcp.tailscale_enabled true
+# Optional: require a Bearer token
+kopipe config set mcp.tailscale_auth_token "replace-with-random-token"
+# Print client JSON snippet pointing to your Tailscale MagicDNS / IP
+kopipe mcp print-config --tailscale
+
+# Or run standalone in the foreground
+kopipe mcp serve --port 7385
+```
+
+When Tailscale is offline, `kopipe daemon` continues operating locally without error and retries binding once Tailscale comes back online.

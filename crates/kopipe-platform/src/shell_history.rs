@@ -83,6 +83,36 @@ pub fn record_shell_command(command: &str, shell: &str, cwd: Option<&str>) -> an
     Ok(())
 }
 
+/// Append a shell command synced from another Tailscale machine into kopipe's local shell log.
+pub fn record_remote_shell_command(
+    command: &str,
+    shell: &str,
+    cwd: Option<&str>,
+    timestamp_ms: i64,
+) -> anyhow::Result<()> {
+    let trimmed = command.trim();
+    if trimmed.is_empty() || kopipe_core::contains_private_command(trimmed) {
+        return Ok(());
+    }
+    let path = kopipe_shell_history_log_path();
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let clean_cwd = cwd
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToString::to_string);
+    let line = KopipeShellLogLine {
+        cmd: trimmed.to_string(),
+        shell: shell.trim().to_ascii_lowercase(),
+        cwd: clean_cwd,
+        ts: timestamp_ms,
+    };
+    let mut file = OpenOptions::new().create(true).append(true).open(&path)?;
+    writeln!(file, "{}", serde_json::to_string(&line)?)?;
+    Ok(())
+}
+
 /// Generate a lightweight shell hook snippet that records executed commands along with `$PWD`.
 pub fn shell_init_script(shell: &str) -> anyhow::Result<String> {
     match shell.trim().to_ascii_lowercase().as_str() {
