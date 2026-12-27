@@ -1375,8 +1375,8 @@ fn bottom_to_top_layout_renders_and_reverses_vertical_navigation(cx: &mut TestAp
         assert!(len >= 5);
         assert_eq!(view.read(cx).selected_idx, 0);
         // Logical index 0 sits at the bottom child (after child 0 spacer); last item sits at child 1.
-        assert_eq!(view.read(cx).list_scroll_child_index(0, len), Some(len));
-        assert_eq!(view.read(cx).list_scroll_child_index(len - 1, len), Some(1));
+        assert_eq!(view.read(cx).list_scroll_child_index(0, len), Some(len + 1));
+        assert_eq!(view.read(cx).list_scroll_child_index(len - 1, len), Some(2));
 
         // Rendered layout bounds confirm bottom-to-top reversal on screen:
         // category tabs sit below the main list pane, and item 0 sits below the oldest item.

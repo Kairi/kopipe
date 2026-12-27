@@ -12,6 +12,7 @@ mod image_editor;
 mod insert_history;
 mod keybind_help;
 mod link_preview;
+mod motion;
 mod popup;
 mod reader_view;
 mod selection;
@@ -32,6 +33,7 @@ use gpui_kit::base::TestSupportExt as _;
 use gpui_kit::component::input::{
     Escape as InputEscape, Input, InputEvent, InputState, RopeExt, Textarea, TextareaState,
 };
+use gpui_kit::Edges;
 use gpui_kit::component::*;
 #[cfg(target_os = "linux")]
 use gpui_kit::layer_shell::{Anchor, KeyboardInteractivity, Layer, LayerShellOptions};
@@ -265,6 +267,8 @@ pub struct KopipeWindow {
     history_search: Option<history::HistorySearch>,
     text_preview: Option<history_preview::TextPreview>,
     virtual_list: ListState,
+    selection_bar: std::rc::Rc<motion::SelectionBar>,
+    view_switched_at: Option<std::time::Instant>,
     trash_load: trash::Load,
     trashed_items: Vec<HistoryItem>,
     snippets: SnippetBundle,
@@ -569,6 +573,8 @@ impl KopipeWindow {
             history_selection_lost: false,
             history_search: None,
             text_preview: None,
+            selection_bar: Default::default(),
+            view_switched_at: None,
             virtual_list: ListState::new(
                 0,
                 if layout_direction.is_reversed() {
@@ -700,14 +706,6 @@ impl KopipeWindow {
             (self.preview_opacity * 0.24).clamp(0.10, 0.28)
         };
         hex_alpha(self.palette.background, a)
-    }
-
-    pub(crate) fn row_idle_alpha(&self) -> Rgba {
-        if self.preview_opacity >= 0.99 {
-            rgb(self.palette.surface)
-        } else {
-            rgba(0x00000000)
-        }
     }
 
     pub(crate) fn selection_alpha(&self) -> Rgba {
@@ -1244,10 +1242,11 @@ impl KopipeWindow {
         }
         let clamped = logical_idx.min(len - 1);
         if self.layout_direction.is_reversed() {
-            // Child 0 is the flex-1 spacer that keeps short lists hugging the bottom edge.
-            Some(len - clamped)
+            // Child 0 is the selection bar and child 1 the flex-1 spacer that keeps short lists
+            // hugging the bottom edge.
+            Some(len - clamped + 1)
         } else {
-            Some(clamped)
+            Some(clamped + 1)
         }
     }
 
@@ -5275,9 +5274,12 @@ impl Render for KopipeWindow {
             let number = this.selection_number(&rows, idx);
             let is_selected = idx == selected_idx;
             let row_bg = match number {
-                _ if is_selected => simple_view::selected_row_bg(this.selection_alpha(), palette),
-                Some(_) => hover_row_bg,
-                None => this.row_idle_alpha(),
+                Some(_) if !is_selected => hover_row_bg,
+                // The list paints the selected row's background, see `SelectionBar`.
+                _ => transparent_black().into(),
+            };
+            let mark = |borders: Edges<Pixels>, radius: f32| {
+                is_selected.then(|| this.selection_bar.mark(borders, rems(radius)))
             };
             let num_prefix = if idx < 9 && !selecting { format!("{}. ", idx + 1) } else { String::new() };
             let row_fg = rgb(if is_selected { palette.selection_fg } else { palette.foreground });
@@ -5307,9 +5309,11 @@ impl Render for KopipeWindow {
                         .v_flex()
                         .px_2()
                         .py_1p5()
+                        .relative()
                         .rounded_sm()
                         .bg(row_bg)
                         .when(!is_selected, |el| el.hover(move |s| s.bg(hover_row_bg)))
+                        .children(mark(Edges::default(), 0.25))
                         .text_color(row_fg)
                         .cursor_pointer()
                         .on_click(cx.listener(move |this, event, window, cx| {
@@ -5382,9 +5386,11 @@ impl Render for KopipeWindow {
                         .v_flex()
                         .px_2()
                         .py_1p5()
+                        .relative()
                         .rounded_sm()
                         .bg(row_bg)
                         .when(!is_selected, |el| el.hover(move |s| s.bg(hover_row_bg)))
+                        .children(mark(Edges::default(), 0.25))
                         .text_color(row_fg)
                         .cursor_pointer()
                         .on_click(cx.listener(move |this, event, window, cx| {
@@ -5492,14 +5498,11 @@ impl Render for KopipeWindow {
                                 .px_2p5()
                                 .py_2()
                                 .rounded_md()
+                                .relative()
                                 .bg(row_bg)
                                 .when(!is_selected, |el| el.hover(move |s| s.bg(hover_row_bg)))
                                 .border_l_2()
-                                .border_color(if is_selected {
-                                    rgb(palette.accent)
-                                } else {
-                                    transparent_black().into()
-                                })
+                                .children(mark(Edges { left: px(2.), ..Default::default() }, 0.375))
                                 .text_color(row_fg)
                                 .cursor_pointer()
                                 .on_click(cx.listener(move |this, ev: &ClickEvent, window, cx| {
@@ -5558,9 +5561,11 @@ impl Render for KopipeWindow {
                         .v_flex()
                         .px_2()
                         .py_1p5()
+                        .relative()
                         .rounded_sm()
                         .bg(row_bg)
                         .when(!is_selected, |el| el.hover(move |s| s.bg(hover_row_bg)))
+                        .children(mark(Edges::default(), 0.25))
                         .text_color(row_fg)
                         .cursor_pointer()
                         .on_click(cx.listener(move |this, event, window, cx| {
@@ -5634,9 +5639,11 @@ impl Render for KopipeWindow {
                         .v_flex()
                         .px_2()
                         .py_1p5()
+                        .relative()
                         .rounded_sm()
                         .bg(row_bg)
                         .when(!is_selected, |el| el.hover(move |s| s.bg(hover_row_bg)))
+                        .children(mark(Edges::default(), 0.25))
                         .text_color(row_fg)
                         .cursor_pointer()
                         .on_click(cx.listener(move |this, event, window, cx| {
@@ -5729,7 +5736,6 @@ impl Render for KopipeWindow {
                         )
                     };
                     let item_id = item.id;
-                    let row_bg = if number.is_none() && !is_selected { transparent_black().into() } else { row_bg };
                     let address = history::address_under_title(item).filter(|_| simple).map(|address| {
                         highlight::styled_text_with_romaji(
                             address, false, &this.query, palette, this.config.features.romaji_search,
@@ -5768,15 +5774,12 @@ impl Render for KopipeWindow {
                                 .px_2p5()
                                 .py_1p5()
                                 .rounded_md()
+                                .relative()
                                 .bg(row_bg)
                                 .when(!is_selected, |el| el.hover(move |s| s.bg(hover_row_bg)))
                                 .border_1()
                                 .border_l_2()
-                                .border_color(if is_selected {
-                                    rgb(palette.accent)
-                                } else {
-                                    transparent_black().into()
-                                })
+                                .children(mark(Edges { left: px(2.), ..Edges::all(px(1.)) }, 0.375))
                                 .text_color(row_fg)
                                 .cursor_pointer()
                                 .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
@@ -6404,7 +6407,8 @@ impl Render for KopipeWindow {
                 body_sections.push(settings_panel);
             }
         } else {
-            let category_tabs = (!simple).then(|| self.category_tabs(width, alt_held, cx).into_any_element());
+            let view_opacity = self.view_opacity(window, cx);
+            let category_tabs = (!simple).then(|| div().opacity(view_opacity).child(self.category_tabs(width, alt_held, cx)).into_any_element());
 
             let key_bar = if selecting {
                 Some(self.selection_bar(cx))
@@ -6429,6 +6433,7 @@ impl Render for KopipeWindow {
                 && self.show_empty_guide()
                 && matches!(self.right_mode, RightPaneMode::Preview);
             let main_panes: AnyElement = div()
+                .opacity(view_opacity)
                 .h_flex()
                 .flex_1()
                 .min_h_0()
@@ -6438,6 +6443,7 @@ impl Render for KopipeWindow {
                     el.child(
                         div()
                             .id("left-list-scroll")
+                            .relative()
                             .track_scroll(&self.list_scroll)
                             .v_flex()
                             .when(hide_right, |el| el.flex_1().min_w_0())
@@ -6499,6 +6505,12 @@ impl Render for KopipeWindow {
                             })
                             .map(|el| {
                                 let room = simple.then(|| self.simple_preview(self.active_history_slice().get(history_idx?)?)).flatten();
+                                let el = el.child(self.selection_bar.paint(
+                                    motion::ListKey { category: self.category, simple, len: visible_len, query: self.query.clone() },
+                                    selected_idx,
+                                    simple_view::selected_row_bg(self.selection_alpha(), &palette),
+                                    rgb(palette.accent),
+                                ));
                                 if !is_reversed {
                                     return el.children(left_rows).children(room);
                                 }
