@@ -31,6 +31,7 @@ impl TempKopipeEnv {
         let paths = [
             ("XDG_DATA_HOME", &data_home),
             ("XDG_CONFIG_HOME", &config_home),
+            ("XDG_CACHE_HOME", &root.join("cache")),
             ("XDG_RUNTIME_DIR", &runtime_dir),
             ("HOME", &root),
             ("USERPROFILE", &root),
@@ -51,6 +52,14 @@ impl TempKopipeEnv {
             })
             .collect();
         Self { _guard: guard, root, previous }
+    }
+
+    /// Standalone previews can leave GPUI threads running until process exit.
+    pub fn for_process(name: &str) -> Self {
+        let mut env = Self::new(name);
+        // Never mutate the environment during multithreaded shutdown.
+        env.previous.clear();
+        env
     }
 
     pub fn seed_sample_store(&self) {
