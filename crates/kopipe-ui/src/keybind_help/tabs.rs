@@ -154,7 +154,7 @@ impl KopipeWindow {
                         "Shift+Enter",
                         t.pick("Copy file path", "ファイルのパスをコピー", "复制文件路径", "파일 경로 복사"),
                     ),
-                    ("Ctrl+R", t.pick("Read file path", "パスをリーダーで開く", "阅读文件路径", "파일 경로 읽기")),
+                    ("Ctrl+R", t.pick("Read file path", "パスを閲覧モードで開く", "阅读文件路径", "파일 경로 읽기")),
                 ]);
                 let file = &self.recent_files[indices[idx]];
                 if file.is_image && self.config.features.image_editor && file.path.is_file() {
@@ -267,7 +267,7 @@ impl KopipeWindow {
                 keys.push(("Ctrl+E", edit_image(t)));
             }
         } else if !text.is_empty() {
-            keys.push(("Ctrl+R", t.pick("Open in reader", "リーダーで開く", "打开阅读模式", "읽기 모드 열기")));
+            keys.push(("Ctrl+R", t.pick("Open in reader", "閲覧モードで開く", "打开阅读模式", "읽기 모드 열기")));
         }
         if item.kind != ContentKind::Image && item.text_content.is_some() {
             keys.push(("Ctrl+E", t.inline_edit_title()));

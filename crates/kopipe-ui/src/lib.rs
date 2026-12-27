@@ -459,6 +459,8 @@ pub struct KopipeWindow {
     search_help_open: bool,
     one_hand_paste_armed: bool,
     steps_before_load: isize,
+    /// A picture was dragged to another app. That moves the focus too, and more may follow.
+    dragged_out: bool,
     /// Set for a popup that a shortcut opened. Until then its keys count as held.
     opening_until: Option<std::time::Instant>,
     keys_released_at: Option<std::time::Instant>,
@@ -548,8 +550,12 @@ impl KopipeWindow {
                 if let Some(picker) = &mut this.insert_picker {
                     picker.insert_when_ready = false;
                 }
-            } else if this.items.is_empty() {
-                this.refresh_recording(cx);
+                this.close_when_left(window, cx);
+            } else {
+                this.dragged_out = false;
+                if this.items.is_empty() {
+                    this.refresh_recording(cx);
+                }
             }
         });
         let keystroke_sub = cx.observe_keystrokes(|this, event, _window, cx| {
@@ -766,6 +772,7 @@ impl KopipeWindow {
             search_help_open: false,
             one_hand_paste_armed: false,
             steps_before_load: 0,
+            dragged_out: false,
             opening_until: None,
             keys_released_at: None,
             reader_view: None,
@@ -2181,12 +2188,12 @@ impl KopipeWindow {
             let index = self.visible_secrets().iter().position(|s| s.id == id);
             self.select_saved_row(index, window, cx);
             self.show_toast(t.pick(
-                "Saved to Vault", "Vault に保存しました", "已保存到保险库", "볼트에 저장했습니다",
+                "Saved to Vault", "シークレットに保存しました", "已保存到保险库", "볼트에 저장했습니다",
             ), cx);
         } else {
             self.show_toast(t.pick(
                 "Couldn’t confirm the save. Check the Vault.",
-                "保存を確認できません。Vault を確認してください",
+                "保存を確認できません。シークレットを確認してください",
                 "无法确认保存。请检查保险库", "저장 여부를 확인할 수 없습니다. 볼트를 확인하세요",
             ), cx);
         }
@@ -3101,7 +3108,7 @@ impl KopipeWindow {
                                                             icons::image_tool_icon(tool),
                                                             fg,
                                                         ))
-                                                        .child(tool.label())
+                                                        .child(tool.label(t))
                                                 },
                                             )),
                                     )
@@ -3124,7 +3131,10 @@ impl KopipeWindow {
                                             .child(
                                                 action_button_with_icon(
                                                     icons::UNDO,
-                                                    &format!("Undo ({undo_count})"),
+                                                    &format!(
+                                                        "{} ({undo_count})",
+                                                        t.pick("Undo", "元に戻す", "撤销", "실행 취소")
+                                                    ),
                                                     false,
                                                     palette,
                                                     "img-undo",
@@ -3382,10 +3392,24 @@ impl KopipeWindow {
                                     .min_w_0()
                                     .truncate()
                                     .text_color(rgb(palette.muted))
-                                    .child(format!(
-                                        "Drag to apply {} · {dims_label} · 1-4 Tools · Ctrl+Z Undo",
-                                        active_tool.label()
-                                    )),
+                                    .child(match t.0 {
+                                        UiLanguage::En => format!(
+                                            "Drag to apply {} · {dims_label} · 1-4 Tools · Ctrl+Z Undo",
+                                            active_tool.label(t)
+                                        ),
+                                        UiLanguage::Ja => format!(
+                                            "ドラッグで{}を適用 · {dims_label} · 1-4 ツール · Ctrl+Z 元に戻す",
+                                            active_tool.label(t)
+                                        ),
+                                        UiLanguage::Zh => format!(
+                                            "拖动以应用{} · {dims_label} · 1-4 工具 · Ctrl+Z 撤销",
+                                            active_tool.label(t)
+                                        ),
+                                        UiLanguage::Ko => format!(
+                                            "드래그하여 {} 적용 · {dims_label} · 1-4 도구 · Ctrl+Z 실행 취소",
+                                            active_tool.label(t)
+                                        ),
+                                    }),
                             )
                             .child(
                                 div()
@@ -3958,7 +3982,7 @@ impl KopipeWindow {
                                     div()
                                         .text_xs()
                                         .text_color(rgb(palette.muted))
-                                        .child(t.pick("Expanded preview", "展開プレビュー", "展开预览", "확장 미리보기")),
+                                        .child(t.pick("Expanded preview", "拡大プレビュー", "展开预览", "확장 미리보기")),
                                 )
                                 .child(
                                     div()
@@ -4066,7 +4090,8 @@ impl KopipeWindow {
                                     div()
                                         .text_color(rgb(palette.muted))
                                         .child(format!(
-                                            "Modified {}",
+                                            "{} {}",
+                                            self.l10n().pick("Modified", "更新", "修改于", "수정"),
                                             self.l10n().relative_time(now, file.modified_ms)
                                         )),
                                 ),
@@ -4436,7 +4461,11 @@ impl KopipeWindow {
                     let when_label = entry
                         .timestamp_ms
                         .map(|ts| self.l10n().relative_time(now, ts))
-                        .unwrap_or_else(|| "unknown time".to_string());
+                        .unwrap_or_else(|| {
+                            self.l10n()
+                                .pick("unknown time", "時刻不明", "时间未知", "시간 알 수 없음")
+                                .to_string()
+                        });
                     let meta = format!("{} · {}x · {}", entry.shell, entry.frequency, when_label);
                     let entry_cwd = entry.cwd.clone();
                     let has_any_cwd = self.shell_history.iter().any(|e| e.cwd.is_some());
@@ -4461,7 +4490,11 @@ impl KopipeWindow {
                                             icons::TERMINAL,
                                             rgb(0x34D399),
                                         ))
-                                        .child(format!("Shell Command ({})", entry.shell)),
+                                        .child(format!(
+                                            "{} ({})",
+                                            self.l10n().pick("Shell Command", "コマンド", "终端命令", "셸 명령"),
+                                            entry.shell
+                                        )),
                                 )
                                 .child(
                                     div()
@@ -4527,7 +4560,7 @@ impl KopipeWindow {
                                                 icons::FILTER,
                                                 rgb(palette.accent),
                                             ))
-                                            .child(t.pick("Filter dir", "このフォルダで絞り込む", "按此目录筛选", "이 폴더로 필터링")),
+                                            .child(t.pick("Filter dir", "このフォルダーで絞り込む", "按此目录筛选", "이 폴더로 필터링")),
                                     ),
                             )
                         })
@@ -4733,7 +4766,12 @@ impl KopipeWindow {
                                                         div()
                                                             .text_xs()
                                                             .text_color(rgb(palette.muted))
-                                                            .child("Adjust HSL or click any format to paste"),
+                                                            .child(t.pick(
+                                                                "Adjust HSL or click any format to paste",
+                                                                "HSL を調整するか、下の形式をクリックして貼り付け",
+                                                                "调整 HSL 或点击下方格式粘贴",
+                                                                "HSL을 조정하거나 아래 형식을 클릭해 붙여넣기",
+                                                            )),
                                                     ),
                                             ),
                                     )
@@ -4853,7 +4891,13 @@ impl KopipeWindow {
                             .gap_2()
                             .when(!sensitive_findings.is_empty(), |el| {
                                 let warning = format!(
-                                    "Sensitive content detected in screenshot: {}",
+                                    "{}: {}",
+                                    t.pick(
+                                        "Sensitive content detected in screenshot",
+                                        "スクリーンショット内に機密情報を検出しました",
+                                        "截图中检测到敏感内容",
+                                        "스크린샷에서 민감한 정보가 감지되었습니다",
+                                    ),
                                     sensitive_findings.join(", ")
                                 );
                                 el.child(
@@ -4884,7 +4928,7 @@ impl KopipeWindow {
                                         .child(
                                             action_button_with_icon(
                                                 icons::MOSAIC,
-                                                "Blur / Mosaic",
+                                                t.pick("Blur / Mosaic", "モザイクで隠す", "打码 / 模糊", "모자이크 / 흐리게"),
                                                 true,
                                                 palette,
                                                 "img-auto-blur-btn",
@@ -4966,7 +5010,12 @@ impl KopipeWindow {
                                                             icons::OCR,
                                                             rgb(palette.accent),
                                                         ))
-                                                        .child(format!("OCR ({ocr_len} chars)")),
+                                                        .child(match self.l10n().0 {
+                                                            UiLanguage::En => format!("OCR ({ocr_len} chars)"),
+                                                            UiLanguage::Ja => format!("OCR ({ocr_len} 文字)"),
+                                                            UiLanguage::Zh => format!("OCR ({ocr_len} 字)"),
+                                                            UiLanguage::Ko => format!("OCR ({ocr_len}자)"),
+                                                        }),
                                                 )
                                                 .child(
                                                     div()
@@ -6022,7 +6071,12 @@ impl Render for KopipeWindow {
                         .text_color(rgb(palette.muted))
                         .text_xs()
                         .cursor_pointer()
-                        .tooltip(make_tooltip("Clear search (Esc)"))
+                        .tooltip(make_tooltip(self.l10n().pick(
+                            "Clear search (Esc)",
+                            "検索をクリア (Esc)",
+                            "清空搜索 (Esc)",
+                            "검색 지우기 (Esc)",
+                        )))
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.set_search_query_text(String::new(), window, cx);
                         }))

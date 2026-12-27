@@ -405,7 +405,7 @@ impl KopipeWindow {
         ) {
             return Some(t.pick(
                 "Paste snippets with input fields one at a time.",
-                "入力欄のある定型文は、1件ずつ貼り付けてください",
+                "入力欄のあるスニペットは、1件ずつ貼り付けてください",
                 "含输入字段的片段请逐个粘贴。",
                 "입력란이 있는 스니펫은 하나씩 붙여넣어 주세요.",
             ));

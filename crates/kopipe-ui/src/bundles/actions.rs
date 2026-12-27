@@ -359,7 +359,7 @@ impl BundleView {
                     return;
                 }
                 this.notice = Some(if this.draft.share_id.is_some() {
-                    this.t.pick("Saved. The shared copy hasn't changed.", "保存しました。共有中の版は変わりません。", "已保存，共享版本未改变。", "저장했습니다. 공유 버전은 그대로입니다.")
+                    this.t.pick("Saved. The shared copy hasn't changed.", "保存しました。共有中の内容は変わりません。", "已保存，共享版本未改变。", "저장했습니다. 공유 버전은 그대로입니다.")
                 } else {
                     this.t.pick("Saved privately", "自分用に保存しました", "已私密保存", "비공개로 저장됨")
                 });

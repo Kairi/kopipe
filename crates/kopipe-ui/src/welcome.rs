@@ -254,7 +254,7 @@ impl KopipeWindow {
                     } else {
                         t.pick(
                             "Paste the first thing you copied",
-                            "先にコピーした文を貼ってみよう",
+                            "先にコピーした文を貼ってみましょう",
                             "试试粘贴先复制的文字",
                             "먼저 복사한 문장을 붙여보세요",
                         )

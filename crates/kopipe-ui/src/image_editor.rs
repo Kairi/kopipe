@@ -19,12 +19,12 @@ pub enum ImageEditTool {
 impl ImageEditTool {
     pub const ALL: [ImageEditTool; 4] = [Self::Crop, Self::Highlight, Self::Mosaic, Self::Arrow];
 
-    pub fn label(self) -> &'static str {
+    pub fn label(self, t: crate::i18n::L10n) -> &'static str {
         match self {
-            Self::Crop => "Crop",
-            Self::Highlight => "Highlight",
-            Self::Mosaic => "Mosaic",
-            Self::Arrow => "Arrow",
+            Self::Crop => t.pick("Crop", "切り抜き", "裁剪", "자르기"),
+            Self::Highlight => t.pick("Highlight", "ハイライト", "高亮", "강조"),
+            Self::Mosaic => t.pick("Mosaic", "モザイク", "马赛克", "모자이크"),
+            Self::Arrow => t.pick("Arrow", "矢印", "箭头", "화살표"),
         }
     }
 }

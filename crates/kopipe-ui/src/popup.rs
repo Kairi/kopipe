@@ -56,6 +56,26 @@ impl KopipeWindow {
         true
     }
 
+    /// Closes the popup once another window has the focus, unless something would be lost.
+    pub(super) fn close_when_left(&self, window: &mut Window, cx: &mut Context<Self>) {
+        cx.spawn_in(window, async move |this, cx| {
+            // The focus may pass over another window on the pointer's way to the popup.
+            cx.background_executor().timer(Duration::from_millis(300)).await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                let busy = this.dragged_out
+                    || cx.has_active_drag()
+                    || this.pending_approval.is_some()
+                    || this.settings_open
+                    || this.bundle_view.is_some()
+                    || !matches!(this.right_mode, RightPaneMode::Preview);
+                if !window.is_window_active() && !busy {
+                    this.close_popup(window, cx);
+                }
+            });
+        })
+        .detach();
+    }
+
     pub(super) fn paste_cycled(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if std::mem::take(&mut self.one_hand_paste_armed) {
             self.activate_selected(PasteStrategy::Auto, window, cx);
