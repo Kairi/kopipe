@@ -93,6 +93,7 @@ impl KopipeWindow {
 
     pub(super) fn switch_view(&mut self, cx: &mut Context<Self>) {
         self.simple = !self.is_simple();
+        self.view_switched_at = Some(cx.background_executor().now());
         if self.simple {
             self.search_help_open = false;
             self.expanded_preview = false;
