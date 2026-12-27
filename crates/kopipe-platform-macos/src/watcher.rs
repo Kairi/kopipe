@@ -1,9 +1,75 @@
 use super::*;
 
-use kopipe_core::{ClipboardChange, PasswordManagerPolicy, classify_text, has_sensitive_mime_hint};
+use kopipe_core::{
+    ClipboardChange, ContentKind, PasswordManagerPolicy, classify_text, has_sensitive_mime_hint,
+};
+use std::io::Cursor;
 
 #[cfg(target_os = "macos")]
-use objc2_app_kit::{NSPasteboard, NSPasteboardTypeString};
+use objc2_app_kit::{
+    NSPasteboard, NSPasteboardTypePNG, NSPasteboardTypeString, NSPasteboardTypeTIFF,
+};
+#[cfg(target_os = "macos")]
+use objc2_foundation::NSString;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PasteboardTarget {
+    Png,
+    Tiff,
+    Jpeg,
+    Text,
+}
+
+enum PasteboardData {
+    Image(Vec<u8>),
+    Text(String),
+}
+
+fn select_pasteboard_target(types: &[String]) -> Option<PasteboardTarget> {
+    if types.iter().any(|t| t == "public.png") {
+        Some(PasteboardTarget::Png)
+    } else if types.iter().any(|t| t == "public.tiff") {
+        Some(PasteboardTarget::Tiff)
+    } else if types.iter().any(|t| t == "public.jpeg") {
+        Some(PasteboardTarget::Jpeg)
+    } else if types.iter().any(|t| t == "public.utf8-plain-text") {
+        Some(PasteboardTarget::Text)
+    } else {
+        None
+    }
+}
+
+fn normalize_image_to_png(
+    target: PasteboardTarget,
+    bytes: Vec<u8>,
+) -> Option<(Vec<u8>, Option<u32>, Option<u32>)> {
+    if bytes.is_empty() {
+        return None;
+    }
+    match target {
+        PasteboardTarget::Png => {
+            let (width, height) = imagesize::blob_size(&bytes)
+                .map(|sz| (Some(sz.width as u32), Some(sz.height as u32)))
+                .unwrap_or((None, None));
+            Some((bytes, width, height))
+        }
+        PasteboardTarget::Tiff | PasteboardTarget::Jpeg => {
+            let format = match target {
+                PasteboardTarget::Tiff => image::ImageFormat::Tiff,
+                PasteboardTarget::Jpeg => image::ImageFormat::Jpeg,
+                _ => unreachable!(),
+            };
+            let img = image::load_from_memory_with_format(&bytes, format).ok()?;
+            let width = img.width();
+            let height = img.height();
+            let mut png = Vec::new();
+            img.write_to(&mut Cursor::new(&mut png), image::ImageFormat::Png)
+                .ok()?;
+            Some((png, Some(width), Some(height)))
+        }
+        PasteboardTarget::Text => None,
+    }
+}
 
 // Inspect both the board and its items. A later item can carry a privacy
 // marker even when the first item advertises only plain text.
@@ -27,6 +93,32 @@ fn native_types(board: &NSPasteboard) -> Option<Vec<String>> {
     names.sort_unstable();
     names.dedup();
     Some(names)
+}
+
+#[cfg(target_os = "macos")]
+fn read_native_data(board: &NSPasteboard, target: PasteboardTarget) -> Option<PasteboardData> {
+    match target {
+        PasteboardTarget::Png => {
+            // SAFETY: immutable AppKit string constant, valid for the life of the process.
+            let data = board.dataForType(unsafe { NSPasteboardTypePNG })?;
+            Some(PasteboardData::Image(data.to_vec()))
+        }
+        PasteboardTarget::Tiff => {
+            // SAFETY: immutable AppKit string constant, valid for the life of the process.
+            let data = board.dataForType(unsafe { NSPasteboardTypeTIFF })?;
+            Some(PasteboardData::Image(data.to_vec()))
+        }
+        PasteboardTarget::Jpeg => {
+            let ty = NSString::from_str("public.jpeg");
+            let data = board.dataForType(&ty)?;
+            Some(PasteboardData::Image(data.to_vec()))
+        }
+        PasteboardTarget::Text => {
+            // SAFETY: immutable AppKit string constant, valid for the life of the process.
+            let text = board.stringForType(unsafe { NSPasteboardTypeString })?;
+            Some(PasteboardData::Text(text.to_string()))
+        }
+    }
 }
 
 #[cfg(target_os = "macos")]
@@ -58,12 +150,7 @@ pub fn run_macos_clipboard_watcher(
                 &cfg,
                 || board.changeCount(),
                 || native_types(&board),
-                || {
-                    // SAFETY: immutable AppKit string constant, valid for the life of the process.
-                    board
-                        .stringForType(unsafe { NSPasteboardTypeString })
-                        .map(|s| s.to_string())
-                },
+                |target| read_native_data(&board, target),
             )
         });
         let Some((change, mut entry)) = offer else {
@@ -92,7 +179,7 @@ fn read_snapshot<'a>(
     cfg: &KopipeConfig,
     change_count: impl Fn() -> isize,
     read_types: impl Fn() -> Option<Vec<String>>,
-    read_text: impl FnOnce() -> Option<String>,
+    read_data: impl FnOnce(PasteboardTarget) -> Option<PasteboardData>,
 ) -> Option<(ClipboardChange<'a, isize>, NewHistoryEntry)> {
     let change = poller.begin(|| {
         let count = change_count();
@@ -113,43 +200,80 @@ fn read_snapshot<'a>(
         return None;
     }
 
-    let Some(text) = read_text() else {
-        if types.iter().any(|t| t == "public.utf8-plain-text") {
-            change.retry();
-        }
+    let target = select_pasteboard_target(&types)?;
+    let Some(data) = read_data(target) else {
+        change.retry();
         return None;
     };
     // Owners can add types after the initial declaration. Check both the
-    // offered types and ownership generation before handing text to the daemon.
-    if text.len() > cfg.history.max_blob_bytes
-        || text.trim().is_empty()
-        || !change.is_current()
-        || change_count() != count
-    {
+    // offered types and ownership generation before handing data to the daemon.
+    if !change.is_current() || change_count() != count {
         return None;
     }
     if read_types().as_ref() != Some(&types) {
         change.retry();
         return None;
     }
-    let mut mime_types = vec!["text/plain;charset=utf-8".into()];
-    if sensitive {
-        mime_types.push("application/x-password-manager-hint".into());
+
+    match data {
+        PasteboardData::Text(text) => {
+            if text.len() > cfg.history.max_blob_bytes || text.trim().is_empty() {
+                return None;
+            }
+            let mut mime_types = vec!["text/plain;charset=utf-8".into()];
+            if sensitive {
+                mime_types.push("application/x-password-manager-hint".into());
+            }
+            Some((
+                change,
+                NewHistoryEntry {
+                    source: None,
+                    kind: classify_text(&text),
+                    mime_types,
+                    byte_size: text.len() as u64,
+                    content_hash: kopipe_core::history_text_hash(&text),
+                    text_content: Some(text),
+                    blob_bytes: None,
+                    image_width: None,
+                    image_height: None,
+                },
+            ))
+        }
+        PasteboardData::Image(raw_bytes) => {
+            if raw_bytes.len() > cfg.history.max_blob_bytes {
+                return None;
+            }
+            let (png_bytes, image_width, image_height) =
+                normalize_image_to_png(target, raw_bytes)?;
+            if png_bytes.is_empty() || png_bytes.len() > cfg.history.max_blob_bytes {
+                return None;
+            }
+            let hash = blake3::hash(&png_bytes).to_hex().to_string();
+            let label = match (image_width, image_height) {
+                (Some(w), Some(h)) => format!("Image {w}x{h} (image/png)"),
+                _ => "Image (image/png)".to_string(),
+            };
+            let mut mime_types = vec!["image/png".into()];
+            if sensitive {
+                mime_types.push("application/x-password-manager-hint".into());
+            }
+            let byte_size = png_bytes.len() as u64;
+            Some((
+                change,
+                NewHistoryEntry {
+                    source: None,
+                    kind: ContentKind::Image,
+                    mime_types,
+                    byte_size,
+                    content_hash: hash,
+                    text_content: Some(label),
+                    blob_bytes: Some(png_bytes),
+                    image_width,
+                    image_height,
+                },
+            ))
+        }
     }
-    Some((
-        change,
-        NewHistoryEntry {
-            source: None,
-            kind: classify_text(&text),
-            mime_types,
-            byte_size: text.len() as u64,
-            content_hash: kopipe_core::history_text_hash(&text),
-            text_content: Some(text),
-            blob_bytes: None,
-            image_width: None,
-            image_height: None,
-        },
-    ))
 }
 
 #[cfg(test)]
@@ -159,6 +283,19 @@ mod tests {
 
     fn plain_types() -> Option<Vec<String>> {
         Some(vec!["public.utf8-plain-text".into()])
+    }
+
+    fn text_data(s: &str) -> Option<PasteboardData> {
+        Some(PasteboardData::Text(s.into()))
+    }
+
+    fn sample_image_bytes(format: image::ImageFormat) -> Vec<u8> {
+        let img = image::RgbaImage::from_pixel(3, 2, image::Rgba([20, 120, 220, 255]));
+        let mut out = Vec::new();
+        image::DynamicImage::ImageRgba8(img)
+            .write_to(&mut Cursor::new(&mut out), format)
+            .unwrap();
+        out
     }
 
     #[test]
@@ -177,7 +314,7 @@ mod tests {
                 &cfg,
                 || count.get(),
                 || panic!("read types copied during pause"),
-                || panic!("read text copied during pause")
+                |_| panic!("read data copied during pause")
             )
             .is_none()
         );
@@ -195,7 +332,7 @@ mod tests {
                     poller.pause();
                     plain_types()
                 },
-                || panic!("read text after pause")
+                |_| panic!("read data after pause")
             )
             .is_none()
         );
@@ -215,7 +352,7 @@ mod tests {
                     &cfg,
                     || 1,
                     types,
-                    || panic!("read marked text")
+                    |_| panic!("read marked text")
                 )
                 .is_none()
             );
@@ -225,7 +362,7 @@ mod tests {
                 &cfg,
                 || 1,
                 types,
-                || Some("test".into()),
+                |_| text_data("test"),
             )
             .unwrap();
             assert!(kopipe_core::has_sensitive_mime_hint(&entry.mime_types));
@@ -242,7 +379,7 @@ mod tests {
                     &cfg,
                     || 2,
                     || types.clone(),
-                    || panic!("no types")
+                    |_| panic!("no types")
                 )
                 .is_none()
             );
@@ -254,9 +391,9 @@ mod tests {
                 &cfg,
                 || count.get(),
                 plain_types,
-                || {
+                |_| {
                     count.set(3);
-                    Some("changed".into())
+                    text_data("changed")
                 }
             )
             .is_none()
@@ -268,9 +405,9 @@ mod tests {
                 &cfg,
                 || 4,
                 || { if done.get() { None } else { plain_types() } },
-                || {
+                |_| {
                     done.set(true);
-                    Some("unverified".into())
+                    text_data("unverified")
                 }
             )
             .is_none()
@@ -281,7 +418,7 @@ mod tests {
                 &cfg,
                 || 5,
                 plain_types,
-                || None
+                |_| None
             )
             .is_none()
         );
@@ -302,7 +439,7 @@ mod tests {
                 &cfg,
                 || 6,
                 late_hint,
-                || Some("changed".into())
+                |_| text_data("changed")
             )
             .is_none()
         );
@@ -313,16 +450,59 @@ mod tests {
         let cfg = KopipeConfig::default();
         let poller = ClipboardPoller::default();
         let read = |types: fn() -> Option<Vec<String>>, text: Option<&str>| {
-            read_snapshot(&poller, &cfg, || 7, types, || text.map(Into::into)).is_some()
+            read_snapshot(&poller, &cfg, || 7, types, |_| text.map(|s| PasteboardData::Text(s.into()))).is_some()
         };
         assert!(!read(|| None, None));
         assert!(!read(plain_types, None));
         assert!(read(plain_types, Some("late")));
-        // A picture has no text to wait for.
+        // An unsupported type is not retried.
         let poller = ClipboardPoller::default();
-        let picture = || Some(vec!["public.png".into()]);
-        assert!(read_snapshot(&poller, &cfg, || 8, picture, || None).is_none());
+        let unknown = || Some(vec!["com.example.custom".into()]);
+        assert!(read_snapshot(&poller, &cfg, || 8, unknown, |_| panic!("unsupported")).is_none());
         assert!(poller.begin(|| Some(8)).is_none());
+    }
+
+    #[test]
+    fn captures_png_and_converts_tiff_images_to_png() {
+        let cfg = KopipeConfig::default();
+
+        // Direct PNG capture preserves bytes and reads dimensions.
+        let png_bytes = sample_image_bytes(image::ImageFormat::Png);
+        let (_, entry) = read_snapshot(
+            &ClipboardPoller::default(),
+            &cfg,
+            || 10,
+            || Some(vec!["public.png".into(), "public.tiff".into()]),
+            |target| {
+                assert_eq!(target, PasteboardTarget::Png);
+                Some(PasteboardData::Image(png_bytes.clone()))
+            },
+        )
+        .unwrap();
+        assert_eq!(entry.kind, ContentKind::Image);
+        assert_eq!(entry.mime_types, ["image/png"]);
+        assert_eq!((entry.image_width, entry.image_height), (Some(3), Some(2)));
+        assert_eq!(entry.text_content.as_deref(), Some("Image 3x2 (image/png)"));
+        assert_eq!(entry.blob_bytes.as_deref(), Some(png_bytes.as_slice()));
+
+        // TIFF-only pasteboard offer (common in macOS screenshots/Preview) is normalized to PNG.
+        let tiff_bytes = sample_image_bytes(image::ImageFormat::Tiff);
+        let (_, entry) = read_snapshot(
+            &ClipboardPoller::default(),
+            &cfg,
+            || 11,
+            || Some(vec!["public.tiff".into()]),
+            |target| {
+                assert_eq!(target, PasteboardTarget::Tiff);
+                Some(PasteboardData::Image(tiff_bytes.clone()))
+            },
+        )
+        .unwrap();
+        assert_eq!(entry.kind, ContentKind::Image);
+        assert_eq!(entry.mime_types, ["image/png"]);
+        assert_eq!((entry.image_width, entry.image_height), (Some(3), Some(2)));
+        let stored_png = entry.blob_bytes.as_ref().unwrap();
+        assert!(stored_png.starts_with(b"\x89PNG\r\n\x1a\n"));
     }
 
     #[test]
@@ -330,7 +510,7 @@ mod tests {
         let cfg = KopipeConfig::default();
         let poller = ClipboardPoller::default();
         let (_, entry) =
-            read_snapshot(&poller, &cfg, || 7, plain_types, || Some("日本語\n".into())).unwrap();
+            read_snapshot(&poller, &cfg, || 7, plain_types, |_| text_data("日本語\n")).unwrap();
         assert_eq!(entry.text_content.as_deref(), Some("日本語\n"));
         assert_eq!(entry.mime_types, ["text/plain;charset=utf-8"]);
         assert_eq!(entry.byte_size, 10);
@@ -340,7 +520,7 @@ mod tests {
                 &cfg,
                 || 7,
                 || panic!("idle poll"),
-                || panic!("idle text")
+                |_| panic!("idle data")
             )
             .is_none()
         );

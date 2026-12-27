@@ -9,5 +9,14 @@ anyhow.workspace = true
 kopipe-core = { path = "../kopipe-core" }
 
 [target.'cfg(target_os = "macos")'.dependencies]
+blake3.workspace = true
+image.workspace = true
+imagesize.workspace = true
 objc2 = "0.6.5"
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSPasteboard", "NSPasteboardItem"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSData", "NSString"] }
+
+[dev-dependencies]
+blake3.workspace = true
+image.workspace = true
+imagesize.workspace = true

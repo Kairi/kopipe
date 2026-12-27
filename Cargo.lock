@@ -4255,6 +4255,7 @@ dependencies = [
  "serde",
  "serde_json",
  "shlex",
+ "swash",
  "sys-locale",
  "toml 0.8.23",
  "ulid",
@@ -4312,9 +4313,13 @@ name = "kopipe-platform-macos"
 version = "1.2.0"
 dependencies = [
  "anyhow",
+ "blake3",
+ "image",
+ "imagesize",
  "kopipe-core",
  "objc2 0.6.5",
  "objc2-app-kit 0.3.2",
+ "objc2-foundation 0.3.2",
 ]
 
 [[package]]
