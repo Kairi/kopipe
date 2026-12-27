@@ -1188,15 +1188,14 @@ impl KopipeWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.open_new_snippet_with_image(source_tab, folder, title, body, None, window, cx);
+        self.open_new_snippet_with_image(source_tab, folder, (title, body), None, window, cx);
     }
 
     fn open_new_snippet_with_image(
         &mut self,
         source_tab: CategoryTab,
         folder: &str,
-        title: &str,
-        body: &str,
+        (title, body): (&str, &str),
         image_blob_hash: Option<String>,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -3458,7 +3457,7 @@ impl KopipeWindow {
                     };
                     let snip_img = self.snippet_image_path(snip);
                     if let Some(img_path) = snip_img {
-                        let drag = PictureDrag::Row(Picked::Snippet(snip.clone()));
+                        let drag = PictureDrag::Row(Box::new(Picked::Snippet(snip.clone())));
                         return div()
                             .v_flex()
                             .flex_1()
@@ -3756,7 +3755,7 @@ impl KopipeWindow {
                                 div()
                                     .id("file-preview")
                                     .map(|el| {
-                                        let drag = PictureDrag::Row(Picked::File(file.clone()));
+                                        let drag = PictureDrag::Row(Box::new(Picked::File(file.clone())));
                                         self.zoom_picture(el, drag, file.path.clone(), cx)
                                     })
                                     .test_support()
@@ -4707,7 +4706,7 @@ impl KopipeWindow {
                                 div()
                                     .id("img-preview-zoom")
                                     .map(|el| {
-                                        let drag = PictureDrag::Row(Picked::Clip(item.clone()));
+                                        let drag = PictureDrag::Row(Box::new(Picked::Clip(item.clone())));
                                         self.zoom_picture(el, drag, path.clone(), cx)
                                     })
                                     .test_support()
@@ -4924,8 +4923,7 @@ impl KopipeWindow {
                                             this.open_new_snippet_with_image(
                                                 this.app.category,
                                                 "",
-                                                &snip_title,
-                                                ocr,
+                                                (&snip_title, ocr),
                                                 Some(hash),
                                                 window,
                                                 cx,
@@ -5080,8 +5078,7 @@ impl KopipeWindow {
                                                     this.open_new_snippet_with_image(
                                                         this.app.category,
                                                         "",
-                                                        &snip_title,
-                                                        ocr,
+                                                        (&snip_title, ocr),
                                                         Some(hash.clone()),
                                                         window,
                                                         cx,

@@ -249,7 +249,7 @@ pub enum UiCommand {
     RecorderStopped,
     /// The daemon added details to a saved clip.
     HistoryUpdated {
-        item: HistoryItem,
+        item: Box<HistoryItem>,
     },
     PromptSecretApproval {
         request_id: String,

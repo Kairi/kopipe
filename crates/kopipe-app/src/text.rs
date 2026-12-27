@@ -54,7 +54,7 @@ pub fn row_metadata(item: &HistoryItem, t: i18n::L10n) -> String {
         .map(Into::into)
     });
     match detail {
-        Some(detail) if app.is_empty() => detail.into(),
+        Some(detail) if app.is_empty() => detail,
         Some(detail) => format!("{app} · {detail}"),
         None => app,
     }

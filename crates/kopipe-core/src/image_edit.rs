@@ -403,7 +403,14 @@ fn blend_rgba(dst: &mut Rgba<u8>, src: [u8; 3], alpha: u8) {
     dst.0[3] = dst.0[3].saturating_add(alpha);
 }
 
-fn fill_rounded_pill(rgba: &mut RgbaImage, x0: i32, y0: i32, w: i32, h: i32, radius: i32, rgb: [u8; 3], alpha: u8) {
+fn fill_rounded_pill(
+    rgba: &mut RgbaImage,
+    (x0, y0): (i32, i32),
+    (w, h): (i32, i32),
+    radius: i32,
+    rgb: [u8; 3],
+    alpha: u8,
+) {
     let (img_w, img_h) = rgba.dimensions();
     let r = radius.min(w / 2).min(h / 2).max(0);
     let r_sq = (r * r) as f32;
@@ -529,7 +536,7 @@ fn apply_text(
         (color_rgb & 0xff) as u8,
     ];
     let radius = (box_h / 4).clamp(4, 12);
-    fill_rounded_pill(rgba, x0, y0, box_w, box_h, radius, bg_rgb, 235);
+    fill_rounded_pill(rgba, (x0, y0), (box_w, box_h), radius, bg_rgb, 235);
 
     let baseline_x = x0 + pad_x;
     let baseline_y = y0 + pad_y + ascent.round() as i32;

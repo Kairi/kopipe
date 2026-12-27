@@ -60,7 +60,8 @@ fn spawn(
         loop {
             match next(&state) {
                 Ok(Some(item)) => {
-                    let _ = send_ui_command(&default_ui_socket_path(), &UiCommand::HistoryUpdated { item });
+                    let update = UiCommand::HistoryUpdated { item: Box::new(item) };
+                    let _ = send_ui_command(&default_ui_socket_path(), &update);
                 }
                 Ok(None) => state.new_work.wait(&mut seen),
                 Err(err) => {
