@@ -41,7 +41,7 @@ fn ctrl_help_reaches_isolated_dialogs_without_activating_them(cx: &mut TestAppCo
         assert_eq!(state.last_help_title, Some(prompt.question(state.l10n())));
         check_keys(&state.purge_help(prompt), &["Esc", "Ctrl+Shift+D"], &["Ctrl+D", "Enter"]);
         w.press("escape", cx);
-        assert_eq!(view.read(cx).visible_len(), 1);
+        assert_eq!(view.read(cx).app.visible_len(), 1);
         w.press("ctrl-shift-a", cx);
         w.input("draft", cx);
         w.press("escape", cx);
@@ -86,7 +86,7 @@ fn ctrl_help_does_not_rearm_when_shift_is_released_first(cx: &mut TestAppContext
 }
 
 fn guide(state: &KopipeWindow, w: &gpui_kit::Window, cx: &App) -> Help {
-    state.keyboard_help(&state.visible_rows(), w, cx)
+    state.keyboard_help(&state.app.visible_rows(), w, cx)
 }
 
 fn check_keys(help: &Help, present: &[&str], absent: &[&str]) {
@@ -104,13 +104,13 @@ fn label(help: &Help, shortcut: &str) -> &'static str {
 }
 
 fn fixture(state: &mut KopipeWindow) {
-    state.config.ui.language = "ja".into();
-    state.config.ui.tabs = CategoryTab::ALL.map(|tab| tab.as_str().to_owned()).to_vec();
-    state.config.features.image_editor = true;
-    state.config.features.recent_files = true;
-    state.config.features.color_picker = true;
-    state.config.features.shell_history = true;
-    state.items = vec![
+    state.app.config.ui.language = "ja".into();
+    state.app.config.ui.tabs = CategoryTab::ALL.map(|tab| tab.as_str().to_owned()).to_vec();
+    state.app.config.features.image_editor = true;
+    state.app.config.features.recent_files = true;
+    state.app.config.features.color_picker = true;
+    state.app.config.features.shell_history = true;
+    state.app.items = vec![
         sample_history_item("plain", ContentKind::Text),
         sample_history_item("https://example.org", ContentKind::Url),
         sample_history_item("image", ContentKind::Image),
@@ -118,27 +118,27 @@ fn fixture(state: &mut KopipeWindow) {
         sample_history_item("#89B4FA", ContentKind::Color),
         sample_history_item("note", ContentKind::Text),
     ];
-    state.items[5].paste_later = true;
-    state.items[1].pinned = true;
+    state.app.items[5].paste_later = true;
+    state.app.items[1].pinned = true;
     let hash = "a".repeat(64);
     let image = state.blob_path_for(&hash);
     std::fs::create_dir_all(image.parent().unwrap()).unwrap();
     std::fs::write(&image, small_bmp()).unwrap();
-    state.items[2].blob_hash = Some(hash);
-    state.items[2].text_content = None;
-    state.items[3].source_app = Some("agy:prompt".into());
-    state.trash_load = crate::trash::Load::Ready;
-    state.trashed_items = vec![sample_history_item("removed", ContentKind::Text)];
-    state.shell_loaded = true;
-    state.shell_history = vec![kopipe_platform::ShellHistoryEntry {
+    state.app.items[2].blob_hash = Some(hash);
+    state.app.items[2].text_content = None;
+    state.app.items[3].source_app = Some("agy:prompt".into());
+    state.app.trash_load = kopipe_app::Load::Ready;
+    state.app.trashed_items = vec![sample_history_item("removed", ContentKind::Text)];
+    state.app.shell_loaded = true;
+    state.app.shell_history = vec![kopipe_platform::ShellHistoryEntry {
         command: "cargo test".into(),
         shell: "bash".into(),
         timestamp_ms: Some(1),
         cwd: None,
         frequency: 1,
     }];
-    state.files_loaded = true;
-    state.recent_files = vec![kopipe_platform::RecentFile {
+    state.app.files_loaded = true;
+    state.app.recent_files = vec![kopipe_platform::RecentFile {
         path: "file.txt".into(),
         file_name: "file.txt".into(),
         folder_label: "test".into(),
@@ -158,7 +158,7 @@ fn ctrl_help_follows_every_tab_and_never_exposes_unavailable_actions(cx: &mut Te
     interact(cx, window, |_, cx| {
         view.update(cx, |state, cx| {
             fixture(state);
-            assert_eq!(state.visible_tabs(), CategoryTab::ALL);
+            assert_eq!(state.app.visible_tabs(), CategoryTab::ALL);
             cx.notify();
         })
     });
@@ -166,8 +166,8 @@ fn ctrl_help_follows_every_tab_and_never_exposes_unavailable_actions(cx: &mut Te
         hold_ctrl(cx, window, &view);
         interact(cx, window, |w, cx| {
             let state = view.read(cx);
-            assert_eq!(state.category, tab);
-            assert!(state.visible_len() > 0, "{tab:?}");
+            assert_eq!(state.app.category, tab);
+            assert!(state.app.visible_len() > 0, "{tab:?}");
             let help = guide(state, w, cx);
             assert_eq!(help.title(), state.l10n().tab_label(tab.as_str()));
             assert_eq!(state.last_help_title, Some(help.title()));
@@ -214,31 +214,31 @@ fn ctrl_help_uses_the_selected_row_batch_and_configured_tab_order(cx: &mut TestA
     interact(cx, window, |w, cx| {
         view.update(cx, |state, cx| {
             fixture(state);
-            state.config.ui.tabs.reverse();
+            state.app.config.ui.tabs.reverse();
             let help = guide(state, w, cx);
-            let tabs = state.visible_tabs();
+            let tabs = state.app.visible_tabs();
             assert_eq!(label(&help, "Alt+L"), "後で貼る");
             assert_eq!(label(&help, "Ctrl+5"), state.l10n().tab_label(tabs[4].as_str()));
             assert_eq!(label(&help, "Ctrl+Shift+5"), state.l10n().tab_label(tabs[11].as_str()));
             assert_eq!(label(&help, "Ctrl+Shift+7"), label(&help, "Alt+H"));
             // A hidden tab is temporarily appended when it is the current destination.
-            state.config.ui.tabs.truncate(2);
+            state.app.config.ui.tabs.truncate(2);
             let custom = guide(state, w, cx);
             check_keys(&custom, &["Ctrl+1", "Ctrl+2", "Ctrl+3", "Alt+H", "Alt+K"], &["Ctrl+4", "Ctrl+Shift+1", "Alt+L"]);
             assert_eq!(label(&custom, "Ctrl+3"), "履歴");
-            state.config.ui.tabs = vec!["all".into(), "text".into()];
+            state.app.config.ui.tabs = vec!["all".into(), "text".into()];
             let custom = guide(state, w, cx);
             check_keys(&custom, &["Ctrl+1", "Ctrl+2", "Alt+H", "Alt+T"], &["Ctrl+3", "Ctrl+Shift+1", "Alt+K"]);
             assert_eq!(label(&custom, "Ctrl+2"), "テキスト");
-            state.selected_idx = 1;
+            state.app.selected_idx = 1;
             check_keys(&guide(state, w, cx), &["Ctrl+O", "Ctrl+X"], &[]);
             state.toggle_row(0, cx);
             let picked = guide(state, w, cx);
             check_keys(&picked, &["Ctrl+X", "Ctrl+B", "Enter", "Ctrl+D"], &["Alt+V", "Ctrl+O"]);
             assert!(label(&picked, "Esc").contains("解除"));
-            state.query = "no-match-for-this-query".into();
+            state.app.query = "no-match-for-this-query".into();
             check_keys(&guide(state, w, cx), &["Ctrl+B", "Enter", "Shift+Enter"], &["Ctrl+X"]);
-            state.query.clear();
+            state.app.query.clear();
             state.toggle_row(1, cx);
             let help = guide(state, w, cx);
             check_keys(&help, &["Enter", "Shift+Enter", "Ctrl+B", "Ctrl+O", "Ctrl+D"], &["Ctrl+E"]);
@@ -246,22 +246,22 @@ fn ctrl_help_uses_the_selected_row_batch_and_configured_tab_order(cx: &mut TestA
             state.toggle_row(2, cx);
             check_keys(&guide(state, w, cx), &["Enter", "Ctrl+B"], &["Shift+Enter"]);
             state.clear_selection(cx);
-            state.selected_idx = 2;
-            state.config.features.image_editor = false;
+            state.app.selected_idx = 2;
+            state.app.config.features.image_editor = false;
             check_keys(&guide(state, w, cx), &["Ctrl+R"], &["Ctrl+E", "Ctrl+O"]);
-            state.category = CategoryTab::Files;
-            state.selected_idx = 0;
-            state.recent_files[0].is_image = true;
-            state.recent_files[0].path = state.image_preview_path(&state.items[2]).unwrap();
-            state.config.features.image_editor = true;
+            state.app.category = CategoryTab::Files;
+            state.app.selected_idx = 0;
+            state.app.recent_files[0].is_image = true;
+            state.app.recent_files[0].path = state.image_preview_path(&state.app.items[2]).unwrap();
+            state.app.config.features.image_editor = true;
             check_keys(&guide(state, w, cx), &["Ctrl+E"], &["Ctrl+B"]);
-            state.category = CategoryTab::Shell;
-            state.active_shell_cwd = Some("test".into());
+            state.app.category = CategoryTab::Shell;
+            state.app.active_shell_cwd = Some("test".into());
             check_keys(&guide(state, w, cx), &["Ctrl+F"], &[]);
             for tab in CategoryTab::ALL {
-                state.category = tab;
-                state.query = "no-match-for-this-query".into();
-                assert_eq!(state.visible_len(), 0, "{tab:?}");
+                state.app.category = tab;
+                state.app.query = "no-match-for-this-query".into();
+                assert_eq!(state.app.visible_len(), 0, "{tab:?}");
                 check_keys(
                     &guide(state, w, cx),
                     &["Ctrl+A", "Ctrl+Shift+A"],
@@ -296,7 +296,7 @@ fn ctrl_help_separates_image_preview_and_read_only_secret_text(cx: &mut TestAppC
     interact(cx, window, |w, cx| {
         w.press("escape", cx);
         w.press("ctrl-shift-7", cx);
-        assert_eq!(view.read(cx).category, CategoryTab::Secrets);
+        assert_eq!(view.read(cx).app.category, CategoryTab::Secrets);
         w.press("ctrl-r", cx);
     });
     hold_ctrl(cx, window, &view);
@@ -304,7 +304,7 @@ fn ctrl_help_separates_image_preview_and_read_only_secret_text(cx: &mut TestAppC
         let state = view.read(cx);
         let help = guide(state, w, cx);
         check_keys(&help, &["Enter", "y / Shift+Enter"], &["e", "Ctrl+D", "Ctrl+E", "Ctrl+B"]);
-        assert_eq!(state.reader_view.as_ref().unwrap().text, state.secrets[0].masked_preview);
+        assert_eq!(state.reader_view.as_ref().unwrap().text, state.app.secrets[0].masked_preview);
     });
     release_ctrl(cx, window, &view);
     interact(cx, window, |w, cx| {
@@ -329,9 +329,9 @@ fn ctrl_help_tracks_focus_across_the_reader_find_and_command_palette(cx: &mut Te
     });
     release_ctrl(cx, window, &view);
     interact(cx, window, |w, cx| {
-        let count = view.read(cx).items.len();
+        let count = view.read(cx).app.items.len();
         w.press("ctrl-d", cx);
-        assert_eq!(view.read(cx).items.len(), count);
+        assert_eq!(view.read(cx).app.items.len(), count);
         w.press("/", cx);
     });
     hold_ctrl(cx, window, &view);
@@ -396,7 +396,7 @@ fn ctrl_help_esc_closes_pinned_help_before_the_search_or_form(cx: &mut TestAppCo
     interact(cx, window, |w, cx| {
         let state = view.read(cx);
         let help = guide(state, w, cx);
-        assert_eq!(help.title(), state.l10n().new_text_label(state.category));
+        assert_eq!(help.title(), state.l10n().new_text_label(state.app.category));
         check_keys(&help, &["Enter", "Ctrl+Enter / Ctrl+S"], &["Ctrl+D", "Ctrl+E", "Ctrl+B"]);
         w.press("escape", cx);
         let state = view.read(cx);
@@ -427,7 +427,7 @@ fn edit_buttons_and_shortcuts_agree_when_auto_paste_is_off(cx: &mut TestAppConte
         w.press("ctrl-e", cx);
         view.update(cx, |state, cx| {
             for auto in [true, false] {
-                state.config.features.auto_paste = auto;
+                state.app.config.features.auto_paste = auto;
                 let help = guide(state, w, cx);
                 let t = state.l10n();
                 let save = state.save_edit_label();
@@ -449,8 +449,8 @@ fn ctrl_help_in_image_edit_matches_the_actual_tool_keys(cx: &mut TestAppContext)
     interact(cx, window, |_, cx| {
         view.update(cx, |state, cx| {
             fixture(state);
-            state.recent_files[0].is_image = true;
-            state.recent_files[0].path = state.image_preview_path(&state.items[2]).unwrap();
+            state.app.recent_files[0].is_image = true;
+            state.app.recent_files[0].path = state.image_preview_path(&state.app.items[2]).unwrap();
             cx.notify();
         })
     });
@@ -476,7 +476,7 @@ fn ctrl_help_in_image_edit_matches_the_actual_tool_keys(cx: &mut TestAppContext)
                 panic!("image editor not open")
             };
             assert_eq!(editor.tool, tool);
-            assert!(view.read(cx).query.is_empty());
+            assert!(view.read(cx).app.query.is_empty());
         }
         check_keys(&guide(view.read(cx), w, cx), &[], &["Ctrl+Z"]);
         view.update(cx, |state, cx| {
@@ -556,8 +556,8 @@ fn ctrl_help_follows_settings_locales_and_snippet_field_focus(cx: &mut TestAppCo
     interact(cx, window, |w, cx| {
         w.press("escape", cx);
         view.update(cx, |state, cx| {
-            state.config.ui.language = "ja".into();
-            state.snippets.snippets[0].body = "{{name}} {{day|Tue|Fri}}".into();
+            state.app.config.ui.language = "ja".into();
+            state.app.snippets.snippets[0].body = "{{name}} {{day|Tue|Fri}}".into();
             cx.notify();
         });
         w.press("shift-enter", cx);
@@ -585,9 +585,9 @@ fn ctrl_help_honors_copy_only_approval_and_missing_images(cx: &mut TestAppContex
     interact(cx, window, |w, cx| {
         view.update(cx, |state, cx| {
             fixture(state);
-            state.config.features.auto_paste = false;
+            state.app.config.features.auto_paste = false;
             for tab in CategoryTab::ALL {
-                state.category = tab;
+                state.app.category = tab;
                 let help = guide(state, w, cx);
                 let enter = label(&help, "Enter");
                 assert!(enter.contains("コピー"), "{tab:?} {enter}");
@@ -597,8 +597,8 @@ fn ctrl_help_honors_copy_only_approval_and_missing_images(cx: &mut TestAppContex
                     assert!(label(&help, "Shift+Enter").contains("パス"));
                 }
             }
-            state.category = CategoryTab::Images;
-            state.items[2].blob_hash = Some("b".repeat(64));
+            state.app.category = CategoryTab::Images;
+            state.app.items[2].blob_hash = Some("b".repeat(64));
             check_keys(&guide(state, w, cx), &[], &["Ctrl+R", "Ctrl+E", "Ctrl+Shift+S"]);
             state.pending_approval = Some(SecretApprovalPrompt {
                 request_id: "request".into(),
@@ -610,7 +610,7 @@ fn ctrl_help_honors_copy_only_approval_and_missing_images(cx: &mut TestAppContex
                 close_after: false,
             });
             for tab in [CategoryTab::All, CategoryTab::Secrets, CategoryTab::Trash] {
-                state.category = tab;
+                state.app.category = tab;
                 check_keys(&guide(state, w, cx), &[], &["Ctrl+D", "Ctrl+B", "Ctrl+Shift+B", "Ctrl+Enter"]);
             }
         })

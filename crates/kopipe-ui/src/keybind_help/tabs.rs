@@ -16,18 +16,18 @@ impl KopipeWindow {
             keys.extend(self.selection_actions().iter().map(|action| (action.key, action.label)));
             note = self.selection_hint(self.default_copies());
         } else if len == 0 {
-            note = Some(if self.query.trim().is_empty() {
-                t.tab_description(self.category.as_str())
+            note = Some(if self.app.query.trim().is_empty() {
+                t.tab_description(self.app.category.as_str())
             } else {
                 t.empty_no_match()
             });
         } else {
             self.item_keys(rows, &mut keys);
         }
-        if !awaiting_approval && (len > 0 || self.query.trim().is_empty()) {
+        if !awaiting_approval && (len > 0 || self.app.query.trim().is_empty()) {
             keys.push(self.view_key());
         }
-        if len > 0 && self.category != CategoryTab::Secrets && !awaiting_approval {
+        if len > 0 && self.app.category != CategoryTab::Secrets && !awaiting_approval {
             keys.push(("Ctrl+X", t.cmd_select_row()));
             if len > 1 {
                 keys.push((
@@ -41,13 +41,13 @@ impl KopipeWindow {
                 ));
             }
         }
-        if len > 0 && !selecting && self.category.can_bundle() && !awaiting_approval {
+        if len > 0 && !selecting && self.app.category.can_bundle() && !awaiting_approval {
             keys.push(("Ctrl+B", t.cmd_agent_bundle()));
         }
-        if self.category == CategoryTab::Colors {
+        if self.app.category == CategoryTab::Colors {
             keys.push(("Ctrl+K", t.cmd_pick_color()));
         }
-        if self.category == CategoryTab::Images {
+        if self.app.category == CategoryTab::Images {
             keys.push(("Ctrl+Shift+O", t.cmd_screen_ocr()));
         }
         if awaiting_approval {
@@ -58,17 +58,17 @@ impl KopipeWindow {
                 "버튼으로 시크릿 요청을 승인하거나 거부하세요.",
             ));
         }
-        let new = match self.category {
+        let new = match self.app.category {
             CategoryTab::Snippets => t.cmd_new_snippet(),
             CategoryTab::Secrets => t.cmd_new_secret(),
-            _ => t.new_text_label(self.category),
+            _ => t.new_text_label(self.app.category),
         };
-        if self.query.is_empty() {
+        if self.app.query.is_empty() {
             keys.push(("Ctrl+A / Ctrl+Shift+A", new));
         } else {
             keys.push(("Ctrl+Shift+A", new));
         }
-        let mut help = Help::new(icons::category_icon(self.category), t.tab_label(self.category.as_str()), keys);
+        let mut help = Help::new(icons::category_icon(self.app.category), t.tab_label(self.app.category.as_str()), keys);
         if let Some(note) = note {
             help = help.note(note);
         }
@@ -97,14 +97,14 @@ impl KopipeWindow {
 
     fn item_keys(&self, rows: &ListRows, keys: &mut Vec<Row>) {
         let t = self.l10n();
-        let idx = self.selected_idx.min(rows.len() - 1);
+        let idx = self.app.selected_idx.min(rows.len() - 1);
         match rows {
             ListRows::History(indices) => {
-                let item = &self.active_history_slice()[indices[idx]];
+                let item = &self.app.active_history_slice()[indices[idx]];
                 self.history_keys(item, keys);
             }
             ListRows::Snippets(indices) => {
-                let snippet = &self.snippets.snippets[indices[idx]];
+                let snippet = &self.app.snippets.snippets[indices[idx]];
                 let fields = !extract_custom_placeholders(&snippet.body).is_empty();
                 keys.extend(self.activation_keys(
                     if fields {
@@ -155,13 +155,13 @@ impl KopipeWindow {
                         t.pick("Copy file path", "ファイルのパスをコピー", "复制文件路径", "파일 경로 복사"),
                     ),
                 ]);
-                let file = &self.recent_files[indices[idx]];
+                let file = &self.app.recent_files[indices[idx]];
                 keys.push(("Ctrl+R", if file.is_image && file.path.is_file() {
                     t.pick("Enlarge image", "画像を拡大", "放大图片", "이미지 확대")
                 } else {
                     t.pick("Read file path", "パスを閲覧モードで開く", "阅读文件路径", "파일 경로 읽기")
                 }));
-                if file.is_image && self.config.features.image_editor && file.path.is_file() {
+                if file.is_image && self.app.config.features.image_editor && file.path.is_file() {
                     keys.push(("Ctrl+E", edit_image(t)));
                 }
             }
@@ -180,7 +180,7 @@ impl KopipeWindow {
                             "가려진 미리 보기 읽기",
                         ),
                     ),
-                    ("Ctrl+S", pin_label(t, self.secrets[indices[idx]].pinned)),
+                    ("Ctrl+S", pin_label(t, self.app.secrets[indices[idx]].pinned)),
                 ]);
                 if self.pending_approval.is_none() {
                     keys.push(("Ctrl+D", t.review_deletion()));
@@ -199,7 +199,7 @@ impl KopipeWindow {
                         ),
                         t.pick("Copy clipboard item", "履歴の項目をコピー", "复制剪贴板项目", "클립보드 항목 복사"),
                     ));
-                    let item = &self.items[entries[idx].index];
+                    let item = &self.app.items[entries[idx].index];
                     keys.push((
                         "Ctrl+R",
                         t.pick("Read entry text", "履歴のテキストを読む", "阅读记录文本", "기록 텍스트 읽기"),
@@ -220,7 +220,7 @@ impl KopipeWindow {
     fn history_keys(&self, item: &HistoryItem, keys: &mut Vec<Row>) {
         let t = self.l10n();
         let text = item.text_content.as_deref().unwrap_or("");
-        let trash = self.category == CategoryTab::Trash;
+        let trash = self.app.category == CategoryTab::Trash;
         let (paste, copy) = if trash {
             (
                 t.pick("Paste without restoring", "復元せずに貼り付け", "粘贴但不还原", "복원하지 않고 붙여넣기"),
@@ -252,7 +252,7 @@ impl KopipeWindow {
         if !text.trim().is_empty() {
             keys.push((
                 "Ctrl+T",
-                if self.category == CategoryTab::Prompts {
+                if self.app.category == CategoryTab::Prompts {
                     t.cmd_promote_prompt()
                 } else {
                     t.pick(
@@ -267,7 +267,7 @@ impl KopipeWindow {
         let image_available = self.image_preview_path(item).is_some();
         if image_available {
             keys.push(("Ctrl+R", t.pick("Enlarge image", "画像を拡大", "放大图片", "이미지 확대")));
-            if self.config.features.image_editor {
+            if self.app.config.features.image_editor {
                 keys.push(("Ctrl+E", edit_image(t)));
             }
         } else if !text.is_empty() {
@@ -312,7 +312,7 @@ impl KopipeWindow {
                 t.pick("Next / previous tab", "次／前のタブへ", "下一标签 / 上一标签", "다음 / 이전 탭"),
             ));
         }
-        if self.category == CategoryTab::Snippets && self.query.is_empty() && !self.snippets.folders.is_empty() {
+        if self.app.category == CategoryTab::Snippets && self.app.query.is_empty() && !self.app.snippets.folders.is_empty() {
             keys.push(("← →", t.pick("Previous / next folder", "前／次のフォルダーへ", "上一个 / 下一个文件夹", "이전 / 다음 폴더")));
         }
         let len = rows.len();
@@ -321,7 +321,7 @@ impl KopipeWindow {
         }
         if self.has_saved_above() {
             keys.push((
-                if self.layout_direction.is_reversed() { "↓" } else { "↑" },
+                if self.app.layout_direction.is_reversed() { "↓" } else { "↑" },
                 t.pick(
                     "From the newest, Later and Favorites",
                     "最新の行から「後で貼る」とお気に入りへ",
@@ -330,7 +330,7 @@ impl KopipeWindow {
                 ),
             ));
         }
-        if len > 0 && !self.history_pending() && self.selection().is_empty() {
+        if len > 0 && !self.app.history_pending() && self.selection().is_empty() {
             let range =
                 ["", "Alt+1", "Alt+1–2", "Alt+1–3", "Alt+1–4", "Alt+1–5", "Alt+1–6", "Alt+1–7", "Alt+1–8", "Alt+1–9"];
             let copy = self.default_copies();
@@ -361,14 +361,14 @@ impl KopipeWindow {
                 },
             ));
         }
-        if !self.query.is_empty() {
+        if !self.app.query.is_empty() {
             keys.push(("Ctrl+A", t.pick("Select search text", "検索語をすべて選択", "全选搜索词", "검색어 전체 선택")));
         }
-        if self.category != CategoryTab::Later && matches!(rows, ListRows::History(_))
-            && self.target_window.as_ref().is_some_and(|w| !w.app_class.is_empty())
+        if self.app.category != CategoryTab::Later && matches!(rows, ListRows::History(_))
+            && self.app.target_window.as_ref().is_some_and(|w| !w.app_class.is_empty())
         {
             keys.push(("Ctrl+F", t.cmd_cycle_scope()));
-        } else if self.category == CategoryTab::Shell && self.active_shell_cwd.is_some() {
+        } else if self.app.category == CategoryTab::Shell && self.app.active_shell_cwd.is_some() {
             keys.push((
                 "Ctrl+F",
                 t.pick(
@@ -379,7 +379,7 @@ impl KopipeWindow {
                 ),
             ));
         }
-        let esc = if !self.query.is_empty() {
+        let esc = if !self.app.query.is_empty() {
             clear_search(t)
         } else if self.search_help_open {
             t.pick("Hide search filters", "検索フィルターを閉じる", "隐藏搜索筛选", "검색 필터 숨기기")
@@ -393,7 +393,7 @@ impl KopipeWindow {
         keys.push(("Esc", esc));
         keys.push((
             t.pick("Search", "検索", "搜索", "검색"),
-            match self.category {
+            match self.app.category {
                 CategoryTab::Secrets => t.pick(
                     "Label, detector or source app",
                     "名前・検出元・アプリ名",
@@ -431,10 +431,10 @@ impl KopipeWindow {
             keys.push(("Ctrl+Shift+B", t.saved_bundles()));
         }
         keys.push(("Ctrl+Shift+P / Ctrl+Space", t.palette_title()));
-        if self.category != CategoryTab::Colors {
+        if self.app.category != CategoryTab::Colors {
             keys.push(("Ctrl+K", t.cmd_pick_color()));
         }
-        if self.category != CategoryTab::Images {
+        if self.app.category != CategoryTab::Images {
             keys.push(("Ctrl+Shift+O", t.cmd_screen_ocr()));
         }
         keys.extend([

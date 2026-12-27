@@ -2,7 +2,7 @@
 
 use super::*;
 use kopipe_store::BlobStore;
-use selection::{Picked, Row};
+use kopipe_app::{Picked, Row};
 
 #[derive(Clone)]
 pub(super) enum PictureDrag {

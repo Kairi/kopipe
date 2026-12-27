@@ -1,141 +1,13 @@
 use super::*;
 use kopipe_core::PasteStep;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
-/// What a list row shows. Secrets have none, so nothing can select them.
-pub(super) enum Row<'a> {
-    Clip(&'a HistoryItem),
-    Snippet(&'a Snippet),
-    File(&'a RecentFile),
-    Command(&'a ShellHistoryEntry),
-}
-
-/// A selected row. It is a copy, so it outlives the search that found it.
-#[derive(Clone)]
-pub(super) enum Picked {
-    Clip(HistoryItem),
-    Snippet(Snippet),
-    File(RecentFile),
-    Command(ShellHistoryEntry),
-}
-
-impl From<Row<'_>> for Picked {
-    fn from(row: Row) -> Self {
-        match row {
-            Row::Clip(item) => Self::Clip(item.clone()),
-            Row::Snippet(snippet) => Self::Snippet(snippet.clone()),
-            Row::File(file) => Self::File(file.clone()),
-            Row::Command(entry) => Self::Command(entry.clone()),
-        }
-    }
-}
-
-impl Picked {
-    pub(super) fn is(&self, row: &Row) -> bool {
-        match (self, row) {
-            (Self::Clip(a), Row::Clip(b)) => a.id == b.id,
-            (Self::Snippet(a), Row::Snippet(b)) => a.id == b.id,
-            (Self::File(a), Row::File(b)) => a.path == b.path,
-            (Self::Command(a), Row::Command(b)) => (&a.command, &a.cwd) == (&b.command, &b.cwd),
-            _ => false,
-        }
-    }
-
-    fn fits(&self, tab: CategoryTab) -> bool {
-        match self {
-            Self::Clip(item) if item.deleted_at_ms.is_some() => tab == CategoryTab::Trash,
-            Self::Clip(_) => tab.is_active_history() || tab == CategoryTab::Timeline,
-            Self::Snippet(_) => tab == CategoryTab::Snippets,
-            Self::File(_) => tab == CategoryTab::Files,
-            Self::Command(_) => matches!(tab, CategoryTab::Shell | CategoryTab::Timeline),
-        }
-    }
-
-    pub(super) fn title(&self, t: i18n::L10n) -> String {
-        match self {
-            Self::Clip(item) => match (item.kind, item.image_width, item.image_height) {
-                (ContentKind::Image, Some(w), Some(h)) => format!("{w} × {h} px"),
-                (ContentKind::Image, ..) => item.kind.label().into(),
-                _ => history_preview::row_title(item, None, t),
-            },
-            Self::Snippet(snippet) => snippet.title.clone(),
-            Self::File(file) => file.file_name.clone(),
-            Self::Command(entry) => entry.command.replace(['\r', '\n', '\t'], " "),
-        }
-    }
-
-    fn icon(&self, palette: &ThemePalette) -> (&'static str, Rgba) {
-        match self {
-            Self::Clip(item) => (icons::content_kind_icon(item.kind), icons::content_kind_color(item.kind, palette)),
-            Self::Snippet(_) => (icons::SNIPPET, rgb(palette.accent)),
-            Self::File(file) => icons::file_icon(&file.file_name, file.is_image),
-            Self::Command(_) => (icons::TERMINAL, rgb(0x34D399)),
-        }
-    }
-
-    fn is_image(&self) -> bool {
-        self.clip().is_some_and(|item| item.kind == ContentKind::Image)
-    }
-
-    fn is_file(&self) -> bool {
-        matches!(self, Self::File(_)) || self.clip().is_some_and(|item| item.kind == ContentKind::File)
-    }
-
-    pub(super) fn row(&self) -> Row<'_> {
-        match self {
-            Self::Clip(item) => Row::Clip(item),
-            Self::Snippet(snippet) => Row::Snippet(snippet),
-            Self::File(file) => Row::File(file),
-            Self::Command(entry) => Row::Command(entry),
-        }
-    }
-
-    pub(super) fn clip(&self) -> Option<&HistoryItem> {
-        match self {
-            Self::Clip(item) => Some(item),
-            _ => None,
-        }
-    }
-
-    pub(super) fn clip_mut(&mut self) -> Option<&mut HistoryItem> {
-        match self {
-            Self::Clip(item) => Some(item),
-            _ => None,
-        }
-    }
-
-    pub(super) fn url(&self) -> Option<&str> {
-        let item = self.clip().filter(|item| item.kind == ContentKind::Url)?;
-        item.text_content.as_deref().map(str::trim)
-    }
-}
-
-enum OnMatch {
-    Paste(PasteStrategy),
-    Select { rows: usize, then_paste: Option<PasteStrategy> },
-}
-
-pub(super) struct PendingPaste {
-    action: OnMatch,
-    submitted: Instant,
-    query: String,
-    tab: CategoryTab,
-    scope: SearchScope,
-}
-
-impl PendingPaste {
-    pub(super) fn new(view: &KopipeWindow, strategy: PasteStrategy) -> Self {
-        Self::for_match(view, OnMatch::Paste(strategy))
-    }
-
-    fn for_match(view: &KopipeWindow, action: OnMatch) -> Self {
-        Self {
-            action,
-            submitted: Instant::now(),
-            query: view.query.clone(),
-            tab: view.category,
-            scope: view.scope,
-        }
+fn picked_icon(row: &Picked, palette: &ThemePalette) -> (&'static str, Rgba) {
+    match row {
+        Picked::Clip(item) => (icons::content_kind_icon(item.kind), icons::content_kind_color(item.kind, palette)),
+        Picked::Snippet(_) => (icons::SNIPPET, rgb(palette.accent)),
+        Picked::File(file) => icons::file_icon(&file.file_name, file.is_image),
+        Picked::Command(_) => (icons::TERMINAL, rgb(0x34D399)),
     }
 }
 
@@ -151,7 +23,7 @@ impl KopipeWindow {
     // Fast Ctrl+X, Enter must not paste the earlier picks before the
     // requested row has arrived. The same cancellation rules apply to both.
     pub(super) fn awaiting_pick(&mut self, strategy: PasteStrategy) -> bool {
-        if let Some(PendingPaste { action: OnMatch::Select { then_paste, .. }, .. }) = &mut self.pending_paste {
+        if let Some(PendingPaste { action: OnMatch::Select { then_paste, .. }, .. }) = &mut self.app.pending_paste {
             *then_paste = Some(strategy);
             return true;
         }
@@ -161,16 +33,16 @@ impl KopipeWindow {
     pub(super) fn finish_pending_paste(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // A query submitted during startup needs both the first read and the
         // ranked results. Keep it queued until the final read finishes.
-        if self.pending_paste.is_none() || self.history_pending() {
+        if self.app.pending_paste.is_none() || self.app.history_pending() {
             return;
         }
-        let Some(paste) = self.pending_paste.take() else {
+        let Some(paste) = self.app.pending_paste.take() else {
             return;
         };
         if paste.submitted.elapsed() >= Duration::from_secs(1)
-            || paste.query != self.query
-            || paste.tab != self.category
-            || paste.scope != self.scope
+            || paste.query != self.app.query
+            || paste.tab != self.app.category
+            || paste.scope != self.app.scope
             || !window.is_window_active()
             || !self.search_input.focus_handle(cx).is_focused(window)
             || !matches!(self.right_mode, RightPaneMode::Preview)
@@ -179,7 +51,7 @@ impl KopipeWindow {
             || self.reader_view.is_some()
             || self.pending_approval.is_some()
             || self.settings_open
-            || self.selected_idx != 0
+            || self.app.selected_idx != 0
         {
             return;
         }
@@ -200,8 +72,8 @@ impl KopipeWindow {
     pub(super) fn selection(&self) -> &[Picked] {
         let hidden = self.reader_view.is_some()
             || self.image_lightbox.is_some()
-            || !self.picked.iter().all(|row| row.fits(self.category));
-        if hidden { &[] } else { &self.picked }
+            || !self.app.picked.iter().all(|row| row.fits(self.app.category));
+        if hidden { &[] } else { &self.app.picked }
     }
 
     /// What a key applies to: the selection, or the row under the cursor.
@@ -211,23 +83,23 @@ impl KopipeWindow {
 
     /// The row under the cursor, for the buttons beside its preview.
     pub(super) fn shown_row(&self) -> Vec<Picked> {
-        if self.category.is_active_history() && self.history_selection_lost {
+        if self.app.category.is_active_history() && self.app.history_selection_lost {
             return Vec::new();
         }
-        self.row(&self.visible_rows(), self.selected_idx).map(Picked::from).into_iter().collect()
+        self.row(&self.app.visible_rows(), self.app.selected_idx).map(Picked::from).into_iter().collect()
     }
 
     pub(super) fn row(&self, rows: &ListRows, idx: usize) -> Option<Row<'_>> {
         match rows {
-            ListRows::History(rows) => self.active_history_slice().get(*rows.get(idx)?).map(Row::Clip),
-            ListRows::Snippets(rows) => self.snippets.snippets.get(*rows.get(idx)?).map(Row::Snippet),
-            ListRows::Files(rows) => self.recent_files.get(*rows.get(idx)?).map(Row::File),
-            ListRows::Shell(rows) => self.shell_history.get(*rows.get(idx)?).map(Row::Command),
+            ListRows::History(rows) => self.app.active_history_slice().get(*rows.get(idx)?).map(Row::Clip),
+            ListRows::Snippets(rows) => self.app.snippets.snippets.get(*rows.get(idx)?).map(Row::Snippet),
+            ListRows::Files(rows) => self.app.recent_files.get(*rows.get(idx)?).map(Row::File),
+            ListRows::Shell(rows) => self.app.shell_history.get(*rows.get(idx)?).map(Row::Command),
             ListRows::Timeline(rows) => {
                 let entry = rows.get(idx)?;
                 match entry.source {
-                    TimelineSource::Clipboard => self.items.get(entry.index).map(Row::Clip),
-                    TimelineSource::Shell => self.shell_history.get(entry.index).map(Row::Command),
+                    TimelineSource::Clipboard => self.app.items.get(entry.index).map(Row::Clip),
+                    TimelineSource::Shell => self.app.shell_history.get(entry.index).map(Row::Command),
                 }
             }
             ListRows::Secrets(_) => None,
@@ -241,13 +113,13 @@ impl KopipeWindow {
     }
 
     pub(super) fn clear_selection(&mut self, cx: &mut Context<Self>) {
-        self.pending_paste = None;
-        self.picked.clear();
+        self.app.pending_paste = None;
+        self.app.picked.clear();
         cx.notify();
     }
 
     pub(super) fn can_select(&self) -> bool {
-        self.category != CategoryTab::Secrets && self.is_browsing()
+        self.app.category != CategoryTab::Secrets && self.is_browsing()
     }
 
     /// Nothing covers the list or takes its keys.
@@ -277,41 +149,41 @@ impl KopipeWindow {
             return;
         }
         self.sync_search_input(window, cx);
-        self.one_hand_paste_armed = false;
-        if self.waiting_for_best_match() || (self.history_pending() && self.visible_len() == 0) {
-            let rows = match &self.pending_paste {
+        self.app.one_hand_paste_armed = false;
+        if self.app.waiting_for_best_match() || (self.app.history_pending() && self.app.visible_len() == 0) {
+            let rows = match &self.app.pending_paste {
                 Some(PendingPaste { action: OnMatch::Select { rows, .. }, .. }) => rows + 1,
                 _ => 1,
             };
-            self.pending_paste = Some(PendingPaste::for_match(self, OnMatch::Select { rows, then_paste: None }));
+            self.app.pending_paste = Some(PendingPaste::new(&self.app, OnMatch::Select { rows, then_paste: None }));
             return;
         }
         self.select_and_advance(cx);
     }
 
     fn select_and_advance(&mut self, cx: &mut Context<Self>) -> bool {
-        let next = self.selected_idx + 1;
-        let row_chosen = self.row_chosen;
-        let toggled = self.toggle_row(self.selected_idx, cx);
-        if toggled && next < self.visible_len() {
+        let next = self.app.selected_idx + 1;
+        let row_chosen = self.app.row_chosen;
+        let toggled = self.toggle_row(self.app.selected_idx, cx);
+        if toggled && next < self.app.visible_len() {
             self.move_cursor(next, cx);
         }
         // Another word of the search can follow, so Space stays what it was.
-        self.row_chosen = row_chosen;
+        self.app.row_chosen = row_chosen;
         toggled
     }
 
     pub(super) fn toggle_row(&mut self, idx: usize, cx: &mut Context<Self>) -> bool {
-        let rows = self.visible_rows();
+        let rows = self.app.visible_rows();
         let Some(row) = self.row(&rows, idx).filter(|_| self.can_select()).map(Picked::from) else {
             return false;
         };
         match self.selection_number(&rows, idx) {
-            Some(number) => drop(self.picked.remove(number - 1)),
+            Some(number) => drop(self.app.picked.remove(number - 1)),
             None => self.add_to_selection([row]),
         }
-        self.pending_paste = None;
-        self.history_selection_lost = false;
+        self.app.pending_paste = None;
+        self.app.history_selection_lost = false;
         self.move_cursor(idx, cx);
         true
     }
@@ -319,17 +191,17 @@ impl KopipeWindow {
     fn add_to_selection(&mut self, rows: impl IntoIterator<Item = Picked>) {
         // A hidden selection belongs to another tab. Choosing here starts a new one.
         if self.selection().is_empty() {
-            self.picked.clear();
+            self.app.picked.clear();
         }
-        self.picked.extend(rows);
+        self.app.picked.extend(rows);
     }
 
     pub(super) fn select_through(&mut self, idx: usize, cx: &mut Context<Self>) {
         if !self.can_select() {
             return;
         }
-        let rows = self.visible_rows();
-        let from = self.selected_idx;
+        let rows = self.app.visible_rows();
+        let from = self.app.selected_idx;
         let range: Vec<_> = if from <= idx { (from..=idx).collect() } else { (idx..=from).rev().collect() };
         let added: Vec<_> = range
             .into_iter()
@@ -337,9 +209,9 @@ impl KopipeWindow {
             .filter_map(|i| self.row(&rows, i).map(Picked::from))
             .collect();
         self.add_to_selection(added);
-        self.pending_paste = None;
+        self.app.pending_paste = None;
         self.move_cursor(idx, cx);
-        self.extending = true;
+        self.app.extending = true;
     }
 
     pub(super) fn extend_select_next(&mut self, _: &ExtendSelectNext, _: &mut Window, cx: &mut Context<Self>) {
@@ -351,9 +223,9 @@ impl KopipeWindow {
     }
 
     fn extend_selection(&mut self, down: bool, cx: &mut Context<Self>) {
-        let rows = self.visible_rows();
-        let current = self.selected_idx;
-        let next = if down == self.layout_direction.is_reversed() {
+        let rows = self.app.visible_rows();
+        let current = self.app.selected_idx;
+        let next = if down == self.app.layout_direction.is_reversed() {
             current.saturating_sub(1)
         } else {
             current + 1
@@ -362,16 +234,16 @@ impl KopipeWindow {
             return;
         }
         let last = self.selection().len();
-        let back = self.extending
+        let back = self.app.extending
             && last > 1
             && self.selection_number(&rows, current) == Some(last)
             && self.selection_number(&rows, next) == Some(last - 1);
         if back {
             // Going back over the last step takes it out. One row left is no
             // longer a range, and Enter should follow the cursor again.
-            self.picked.truncate(if last == 2 { 0 } else { last - 1 });
+            self.app.picked.truncate(if last == 2 { 0 } else { last - 1 });
             self.move_cursor(next, cx);
-            self.extending = true;
+            self.app.extending = true;
         } else {
             self.select_through(next, cx);
         }
@@ -379,10 +251,10 @@ impl KopipeWindow {
 
     /// Puts the cursor on a row and drops what belonged to the previous one.
     pub(super) fn move_cursor(&mut self, idx: usize, cx: &mut Context<Self>) {
-        self.anchor_history_cursor();
-        self.one_hand_paste_armed = false;
-        self.selected_idx = idx;
-        self.color_adjust = (0.0, 0.0, 0.0);
+        self.app.anchor_history_cursor();
+        self.app.one_hand_paste_armed = false;
+        self.app.selected_idx = idx;
+        self.app.color_adjust = (0.0, 0.0, 0.0);
         self.scroll_list_to_selected();
         cx.notify();
     }
@@ -453,11 +325,11 @@ impl KopipeWindow {
                 Picked::Clip(item) if item.kind == ContentKind::File => {
                     add_files(&mut steps, item.text_content.as_deref().unwrap_or_default());
                 }
-                Picked::Clip(item) => add_text(&mut steps, &history_preview::display_text(item)),
+                Picked::Clip(item) => add_text(&mut steps, &kopipe_app::display_text(item)),
                 Picked::File(file) => add_files(&mut steps, &file.file_uri),
                 Picked::Command(entry) => add_text(&mut steps, &entry.command),
                 Picked::Snippet(snippet) if snippet.body.contains("{{") => {
-                    let context = context.get_or_insert_with(|| self.builtin_context());
+                    let context = context.get_or_insert_with(|| self.app.builtin_context());
                     add_text(&mut steps, &expand_template(&snippet.body, &BTreeMap::new(), context));
                 }
                 Picked::Snippet(snippet) => add_text(&mut steps, &snippet.body),
@@ -484,7 +356,7 @@ impl KopipeWindow {
         if let Some(hint) = self.selection_hint(self.copies(strategy)) {
             return self.show_toast(hint, cx);
         }
-        let target = self.target_window.clone();
+        let target = self.app.target_window.clone();
         // Like a single file, an explicit copy takes the paths as text.
         let paths = (strategy == PasteStrategy::CopyOnly).then(|| {
             let path = |row: &Picked| match row {
@@ -506,7 +378,7 @@ impl KopipeWindow {
     pub(super) fn selection_actions(&self) -> Vec<BatchAction> {
         let t = self.l10n();
         let rows = self.selection();
-        let trash = self.category == CategoryTab::Trash;
+        let trash = self.app.category == CategoryTab::Trash;
         let ready = self.pending_approval.is_none();
         let copies = self.default_copies();
         let mut actions = Vec::new();
@@ -562,7 +434,7 @@ impl KopipeWindow {
                 run: |this, _, cx| this.save_current_to_file(cx),
             });
         }
-        if ready && self.category.can_bundle() {
+        if ready && self.app.category.can_bundle() {
             actions.push(BatchAction {
                 key: "Ctrl+B",
                 label: t.pick("Bundle", "バンドル", "打包", "번들"),
@@ -603,7 +475,7 @@ impl KopipeWindow {
             )))
             .child(icons::icon_glyph(icons::MULTI_SELECT, rgb(self.palette.accent)))
             .on_click(cx.listener(move |this, _, window, cx| {
-                if let Some(idx) = this.visible_history().iter().position(|row| row.id == id) {
+                if let Some(idx) = this.app.visible_history().iter().position(|row| row.id == id) {
                     this.toggle_row(idx, cx);
                     window.focus(&this.search_input.focus_handle(cx), cx);
                 }
@@ -680,7 +552,7 @@ impl KopipeWindow {
             }))
             .child(
                 key_button(
-                    if self.query.trim().is_empty() { "Esc" } else { "Esc ×2" },
+                    if self.app.query.trim().is_empty() { "Esc" } else { "Esc ×2" },
                     t.pick("Clear", "解除", "取消选择", "선택 해제"),
                     false,
                     p,
@@ -714,7 +586,7 @@ impl KopipeWindow {
             .border_color(rgb(p.border))
             .text_xs()
             .children(self.selection().iter().enumerate().map(|(i, row)| {
-                let (icon, color) = row.icon(p);
+                let (icon, color) = picked_icon(row, p);
                 let picture = row.clip().and_then(|item| self.image_preview_path(item));
                 div()
                     .id(("tray-row", i))
@@ -733,7 +605,7 @@ impl KopipeWindow {
                     )))
                     .on_click(cx.listener(move |this, _, window, cx| {
                         if i < this.selection().len() {
-                            this.picked.remove(i);
+                            this.app.picked.remove(i);
                             cx.notify();
                         }
                         window.focus(&this.search_input.focus_handle(cx), cx);

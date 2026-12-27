@@ -2,17 +2,8 @@
 //! picks one to move snippets to.
 use super::*;
 use crate::command_palette::{PaletteCommand, PaletteCommandId};
-use crate::selection::Picked;
+use kopipe_app::{FolderFilter, Picked};
 use kopipe_core::{FolderEdit, SnippetFolder};
-
-/// Which snippets the tab lists.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub(super) enum FolderFilter {
-    #[default]
-    All,
-    Folder(Ulid),
-    Unfiled,
-}
 
 /// What a typed or chosen folder is for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -59,58 +50,11 @@ fn delete_label(t: i18n::L10n) -> &'static str {
 }
 
 impl KopipeWindow {
-    fn folder(&self, id: Ulid) -> Option<&SnippetFolder> {
-        self.snippets.folders.iter().find(|folder| folder.id == id)
-    }
-
-    /// The same rule as in the store.
-    fn folder_named(&self, name: &str) -> Option<&SnippetFolder> {
-        self.snippets.folders.iter().find(|folder| folder.name.eq_ignore_ascii_case(name))
-    }
-
-    pub(super) fn folder_of(&self, snippet: &Snippet) -> Option<&SnippetFolder> {
-        self.folder(snippet.folder_id?)
-    }
-
-    /// The folder that a new snippet starts in.
-    pub(super) fn open_folder_name(&self) -> String {
-        match self.folder_filter() {
-            FolderFilter::Folder(id) => self.folder(id).map(|folder| folder.name.clone()).unwrap_or_default(),
-            _ => String::new(),
-        }
-    }
-
-    fn folder_filters(&self) -> Vec<FolderFilter> {
-        if self.snippets.folders.is_empty() {
-            return vec![FolderFilter::All];
-        }
-        let unfiled = self.snippets.snippets.iter().any(|snippet| self.folder_of(snippet).is_none());
-        std::iter::once(FolderFilter::All)
-            .chain(self.snippets.folders.iter().map(|folder| FolderFilter::Folder(folder.id)))
-            .chain(unfiled.then_some(FolderFilter::Unfiled))
-            .collect()
-    }
-
-    /// The filter in effect. One that is gone from the chips shows everything again.
-    fn folder_filter(&self) -> FolderFilter {
-        if self.folder_filters().contains(&self.folder_filter) { self.folder_filter } else { FolderFilter::All }
-    }
-
-    pub(super) fn visible_snippets(&self) -> Vec<&Snippet> {
-        let mut rows = filter_snippets(&self.snippets, &self.query, self.config.features.romaji_search);
-        match self.folder_filter() {
-            FolderFilter::All => {}
-            FolderFilter::Folder(id) => rows.retain(|snippet| snippet.folder_id == Some(id)),
-            FolderFilter::Unfiled => rows.retain(|snippet| self.folder_of(snippet).is_none()),
-        }
-        rows
-    }
-
     pub(super) fn show_folder(&mut self, filter: FolderFilter, cx: &mut Context<Self>) {
-        self.folder_filter = filter;
-        self.reset_search_selection();
+        self.app.folder_filter = filter;
+        self.app.reset_search_selection();
         self.scroll_list_to_selected();
-        if let Some(chip) = self.folder_filters().iter().position(|known| *known == filter) {
+        if let Some(chip) = self.app.folder_filters().iter().position(|known| *known == filter) {
             self.folder_scroll.scroll_to_item(chip);
         }
         cx.notify();
@@ -119,15 +63,15 @@ impl KopipeWindow {
     pub(super) fn step_folder(&mut self, step: isize, window: &mut Window, cx: &mut Context<Self>) {
         self.sync_search_input(window, cx);
         // The arrows move the text cursor once there is text.
-        if self.category != CategoryTab::Snippets
+        if self.app.category != CategoryTab::Snippets
             || !self.is_browsing()
-            || !self.query.is_empty()
+            || !self.app.query.is_empty()
             || self.search_input.read(cx).is_composing()
         {
             return cx.propagate();
         }
-        let filters = self.folder_filters();
-        let current = filters.iter().position(|filter| *filter == self.folder_filter()).unwrap_or_default();
+        let filters = self.app.folder_filters();
+        let current = filters.iter().position(|filter| *filter == self.app.folder_filter()).unwrap_or_default();
         let next = (current as isize + step).rem_euclid(filters.len() as isize) as usize;
         self.show_folder(filters[next], cx);
     }
@@ -151,7 +95,7 @@ impl KopipeWindow {
     pub(super) fn ask_folder(&mut self, prompt: FolderPrompt, window: &mut Window, cx: &mut Context<Self>) {
         let name = match prompt {
             FolderPrompt::Move if self.target_snippets().is_empty() => return,
-            FolderPrompt::Rename(id) => self.folder(id).map(|folder| folder.name.clone()).unwrap_or_default(),
+            FolderPrompt::Rename(id) => self.app.folder(id).map(|folder| folder.name.clone()).unwrap_or_default(),
             _ => String::new(),
         };
         self.open_palette(Some(prompt), name, window, cx);
@@ -167,7 +111,7 @@ impl KopipeWindow {
 
     pub(crate) fn folder_prompt_hint(&self, prompt: FolderPrompt, typed: &str) -> &'static str {
         let t = self.l10n();
-        if self.folder_named(typed.trim()).is_some() {
+        if self.app.folder_named(typed.trim()).is_some() {
             return t.pick(
                 "A folder with this name already exists",
                 "同じ名前のフォルダーがあります",
@@ -199,15 +143,15 @@ impl KopipeWindow {
         };
         let mut choices = Vec::new();
         if prompt == FolderPrompt::Move {
-            let matcher = KopipeMatcher::with_romaji(typed, self.config.features.romaji_search);
-            let folders = self.snippets.folders.iter().filter(|folder| matcher.matches_text(&folder.name));
+            let matcher = KopipeMatcher::with_romaji(typed, self.app.config.features.romaji_search);
+            let folders = self.app.snippets.folders.iter().filter(|folder| matcher.matches_text(&folder.name));
             choices.extend(folders.map(|folder| choice(FolderStep::MoveTo(Some(folder.id)), folder.name.clone())));
-            if typed.is_empty() && !self.snippets.folders.is_empty() {
+            if typed.is_empty() && !self.app.snippets.folders.is_empty() {
                 choices.push(choice(FolderStep::MoveTo(None), unfiled_label(t).into()));
             }
         }
         let own_name = |folder: &SnippetFolder| prompt == FolderPrompt::Rename(folder.id);
-        if !typed.is_empty() && self.folder_named(typed).is_none_or(own_name) {
+        if !typed.is_empty() && self.app.folder_named(typed).is_none_or(own_name) {
             let title = match prompt {
                 FolderPrompt::Rename(_) => t.pick("Rename to", "この名前に変更:", "重命名为", "이 이름으로 바꾸기:"),
                 _ => t.pick("Create folder", "フォルダーを作成:", "新建文件夹", "폴더 만들기:"),
@@ -219,7 +163,7 @@ impl KopipeWindow {
 
     /// Folder entries of the command palette.
     pub(crate) fn folder_commands(&self) -> Vec<PaletteCommand> {
-        if self.category != CategoryTab::Snippets || !matches!(self.right_mode, RightPaneMode::Preview) {
+        if self.app.category != CategoryTab::Snippets || !matches!(self.right_mode, RightPaneMode::Preview) {
             return Vec::new();
         }
         let t = self.l10n();
@@ -231,7 +175,7 @@ impl KopipeWindow {
             shortcut,
         };
         let mut commands = Vec::new();
-        if self.visible_len() > 0 {
+        if self.app.visible_len() > 0 {
             commands.push(command(
                 FolderStep::Ask(FolderPrompt::Move),
                 self.folder_prompt_title(FolderPrompt::Move),
@@ -239,8 +183,8 @@ impl KopipeWindow {
             ));
         }
         commands.push(command(FolderStep::Ask(FolderPrompt::New), self.folder_prompt_title(FolderPrompt::New), ""));
-        if let FolderFilter::Folder(id) = self.folder_filter()
-            && let Some(folder) = self.folder(id)
+        if let FolderFilter::Folder(id) = self.app.folder_filter()
+            && let Some(folder) = self.app.folder(id)
         {
             let rename = FolderPrompt::Rename(id);
             commands.extend([
@@ -255,11 +199,11 @@ impl KopipeWindow {
         let t = self.l10n();
         match step {
             FolderStep::Ask(prompt) => self.ask_folder(prompt, window, cx),
-            FolderStep::MoveTo(id) => self.move_snippets(id.and_then(|id| self.folder(id)).map(|f| f.name.clone()), cx),
+            FolderStep::MoveTo(id) => self.move_snippets(id.and_then(|id| self.app.folder(id)).map(|f| f.name.clone()), cx),
             FolderStep::Name(FolderPrompt::Move) => self.move_snippets(Some(typed), cx),
             FolderStep::Name(FolderPrompt::New) => {
                 if self.edit_folders(FolderEdit::Create { name: typed.clone() }, cx)
-                    && let Some(id) = self.folder_named(&typed).map(|folder| folder.id)
+                    && let Some(id) = self.app.folder_named(&typed).map(|folder| folder.id)
                 {
                     self.show_folder(FolderFilter::Folder(id), cx);
                 }
@@ -286,7 +230,7 @@ impl KopipeWindow {
         let count = snippets.len();
         let place = folder.clone().unwrap_or_else(|| unfiled_label(self.l10n()).into());
         if count > 0 && self.edit_folders(FolderEdit::Move { snippets, folder }, cx) {
-            self.picked.clear();
+            self.app.picked.clear();
             let moved = self.l10n().pick("Moved to", "移動しました:", "已移动到", "이동했습니다:");
             self.show_toast(format!("{moved} {place} ({count})"), cx);
         }
@@ -314,10 +258,10 @@ impl KopipeWindow {
             );
             return false;
         };
-        let cursor = self.visible_snippets().get(self.selected_idx).map(|snippet| snippet.id);
-        self.snippets = bundle;
-        if let Some(row) = self.visible_snippets().iter().position(|snippet| Some(snippet.id) == cursor) {
-            self.selected_idx = row;
+        let cursor = self.app.visible_snippets().get(self.app.selected_idx).map(|snippet| snippet.id);
+        self.app.snippets = bundle;
+        if let Some(row) = self.app.visible_snippets().iter().position(|snippet| Some(snippet.id) == cursor) {
+            self.app.selected_idx = row;
         }
         self.clamp_after_removal(cx);
         true
@@ -326,14 +270,14 @@ impl KopipeWindow {
     /// The color of a folder that the prompt lists.
     pub(crate) fn choice_color(&self, id: PaletteCommandId) -> Option<Rgba> {
         match id {
-            PaletteCommandId::Folder(FolderStep::MoveTo(Some(id))) => self.folder(id).map(folder_color),
+            PaletteCommandId::Folder(FolderStep::MoveTo(Some(id))) => self.app.folder(id).map(folder_color),
             _ => None,
         }
     }
 
     /// Marks a row with its folder.
     pub(super) fn folder_tag(&self, snippet: &Snippet) -> Option<Div> {
-        let folder = self.folder_of(snippet)?;
+        let folder = self.app.folder_of(snippet)?;
         Some(
             div()
                 .h_flex()
@@ -372,7 +316,7 @@ impl KopipeWindow {
 
     /// Existing folders to choose from in the form for a new snippet.
     pub(super) fn folder_suggestions(&self, input: &Entity<InputState>, cx: &mut Context<Self>) -> Option<Div> {
-        let folders = &self.snippets.folders;
+        let folders = &self.app.snippets.folders;
         let typed = input.read(cx).value();
         (!folders.is_empty()).then(|| {
             div().h_flex().flex_shrink_0().flex_wrap().gap_1p5().max_h(rems(4.)).overflow_hidden().children(
@@ -393,16 +337,16 @@ impl KopipeWindow {
     }
 
     pub(super) fn folder_bar(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let empty = self.snippets.snippets.is_empty() && self.snippets.folders.is_empty();
-        if self.category != CategoryTab::Snippets || empty {
+        let empty = self.app.snippets.snippets.is_empty() && self.app.snippets.folders.is_empty();
+        if self.app.category != CategoryTab::Snippets || empty {
             return None;
         }
         let p = &self.palette;
         let t = self.l10n();
-        let active = self.folder_filter();
-        let chips = self.folder_filters().into_iter().enumerate().map(|(i, filter)| {
+        let active = self.app.folder_filter();
+        let chips = self.app.folder_filters().into_iter().enumerate().map(|(i, filter)| {
             let folder = match filter {
-                FolderFilter::Folder(id) => self.folder(id),
+                FolderFilter::Folder(id) => self.app.folder(id),
                 _ => None,
             };
             let label = match filter {
@@ -455,7 +399,7 @@ impl KopipeWindow {
                         .track_scroll(&self.folder_scroll)
                         .children(chips),
                 )
-                .when(!self.snippets.folders.is_empty() && self.query.is_empty(), |el| {
+                .when(!self.app.snippets.folders.is_empty() && self.app.query.is_empty(), |el| {
                     el.child(div().flex_shrink_0().text_color(rgb(p.muted)).child("← →"))
                 })
                 .children(edit.into_iter().flatten())

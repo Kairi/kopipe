@@ -31,7 +31,7 @@ fn the_popup_opens_small_and_space_switches_to_the_details_and_back(cx: &mut Tes
     });
     interact(cx, win, |w, cx| {
         assert_simple(w, cx, false);
-        assert_eq!(view.read(cx).selected_idx, 1);
+        assert_eq!(view.read(cx).app.selected_idx, 1);
         // Another tab has no small version. Space goes back to all copies, on the same row.
         view.update(cx, |state, cx| state.switch_to_tab(CategoryTab::Text, w, cx));
         w.press("down", cx);
@@ -40,8 +40,8 @@ fn the_popup_opens_small_and_space_switches_to_the_details_and_back(cx: &mut Tes
     });
     interact(cx, win, |w, cx| {
         assert_simple(w, cx, true);
-        assert_eq!(view.read(cx).category, CategoryTab::All);
-        assert_eq!(view.read(cx).selected_idx, 2);
+        assert_eq!(view.read(cx).app.category, CategoryTab::All);
+        assert_eq!(view.read(cx).app.selected_idx, 2);
         w.press("tab", cx);
     });
     interact(cx, win, |w, cx| {
@@ -50,7 +50,7 @@ fn the_popup_opens_small_and_space_switches_to_the_details_and_back(cx: &mut Tes
         w.press("shift-tab", cx);
     });
     interact(cx, win, |w, cx| {
-        assert_eq!(view.read(cx).category, CategoryTab::All);
+        assert_eq!(view.read(cx).app.category, CategoryTab::All);
         assert_simple(w, cx, false);
     });
 }
@@ -73,21 +73,21 @@ fn space_belongs_to_the_search_until_a_row_is_chosen(cx: &mut TestAppContext) {
     interact(cx, win, |w, cx| {
         view.update(cx, |state, cx| state.clear_selection(cx));
         assert_simple(w, cx, true);
-        assert_eq!(view.read(cx).query, "design re");
-        assert_eq!(view.read(cx).visible_len(), 1);
+        assert_eq!(view.read(cx).app.query, "design re");
+        assert_eq!(view.read(cx).app.visible_len(), 1);
         w.press("down", cx);
         w.press("space", cx);
     });
     interact(cx, win, |w, cx| {
         assert_simple(w, cx, false);
-        assert_eq!(view.read(cx).query, "design re");
+        assert_eq!(view.read(cx).app.query, "design re");
         // More typing is a search again.
         w.input("v", cx);
         w.press("space", cx);
     });
     interact(cx, win, |w, cx| {
         assert_simple(w, cx, false);
-        assert_eq!(view.read(cx).query, "design rev ");
+        assert_eq!(view.read(cx).app.query, "design rev ");
     });
 }
 
@@ -105,7 +105,7 @@ fn a_space_typed_by_an_input_method_switches_too(cx: &mut TestAppContext) {
     });
     interact(cx, win, |w, cx| {
         assert_simple(w, cx, false);
-        assert_eq!(view.read(cx).query, "会議\u{3000}");
+        assert_eq!(view.read(cx).app.query, "会議\u{3000}");
         w.press("down", cx);
         w.input(" ", cx);
     });
@@ -157,7 +157,7 @@ fn a_link_offers_the_browser_and_its_page(cx: &mut TestAppContext) {
     let (win, view) = open_popup(cx);
     interact(cx, win, |w, cx| {
         view.update(cx, |state, cx| {
-            state.items = vec![
+            state.app.items = vec![
                 sample_history_item("https://example.org/guide", ContentKind::Url),
                 sample_history_item("plain", ContentKind::Text),
             ];
@@ -171,7 +171,7 @@ fn a_link_offers_the_browser_and_its_page(cx: &mut TestAppContext) {
         assert!(w.try_find("hint-open-link").is_none());
         w.press("up", cx);
         // The page shows in the details.
-        view.update(cx, |state, _| state.loading_pages.push(state.items[0].id));
+        view.update(cx, |state, _| state.loading_pages.push(state.app.items[0].id));
         w.press("ctrl-i", cx);
     });
     interact(cx, win, |w, cx| {
@@ -221,16 +221,16 @@ fn searching_every_app_keeps_the_simple_window(cx: &mut TestAppContext) {
     let (win, view) = open_popup(cx);
     interact(cx, win, |w, cx| {
         view.update(cx, |state, _| {
-            state.target_window =
+            state.app.target_window =
                 Some(WindowContext { address: None, app_class: "another-app".into(), title: String::new() });
         });
         w.press("ctrl-f", cx);
-        assert_eq!(view.read(cx).visible_len(), 0);
+        assert_eq!(view.read(cx).app.visible_len(), 0);
         w.click("broaden-history", cx);
     });
     interact(cx, win, |w, cx| {
         assert_simple(w, cx, true);
-        assert_eq!(view.read(cx).visible_len(), 1);
+        assert_eq!(view.read(cx).app.visible_len(), 1);
     });
 }
 
@@ -277,7 +277,7 @@ fn the_details_shortcut_grows_an_open_simple_window_and_then_closes_it(cx: &mut 
     toggle(cx);
     interact(cx, win, |w, cx| {
         assert_simple(w, cx, false);
-        assert_eq!(view.read(cx).query, "fir");
+        assert_eq!(view.read(cx).app.query, "fir");
     });
     toggle(cx);
     cx.update(|cx| assert!(!cx.windows().contains(&win.into())));
@@ -347,13 +347,13 @@ fn holding_the_shortcut_steps_through_the_rows_and_releasing_it_pastes(cx: &mut 
         toggle(back, cx);
         let row = if back { 1 } else { 0 };
         interact(cx, win, |w, cx| {
-            assert_eq!(view.read(cx).selected_idx, row, "wraps after the third row, and Shift goes back");
-            assert!(view.read(cx).one_hand_paste_armed);
+            assert_eq!(view.read(cx).app.selected_idx, row, "wraps after the third row, and Shift goes back");
+            assert!(view.read(cx).app.one_hand_paste_armed);
             // Letting go of one key is not enough.
             keys(w, Modifiers { control: true, ..Default::default() }, cx);
-            assert!(view.read(cx).one_hand_paste_armed);
+            assert!(view.read(cx).app.one_hand_paste_armed);
             keys(w, Modifiers::default(), cx);
-            assert!(!view.read(cx).one_hand_paste_armed);
+            assert!(!view.read(cx).app.one_hand_paste_armed);
         });
         cx.update(|cx| cx.windows().into_iter().for_each(|w| drop(w.update(cx, |_, w, _| w.remove_window()))));
     }
@@ -393,7 +393,7 @@ fn few_results_show_the_text_that_the_row_cannot(cx: &mut TestAppContext) {
         assert!(preview.bottom() <= w.find("key-hints").bounds().top(), "{preview:?}");
         w.press("down", cx);
         w.render_frame(cx);
-        assert_eq!(view.read(cx).selected_idx, 1);
+        assert_eq!(view.read(cx).app.selected_idx, 1);
         assert!(w.try_find("simple-preview").is_none(), "the row already shows all of it");
     });
 }
@@ -415,13 +415,13 @@ fn yesterday_starts_at_midnight() {
 fn names_that_kopipe_records_are_shown_in_plain_words() {
     let ja = crate::i18n::L10n(kopipe_core::UiLanguage::Ja);
     for (app, shown) in [("unknown", ""), ("mcp-agent", "AI エージェント"), ("claude:response", "claude の回答"), ("firefox", "firefox")] {
-        assert_eq!(crate::history::source_name(app, ja), shown);
+        assert_eq!(kopipe_app::source_name(app, ja), shown);
     }
     let mut item = crate::ui_tests::sample_history_item("Image 64x40 (image/png)", ContentKind::Image);
     (item.image_width, item.image_height) = (Some(64), Some(40));
-    assert_eq!(crate::history_preview::row_title(&item, None, ja), "画像 64×40");
+    assert_eq!(kopipe_app::row_title(&item, None, ja), "画像 64×40");
     item.text_content = Some("合計 12,300円".into());
-    assert_eq!(crate::history_preview::row_title(&item, None, ja), "合計 12,300円");
+    assert_eq!(kopipe_app::row_title(&item, None, ja), "合計 12,300円");
 }
 
 #[gpui_kit::test]
@@ -473,9 +473,9 @@ fn going_past_the_newest_copy_brings_out_later_and_favorites(cx: &mut TestAppCon
         }
     }
     let rows = |view: &KopipeWindow| -> Vec<String> {
-        view.visible_history().iter().map(|item| item.text_content.clone().unwrap()).collect()
+        view.app.visible_history().iter().map(|item| item.text_content.clone().unwrap()).collect()
     };
-    let selected = |view: &KopipeWindow| rows(view)[view.selected_idx].clone();
+    let selected = |view: &KopipeWindow| rows(view)[view.app.selected_idx].clone();
 
     let (win, view) = open_popup(cx);
     interact(cx, win, |w, cx| {
@@ -485,7 +485,7 @@ fn going_past_the_newest_copy_brings_out_later_and_favorites(cx: &mut TestAppCon
         w.render_frame(cx);
         assert_eq!(rows(view.read(cx)), ["old favorite", "new favorite", "for later", "newest", "copy"]);
         assert_eq!(selected(view.read(cx)), "for later");
-        assert_eq!(view.read(cx).tab_item_count(CategoryTab::All), 5);
+        assert_eq!(view.read(cx).app.tab_item_count(CategoryTab::All), 5);
         w.press("up", cx);
         assert_eq!(selected(view.read(cx)), "new favorite");
         // The same rows stay when the window grows.
@@ -497,7 +497,7 @@ fn going_past_the_newest_copy_brings_out_later_and_favorites(cx: &mut TestAppCon
         w.press("down", cx);
         assert_eq!(selected(view.read(cx)), "newest");
         // Typing starts over from the newest copy.
-        view.update(cx, |state, _| state.reset_search_selection());
+        view.update(cx, |state, _| state.app.reset_search_selection());
         assert_eq!(rows(view.read(cx)), recent);
     });
 }
@@ -516,7 +516,7 @@ fn a_list_that_grows_upwards_brings_out_saved_copies_below(cx: &mut TestAppConte
     interact(cx, win, |w, cx| {
         w.press("down", cx);
         let state = view.read(cx);
-        assert!(state.saved_above);
-        assert_eq!(state.visible_history()[state.selected_idx].id, favorite);
+        assert!(state.app.saved_above);
+        assert_eq!(state.app.visible_history()[state.app.selected_idx].id, favorite);
     });
 }

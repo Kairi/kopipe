@@ -12,21 +12,21 @@ fn trash_reaches_old_clips_by_keyboard_and_search(cx: &mut TestAppContext) {
     }
     let (handle, view) = open_test_kopipe_window(cx, CategoryTab::Trash);
     interact(cx, handle, |window, cx| {
-        assert_eq!(view.read(cx).visible_len(), 701);
+        assert_eq!(view.read(cx).app.visible_len(), 701);
         assert_eq!(view.read(cx).virtual_list.item_count(), 701);
         window.press("up", cx);
-        assert_eq!(view.read(cx).selected_idx, 700);
+        assert_eq!(view.read(cx).app.selected_idx, 700);
         let list = &view.read(cx).virtual_list;
         let row = list.bounds_for_item(700).expect("row 701 rendered");
         assert!(list.viewport_bounds().contains(&row.center()));
         window.input("archived-needle", cx);
     });
     interact(cx, handle, |window, cx| {
-        assert_eq!(view.read(cx).visible_len(), 1);
-        assert_eq!(view.read(cx).visible_history()[0].id, old.id);
+        assert_eq!(view.read(cx).app.visible_len(), 1);
+        assert_eq!(view.read(cx).app.visible_history()[0].id, old.id);
         window.press("ctrl-enter", cx);
         assert!(store.get_history_item(old.id).unwrap().is_some());
-        assert_eq!(view.read(cx).visible_len(), 0);
+        assert_eq!(view.read(cx).app.visible_len(), 0);
     });
 }
 
@@ -41,11 +41,11 @@ fn trash_is_loaded_only_when_opened(cx: &mut TestAppContext) {
     );
     let (handle, view) = open_test_kopipe_window(cx, CategoryTab::All);
     interact(cx, handle, |window, cx| {
-        assert!(view.read(cx).trashed_items.is_empty());
+        assert!(view.read(cx).app.trashed_items.is_empty());
         window.press("ctrl-7", cx);
-        assert_eq!(view.read(cx).category, CategoryTab::Trash);
+        assert_eq!(view.read(cx).app.category, CategoryTab::Trash);
     });
-    assert_eq!(view.read_with(cx, |state, _| state.visible_len()), 1);
+    assert_eq!(view.read_with(cx, |state, _| state.app.visible_len()), 1);
 }
 
 #[gpui_kit::test]
@@ -59,20 +59,20 @@ fn trash_loading_is_cancelled_on_undo_and_tab_change(cx: &mut TestAppContext) {
     interact(cx, handle, |window, cx| {
         window.press("ctrl-d", cx);
         window.press("ctrl-7", cx);
-        assert_eq!(view.read(cx).category, CategoryTab::Trash);
-        assert_eq!(view.read(cx).visible_len(), 0);
+        assert_eq!(view.read(cx).app.category, CategoryTab::Trash);
+        assert_eq!(view.read(cx).app.visible_len(), 0);
         window.press("ctrl-z", cx);
         assert!(store.get_history_item(recent.id).unwrap().is_some());
         window.press("ctrl-1", cx);
     });
     interact(cx, handle, |window, cx| {
-        assert!(view.read(cx).trashed_items.is_empty());
-        assert_eq!(view.read(cx).visible_history()[0].id, recent.id);
+        assert!(view.read(cx).app.trashed_items.is_empty());
+        assert_eq!(view.read(cx).app.visible_history()[0].id, recent.id);
         window.press("ctrl-7", cx);
     });
     view.read_with(cx, |state, _| {
-        assert_eq!(state.visible_len(), 1);
-        assert_eq!(state.visible_history()[0].id, earlier.id);
+        assert_eq!(state.app.visible_len(), 1);
+        assert_eq!(state.app.visible_history()[0].id, earlier.id);
     });
 }
 
@@ -90,13 +90,13 @@ fn trash_undo_keeps_cursor_on_a_different_selected_clip(cx: &mut TestAppContext)
         window.press("ctrl-1", cx);
         window.press("ctrl-d", cx);
         window.press("ctrl-7", cx);
-        assert_eq!(view.read(cx).visible_history()[0].id, recent.id);
+        assert_eq!(view.read(cx).app.visible_history()[0].id, recent.id);
         window.press("down", cx);
-        let selected = view.read(cx).visible_history()[1].id;
+        let selected = view.read(cx).app.visible_history()[1].id;
         window.press("ctrl-z", cx);
         assert!(store.get_history_item(recent.id).unwrap().is_some());
         let state = view.read(cx);
-        assert_eq!(state.visible_history()[state.selected_idx].id, selected);
+        assert_eq!(state.app.visible_history()[state.app.selected_idx].id, selected);
     });
 }
 
@@ -124,7 +124,7 @@ fn vault_and_snippet_deletion_requires_confirmation_for_the_original_row(cx: &mu
             (CategoryTab::Snippets, "ctrl-3"),
         ] {
             window.press(key, cx);
-            assert_eq!(view.read(cx).category, tab);
+            assert_eq!(view.read(cx).app.category, tab);
             let stored_ids = || -> Vec<Ulid> {
                 if tab == CategoryTab::Secrets {
                     store
@@ -146,12 +146,12 @@ fn vault_and_snippet_deletion_requires_confirmation_for_the_original_row(cx: &mu
             let before = stored_ids();
             assert_eq!(before.len(), 2);
             let survivor = if tab == CategoryTab::Secrets {
-                view.read(cx).visible_secrets()[0].id
+                view.read(cx).app.visible_secrets()[0].id
             } else {
-                view.read(cx).visible_snippets()[0].id
+                view.read(cx).app.visible_snippets()[0].id
             };
             window.press("down", cx);
-            assert_eq!(view.read(cx).selected_idx, 1);
+            assert_eq!(view.read(cx).app.selected_idx, 1);
             for key in ["ctrl-d", "ctrl-d", "enter"] {
                 window.press(key, cx);
                 assert_eq!(stored_ids(), before, "{tab:?} deleted on {key}");
@@ -161,10 +161,10 @@ fn vault_and_snippet_deletion_requires_confirmation_for_the_original_row(cx: &mu
             assert!(window.try_find("trash-confirm-btn").is_none());
             assert_eq!(stored_ids(), before);
             window.press("ctrl-d", cx);
-            view.update(cx, |state, _| state.selected_idx = 0);
+            view.update(cx, |state, _| state.app.selected_idx = 0);
             window.press("ctrl-shift-d", cx);
             assert_eq!(stored_ids(), vec![survivor]);
-            assert_eq!(view.read(cx).visible_len(), 1);
+            assert_eq!(view.read(cx).app.visible_len(), 1);
         }
     });
 }
@@ -179,29 +179,29 @@ fn vault_and_snippet_deletion_handles_stale_selection_and_failed_delete(cx: &mut
         for key in ["ctrl-3", "ctrl-shift-7"] {
             window.press(key, cx);
             view.update(cx, |state, _| {
-                state.config.ui.language = "ja".into();
-                state.selected_idx = 1;
+                state.app.config.ui.language = "ja".into();
+                state.app.selected_idx = 1;
             });
             window.press("ctrl-d", cx);
-            assert_eq!(view.read(cx).visible_len(), 1);
+            assert_eq!(view.read(cx).app.visible_len(), 1);
             assert!(view.read(cx).pending_purge.is_none());
-            view.update(cx, |state, _| state.selected_idx = 0);
+            view.update(cx, |state, _| state.app.selected_idx = 0);
             window.press("ctrl-d", cx);
-            if view.read(cx).category == CategoryTab::Secrets {
+            if view.read(cx).app.category == CategoryTab::Secrets {
                 assert!(
                     store
-                        .delete_secret(view.read(cx).visible_secrets()[0].id)
+                        .delete_secret(view.read(cx).app.visible_secrets()[0].id)
                         .unwrap()
                 );
             } else {
                 assert!(
                     store
-                        .delete_snippet(view.read(cx).visible_snippets()[0].id)
+                        .delete_snippet(view.read(cx).app.visible_snippets()[0].id)
                         .unwrap()
                 );
             }
             window.click("trash-confirm-btn", cx);
-            assert_eq!(view.read(cx).visible_len(), 1);
+            assert_eq!(view.read(cx).app.visible_len(), 1);
             assert_eq!(
                 view.read(cx).toast.as_deref(),
                 Some("完全削除できませんでした")
@@ -216,7 +216,7 @@ fn palette_reviews_permanent_deletion_and_respects_vault_approval(cx: &mut TestA
     env.seed_sample_store();
     let (handle, view) = open_test_kopipe_window(cx, CategoryTab::Secrets);
     interact(cx, handle, |window, cx| {
-        view.update(cx, |state, _| state.config.ui.language = "en".into());
+        view.update(cx, |state, _| state.app.config.ui.language = "en".into());
         window.press("ctrl-shift-p", cx);
         window.input("delete", cx);
     });
@@ -229,7 +229,7 @@ fn palette_reviews_permanent_deletion_and_respects_vault_approval(cx: &mut TestA
         view.update(cx, |state, cx| {
             let prompt = SecretApprovalPrompt {
                 request_id: "req-del".into(),
-                secret_id: state.visible_secrets()[0].id,
+                secret_id: state.app.visible_secrets()[0].id,
                 secret_label: "Test key".into(),
                 masked_preview: "masked".into(),
                 requester: "test".into(),

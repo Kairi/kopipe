@@ -149,16 +149,16 @@ impl KopipeWindow {
             RightPaneMode::InlineTextEdit { item_id, saved_hash, editor, initial } => (
                 Edit { target: Target::Clip(*item_id, saved_hash.clone()), saved: initial.to_string() },
                 editor.read(cx).value().to_string(),
-                self.category,
+                self.app.category,
             ),
             RightPaneMode::NewHistoryForm { body_input, .. } => (
                 Edit { target: Target::New(self.new_text_source()), saved: String::new() },
                 body_input.read(cx).value().to_string(),
-                if self.category == CategoryTab::Prompts { CategoryTab::Prompts } else { CategoryTab::Later },
+                if self.app.category == CategoryTab::Prompts { CategoryTab::Prompts } else { CategoryTab::Later },
             ),
-            RightPaneMode::Preview if self.category.is_active_history() => {
-                let visible = self.visible_history();
-                let Some(item) = visible.get(self.selected_idx) else { return };
+            RightPaneMode::Preview if self.app.category.is_active_history() => {
+                let visible = self.app.visible_history();
+                let Some(item) = visible.get(self.app.selected_idx) else { return };
                 let Some(text) = item.text_content.as_ref().filter(|_| item.kind != ContentKind::Image)
                 else {
                     return;
@@ -166,7 +166,7 @@ impl KopipeWindow {
                 (
                     Edit { target: Target::Clip(item.id, item.content_hash.clone()), saved: text.clone() },
                     text.clone(),
-                    self.category,
+                    self.app.category,
                 )
             }
             _ => return,

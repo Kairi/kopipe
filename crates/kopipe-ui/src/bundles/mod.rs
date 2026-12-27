@@ -5,10 +5,11 @@ mod related;
 mod view;
 
 use crate::{
-    CreateBundle, KopipeWindow, OpenBundles, RightPaneMode, follow_composing, i18n::L10n, search_text, selection::Picked,
+    CreateBundle, KopipeWindow, OpenBundles, RightPaneMode, follow_composing, i18n::L10n, search_text,
 };
 use gpui_kit::component::input::{InputEvent, InputState, TextareaState};
 use gpui_kit::*;
+use kopipe_app::Picked;
 use kopipe_core::{BundleDraft, BundleSummary, KopipeConfig, SharedBundle, ThemePalette};
 use kopipe_platform::ShellHistoryEntry;
 use kopipe_store::Store;
@@ -19,7 +20,7 @@ pub(super) use actions::bind_keys;
 
 impl KopipeWindow {
     fn selected_sources(&self) -> Vec<Source> {
-        if !self.category.can_bundle() {
+        if !self.app.category.can_bundle() {
             return Vec::new();
         }
         let source = |row| match row {
@@ -51,7 +52,7 @@ impl KopipeWindow {
             return;
         }
         self.cancel_ctrl_hold(cx);
-        self.one_hand_paste_armed = false;
+        self.app.one_hand_paste_armed = false;
         self.keybind_overlay_open = false;
         self.keybind_overlay_pinned = false;
         self.search_help_open = false;
@@ -160,7 +161,7 @@ impl BundleView {
         let mut this = Self {
             owner: parent,
             palette: owner.palette.clone(),
-            config: owner.config.clone(),
+            config: owner.app.config.clone(),
             t,
             focus: cx.focus_handle(),
             screen: Screen::Edit,
@@ -263,7 +264,7 @@ impl BundleView {
 
     pub(super) fn reload_config(&mut self, owner: &KopipeWindow, cx: &mut Context<Self>) {
         self.pending_choice = None;
-        let cfg = &owner.config;
+        let cfg = &owner.app.config;
         let privacy_changed = self.config.privacy != cfg.privacy;
         let refresh = privacy_changed
             || self.config.features.shell_history != cfg.features.shell_history
@@ -290,8 +291,8 @@ impl BundleView {
     }
 
     fn shell_snapshot(&self, owner: &KopipeWindow) -> Option<Vec<ShellHistoryEntry>> {
-        (self.catalog.is_none() && self.config.features.shell_history && owner.shell_loaded)
-            .then(|| owner.shell_history.clone())
+        (self.catalog.is_none() && self.config.features.shell_history && owner.app.shell_loaded)
+            .then(|| owner.app.shell_history.clone())
     }
 
     fn load_catalog(&mut self, cx: &mut Context<Self>) {

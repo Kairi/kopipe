@@ -75,7 +75,7 @@ fn a_dragged_row_hands_over_copies_of_its_pictures(cx: &mut TestAppContext) {
 
     interact(cx, win, |w, cx| {
         for idx in [3, 1, 0] {
-            view.update(cx, |state, _| state.selected_idx = idx);
+            view.update(cx, |state, _| state.app.selected_idx = idx);
             w.press("ctrl-x", cx);
         }
     });
@@ -105,7 +105,7 @@ fn dragged_files_keep_their_names_and_stay_where_they_are(cx: &mut TestAppContex
     let files = vec![file("a", "shot.bmp", 1), file("b", "shot.bmp", 2), file("a", "notes.txt", 3)];
     let (win, view) = open_test_kopipe_window(cx, CategoryTab::Files);
     interact(cx, win, |w, cx| {
-        view.update(cx, |state, _| state.recent_files = files.clone());
+        view.update(cx, |state, _| state.app.recent_files = files.clone());
         w.render_frame(cx);
         for open in ["ctrl-r", "click"] {
             if open == "click" { w.click("file-preview", cx) } else { w.press(open, cx) }
@@ -115,11 +115,11 @@ fn dragged_files_keep_their_names_and_stay_where_they_are(cx: &mut TestAppContex
             w.render_frame(cx);
             assert!(view.read(cx).image_lightbox.is_none());
         }
-        view.update(cx, |state, _| state.selected_idx = 2);
+        view.update(cx, |state, _| state.app.selected_idx = 2);
         w.press("ctrl-r", cx);
         assert!(view.read(cx).reader_view.is_some(), "other files still show their path");
         w.press("escape", cx);
-        view.update(cx, |state, _| state.selected_idx = 0);
+        view.update(cx, |state, _| state.app.selected_idx = 0);
         w.render_frame(cx);
         w.press("ctrl-x", cx);
         w.press("ctrl-x", cx);

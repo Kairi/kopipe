@@ -16,38 +16,26 @@ pub(super) fn selected_row_bg(selection: Rgba, palette: &ThemePalette) -> Rgba {
     selection.blend(hex_alpha(palette.accent, 0.20))
 }
 
-pub(super) fn is_saved(item: &HistoryItem) -> bool {
-    item.paste_later || item.pinned
-}
-
 impl KopipeWindow {
-    /// Of these rows, favorites and then Later, each with the last used one nearest to the newest copy.
-    pub(super) fn saved_indices(&self, rows: &[usize]) -> Vec<usize> {
-        let source = self.active_history_slice();
-        let mut saved: Vec<usize> = rows.iter().rev().copied().filter(|&i| is_saved(&source[i])).collect();
-        saved.sort_by_key(|&i| source[i].paste_later);
-        saved
-    }
-
     /// Whether going past the newest copy brings out Later and the favorites.
     pub(super) fn has_saved_above(&self) -> bool {
         self.is_simple()
-            && !self.saved_above
-            && !self.history_pending()
-            && self.query.trim().is_empty()
-            && self.items.iter().any(is_saved)
+            && !self.app.saved_above
+            && !self.app.history_pending()
+            && self.app.query.trim().is_empty()
+            && self.app.items.iter().any(is_saved)
     }
 
     /// Puts Later and the favorites before the newest copy and goes to the nearest one.
     pub(super) fn show_saved_above(&mut self, cx: &mut Context<Self>) -> bool {
-        if self.selected_idx != 0 || !self.has_saved_above() {
+        if self.app.selected_idx != 0 || !self.has_saved_above() {
             return false;
         }
-        let current = self.history_cursor();
-        self.saved_above = true;
+        let current = self.app.history_cursor();
+        self.app.saved_above = true;
         // The newest copy can be a favorite itself.
         let nearest = self
-            .visible_history()
+            .app.visible_history()
             .iter()
             .enumerate()
             .take_while(|(_, item)| is_saved(item))
@@ -55,15 +43,15 @@ impl KopipeWindow {
             .last()
             .map(|(idx, _)| idx);
         let Some(nearest) = nearest else {
-            self.saved_above = false;
+            self.app.saved_above = false;
             return false;
         };
-        self.anchor_history_cursor();
-        self.color_adjust = (0.0, 0.0, 0.0);
+        self.app.anchor_history_cursor();
+        self.app.color_adjust = (0.0, 0.0, 0.0);
         // Show some of the saved rows further on too, with their headings.
-        self.selected_idx = nearest.saturating_sub(5);
+        self.app.selected_idx = nearest.saturating_sub(5);
         self.scroll_list_to_selected();
-        self.selected_idx = nearest;
+        self.app.selected_idx = nearest;
         cx.notify();
         true
     }
@@ -72,7 +60,7 @@ impl KopipeWindow {
     /// everything else takes the detailed window.
     pub(super) fn is_simple(&self) -> bool {
         self.simple
-            && self.category == CategoryTab::All
+            && self.app.category == CategoryTab::All
             && matches!(self.right_mode, RightPaneMode::Preview)
             && !self.settings_open
             && self.bundle_view.is_none()
@@ -115,7 +103,7 @@ impl KopipeWindow {
     }
 
     fn is_typing_search(&self) -> bool {
-        !self.row_chosen && !self.query.trim().is_empty()
+        !self.app.row_chosen && !self.app.query.trim().is_empty()
     }
 
     /// The key that switches between the two views, and what it does now.
@@ -133,10 +121,10 @@ impl KopipeWindow {
     /// Input methods type a space themselves instead of passing the key on.
     pub(super) fn switched_by_typed_space(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let text = self.search_input.read(cx).value();
-        if !matches!(text.strip_prefix(self.query.as_str()), Some(" " | "\u{3000}")) || self.space_is_text(cx) {
+        if !matches!(text.strip_prefix(self.app.query.as_str()), Some(" " | "\u{3000}")) || self.space_is_text(cx) {
             return false;
         }
-        let query = self.query.clone();
+        let query = self.app.query.clone();
         self.search_input.update(cx, |input, cx| input.set_value(query, window, cx));
         self.switch_view(cx);
         true
@@ -149,14 +137,14 @@ impl KopipeWindow {
             self.search_help_open = false;
             self.expanded_preview = false;
         }
-        if self.simple && self.category != CategoryTab::All {
-            let cursor = self.history_cursor();
-            self.category = CategoryTab::All;
-            self.reset_search_selection();
+        if self.simple && self.app.category != CategoryTab::All {
+            let cursor = self.app.history_cursor();
+            self.app.category = CategoryTab::All;
+            self.app.reset_search_selection();
             self.refresh_history_search(cx);
-            self.selected_idx =
-                self.visible_history().iter().position(|item| Some(item.id) == cursor).unwrap_or_default();
-            self.row_chosen = true;
+            self.app.selected_idx =
+                self.app.visible_history().iter().position(|item| Some(item.id) == cursor).unwrap_or_default();
+            self.app.row_chosen = true;
         }
         cx.notify();
     }
@@ -169,7 +157,7 @@ impl KopipeWindow {
             .child(
                 Input::new(&self.search_input)
                     .id("kopipe-search-input")
-                    .aria_label(self.l10n().tab_label(self.category.as_str()))
+                    .aria_label(self.l10n().tab_label(self.app.category.as_str()))
                     .when(self.is_simple(), |input| input.appearance(false).large()),
             )
     }
@@ -177,23 +165,23 @@ impl KopipeWindow {
     pub(super) fn scope_pill(&self, short: bool, icon_only: bool, cx: &mut Context<Self>) -> impl IntoElement {
         let p = &self.palette;
         let t = self.l10n();
-        let global = self.scope == SearchScope::Global;
-        let shell = self.category == CategoryTab::Shell;
+        let global = self.app.scope == SearchScope::Global;
+        let shell = self.app.category == CategoryTab::Shell;
         let color = rgb(if global { p.muted } else { p.accent });
         let hover = hex_alpha(p.selection_bg, 0.60);
-        let icon = match self.scope {
+        let icon = match self.app.scope {
             SearchScope::Global => icons::GLOBE,
             SearchScope::CurrentApp if shell => icons::FOLDER,
             SearchScope::CurrentApp => icons::WINDOW,
         };
-        let label = match self.scope {
+        let label = match self.app.scope {
             SearchScope::Global if shell => t.all_dirs_label().to_string(),
-            SearchScope::CurrentApp if shell => match self.active_shell_cwd.as_deref() {
+            SearchScope::CurrentApp if shell => match self.app.active_shell_cwd.as_deref() {
                 Some(dir) => format!("Dir ({})", shorten_display_dir(dir)),
                 None => "Dir".to_string(),
             },
             scope => {
-                let app = self.target_window.as_ref().map(|w| w.app_class.as_str()).filter(|app| !app.is_empty());
+                let app = self.app.target_window.as_ref().map(|w| w.app_class.as_str()).filter(|app| !app.is_empty());
                 scope.label_l10n(app, t, short)
             }
         };
@@ -214,8 +202,8 @@ impl KopipeWindow {
             .cursor_pointer()
             .tooltip(make_tooltip(t.tip_scope()))
             .on_click(cx.listener(|this, _, _, cx| {
-                this.scope = this.scope.next();
-                this.reset_search_selection();
+                this.app.scope = this.app.scope.next();
+                this.app.reset_search_selection();
                 this.scroll_list_to_selected();
                 cx.notify();
             }))
@@ -273,7 +261,7 @@ impl KopipeWindow {
             .border_color(rgb(self.palette.border))
             .child(icons::icon_glyph(icons::SEARCH, rgb(self.palette.foreground)).text_xl())
             .child(self.search_box())
-            .when(self.scope != SearchScope::Global, |el| el.child(self.scope_pill(false, false, cx)))
+            .when(self.app.scope != SearchScope::Global, |el| el.child(self.scope_pill(false, false, cx)))
             .when(self.daemon_status != DaemonStatus::Live, |el| el.child(self.recording_pill(cx)))
             .into_any_element()
     }
@@ -299,7 +287,7 @@ impl KopipeWindow {
             .gap_1()
             .px_1p5()
             .text_xs()
-            .when(self.one_hand_paste_armed, |el| {
+            .when(self.app.one_hand_paste_armed, |el| {
                 el.text_color(rgb(p.foreground)).child(t.pick(
                     "Release the keys to paste. Esc cancels.",
                     "キーを離すと貼り付け、Esc で中止",
@@ -307,7 +295,7 @@ impl KopipeWindow {
                     "키를 떼면 붙여넣고 Esc로 취소합니다",
                 ))
             })
-            .when(!self.one_hand_paste_armed && self.visible_len() > 0, |el| {
+            .when(!self.app.one_hand_paste_armed && self.app.visible_len() > 0, |el| {
                 let paste = if self.default_copies() {
                     t.copy_btn()
                 } else {
@@ -322,12 +310,12 @@ impl KopipeWindow {
                     }))
                 })
             })
-            .when(is_link && !self.one_hand_paste_armed, |el| {
+            .when(is_link && !self.app.one_hand_paste_armed, |el| {
                 el.child(hint("Ctrl+O", t.open_in_browser(), "hint-open-link", |this, window, cx| {
                     this.open_selected_url(&OpenSelectedUrl, window, cx);
                 }))
             })
-            .when(!self.one_hand_paste_armed && (self.visible_len() > 0 || self.query.trim().is_empty()), |el| {
+            .when(!self.app.one_hand_paste_armed && (self.app.visible_len() > 0 || self.app.query.trim().is_empty()), |el| {
                 let details = if self.is_simple() {
                     t.pick("Details", "詳細", "详情", "자세히")
                 } else {
@@ -336,7 +324,7 @@ impl KopipeWindow {
                 el.child(hint(self.view_key().0, details, "hint-details", |this, _, cx| this.switch_view(cx)))
             })
             .child(div().flex_1())
-            .when(!is_link && !self.one_hand_paste_armed, |el| {
+            .when(!is_link && !self.app.one_hand_paste_armed, |el| {
                 el.child(div().truncate().text_color(rgb(p.muted)).child(t.pick(
                     "Hold Ctrl for all keys",
                     "Ctrl 長押しでキー一覧",

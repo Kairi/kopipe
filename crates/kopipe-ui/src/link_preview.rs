@@ -32,9 +32,9 @@ impl KopipeWindow {
         if !matches!(self.right_mode, RightPaneMode::Preview) || self.settings_open {
             return None;
         }
-        let rows = self.visible_rows();
-        match self.row(&rows, self.selected_idx.min(rows.len().saturating_sub(1)))? {
-            selection::Row::Clip(item) if item.kind == ContentKind::Url && item.text_content.is_some() => Some(item),
+        let rows = self.app.visible_rows();
+        match self.row(&rows, self.app.selected_idx.min(rows.len().saturating_sub(1)))? {
+            kopipe_app::Row::Clip(item) if item.kind == ContentKind::Url && item.text_content.is_some() => Some(item),
             _ => None,
         }
     }

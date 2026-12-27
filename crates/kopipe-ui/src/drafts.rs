@@ -134,8 +134,8 @@ impl KopipeWindow {
             return false;
         }
         self.cancel_ctrl_hold(cx);
-        self.one_hand_paste_armed = false;
-        self.pending_paste = None;
+        self.app.one_hand_paste_armed = false;
+        self.app.pending_paste = None;
         let restore = window
             .focused(cx)
             .unwrap_or_else(|| self.search_input.focus_handle(cx));

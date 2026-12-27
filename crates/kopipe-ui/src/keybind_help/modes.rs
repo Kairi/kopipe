@@ -141,8 +141,8 @@ impl KopipeWindow {
         ]);
         if let reader_view::ReaderSource::Clip(id) = reader.source
             && let ListRows::History(indices) = rows
-            && let Some(&index) = indices.get(self.selected_idx)
-            && self.active_history_slice()[index].id == id
+            && let Some(&index) = indices.get(self.app.selected_idx)
+            && self.app.active_history_slice()[index].id == id
         {
             keys.push(("e", t.cmd_edit_inline()));
         }
@@ -171,7 +171,7 @@ impl KopipeWindow {
         let newline = ("Enter", t.pick("Insert line break", "改行", "换行", "줄 바꿈"));
         let (icon, title, mut keys) = match &self.right_mode {
             RightPaneMode::Preview => unreachable!(),
-            RightPaneMode::NewHistoryForm { .. } => (icons::CLIPBOARD, t.new_text_label(self.category),
+            RightPaneMode::NewHistoryForm { .. } => (icons::CLIPBOARD, t.new_text_label(self.app.category),
                 vec![save, newline, ("Ctrl+Shift+E", t.cmd_external_editor())]),
             RightPaneMode::NewSecretForm { .. } => (
                 icons::LOCK,

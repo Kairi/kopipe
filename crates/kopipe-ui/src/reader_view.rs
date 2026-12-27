@@ -112,10 +112,10 @@ impl ReaderState {
 impl KopipeWindow {
     fn extract_reader_payload(&self) -> Option<(String, String, String, ReaderSource)> {
         let t = self.l10n();
-        match self.category {
+        match self.app.category {
             crate::CategoryTab::Snippets => {
-                let list = self.visible_snippets();
-                let snip = list.get(self.selected_idx.min(list.len().saturating_sub(1)))?;
+                let list = self.app.visible_snippets();
+                let snip = list.get(self.app.selected_idx.min(list.len().saturating_sub(1)))?;
                 let title = snip.title.clone();
                 Some((
                     title,
@@ -125,8 +125,8 @@ impl KopipeWindow {
                 ))
             }
             crate::CategoryTab::Shell => {
-                let list = self.visible_shell_history();
-                let entry = list.get(self.selected_idx.min(list.len().saturating_sub(1)))?;
+                let list = self.app.visible_shell_history();
+                let entry = list.get(self.app.selected_idx.min(list.len().saturating_sub(1)))?;
                 Some((
                     format!("{} · {}", t.pick("Shell", "シェル", "终端", "셸"), entry.shell),
                     t.pick("Command", "コマンド", "命令", "명령어").to_string(),
@@ -135,8 +135,8 @@ impl KopipeWindow {
                 ))
             }
             crate::CategoryTab::Timeline => {
-                let list = self.visible_timeline();
-                let entry = list.get(self.selected_idx.min(list.len().saturating_sub(1)))?;
+                let list = self.app.visible_timeline();
+                let entry = list.get(self.app.selected_idx.min(list.len().saturating_sub(1)))?;
                 Some((
                     format!("{} · {}", t.pick("Timeline", "タイムライン", "时间线", "타임라인"), entry.origin),
                     t.pick("Unified Timeline", "タイムライン", "统一时间线", "통합 타임라인").to_string(),
@@ -145,8 +145,8 @@ impl KopipeWindow {
                 ))
             }
             crate::CategoryTab::Files => {
-                let list = self.visible_recent_files();
-                let file = list.get(self.selected_idx.min(list.len().saturating_sub(1)))?;
+                let list = self.app.visible_recent_files();
+                let file = list.get(self.app.selected_idx.min(list.len().saturating_sub(1)))?;
                 Some((
                     file.file_name.clone(),
                     t.pick("File Path", "ファイルパス", "文件路径", "파일 경로").to_string(),
@@ -155,8 +155,8 @@ impl KopipeWindow {
                 ))
             }
             crate::CategoryTab::Secrets => {
-                let list = self.visible_secrets();
-                let sec = list.get(self.selected_idx.min(list.len().saturating_sub(1)))?;
+                let list = self.app.visible_secrets();
+                let sec = list.get(self.app.selected_idx.min(list.len().saturating_sub(1)))?;
                 Some((
                     sec.label.clone(),
                     t.pick(
@@ -167,8 +167,8 @@ impl KopipeWindow {
                 ))
             }
             _ => {
-                let list = self.visible_history();
-                let item = list.get(self.selected_idx.min(list.len().saturating_sub(1)))?;
+                let list = self.app.visible_history();
+                let item = list.get(self.app.selected_idx.min(list.len().saturating_sub(1)))?;
                 let text = item.text_content.clone().filter(|s| !s.is_empty())?;
                 let title = item
                     .source_app
@@ -200,8 +200,8 @@ impl KopipeWindow {
     /// Fills the window with the selected picture, or opens the text in the reader.
     pub(crate) fn view_selected(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if matches!(self.right_mode, crate::RightPaneMode::Preview) && self.reader_view.is_none() {
-            let rows = self.visible_rows();
-            let idx = self.selected_idx.min(self.visible_len().saturating_sub(1));
+            let rows = self.app.visible_rows();
+            let idx = self.app.selected_idx.min(self.app.visible_len().saturating_sub(1));
             if let Some(path) = self.row(&rows, idx).and_then(|row| self.row_picture(&row)) {
                 self.image_lightbox = Some(path);
                 cx.notify();
@@ -264,7 +264,7 @@ impl KopipeWindow {
 
         let focus_clone = focus.clone();
         let is_code = matches!(
-            self.category,
+            self.app.category,
             crate::CategoryTab::Shell | crate::CategoryTab::Snippets
         ) || highlight::looks_like_code(&text);
         let mut reader = ReaderState {
@@ -287,9 +287,9 @@ impl KopipeWindow {
             active_match: 0,
             _search_sub: Subscription::join(search_sub, composing),
         };
-        if matches!(source, ReaderSource::Clip(_)) && !self.query.trim().is_empty() {
-            reader.search_query.clone_from(&self.query);
-            reader.recompute_matches(self.config.features.romaji_search, true);
+        if matches!(source, ReaderSource::Clip(_)) && !self.app.query.trim().is_empty() {
+            reader.search_query.clone_from(&self.app.query);
+            reader.recompute_matches(self.app.config.features.romaji_search, true);
         }
         self.reader_view = Some(reader);
 
@@ -302,7 +302,7 @@ impl KopipeWindow {
         let typed = search_text(&reader.search_input, &reader.search_query, window, cx);
         if reader.search_query != typed.as_ref() {
             reader.search_query = typed.to_string();
-            reader.recompute_matches(self.config.features.romaji_search, false);
+            reader.recompute_matches(self.app.config.features.romaji_search, false);
             cx.notify();
         }
     }
@@ -391,19 +391,19 @@ impl KopipeWindow {
             }
             ("y", false, false) | ("enter", false, true) => {
                 let text = reader.text.clone();
-                let target = self.target_window.clone();
+                let target = self.app.target_window.clone();
                 let write = backend::paste_text(text, PasteStrategy::CopyOnly, target);
                 self.show_copy_result(write, self.l10n().copied_full_text(), cx);
             }
             ("enter", false, false) => {
                 let text = reader.text.clone();
-                let target = self.target_window.clone();
+                let target = self.app.target_window.clone();
                 let write = backend::paste_text(text, PasteStrategy::Auto, target);
                 self.finish_paste(write, window, cx);
             }
             ("e", false, false) => {
                 if let ReaderSource::Clip(id) = reader.source
-                    && self.visible_history().get(self.selected_idx).is_some_and(|item| item.id == id)
+                    && self.app.visible_history().get(self.app.selected_idx).is_some_and(|item| item.id == id)
                 {
                     self.close_reader_view(window, cx);
                     self.edit_selected(&crate::EditSelected, window, cx);
@@ -518,7 +518,7 @@ impl KopipeWindow {
                                     // Building a matcher for every line makes long logs lag.
                                     if is_match { &search_query } else { "" },
                                     palette,
-                                    self.config.features.romaji_search,
+                                    self.app.config.features.romaji_search,
                                 )
                             }),
                     )

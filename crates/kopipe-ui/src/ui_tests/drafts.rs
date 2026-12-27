@@ -53,7 +53,7 @@ fn unsaved_badge_follows_undo_and_save_only_keeps_the_clipboard(cx: &mut TestApp
         w.click("edit-save-only", cx);
         assert!(matches!(view.read(cx).right_mode, RightPaneMode::Preview));
         assert_eq!(cx.read_from_clipboard().unwrap().text().as_deref(), Some("unchanged"));
-        assert_eq!(view.read(cx).items[0].text_content.as_deref(), Some("最後の行📌\n追記"));
+        assert_eq!(view.read(cx).app.items[0].text_content.as_deref(), Some("最後の行📌\n追記"));
     });
     assert_eq!(store.get_history_item(clip.id).unwrap().unwrap().text_content.as_deref(), Some("最後の行📌\n追記"));
 }
@@ -68,7 +68,7 @@ fn saving_an_old_search_result_brings_it_back_to_recent_clips(cx: &mut TestAppCo
     }
     let (win, view) = open_test_kopipe_window(cx, CategoryTab::All);
     interact(cx, win, |w, cx| {
-        assert!(!view.read(cx).items.iter().any(|i| i.id == old.id));
+        assert!(!view.read(cx).app.items.iter().any(|i| i.id == old.id));
         w.input("original", cx);
     });
     interact(cx, win, |w, cx| {
@@ -78,8 +78,8 @@ fn saving_an_old_search_result_brings_it_back_to_recent_clips(cx: &mut TestAppCo
     });
     interact(cx, win, |w, cx| w.press("escape", cx));
     interact(cx, win, |_, cx| {
-        assert!(view.read(cx).query.is_empty());
-        let first = view.read(cx).visible_history()[0];
+        assert!(view.read(cx).app.query.is_empty());
+        let first = view.read(cx).app.visible_history()[0];
         assert_eq!(first.id, old.id);
         assert_eq!(first.text_content.as_deref(), Some("original revised"));
     });
@@ -99,7 +99,7 @@ fn picker_search_reaches_older_clips_and_pastes_the_whole_match(cx: &mut TestApp
     let (win, view) = open_test_kopipe_window(cx, CategoryTab::All);
     interact(cx, win, |w, cx| {
         w.activate_window();
-        assert!(!view.read(cx).items.iter().any(|i| i.id == old.id));
+        assert!(!view.read(cx).app.items.iter().any(|i| i.id == old.id));
         w.press("ctrl-shift-a", cx);
         w.press("ctrl-k", cx);
         w.input("find-here", cx);
@@ -119,7 +119,7 @@ fn picker_search_reaches_older_clips_and_pastes_the_whole_match(cx: &mut TestApp
 #[test]
 fn short_matches_do_not_allocate_a_second_title_per_result() {
     let row = sample_history_item(&"Apple pie menu ".repeat(30), ContentKind::Text);
-    let hits = crate::history_preview::search_hits(&[row], "pie", true, || false);
+    let hits = kopipe_app::search_hits(&[row], "pie", true, || false);
     assert!(hits.is_empty());
 }
 
@@ -148,7 +148,7 @@ fn insert_from_history_replaces_only_the_selection_and_undo_restores_it(cx: &mut
     interact(cx, win, |w, cx| {
         assert!(w.try_find("insert-search").is_none());
         let state = view.read(cx);
-        assert_eq!(state.query, "議題");
+        assert_eq!(state.app.query, "議題");
         let RightPaneMode::InlineTextEdit { editor, .. } = &state.right_mode else { panic!() };
         let editor = editor.clone();
         assert_eq!(editor.read(cx).value().as_ref(), format!("議題　{text}"));
@@ -269,7 +269,7 @@ fn changing_forms_or_tabs_only_continues_after_discard(cx: &mut TestAppContext) 
         w.input("private note", cx);
         for action in ["new-hist-cancel", "switch-new-snip", "switch-new-sec"] {
             w.click(action, cx);
-            assert_eq!(view.read(cx).category, CategoryTab::All);
+            assert_eq!(view.read(cx).app.category, CategoryTab::All);
             w.click("draft-keep", cx);
             let RightPaneMode::NewHistoryForm { body_input, .. } = &view.read(cx).right_mode else {
                 panic!("lost history form after {action}");
@@ -278,7 +278,7 @@ fn changing_forms_or_tabs_only_continues_after_discard(cx: &mut TestAppContext) 
         }
         w.click("switch-new-snip", cx);
         w.click("draft-discard", cx);
-        assert_eq!(view.read(cx).category, CategoryTab::Snippets);
+        assert_eq!(view.read(cx).app.category, CategoryTab::Snippets);
         let RightPaneMode::NewSnippetForm { body_input, .. } = &view.read(cx).right_mode else {
             panic!("missing snippet form");
         };
@@ -287,10 +287,10 @@ fn changing_forms_or_tabs_only_continues_after_discard(cx: &mut TestAppContext) 
         w.press("alt-k", cx);
         assert!(view.read(cx).pending_discard.is_none(), "Alt shortcuts must leave typing alone");
         w.press("ctrl-shift-7", cx);
-        assert_eq!(view.read(cx).category, CategoryTab::Snippets);
+        assert_eq!(view.read(cx).app.category, CategoryTab::Snippets);
         assert!(view.read(cx).pending_discard.is_some());
         w.press("ctrl-shift-d", cx);
-        assert_eq!(view.read(cx).category, CategoryTab::Secrets);
+        assert_eq!(view.read(cx).app.category, CategoryTab::Secrets);
         assert!(matches!(view.read(cx).right_mode, RightPaneMode::Preview));
     });
 }
@@ -378,7 +378,7 @@ fn cancelling_palette_and_discard_restores_the_original_editor_field(cx: &mut Te
         w.input(" 2", cx);
         let RightPaneMode::NewHistoryForm { body_input, .. } = &view.read(cx).right_mode else { panic!() };
         assert_eq!(body_input.read(cx).value().as_ref(), "draft 1 2");
-        assert_eq!(view.read(cx).query, "");
+        assert_eq!(view.read(cx).app.query, "");
     });
 }
 

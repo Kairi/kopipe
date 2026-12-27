@@ -10,7 +10,7 @@ pub(super) struct Picker {
     pub(super) insert_when_ready: bool,
     failed: bool,
     rows: Vec<HistoryItem>,
-    hits: history_preview::HitOffsets,
+    hits: kopipe_app::HitOffsets,
     selected: usize,
     scroll: UniformListScrollHandle,
 }
@@ -22,7 +22,7 @@ impl Picker {
 
     pub(super) fn preview(&self, item: &HistoryItem) -> String {
         let offset = self.hits.get(&item.id).copied().unwrap_or_default();
-        history_preview::excerpt(&history_preview::display_text(item), offset, 80, 4000)
+        kopipe_app::excerpt(&kopipe_app::display_text(item), offset, 80, 4000)
     }
 }
 
@@ -114,7 +114,7 @@ impl KopipeWindow {
         let token = Arc::new(());
         let request = Arc::downgrade(&token);
         picker.pending = Some(token);
-        let romaji = self.config.features.romaji_search;
+        let romaji = self.app.config.features.romaji_search;
         let editing = match self.right_mode {
             RightPaneMode::InlineTextEdit { item_id, .. } => Some(item_id),
             _ => None,
@@ -124,7 +124,7 @@ impl KopipeWindow {
             let result = cx
                 .background_executor()
                 .spawn(async move {
-                    let (mut rows, hits) = history::search(&query, romaji, || scan.strong_count() == 0)?;
+                    let (mut rows, hits) = kopipe_app::search(&query, romaji, || scan.strong_count() == 0)?;
                     rows.retain(|row| {
                         Some(row.id) != editing
                             && row.kind != ContentKind::Image
@@ -175,7 +175,7 @@ impl KopipeWindow {
             return;
         }
         let Some(row) = picker.rows.get(picker.selected) else { return };
-        let text = history_preview::display_text(row).into_owned();
+        let text = kopipe_app::display_text(row).into_owned();
         self.finish_insert(Some(text), window, cx);
     }
 
@@ -197,9 +197,9 @@ impl KopipeWindow {
         let p = &self.palette;
         let active = picker.selected == index;
         let query = picker.query.as_deref().unwrap_or_default();
-        let title = history_preview::row_title(item, picker.hits.get(&id).copied(), self.l10n());
+        let title = kopipe_app::row_title(item, picker.hits.get(&id).copied(), self.l10n());
         let title =
-            highlight::styled_text_with_romaji(title, false, query, p, self.config.features.romaji_search);
+            highlight::styled_text_with_romaji(title, false, query, p, self.app.config.features.romaji_search);
         let hover = hex_alpha(p.selection_bg, 0.45);
         Some(
             div()
@@ -221,7 +221,7 @@ impl KopipeWindow {
                         .text_xs()
                         .text_color(rgb(if active { p.accent } else { p.muted }))
                         .truncate()
-                        .child(history::row_metadata(item, self.l10n())),
+                        .child(kopipe_app::row_metadata(item, self.l10n())),
                 )
                 .on_click(cx.listener(move |this, _, w, cx| {
                     if let Some(picker) = &mut this.insert_picker
@@ -316,7 +316,7 @@ impl KopipeWindow {
                             false,
                             picker.query.as_deref().unwrap_or_default(),
                             p,
-                            self.config.features.romaji_search,
+                            self.app.config.features.romaji_search,
                         );
                         el.child(
                             div()
@@ -352,7 +352,7 @@ impl KopipeWindow {
                                         .text_xs()
                                         .text_color(rgb(p.muted))
                                         .truncate()
-                                        .child(history::row_metadata(item, t)),
+                                        .child(kopipe_app::row_metadata(item, t)),
                                 )
                                 .child(
                                     div()

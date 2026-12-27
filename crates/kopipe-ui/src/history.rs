@@ -1,304 +1,76 @@
 use super::*;
-use std::sync::Arc;
-
-/// The list and the editor search the same snapshot and show the same
-/// excerpt for a match, including clips older than the popup's first page.
-pub(super) fn search(
-    query: &str,
-    romaji: bool,
-    cancelled: impl Fn() -> bool,
-) -> anyhow::Result<(Vec<HistoryItem>, history_preview::HitOffsets)> {
-    if cancelled() {
-        return Ok(Default::default());
-    }
-    let rows = if query.trim().is_empty() {
-        kopipe_store::Store::open_default()?.popup_history(backend::HISTORY_PAGE)?
-    } else {
-        kopipe_store::search_active_history(&kopipe_core::default_data_dir(), query, romaji, &cancelled)?
-    };
-    let hits = history_preview::search_hits(&rows, query, romaji, cancelled);
-    Ok((rows, hits))
-}
-
-/// One token per request, including repeated queries after a backspace.
-/// Dropping the last strong reference stops the reader when the popup closes.
-pub(super) struct HistorySearch {
-    query: String,
-    romaji: bool,
-    pub(super) token: Arc<()>,
-    pub(super) rows: Vec<HistoryItem>,
-    pub(super) hits: history_preview::HitOffsets,
-    phase: SearchPhase,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum SearchPhase {
-    Provisional,
-    Anchored,
-    Ready,
-}
-
-impl HistorySearch {
-    pub(super) fn pending(&self) -> bool {
-        self.phase != SearchPhase::Ready
-    }
-}
+use kopipe_app::Work;
 
 impl KopipeWindow {
-    /// The bootstrap may come from a daemon that still groups pins first.
-    /// Only reorder the popup's browse list, never a ranked search.
-    pub(super) fn order_recent_history(&mut self) {
-        let pins_first = self.config.ui.pins_first;
-        self.items.sort_by_key(|row| {
-            std::cmp::Reverse((pins_first && row.pinned, row.last_used_at_ms))
-        });
-    }
-
-    pub(super) fn update_pin_order(&mut self) {
-        let cursor = self.history_cursor();
-        self.order_recent_history();
-        self.restore_history_cursor(cursor);
-    }
-
-    pub(super) fn current_search(&self) -> Option<&HistorySearch> {
-        self.history_search.as_ref().filter(|search| {
-            search.query == self.query && search.romaji == self.config.features.romaji_search
-        })
+    /// Does what the state asked for: background reads, and showing the cursor.
+    pub(super) fn run_work(&mut self, cx: &mut Context<Self>) {
+        for work in std::mem::take(&mut self.app.work) {
+            match work {
+                Work::Search(request) => cx.spawn(async move |this, cx| {
+                    let (request, result) = cx
+                        .background_executor()
+                        .spawn(async move {
+                            let result = request.run();
+                            (request, result)
+                        })
+                        .await;
+                    let _ = this.update_in(cx, |this, window, cx| {
+                        if let Err(err) = this.app.finish_search(&request, result) {
+                            this.show_toast(format!("History search failed: {err}"), cx);
+                        }
+                        this.run_work(cx);
+                        this.finish_pending_paste(window, cx);
+                        cx.notify();
+                    });
+                }),
+                Work::Trash(request) => cx.spawn(async move |this, cx| {
+                    let (request, rows) = cx
+                        .background_executor()
+                        .spawn(async move {
+                            let rows = kopipe_app::load_trash(&request);
+                            (request, rows)
+                        })
+                        .await;
+                    let _ = this.update(cx, |this, cx| {
+                        this.app.finish_trash(&request, rows);
+                        this.run_work(cx);
+                        cx.notify();
+                    });
+                }),
+            }
+            .detach();
+        }
+        if std::mem::take(&mut self.app.scroll) {
+            self.scroll_list_to_selected();
+        }
     }
 
     pub(super) fn refresh_history_search(&mut self, cx: &mut Context<Self>) {
-        self.refresh_trash(cx);
-        // A manual save can arrive first. Let it anchor the search by ID
-        // before the startup read introduces older, higher-ranked matches.
-        if (!self.history_loaded && self.items.is_empty()) || self.query.trim().is_empty() {
-            self.history_search = None;
-            return;
-        }
-        if self.current_search().is_some() {
-            return;
-        }
-        self.history_search = None;
-        if !self.category.is_active_history() {
-            return;
-        }
-        let matcher = KopipeMatcher::with_romaji(&self.query, self.config.features.romaji_search);
-        let mut rows: Vec<_> = self
-            .items
-            .iter()
-            .take(STATIC_ROWS)
-            .filter(|item| item.text_content.as_ref().is_none_or(|s| s.len() <= 4096))
-            .filter(|item| matcher.matches_item(item))
-            .cloned()
-            .collect();
-        rows.sort_by_cached_key(|item| std::cmp::Reverse(matcher.score_item(item)));
-        self.start_history_scan(rows, HashMap::new(), SearchPhase::Provisional, cx);
-    }
-
-    fn start_history_scan(
-        &mut self,
-        rows: Vec<HistoryItem>,
-        hits: history_preview::HitOffsets,
-        phase: SearchPhase,
-        cx: &mut Context<Self>,
-    ) {
-        let query = self.query.clone();
-        let romaji = self.config.features.romaji_search;
-        let token = Arc::new(());
-        let request = Arc::downgrade(&token);
-        self.history_search = Some(HistorySearch {
-            query: query.clone(),
-            romaji,
-            token,
-            rows,
-            hits,
-            phase,
-        });
-        cx.spawn(async move |this, cx| {
-            let scan = request.clone();
-            let result = cx
-                .background_executor()
-                .spawn(async move {
-                    search(&query, romaji, || scan.strong_count() == 0)
-                })
-                .await;
-            let Some(token) = request.upgrade() else {
-                return;
-            };
-            let _ = this.update_in(cx, |this, window, cx| {
-                match result {
-                    Ok((rows, hits)) => this.apply_history_matches(&token, rows, hits),
-                    Err(err) => {
-                        this.pending_paste = None;
-                        if let Some(search) = this.history_search.as_mut() {
-                            search.phase = SearchPhase::Ready;
-                        }
-                        this.show_toast(format!("History search failed: {err}"), cx);
-                    }
-                }
-                this.finish_pending_paste(window, cx);
-                cx.notify();
-            });
-        })
-        .detach();
+        self.app.refresh_history_search();
+        self.run_work(cx);
     }
 
     pub(super) fn history_changed(&mut self, cx: &mut Context<Self>) {
-        self.pending_paste = None;
-        if let Some(search) = self.history_search.take()
-            && search.query == self.query
-            && search.romaji == self.config.features.romaji_search
-            && self.category.is_active_history()
-        {
-            let phase = match search.phase {
-                SearchPhase::Provisional => SearchPhase::Provisional,
-                _ => SearchPhase::Anchored,
-            };
-            self.start_history_scan(search.rows, search.hits, phase, cx);
-        } else {
-            self.refresh_history_search(cx);
-        }
+        self.app.history_changed();
+        self.run_work(cx);
     }
 
-    pub(super) fn patch_history_item(
-        &mut self,
-        id: Ulid,
-        patch: impl Fn(&mut HistoryItem),
-        cx: &mut Context<Self>,
-    ) {
-        let cursor = self.history_cursor();
-        let picked = self.picked.iter_mut().filter_map(selection::Picked::clip_mut);
-        let found = self.history_search.iter_mut().flat_map(|search| search.rows.iter_mut());
-        let mut older = None;
-        for row in picked.chain(found).filter(|row| row.id == id) {
-            let previous_use = row.last_used_at_ms;
-            patch(row);
-            if row.pinned || row.last_used_at_ms != previous_use {
-                older = Some(row.clone());
-            }
-        }
-        if let Some(item) = self.items.iter_mut().find(|item| item.id == id) {
-            patch(item);
-        } else {
-            // A search can find a clip that is older than the loaded page.
-            self.items.extend(older);
-        }
-        self.order_recent_history();
-        self.history_changed(cx);
-        self.restore_history_cursor(cursor);
-    }
-
-    /// Details that arrive later neither move rows nor restart a search.
     pub(super) fn update_details(&mut self, fresh: &HistoryItem, cx: &mut Context<Self>) {
-        let found = self.history_search.iter_mut().flat_map(|search| search.rows.iter_mut());
-        let picked = self.picked.iter_mut().filter_map(selection::Picked::clip_mut);
-        for row in self.items.iter_mut().chain(found).chain(picked) {
-            if row.id == fresh.id {
-                row.link.clone_from(&fresh.link);
-                if row.kind == ContentKind::Image {
-                    row.text_content.clone_from(&fresh.text_content);
-                }
-            }
-        }
+        self.app.update_details(fresh);
         cx.notify();
     }
 
-    pub(super) fn history_pending(&self) -> bool {
-        self.category.is_active_history()
-            && (!self.history_loaded
-                || (!self.query.trim().is_empty()
-                    && self.current_search().is_none_or(HistorySearch::pending)))
+    pub(super) fn patch_history_item(&mut self, id: Ulid, patch: impl Fn(&mut HistoryItem), cx: &mut Context<Self>) {
+        self.app.patch_history_item(id, patch);
+        self.run_work(cx);
     }
 
-    pub(super) fn waiting_for_best_match(&self) -> bool {
-        self.history_pending()
-            && self.selected_idx == 0
-            && self
-                .current_search()
-                .is_none_or(|search| search.phase == SearchPhase::Provisional)
-    }
-
-    pub(super) fn reset_search_selection(&mut self) {
-        self.row_chosen = false;
-        self.saved_above = false;
-        self.pending_paste = None;
-        self.one_hand_paste_armed = false;
-        self.history_selection_lost = false;
-        self.color_adjust = (0.0, 0.0, 0.0);
-        self.selected_idx = 0;
-        // Filters reuse the scan, but its old cursor no longer selects a specific item.
-        if let Some(search) = &mut self.history_search
-            && search.pending()
-        {
-            search.phase = SearchPhase::Provisional;
-        }
-    }
-
-    pub(super) fn anchor_history_cursor(&mut self) {
-        self.row_chosen = true;
-        self.extending = false;
-        if self.category.is_active_history()
-            && let Some(search) = &mut self.history_search
-            && search.pending()
-        {
-            search.phase = SearchPhase::Anchored;
-        }
-    }
-
-    pub(super) fn apply_history_matches(
-        &mut self,
-        token: &Arc<()>,
-        rows: Vec<HistoryItem>,
-        hits: history_preview::HitOffsets,
-    ) {
-        if !self
-            .current_search()
-            .is_some_and(|s| Arc::ptr_eq(&s.token, token))
-        {
-            return;
-        }
-        let cursor = if self.waiting_for_best_match() { None } else { self.history_cursor() };
-        let Some(search) = self.history_search.as_mut() else {
-            return;
-        };
-        search.rows = rows;
-        search.hits = hits;
-        search.phase = SearchPhase::Ready;
-        self.restore_history_cursor(cursor);
-    }
-
-    pub(super) fn history_cursor(&self) -> Option<Ulid> {
-        if !self.category.is_active_history() {
-            return None;
-        }
-        self.visible_history().get(self.selected_idx).map(|item| item.id)
-    }
-
-    pub(super) fn restore_history_cursor(&mut self, cursor: Option<Ulid>) {
-        if !self.category.is_active_history() {
-            return;
-        }
-        let visible = self.visible_history();
-        let next = visible.iter().position(|item| Some(item.id) == cursor);
-        let fallback = self.selected_idx.min(visible.len().saturating_sub(1));
-        if cursor.is_some() && next.is_none() {
-            self.pending_paste = None;
-            self.one_hand_paste_armed = false;
-            self.history_selection_lost = true;
-        }
-        self.selected_idx = next.unwrap_or(fallback);
-        self.scroll_list_to_selected();
-    }
-}
-
-pub(super) const STATIC_ROWS: usize = 24;
-
-impl KopipeWindow {
     pub(super) fn sync_virtual_list(&self, len: usize) {
         if self.virtual_list.item_count() != len {
             self.virtual_list.reset_with_uniform_height(len, px(56.));
         }
-        let idx = self.selected_idx.min(len - 1);
-        let visual = if self.layout_direction.is_reversed() {
+        let idx = self.app.selected_idx.min(len - 1);
+        let visual = if self.app.layout_direction.is_reversed() {
             len - 1 - idx
         } else {
             idx
@@ -317,65 +89,3 @@ impl KopipeWindow {
     }
 }
 
-/// The address of a link whose row shows the title of its page instead.
-pub(super) fn address_under_title(item: &HistoryItem) -> Option<String> {
-    item.link_title()?;
-    item.text_content.as_deref().map(compact_url)
-}
-
-pub(super) fn row_metadata(item: &HistoryItem, t: i18n::L10n) -> String {
-    if item.paste_later {
-        return t.tab_label("later").into();
-    }
-    let app = item.source_app.as_deref().map(|app| source_name(app, t)).unwrap_or_default();
-    let detail = address_under_title(item).or_else(|| {
-        item.source_title.as_deref().filter(|title| {
-            item.kind == ContentKind::Url && !title.trim().is_empty() && !item.written_by_program()
-        })
-        .map(Into::into)
-    });
-    match detail {
-        Some(detail) if app.is_empty() => detail.into(),
-        Some(detail) => format!("{app} · {detail}"),
-        None => app,
-    }
-}
-
-/// The names that kopipe itself records, in words that a reader knows. Empty if the app is not known.
-pub(super) fn source_name(app: &str, t: i18n::L10n) -> String {
-    if let Some((agent, role)) = app.rsplit_once(':') {
-        let role = match role.to_ascii_lowercase().as_str() {
-            "prompt" => t.pick(" prompt", " への指示", " 提示词", " 프롬프트"),
-            "response" => t.pick(" reply", " の回答", " 回复", " 답변"),
-            _ => return app.into(),
-        };
-        return format!("{agent}{role}");
-    }
-    match app {
-        "unknown" | "clipboard" => "",
-        "mcp-agent" => t.pick("AI agent", "AI エージェント", "AI 智能体", "AI 에이전트"),
-        "kopipe-ui" => "kopipe",
-        "kopipe-cli" => t.pick("kopipe command", "kopipe コマンド", "kopipe 命令", "kopipe 명령"),
-        _ => app,
-    }
-    .into()
-}
-
-pub(super) fn compact_url(url: &str) -> String {
-    let raw = url.trim().split_once("://").map_or(url.trim(), |(_, s)| s);
-    let host = raw.split(['/', '?', '#']).next().unwrap_or_default();
-    let host = host.rsplit('@').next().unwrap_or(host);
-    let tail = &raw[raw.find(['/', '?', '#']).unwrap_or(raw.len())..];
-    let mut label: String = host.chars().take(80).collect();
-    if label.len() < host.len() {
-        label.push('…');
-    }
-    let room = 128usize.saturating_sub(label.chars().count());
-    if let Some((start, _)) = tail.char_indices().rev().nth(room) {
-        label.push('…');
-        label.push_str(&tail[start..]);
-    } else {
-        label.push_str(tail);
-    }
-    label
-}
