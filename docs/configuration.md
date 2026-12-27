@@ -4,13 +4,13 @@ Run `kopipe config path` to locate the active file and `kopipe config show` to s
 
 Use `Ctrl+,` in the popup, `kopipe config set` or a text editor. The daemon watches the configuration file. Changes to installed shortcuts, services and agent connections require separate setup.
 
-In the source preview, history starts with the most recently used clips. The **Favorites** tab shows pins separately. Turn on **Tabs & Layout → Show pinned clips first** to group pins above the other clips when the search is empty. This does not affect search ranking or retention.
+History starts with the most recently used clips. The **Favorites** tab shows pins separately. Turn on **Tabs & Layout → Show pinned clips first** to group pins above the other clips when the search is empty. This does not affect search ranking or retention.
 
-With `default_tab = "all"`, the source preview opens the simple window, which shows a search field and the newest copies. `width` and `height` set the size of the detailed window that `Space` opens. The simple window follows the font size and measures 560 × 480 at the default size. With another `default_tab`, kopipe starts in the detailed window.
+With `default_tab = "all"`, kopipe opens the simple window, which shows a search field and the newest copies. `width` and `height` set the size of the detailed window that `Space` opens. The simple window follows the font size and measures 560 × 480 at the default size. With another `default_tab`, kopipe starts in the detailed window.
 
-If the file is invalid when the daemon starts, recording stays paused, because the defaults would ignore your exclusions. `kopipe doctor` shows the error. Recording resumes once the file is fixed. This applies to the source preview.
+If the file is invalid when the daemon starts, recording stays paused, because the defaults would ignore your exclusions. `kopipe doctor` shows the error. Recording resumes once the file is fixed.
 
-For reviewed shares use `kopipe mcp --bundle-only` with the source preview. This is a server option. Setting `mcp.default_read_only` alone still allows history searches and secret requests. See the [access guide](mcp.md).
+For reviewed shares use `kopipe mcp --bundle-only`. This is a server option. Setting `mcp.default_read_only` alone still allows history searches and secret requests. See the [access guide](mcp.md).
 
 ## CLI Examples
 
@@ -50,7 +50,7 @@ kopipe config reset
 
 ## Tab order and shortcuts
 
-The source preview shows all enabled tabs in two rows of up to seven. In the list, press `Ctrl` plus the column number for the top row or `Ctrl+Shift` plus the number for the bottom row. Moving or hiding tabs changes the numbers. The `Alt` keys below stay the same in every language.
+The detailed window shows all enabled tabs in two rows of up to seven. In the list, press `Ctrl` plus the column number for the top row or `Ctrl+Shift` plus the number for the bottom row. Moving or hiding tabs changes the numbers. The `Alt` keys below stay the same in every language.
 
 | Column | Top row | ID | Bottom row | ID |
 | --- | --- | --- | --- | --- |
@@ -97,7 +97,7 @@ shell_history = true
 recent_files = true
 color_picker = true
 image_editor = true
-# Read the title, description and picture of copied links (source preview)
+# Read the title, description and picture of copied links
 link_prefetch = true
 
 [history]
@@ -108,7 +108,7 @@ max_blob_bytes = 26214400 # 25 MiB
 [privacy]
 # Apps excluded from normal clipboard recording
 excluded_apps = ["1password", "bitwarden", "keepassxc", "org.keepassxc.KeePassXC", "gnome-keyring", "seahorse"]
-# "skip" or "quarantine" (separate Vault table with encrypted values in the source preview)
+# "skip" or "quarantine" (separate Vault table with encrypted values)
 password_manager_policy = "skip"
 # Automatically quarantine API keys, tokens, JWTs, PEM keys, and env secrets
 secret_detection = true
@@ -121,7 +121,7 @@ secret_ttl_hours = 24
 # "paste" (copy + auto-paste) | "copy_only"
 default_action = "paste"
 auto_paste_delay_ms = 45
-# Window classes of apps that paste with Ctrl+Shift+V. On Linux the source preview
+# Window classes of apps that paste with Ctrl+Shift+V. On Linux kopipe
 # also finds installed apps with the TerminalEmulator category in their desktop file.
 terminal_apps = ["Alacritty", "com.mitchellh.ghostty", "ghostty", "kitty", "foot", "wezterm", "konsole", "gnome-terminal", "com.apple.Terminal", "com.googlecode.iterm2"]
 # Per-app overrides: { "firefox" = "ctrl_v" }

@@ -520,3 +520,52 @@ fn a_list_that_grows_upwards_brings_out_saved_copies_below(cx: &mut TestAppConte
         assert_eq!(state.app.visible_history()[state.app.selected_idx].id, favorite);
     });
 }
+
+#[gpui_kit::test]
+fn opening_the_details_keeps_rows_above_the_chosen_one(cx: &mut TestAppContext) {
+    let _env = TempKopipeEnv::new("details-keep-place");
+    let store = Store::open_default().unwrap();
+    for i in 0..60 {
+        record_test_clip(&store, &format!("row {i}"));
+    }
+    let (win, view) = open_popup(cx);
+    interact(cx, win, |w, cx| {
+        for _ in 0..20 {
+            w.press("down", cx);
+        }
+        w.press("space", cx);
+    });
+    interact(cx, win, |w, cx| {
+        assert_simple(w, cx, false);
+        let state = view.read(cx);
+        assert_eq!(state.app.selected_idx, 20);
+        let list = &state.virtual_list;
+        for idx in [17, 20] {
+            let row = list.bounds_for_item(idx).expect("row is on the screen");
+            assert!(list.viewport_bounds().contains(&row.center()), "row {idx}");
+        }
+    });
+}
+
+#[gpui_kit::test]
+fn page_keys_move_ten_rows_and_leave_the_reader_alone(cx: &mut TestAppContext) {
+    let _env = TempKopipeEnv::new("page-keys");
+    let store = Store::open_default().unwrap();
+    for i in 0..40 {
+        record_test_clip(&store, &format!("row {i}"));
+    }
+    let (win, view) = open_popup(cx);
+    interact(cx, win, |w, cx| {
+        w.press("pagedown", cx);
+        assert_eq!(view.read(cx).app.selected_idx, 10);
+        w.press("pageup", cx);
+        w.press("pageup", cx);
+        assert_eq!(view.read(cx).app.selected_idx, 0);
+        w.press("ctrl-r", cx);
+    });
+    interact(cx, win, |w, cx| {
+        assert!(view.read(cx).reader_view.is_some());
+        w.press("pagedown", cx);
+        assert_eq!(view.read(cx).app.selected_idx, 0);
+    });
+}

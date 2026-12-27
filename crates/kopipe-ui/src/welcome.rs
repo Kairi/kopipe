@@ -128,6 +128,31 @@ impl KopipeWindow {
         } else if !can_broaden && self.app.query.trim().is_empty() {
             panel = panel.child(self.first_paste_guide(cx));
         } else {
+            let nothing_yet = self.app.query.trim().is_empty() && self.app.scope == SearchScope::Global;
+            let message = if !nothing_yet {
+                t.empty_no_match()
+            } else if self.app.category == CategoryTab::Pinned {
+                t.pick(
+                    "Press Ctrl+S on a copy in History to keep it here. Favorites are never deleted automatically.",
+                    "「履歴」でコピーを選んで Ctrl+S を押すと、ここに残せます。自動では削除されません。",
+                    "在历史记录中选中内容并按 Ctrl+S，即可保留在这里。收藏不会自动删除。",
+                    "기록에서 항목을 선택하고 Ctrl+S를 누르면 여기에 보관됩니다. 자동으로 삭제되지 않습니다.",
+                )
+            } else if self.app.category == CategoryTab::Prompts {
+                t.pick(
+                    "Prompts and responses from Claude Code appear here after you run kopipe hook install.",
+                    "kopipe hook install を実行すると、Claude Code とのやりとりがここに入ります。",
+                    "运行 kopipe hook install 后，Claude Code 的提示词和回复会显示在这里。",
+                    "kopipe hook install을 실행하면 Claude Code의 프롬프트와 응답이 여기에 표시됩니다.",
+                )
+            } else {
+                t.pick(
+                    "Nothing here yet. New ones appear here automatically.",
+                    "まだありません。見つかると自動でここに並びます。",
+                    "暂无内容。有新内容时会自动显示在这里。",
+                    "아직 없습니다. 새 항목은 자동으로 여기에 표시됩니다.",
+                )
+            };
             panel = panel.child(
                 div()
                     .v_flex()
@@ -138,9 +163,9 @@ impl KopipeWindow {
                         div()
                             .text_xl()
                             .text_color(rgb(p.muted))
-                            .child(icons::SEARCH),
+                            .child(if nothing_yet { icons::category_icon(self.app.category) } else { icons::SEARCH }),
                     )
-                    .child(div().text_sm().child(t.empty_no_match()))
+                    .child(div().id("empty-message").test_support().text_sm().text_center().child(message))
                     .child(
                         div()
                             .h_flex()
@@ -151,12 +176,16 @@ impl KopipeWindow {
                             .when(all && can_broaden, |el| {
                                 el.child(
                                     action_button(
-                                        t.pick(
-                                            "Search all history",
-                                            "すべての履歴から探す",
-                                            "搜索全部历史记录",
-                                            "전체 기록 검색",
-                                        ),
+                                        if nothing_yet {
+                                            t.pick("Open History", "履歴を開く", "打开历史记录", "기록 열기")
+                                        } else {
+                                            t.pick(
+                                                "Search all history",
+                                                "すべての履歴から探す",
+                                                "搜索全部历史记录",
+                                                "전체 기록 검색",
+                                            )
+                                        },
                                         true,
                                         p,
                                         "broaden-history",

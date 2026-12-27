@@ -873,6 +873,20 @@ fn first_paste_resume_detects_stopped_daemon(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn an_empty_tab_leads_to_history(cx: &mut TestAppContext) {
+    let _env = TempKopipeEnv::new("empty-tab");
+    record_test_clip(&Store::open_default().unwrap(), "not a favorite");
+    let (window, view) = open_test_kopipe_window(cx, CategoryTab::Pinned);
+    interact(cx, window, |w, cx| {
+        assert!(w.try_find("empty-message").is_some());
+        assert!(w.try_find("clear-empty-search").is_none());
+        w.click("broaden-history", cx);
+        assert_eq!(view.read(cx).app.category, CategoryTab::All);
+        assert_eq!(view.read(cx).app.visible_len(), 1);
+    });
+}
+
+#[gpui_kit::test]
 fn empty_search_can_broaden_or_clear_without_retyping(cx: &mut TestAppContext) {
     let env = TempKopipeEnv::new("empty-search");
     env.seed_sample_store();

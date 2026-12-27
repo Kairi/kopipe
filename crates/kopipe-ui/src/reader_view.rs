@@ -624,9 +624,9 @@ impl KopipeWindow {
                                         .child(format!(
                                             "{} {} · {} {} · {}px",
                                             icons::WRAP,
-                                            if wrap { "Wrap" } else { "NoWrap" },
+                                            if wrap { t.pick("Wrap", "折り返し", "换行", "줄바꿈") } else { t.pick("No wrap", "折り返しなし", "不换行", "줄바꿈 없음") },
                                             icons::LINE_NUM,
-                                            if show_ln { "LN" } else { "NoLN" },
+                                            if show_ln { t.pick("Line numbers", "行番号", "行号", "줄 번호") } else { t.pick("No line numbers", "行番号なし", "无行号", "줄 번호 없음") },
                                             font_sz as u32
                                         )),
                                 ))

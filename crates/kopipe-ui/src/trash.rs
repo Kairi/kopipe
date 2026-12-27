@@ -214,9 +214,9 @@ impl KopipeWindow {
         let source = clip.map(|item| {
             format!(
                 "{} · {} · {}",
-                item.source_app.as_deref().unwrap_or(item.kind.label()),
+                item.source_app.as_deref().unwrap_or(t.content_kind(item.kind)),
                 format_bytes(item.byte_size),
-                item.source_title.as_deref().filter(|s| !s.is_empty()).unwrap_or(item.kind.label())
+                item.source_title.as_deref().filter(|s| !s.is_empty()).unwrap_or(t.content_kind(item.kind))
             )
         });
         let image = clip.and_then(|item| self.image_preview_path(item));
