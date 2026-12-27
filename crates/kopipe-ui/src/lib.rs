@@ -76,6 +76,8 @@ gpui_kit::actions!(
         Quit,
         SelectNext,
         SelectPrev,
+        PageDown,
+        PageUp,
         ExtendSelectNext,
         ExtendSelectPrev,
         SelectRow,
@@ -1470,6 +1472,15 @@ impl KopipeWindow {
             return;
         }
         self.move_selection(1, cx);
+    }
+
+    fn move_page(&mut self, step: isize, cx: &mut Context<Self>) {
+        if self.is_browsing() && self.command_palette.is_none() {
+            self.app.move_page(step);
+            self.settle(cx);
+        } else {
+            cx.propagate();
+        }
     }
 
     fn select_prev(&mut self, _: &SelectPrev, _window: &mut Window, cx: &mut Context<Self>) {
@@ -3238,8 +3249,8 @@ impl KopipeWindow {
                         );
                     };
                     let (badge_icon, badge, badge_color) = match entry.source {
-                        TimelineSource::Clipboard => (icons::CLIPBOARD, "CLIPBOARD", rgb(palette.accent)),
-                        TimelineSource::Shell => (icons::TERMINAL, "SHELL", rgb(0x34D399)),
+                        TimelineSource::Clipboard => (icons::CLIPBOARD, self.l10n().pick("Copy", "コピー", "复制", "복사"), rgb(palette.accent)),
+                        TimelineSource::Shell => (icons::TERMINAL, self.l10n().pick("Command", "コマンド", "命令", "명령"), rgb(0x34D399)),
                     };
                     return div()
                         .v_flex()
@@ -4683,8 +4694,8 @@ impl Render for KopipeWindow {
                         None
                     };
                     let (badge_icon, badge, badge_color) = match entry.source {
-                        TimelineSource::Clipboard => (icons::CLIPBOARD, "CLIP", rgb(palette.accent)),
-                        TimelineSource::Shell => (icons::TERMINAL, "SHELL", rgb(0x34D399)),
+                        TimelineSource::Clipboard => (icons::CLIPBOARD, t.pick("Copy", "コピー", "复制", "복사"), rgb(palette.accent)),
+                        TimelineSource::Shell => (icons::TERMINAL, t.pick("Command", "コマンド", "命令", "명령"), rgb(0x34D399)),
                     };
                     let preview = {
                         let line = entry.text.lines().next().unwrap_or("").trim();
@@ -4754,7 +4765,7 @@ impl Render for KopipeWindow {
                                                 .child(icons::icon_glyph(badge_icon, badge_color))
                                                 .child(badge),
                                         )
-                                        .child(div().flex_1().overflow_hidden().child(preview_el)),
+                                        .child(div().flex_1().min_w_0().truncate().child(preview_el)),
                                 )
                                 .child(div().text_xs().text_color(rgb(palette.muted)).child(meta)),
                         )
@@ -6066,6 +6077,8 @@ impl Render for KopipeWindow {
             .on_action(cx.listener(Self::quit_on_input_escape))
             .on_action(cx.listener(Self::select_next))
             .on_action(cx.listener(Self::select_prev))
+            .on_action(cx.listener(|this, _: &PageDown, _, cx| this.move_page(10, cx)))
+            .on_action(cx.listener(|this, _: &PageUp, _, cx| this.move_page(-10, cx)))
             .on_action(cx.listener(Self::extend_select_next))
             .on_action(cx.listener(Self::extend_select_prev))
             .on_action(cx.listener(Self::select_row))
@@ -6454,6 +6467,10 @@ fn bind_kopipe_keys(cx: &mut App) {
         KeyBinding::new("ctrl-p", SelectPrev, Some("KopipePopup")),
         KeyBinding::new("up", SelectPrev, Some("KopipePopup")),
         KeyBinding::new("shift-up", ExtendSelectPrev, Some("KopipePopup")),
+        KeyBinding::new("pagedown", PageDown, Some("KopipePopup")),
+        KeyBinding::new("pagedown", PageDown, Some("KopipeSearchInput > Input")),
+        KeyBinding::new("pageup", PageUp, Some("KopipePopup")),
+        KeyBinding::new("pageup", PageUp, Some("KopipeSearchInput > Input")),
         KeyBinding::new("ctrl-x", SelectRow, Some("KopipePopup")),
         KeyBinding::new("ctrl-x", SelectRow, Some("KopipeSearchInput > Input")),
         KeyBinding::new("alt-enter", SelectRow, Some("KopipeSearchInput > Input")),

@@ -224,7 +224,7 @@ impl BundleView {
                     el.child(self.panel().flex_1()
                         .child(div().h_flex().items_center().gap_2().flex_shrink_0().px_3().py_1p5().bg(rgb(self.palette.surface))
                             .child(icons::icon_glyph(icons::content_kind_icon(kind), icons::content_kind_color(kind, &self.palette)))
-                            .child(self.label(format!("{:02}   {}", self.selected + 1, kind.label()))))
+                            .child(self.label(format!("{:02}   {}", self.selected + 1, self.t.content_kind(kind)))))
                         .child(div().id("bundle-preview").overflow_y_scroll().track_scroll(&self.preview_scroll)
                             .flex_1().min_h_0().p_3()
                             .child(self.body(self.selected, &entry.content, if compact { 100. } else { 180. }, cx))))
@@ -260,7 +260,7 @@ impl BundleView {
                     line(s.text())
                 };
                 let glyph = if s.id().is_none() { icons::TERMINAL } else { icons::content_kind_icon(s.kind()) };
-                let note = format!("{}   {}", s.kind().label(), line(s.app()));
+                let note = format!("{}   {}", t.content_kind(s.kind()), line(s.app()));
                 let status = if Catalog::contains(&self.draft.entries, s) {
                     t.pick("Added", "追加済み", "已添加", "추가됨")
                 } else {
@@ -342,7 +342,7 @@ impl BundleView {
                 .children(entries.enumerate().map(|(i, content)| {
                     let k = kind(content);
                     div().v_flex().w_full().flex_shrink_0().p_3().gap_2().bg(rgb(p.surface)).rounded_md()
-                        .child(self.status(format!("{:02}   {}", i+1, k.label()), icons::content_kind_icon(k)))
+                        .child(self.status(format!("{:02}   {}", i+1, self.t.content_kind(k)), icons::content_kind_icon(k)))
                         .child(self.body(i, content, 344., cx))
                 })))
     }

@@ -74,9 +74,10 @@ impl KopipeWindow {
         if visual + 1 == len {
             self.virtual_list.scroll_to_end();
         } else if self.virtual_list.bounds_for_item(visual).is_none() {
-            // Unmeasured rows have no reliable height for scroll_to_reveal_item.
+            // Unmeasured rows have no reliable height for scroll_to_reveal_item. A few rows
+            // stay above, so it is still clear where in the list this one is.
             self.virtual_list.scroll_to(ListOffset {
-                item_ix: visual,
+                item_ix: visual.saturating_sub(3),
                 offset_in_item: px(0.),
             });
         } else {

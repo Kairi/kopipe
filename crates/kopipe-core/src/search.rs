@@ -98,6 +98,11 @@ impl<'a> TermQuery<'a> {
         query.reverse_romaji = reverse_cjk_to_latin_candidates(term);
         let mut spellings: Vec<String> = normalize_japanese_romaji_alt(term).into_iter().collect();
         let unfinished = unfinished_romaji(term);
+        // 金曜 is kinnyou in the dictionary, but signs and passports write kinyou.
+        let split = spellings.first().map_or(term, String::as_str).to_ascii_lowercase();
+        if split.contains("ny") {
+            spellings.push(split.replace("nny", "ny").replace("ny", "nny"));
+        }
         // Japanese input methods show １２がつ before 12月.
         let letters: String = term.chars().map(half_width).collect();
         let letters = (letters != term && unfinished.is_empty()).then_some(letters);
@@ -1569,6 +1574,11 @@ mod tests {
             ("kannji", "漢字を検索する"),
             ("kanji", "漢字を検索する"),
             ("shinnbunn", "新聞を読む"),
+            ("kinyou", "金曜の打ち合わせ"),
+            ("kinyoubi", "金曜日の打ち合わせ"),
+            ("honyaku", "翻訳を確認"),
+            ("konyakusya", "婚約者に連絡"),
+            ("nyuuryoku", "入力の確認"),
             ("rireki", "クリップボード履歴"),
             ("kurippu", "クリップボード履歴"),
             ("shuuseipacchi", "修正パッチを適用"),

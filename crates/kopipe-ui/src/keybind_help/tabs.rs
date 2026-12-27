@@ -319,6 +319,9 @@ impl KopipeWindow {
         if len > 1 {
             keys.push(("↑ ↓ / Ctrl+P / Ctrl+N", t.pick("Move selection", "選択を移動", "移动选择", "선택 이동")));
         }
+        if len > 10 {
+            keys.push(("PageUp / PageDown", t.pick("Move 10 rows", "10 行ずつ移動", "移动 10 行", "10행씩 이동")));
+        }
         if self.is_simple() && self.app.has_saved_above() {
             keys.push((
                 if self.app.layout_direction.is_reversed() { "↓" } else { "↑" },

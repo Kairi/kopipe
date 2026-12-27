@@ -471,6 +471,16 @@ impl AppState {
         }
     }
 
+    /// Moves `step` rows on the screen and stops at the ends.
+    pub fn move_page(&mut self, step: isize) {
+        let step = if self.layout_direction.is_reversed() { -step } else { step };
+        let last = self.visible_len().saturating_sub(1);
+        self.anchor_history_cursor();
+        self.color_adjust = (0.0, 0.0, 0.0);
+        self.selected_idx = self.selected_idx.saturating_add_signed(step).min(last);
+        self.show_cursor();
+    }
+
     /// Moves the cursor and pastes that row once the modifier keys are up.
     pub fn cycle_rows(&mut self, step: isize) {
         if !self.selection().is_empty() {
