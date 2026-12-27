@@ -631,7 +631,7 @@ impl L10n {
     pub fn language_desc(self) -> &'static str {
         self.pick(
             "Choose UI language (Auto follows OS locale: English, Japanese, Chinese, Korean).",
-            "表示言語を選びます（Auto は OS の言語に合わせます）。",
+            "表示言語を選びます（「自動」は OS の言語に合わせます）。",
             "选择界面显示语言（Auto 将自动跟随系统语言：英文 / 日文 / 中文 / 韩文）。",
             "UI 표시 언어를 선택합니다 (Auto는 OS 로캘을 자동으로 따릅니다).",
         )
