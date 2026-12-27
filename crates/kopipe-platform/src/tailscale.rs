@@ -1,19 +1,233 @@
 use anyhow::{Context, Result, bail};
 use kopipe_core::{TailscalePeer, TailscaleStatus};
 use serde_json::Value;
+use std::ffi::OsStr;
+use std::io::Read;
 use std::net::{IpAddr, SocketAddr};
-use std::process::Command;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output, Stdio};
+use std::thread;
+use std::time::{Duration, Instant};
 
-/// Query the local Tailscale daemon via `tailscale status --json`.
-/// Always returns cleanly when Tailscale is missing, stopped, or offline so
-/// local kopipe operations are never impacted.
-pub fn query_tailscale_status() -> TailscaleStatus {
-    let output = match Command::new("tailscale")
-        .args(["status", "--json"])
-        .output()
+/// Maximum time to wait for `tailscale status --json` before killing the subprocess.
+pub const TAILSCALE_CLI_TIMEOUT: Duration = Duration::from_secs(4);
+const MAX_CLI_OUTPUT_BYTES: u64 = 4 * 1024 * 1024;
+
+#[derive(Debug)]
+enum CommandTimeoutError {
+    Spawn(std::io::Error),
+    Wait(std::io::Error),
+    TimedOut(Duration),
+}
+
+/// Locate the `tailscale` CLI across Linux, macOS, and Windows: checks `PATH` first,
+/// then falls back to each OS's standard installation paths (e.g. macOS App bundle,
+/// Windows `%ProgramFiles%\Tailscale\tailscale.exe`, Linux system dirs).
+pub fn find_tailscale_cli() -> Option<PathBuf> {
+    let path_var = std::env::var_os("PATH");
+    let path_ext = std::env::var("PATHEXT").ok();
+    let fallbacks = standard_tailscale_paths_for(std::env::consts::OS, |key| std::env::var(key).ok());
+    resolve_tailscale_binary_in(
+        path_var.as_deref(),
+        path_ext.as_deref(),
+        &fallbacks,
+        cfg!(windows),
+        is_executable_file,
+    )
+}
+
+fn is_executable_file(path: &Path) -> bool {
+    let Ok(meta) = std::fs::metadata(path) else {
+        return false;
+    };
+    if !meta.is_file() {
+        return false;
+    }
+    #[cfg(unix)]
     {
+        use std::os::unix::fs::PermissionsExt;
+        meta.permissions().mode() & 0o111 != 0
+    }
+    #[cfg(not(unix))]
+    {
+        true
+    }
+}
+
+fn standard_tailscale_paths_for(
+    os: &str,
+    env: impl Fn(&str) -> Option<String>,
+) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    match os {
+        "macos" => {
+            out.push(PathBuf::from(
+                "/Applications/Tailscale.app/Contents/MacOS/Tailscale",
+            ));
+            if let Some(home) = env("HOME").filter(|s| !s.trim().is_empty()) {
+                out.push(
+                    PathBuf::from(home)
+                        .join("Applications/Tailscale.app/Contents/MacOS/Tailscale"),
+                );
+            }
+            out.push(PathBuf::from("/opt/homebrew/bin/tailscale"));
+            out.push(PathBuf::from("/usr/local/bin/tailscale"));
+        }
+        "windows" => {
+            for var in ["ProgramFiles", "ProgramW6432", "ProgramFiles(x86)"] {
+                if let Some(base) = env(var).filter(|s| !s.trim().is_empty()) {
+                    let cand = PathBuf::from(base).join("Tailscale").join("tailscale.exe");
+                    if !out.contains(&cand) {
+                        out.push(cand);
+                    }
+                }
+            }
+            if let Some(local) = env("LOCALAPPDATA").filter(|s| !s.trim().is_empty()) {
+                out.push(PathBuf::from(local).join("Tailscale").join("tailscale.exe"));
+            }
+            let default_pf = PathBuf::from(r"C:\Program Files\Tailscale\tailscale.exe");
+            if !out.contains(&default_pf) {
+                out.push(default_pf);
+            }
+        }
+        _ => {
+            out.push(PathBuf::from("/usr/bin/tailscale"));
+            out.push(PathBuf::from("/usr/local/bin/tailscale"));
+            out.push(PathBuf::from("/snap/bin/tailscale"));
+            out.push(PathBuf::from("/run/current-system/sw/bin/tailscale"));
+        }
+    }
+    out
+}
+
+fn resolve_tailscale_binary_in(
+    path_var: Option<&OsStr>,
+    path_ext: Option<&str>,
+    fallbacks: &[PathBuf],
+    is_windows: bool,
+    is_exec: impl Fn(&Path) -> bool,
+) -> Option<PathBuf> {
+    if let Some(paths) = path_var {
+        let exts: Vec<String> = if is_windows {
+            path_ext
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or(".EXE;.CMD;.BAT;.COM")
+                .split(';')
+                .filter(|s| !s.trim().is_empty())
+                .map(|s| s.trim().to_string())
+                .collect()
+        } else {
+            Vec::new()
+        };
+
+        for dir in std::env::split_paths(paths) {
+            if is_windows {
+                for ext in &exts {
+                    let candidate = dir.join(format!("tailscale{ext}"));
+                    if is_exec(&candidate) {
+                        return Some(candidate);
+                    }
+                    let lower = dir.join(format!("tailscale{}", ext.to_ascii_lowercase()));
+                    if lower != candidate && is_exec(&lower) {
+                        return Some(lower);
+                    }
+                }
+            }
+            let direct = dir.join("tailscale");
+            if is_exec(&direct) {
+                return Some(direct);
+            }
+        }
+    }
+
+    for candidate in fallbacks {
+        if is_exec(candidate) {
+            return Some(candidate.clone());
+        }
+    }
+    None
+}
+
+fn run_command_with_timeout(
+    cmd: &mut Command,
+    timeout: Duration,
+) -> std::result::Result<Output, CommandTimeoutError> {
+    cmd.stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+
+    let mut child = cmd.spawn().map_err(CommandTimeoutError::Spawn)?;
+    let stdout_pipe = child.stdout.take();
+    let stderr_pipe = child.stderr.take();
+
+    let stdout_reader = thread::spawn(move || {
+        let mut buf = Vec::new();
+        if let Some(pipe) = stdout_pipe {
+            let _ = pipe.take(MAX_CLI_OUTPUT_BYTES).read_to_end(&mut buf);
+        }
+        buf
+    });
+    let stderr_reader = thread::spawn(move || {
+        let mut buf = Vec::new();
+        if let Some(pipe) = stderr_pipe {
+            let _ = pipe.take(MAX_CLI_OUTPUT_BYTES).read_to_end(&mut buf);
+        }
+        buf
+    });
+
+    let deadline = Instant::now() + timeout;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) => {
+                if Instant::now() >= deadline {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    let _ = stdout_reader.join();
+                    let _ = stderr_reader.join();
+                    return Err(CommandTimeoutError::TimedOut(timeout));
+                }
+                thread::sleep(Duration::from_millis(10));
+            }
+            Err(err) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                let _ = stdout_reader.join();
+                let _ = stderr_reader.join();
+                return Err(CommandTimeoutError::Wait(err));
+            }
+        }
+    };
+
+    let stdout = stdout_reader.join().unwrap_or_default();
+    let stderr = stderr_reader.join().unwrap_or_default();
+    Ok(Output {
+        status,
+        stdout,
+        stderr,
+    })
+}
+
+fn query_tailscale_status_with_command(cmd: &mut Command, timeout: Duration) -> TailscaleStatus {
+    let output = match run_command_with_timeout(cmd, timeout) {
         Ok(out) => out,
-        Err(err) => return TailscaleStatus::unavailable(format!("tailscale CLI unavailable: {err}")),
+        Err(CommandTimeoutError::TimedOut(dur)) => {
+            return TailscaleStatus::unavailable(format!(
+                "tailscale status timed out after {}ms",
+                dur.as_millis()
+            ));
+        }
+        Err(CommandTimeoutError::Spawn(err)) => {
+            return TailscaleStatus::unavailable(format!("tailscale CLI unavailable: {err}"));
+        }
+        Err(CommandTimeoutError::Wait(err)) => {
+            return TailscaleStatus::unavailable(format!("tailscale status wait error: {err}"));
+        }
     };
 
     if !output.status.success() {
@@ -30,6 +244,18 @@ pub fn query_tailscale_status() -> TailscaleStatus {
         Ok(status) => status,
         Err(err) => TailscaleStatus::unavailable(format!("invalid tailscale status JSON: {err}")),
     }
+}
+
+/// Query the local Tailscale daemon via `tailscale status --json`.
+/// Always returns cleanly when Tailscale is missing, stopped, hanging, or offline so
+/// local kopipe operations are never impacted.
+pub fn query_tailscale_status() -> TailscaleStatus {
+    let Some(cli) = find_tailscale_cli() else {
+        return TailscaleStatus::unavailable("tailscale CLI not found");
+    };
+    let mut cmd = Command::new(cli);
+    cmd.args(["status", "--json"]);
+    query_tailscale_status_with_command(&mut cmd, TAILSCALE_CLI_TIMEOUT)
 }
 
 pub fn parse_tailscale_status_json(bytes: &[u8]) -> Result<TailscaleStatus> {
@@ -248,5 +474,151 @@ mod tests {
         let offline = TailscaleStatus::unavailable("Stopped");
         assert!(resolve_bind_addr("tailscale", 7384, &offline).is_err());
         assert!(resolve_hub_endpoint("omarchy", 7384, &offline).is_err());
+    }
+
+    #[test]
+    fn resolves_tailscale_from_path_before_standard_fallbacks() {
+        let path_env = std::env::join_paths(["/custom/bin", "/usr/bin"]).unwrap();
+        let fallbacks = vec![PathBuf::from(
+            "/Applications/Tailscale.app/Contents/MacOS/Tailscale",
+        )];
+
+        let found = resolve_tailscale_binary_in(
+            Some(path_env.as_os_str()),
+            None,
+            &fallbacks,
+            false,
+            |p| {
+                p == Path::new("/custom/bin/tailscale")
+                    || p == Path::new("/Applications/Tailscale.app/Contents/MacOS/Tailscale")
+            },
+        );
+        assert_eq!(found, Some(PathBuf::from("/custom/bin/tailscale")));
+
+        // Windows PATH lookup resolves tailscale.exe via PATHEXT.
+        let win_path = std::env::join_paths(["/win/tools"]).unwrap();
+        let expected_win = PathBuf::from("/win/tools").join("tailscale.EXE");
+        let win_found = resolve_tailscale_binary_in(
+            Some(win_path.as_os_str()),
+            Some(".EXE;.CMD"),
+            &[],
+            true,
+            |p| p == expected_win,
+        );
+        assert_eq!(win_found, Some(expected_win));
+    }
+
+    #[test]
+    fn falls_back_to_os_standard_paths_across_macos_windows_and_linux() {
+        // macOS app bundle fallback
+        let mac_paths = standard_tailscale_paths_for("macos", |k| match k {
+            "HOME" => Some("/Users/kairi".into()),
+            _ => None,
+        });
+        assert!(mac_paths.contains(&PathBuf::from(
+            "/Applications/Tailscale.app/Contents/MacOS/Tailscale"
+        )));
+        assert!(mac_paths.contains(&PathBuf::from(
+            "/Users/kairi/Applications/Tailscale.app/Contents/MacOS/Tailscale"
+        )));
+        let found_mac = resolve_tailscale_binary_in(None, None, &mac_paths, false, |p| {
+            p == Path::new("/Applications/Tailscale.app/Contents/MacOS/Tailscale")
+        });
+        assert_eq!(
+            found_mac,
+            Some(PathBuf::from(
+                "/Applications/Tailscale.app/Contents/MacOS/Tailscale"
+            ))
+        );
+
+        // Windows ProgramFiles fallback
+        let win_paths = standard_tailscale_paths_for("windows", |k| match k {
+            "ProgramFiles" => Some(r"C:\Program Files".into()),
+            "LOCALAPPDATA" => Some(r"C:\Users\kairi\AppData\Local".into()),
+            _ => None,
+        });
+        let expected_pf = PathBuf::from(r"C:\Program Files")
+            .join("Tailscale")
+            .join("tailscale.exe");
+        assert!(win_paths.contains(&expected_pf));
+        let found_win = resolve_tailscale_binary_in(None, Some(".EXE"), &win_paths, true, |p| {
+            p == expected_pf
+        });
+        assert_eq!(found_win, Some(expected_pf));
+
+        // Linux system fallback + missing returns None
+        let linux_paths = standard_tailscale_paths_for("linux", |_| None);
+        assert!(linux_paths.contains(&PathBuf::from("/usr/bin/tailscale")));
+        assert_eq!(
+            resolve_tailscale_binary_in(None, None, &linux_paths, false, |_| false),
+            None
+        );
+    }
+
+    #[test]
+    fn timeout_kills_hanging_tailscale_command_and_returns_unavailable() {
+        let mut cmd = if cfg!(windows) {
+            let mut c = Command::new("cmd");
+            c.args(["/C", "ping -n 10 127.0.0.1 >NUL"]);
+            c
+        } else {
+            let mut c = Command::new("sh");
+            c.args(["-c", "sleep 10"]);
+            c
+        };
+
+        let start = Instant::now();
+        let status = query_tailscale_status_with_command(&mut cmd, Duration::from_millis(120));
+        let elapsed = start.elapsed();
+
+        assert!(!status.available);
+        assert!(!status.online);
+        assert!(
+            status.backend_state.contains("timed out"),
+            "unexpected state: {}",
+            status.backend_state
+        );
+        assert!(
+            elapsed < Duration::from_secs(3),
+            "hanging command was not terminated promptly ({elapsed:?})"
+        );
+    }
+
+    #[test]
+    fn query_with_command_parses_valid_json_and_handles_failure_exit() {
+        let mut ok_cmd = if cfg!(windows) {
+            let mut c = Command::new("cmd");
+            c.args([
+                "/C",
+                r#"echo {"BackendState":"Running","Self":{"HostName":"winbox","DNSName":"winbox.ts.net.","TailscaleIPs":["100.64.0.9"],"OS":"windows","Online":true,"Active":true},"Peer":{}}"#,
+            ]);
+            c
+        } else {
+            let mut c = Command::new("sh");
+            c.args(["-c", &format!("printf '%s' '{SAMPLE_STATUS}'")]);
+            c
+        };
+        let status = query_tailscale_status_with_command(&mut ok_cmd, Duration::from_secs(2));
+        assert!(status.available);
+        assert!(status.online);
+        assert!(status.self_ipv4().is_some());
+
+        let mut fail_cmd = if cfg!(windows) {
+            let mut c = Command::new("cmd");
+            c.args(["/C", "echo daemon stopped 1>&2 & exit /b 1"]);
+            c
+        } else {
+            let mut c = Command::new("sh");
+            c.args(["-c", "echo 'daemon stopped' >&2; exit 1"]);
+            c
+        };
+        let failed = query_tailscale_status_with_command(&mut fail_cmd, Duration::from_secs(2));
+        assert!(!failed.available);
+        assert!(!failed.online);
+        assert!(
+            failed.backend_state.contains("daemon stopped"),
+            "unexpected state: {}",
+            failed.backend_state
+        );
     }
 }

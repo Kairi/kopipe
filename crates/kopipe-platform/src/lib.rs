@@ -14,7 +14,8 @@ pub use shell_history::{
     shell_init_script, shorten_display_dir,
 };
 pub use tailscale::{
-    parse_tailscale_status_json, query_tailscale_status, resolve_bind_addr, resolve_hub_endpoint,
+    find_tailscale_cli, parse_tailscale_status_json, query_tailscale_status, resolve_bind_addr,
+    resolve_hub_endpoint,
 };
 
 use anyhow::Result;
