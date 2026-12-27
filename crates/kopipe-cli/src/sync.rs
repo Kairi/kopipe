@@ -40,12 +40,21 @@ pub fn run_sync_hub(
     config: KopipeConfig,
     shutdown: Arc<AtomicBool>,
 ) -> Result<()> {
-    let ts_status = query_tailscale_status();
+    let ts_status = if bind_needs_tailscale(&config.sync.bind) {
+        query_tailscale_status()
+    } else {
+        TailscaleStatus::unavailable("direct bind")
+    };
     let addr = resolve_bind_addr(&config.sync.bind, config.sync.port, &ts_status)?;
     let listener = TcpListener::bind(addr)
         .with_context(|| format!("bind kopipe sync hub on {addr}"))?;
     tracing::info!("kopipe sync hub listening on http://{addr}");
     serve_sync_listener(listener, store, config, shutdown)
+}
+
+fn bind_needs_tailscale(bind: &str) -> bool {
+    let trimmed = bind.trim();
+    trimmed.is_empty() || trimmed.eq_ignore_ascii_case("tailscale")
 }
 
 /// Bind to a specific address (used by tests and explicit overrides).
@@ -56,7 +65,7 @@ pub fn serve_sync_listener(
     shutdown: Arc<AtomicBool>,
 ) -> Result<()> {
     listener.set_nonblocking(true)?;
-    while !shutdown.load(Ordering::Relaxed) {
+    while !shutdown.load(Ordering::Acquire) {
         match listener.accept() {
             Ok((stream, _peer)) => {
                 let _ = stream.set_nonblocking(false);
@@ -69,7 +78,7 @@ pub fn serve_sync_listener(
                 });
             }
             Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => {
-                thread::sleep(Duration::from_millis(50));
+                thread::sleep(Duration::from_millis(25));
             }
             Err(err) => {
                 tracing::warn!("sync hub accept error: {err:#}");

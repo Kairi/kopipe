@@ -14,8 +14,9 @@ use kopipe_platform::{
 };
 use kopipe_store::Store;
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock, RwLock, mpsc};
-use std::time::{Duration, Instant, SystemTime};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, RwLock, mpsc};
+use std::time::{Duration, Instant};
 use std::thread;
 
 mod lookup;
@@ -45,6 +46,138 @@ struct Paste {
     clip: Option<ulid::Ulid>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct SyncWorkerSpec {
+    sync: kopipe_core::SyncConfig,
+    privacy: kopipe_core::PrivacyConfig,
+}
+
+impl SyncWorkerSpec {
+    fn from_config(cfg: &KopipeConfig) -> Self {
+        Self {
+            sync: cfg.sync.clone(),
+            privacy: cfg.privacy.clone(),
+        }
+    }
+}
+
+fn tailscale_mcp_spec(cfg: &KopipeConfig) -> Option<crate::mcp_http::TailscaleMcpConfig> {
+    cfg.mcp
+        .tailscale_enabled
+        .then(|| crate::mcp_http::TailscaleMcpConfig {
+            bind: cfg.mcp.tailscale_bind.clone(),
+            port: cfg.mcp.tailscale_port,
+            auth_token: cfg.mcp.tailscale_auth_token.clone(),
+            read_only: cfg.mcp.tailscale_read_only || cfg.mcp.default_read_only,
+            bundle_only: cfg.mcp.tailscale_bundle_only,
+        })
+}
+
+struct GateState<S> {
+    generation: u64,
+    desired: S,
+    active_shutdown: Option<Arc<AtomicBool>>,
+    stopped: bool,
+}
+
+/// Coordinates safe stop/restart of a background listener or polling worker
+/// whenever its relevant subset of `KopipeConfig` changes.
+struct WorkerGate<S> {
+    state: Mutex<GateState<S>>,
+    changed: Condvar,
+}
+
+impl<S: Clone + PartialEq> WorkerGate<S> {
+    fn new(initial: S) -> Self {
+        Self {
+            state: Mutex::new(GateState {
+                generation: 0,
+                desired: initial,
+                active_shutdown: None,
+                stopped: false,
+            }),
+            changed: Condvar::new(),
+        }
+    }
+
+    fn update(&self, next: S) -> bool {
+        let Ok(mut guard) = self.state.lock() else {
+            return false;
+        };
+        if guard.desired == next {
+            return false;
+        }
+        guard.desired = next;
+        guard.generation += 1;
+        if let Some(flag) = &guard.active_shutdown {
+            flag.store(true, Ordering::Release);
+        }
+        self.changed.notify_all();
+        true
+    }
+
+    #[cfg(test)]
+    fn stop(&self) {
+        if let Ok(mut guard) = self.state.lock() {
+            guard.stopped = true;
+            guard.generation += 1;
+            if let Some(flag) = &guard.active_shutdown {
+                flag.store(true, Ordering::Release);
+            }
+            self.changed.notify_all();
+        }
+    }
+
+    #[cfg(test)]
+    fn generation(&self) -> u64 {
+        self.state.lock().map(|g| g.generation).unwrap_or(0)
+    }
+
+    fn begin_run(&self) -> Option<(S, u64, Arc<AtomicBool>)> {
+        let mut guard = self.state.lock().ok()?;
+        if guard.stopped {
+            return None;
+        }
+        let flag = Arc::new(AtomicBool::new(false));
+        guard.active_shutdown = Some(flag.clone());
+        Some((guard.desired.clone(), guard.generation, flag))
+    }
+
+    fn end_run(&self, flag: &Arc<AtomicBool>) {
+        if let Ok(mut guard) = self.state.lock()
+            && guard
+                .active_shutdown
+                .as_ref()
+                .is_some_and(|active| Arc::ptr_eq(active, flag))
+        {
+            guard.active_shutdown = None;
+        }
+    }
+
+    fn wait_for_change(&self, seen_gen: u64, timeout: Option<Duration>) -> bool {
+        let Ok(guard) = self.state.lock() else {
+            return false;
+        };
+        let guard = match timeout {
+            Some(dur) => match self
+                .changed
+                .wait_timeout_while(guard, dur, |g| !g.stopped && g.generation == seen_gen)
+            {
+                Ok((g, _)) => g,
+                Err(_) => return false,
+            },
+            None => match self
+                .changed
+                .wait_while(guard, |g| !g.stopped && g.generation == seen_gen)
+            {
+                Ok(g) => g,
+                Err(_) => return false,
+            },
+        };
+        !guard.stopped
+    }
+}
+
 struct DaemonState {
     store: Arc<Mutex<Store>>,
     config: Arc<RwLock<KopipeConfig>>,
@@ -59,6 +192,8 @@ struct DaemonState {
     command_secret_grants: Mutex<HashSet<String>>,
     clipboard: Box<dyn ClipboardBackend>,
     new_work: lookup::NewWork,
+    sync_worker: WorkerGate<SyncWorkerSpec>,
+    mcp_http_worker: WorkerGate<Option<crate::mcp_http::TailscaleMcpConfig>>,
 }
 
 impl DaemonState {
@@ -160,6 +295,8 @@ impl DaemonState {
     }
 
     fn apply_config(&self, fresh: KopipeConfig) -> Result<()> {
+        let sync_spec = SyncWorkerSpec::from_config(&fresh);
+        let mcp_spec = tailscale_mcp_spec(&fresh);
         if let Ok(mut guard) = self.config.write() {
             *guard = fresh;
         }
@@ -169,6 +306,8 @@ impl DaemonState {
         {
             self.recording.resume()?;
         }
+        self.sync_worker.update(sync_spec);
+        self.mcp_http_worker.update(mcp_spec);
         self.new_work.notify();
         Ok(())
     }
@@ -187,7 +326,8 @@ pub fn run_daemon() -> Result<()> {
         tracing::error!("recording paused until config.toml is fixed: {err:#}");
         recording.pause();
     }
-    let config = Arc::new(RwLock::new(loaded.unwrap_or_default()));
+    let initial_cfg = loaded.unwrap_or_default();
+    let config = Arc::new(RwLock::new(initial_cfg.clone()));
     let store = Store::open_default().context("open kopipe store")?;
     let socket_path = default_socket_path();
     let listener = bind_listener(&socket_path)?;
@@ -214,23 +354,26 @@ pub fn run_daemon() -> Result<()> {
         command_secret_grants: Mutex::new(HashSet::new()),
         clipboard: Box::new(PlatformClipboardBackend),
         new_work: Default::default(),
+        sync_worker: WorkerGate::new(SyncWorkerSpec::from_config(&initial_cfg)),
+        mcp_http_worker: WorkerGate::new(tailscale_mcp_spec(&initial_cfg)),
     });
     lookup::spawn_workers(&state);
 
-    // Watch config.toml mtime so manual edits take effect automatically in daemon & resident UI.
+    // Watch config.toml metadata so manual edits take effect automatically in daemon & resident UI.
     let cfg_watch_state = state.clone();
     thread::spawn(move || {
         let cfg_path = kopipe_core::default_config_path();
-        let mut last_mtime: Option<SystemTime> = std::fs::metadata(&cfg_path)
-            .ok()
-            .and_then(|m| m.modified().ok());
+        let file_stamp = || {
+            std::fs::metadata(&cfg_path)
+                .ok()
+                .map(|m| (m.modified().ok(), m.len()))
+        };
+        let mut last_stamp = file_stamp();
         loop {
             thread::sleep(Duration::from_millis(1500));
-            let current_mtime = std::fs::metadata(&cfg_path)
-                .ok()
-                .and_then(|m| m.modified().ok());
-            if current_mtime != last_mtime {
-                last_mtime = current_mtime;
+            let current_stamp = file_stamp();
+            if current_stamp != last_stamp {
+                last_stamp = current_stamp;
                 if let Err(err) = cfg_watch_state.reload_config() {
                     tracing::warn!("failed to reload config.toml: {err:#}");
                 } else {
@@ -309,36 +452,77 @@ pub fn run_daemon() -> Result<()> {
     }
 }
 
-fn spawn_sync_worker(state: Arc<DaemonState>) {
+fn hub_needs_tailscale(hub: &str) -> bool {
+    let raw = hub.trim();
+    if raw.is_empty() {
+        return false;
+    }
+    let stripped = raw
+        .strip_prefix("http://")
+        .or_else(|| raw.strip_prefix("https://"))
+        .unwrap_or(raw)
+        .trim_end_matches('/');
+    let host = if let Some(rest) = stripped.strip_prefix('[') {
+        rest.split_once(']').map_or(stripped, |(ip, _)| ip)
+    } else if stripped.matches(':').count() == 1 {
+        stripped.rsplit_once(':').map_or(stripped, |(h, _)| h)
+    } else {
+        stripped
+    };
+    host.parse::<std::net::IpAddr>().is_err() && !host.eq_ignore_ascii_case("localhost")
+}
+
+fn spawn_sync_worker(state: Arc<DaemonState>) -> thread::JoinHandle<()> {
     thread::spawn(move || {
-        loop {
-            let cfg = state.current_config();
-            if !cfg.sync.enabled {
-                thread::sleep(Duration::from_secs(3));
+        while let Some((spec, seen_gen, shutdown)) = state.sync_worker.begin_run() {
+            if !spec.sync.enabled {
+                state.sync_worker.end_run(&shutdown);
+                if !state.sync_worker.wait_for_change(seen_gen, None) {
+                    break;
+                }
                 continue;
             }
-            match cfg.sync.role {
+            match spec.sync.role {
                 kopipe_core::SyncRole::Hub => {
-                    let shutdown = Arc::new(std::sync::atomic::AtomicBool::new(false));
-                    match crate::sync::run_sync_hub(state.store.clone(), cfg.clone(), shutdown) {
-                        Ok(()) => {}
-                        Err(err) => {
-                            tracing::debug!(
-                                "sync hub waiting (offline or Tailscale unavailable): {err:#}"
-                            );
+                    let mut hub_cfg = state.current_config();
+                    hub_cfg.sync = spec.sync;
+                    hub_cfg.privacy = spec.privacy;
+                    let result =
+                        crate::sync::run_sync_hub(state.store.clone(), hub_cfg, shutdown.clone());
+                    let requested_stop = shutdown.load(Ordering::Acquire);
+                    state.sync_worker.end_run(&shutdown);
+                    if let Err(err) = result {
+                        tracing::debug!(
+                            "sync hub waiting (offline or Tailscale unavailable): {err:#}"
+                        );
+                        if !state
+                            .sync_worker
+                            .wait_for_change(seen_gen, Some(Duration::from_secs(5)))
+                        {
+                            break;
                         }
+                    } else if !requested_stop
+                        && !state
+                            .sync_worker
+                            .wait_for_change(seen_gen, Some(Duration::from_secs(5)))
+                    {
+                        break;
                     }
-                    thread::sleep(Duration::from_secs(5));
                 }
                 kopipe_core::SyncRole::Client => {
-                    let interval = Duration::from_secs(cfg.sync.interval_secs.max(1));
-                    if !cfg.sync.hub.trim().is_empty() {
-                        let ts_status = kopipe_platform::query_tailscale_status();
+                    state.sync_worker.end_run(&shutdown);
+                    let interval = Duration::from_secs(spec.sync.interval_secs.max(1));
+                    if !spec.sync.hub.trim().is_empty() {
+                        let ts_status = if hub_needs_tailscale(&spec.sync.hub) {
+                            kopipe_platform::query_tailscale_status()
+                        } else {
+                            kopipe_core::TailscaleStatus::unavailable("direct endpoint")
+                        };
                         let report = state.store.lock().ok().and_then(|store| {
                             match crate::sync::sync_once_with_hub(
                                 &store,
-                                &cfg.sync,
-                                &cfg.privacy,
+                                &spec.sync,
+                                &spec.privacy,
                                 &ts_status,
                             ) {
                                 Ok(rep) => Some(rep),
@@ -359,7 +543,7 @@ fn spawn_sync_worker(state: Arc<DaemonState>) {
                                     "completed Tailscale sync cycle"
                                 );
                             }
-                            if cfg.sync.auto_copy_remote
+                            if spec.sync.auto_copy_remote
                                 && let Some(item) = rep.newest_remote_history
                                 && let Ok(paste) = state.prepare(PasteStep::Item {
                                     id: item.id,
@@ -373,37 +557,57 @@ fn spawn_sync_worker(state: Arc<DaemonState>) {
                             }
                         }
                     }
-                    thread::sleep(interval);
+                    if !state.sync_worker.wait_for_change(seen_gen, Some(interval)) {
+                        break;
+                    }
                 }
             }
         }
-    });
+    })
 }
 
-fn spawn_tailscale_mcp_worker(state: Arc<DaemonState>) {
+fn spawn_tailscale_mcp_worker(state: Arc<DaemonState>) -> thread::JoinHandle<()> {
+    spawn_tailscale_mcp_worker_with(state, crate::mcp_http::run_tailscale_mcp_server)
+}
+
+fn spawn_tailscale_mcp_worker_with<F>(
+    state: Arc<DaemonState>,
+    run_server: F,
+) -> thread::JoinHandle<()>
+where
+    F: Fn(crate::mcp_http::TailscaleMcpConfig, Arc<AtomicBool>) -> Result<()> + Send + 'static,
+{
     thread::spawn(move || {
-        loop {
-            let cfg = state.current_config();
-            if !cfg.mcp.tailscale_enabled {
-                thread::sleep(Duration::from_secs(3));
+        while let Some((spec, seen_gen, shutdown)) = state.mcp_http_worker.begin_run() {
+            let Some(http_cfg) = spec else {
+                state.mcp_http_worker.end_run(&shutdown);
+                if !state.mcp_http_worker.wait_for_change(seen_gen, None) {
+                    break;
+                }
                 continue;
-            }
-            let http_cfg = crate::mcp_http::TailscaleMcpConfig {
-                bind: cfg.mcp.tailscale_bind.clone(),
-                port: cfg.mcp.tailscale_port,
-                auth_token: cfg.mcp.tailscale_auth_token.clone(),
-                read_only: cfg.mcp.tailscale_read_only || cfg.mcp.default_read_only,
-                bundle_only: cfg.mcp.tailscale_bundle_only,
             };
-            let shutdown = Arc::new(std::sync::atomic::AtomicBool::new(false));
-            if let Err(err) = crate::mcp_http::run_tailscale_mcp_server(http_cfg, shutdown) {
+            let result = run_server(http_cfg, shutdown.clone());
+            let requested_stop = shutdown.load(Ordering::Acquire);
+            state.mcp_http_worker.end_run(&shutdown);
+            if let Err(err) = result {
                 tracing::debug!(
                     "Tailscale MCP HTTP server waiting (offline or Tailscale unavailable): {err:#}"
                 );
+                if !state
+                    .mcp_http_worker
+                    .wait_for_change(seen_gen, Some(Duration::from_secs(5)))
+                {
+                    break;
+                }
+            } else if !requested_stop
+                && !state
+                    .mcp_http_worker
+                    .wait_for_change(seen_gen, Some(Duration::from_secs(5)))
+            {
+                break;
             }
-            thread::sleep(Duration::from_secs(5));
         }
-    });
+    })
 }
 
 fn watcher_exit_reason(result: thread::Result<Result<()>>) -> RecorderError {
@@ -1164,9 +1368,10 @@ mod tests {
     }
 
     pub(super) fn test_state(store: Store) -> Arc<DaemonState> {
+        let initial = KopipeConfig::default();
         Arc::new(DaemonState {
             store: Arc::new(Mutex::new(store)),
-            config: Default::default(),
+            config: Arc::new(RwLock::new(initial.clone())),
             recording: Default::default(),
             recorder_error: OnceLock::new(),
             config_pause: Default::default(),
@@ -1177,6 +1382,8 @@ mod tests {
             command_secret_grants: Default::default(),
             clipboard: Box::new(TestClipboard),
             new_work: Default::default(),
+            sync_worker: WorkerGate::new(SyncWorkerSpec::from_config(&initial)),
+            mcp_http_worker: WorkerGate::new(tailscale_mcp_spec(&initial)),
         })
     }
 
@@ -1541,5 +1748,248 @@ mod tests {
         let mut cfg = cfg;
         cfg.privacy.secret_detection = false;
         assert!(record_entry(&store, &cfg, entry).unwrap().is_some());
+    }
+
+    fn reserve_free_port() -> u16 {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind ephemeral port");
+        listener.local_addr().unwrap().port()
+    }
+
+    fn wait_until(timeout: Duration, mut pred: impl FnMut() -> bool) -> bool {
+        let deadline = Instant::now() + timeout;
+        while Instant::now() < deadline {
+            if pred() {
+                return true;
+            }
+            thread::sleep(Duration::from_millis(25));
+        }
+        pred()
+    }
+
+    #[test]
+    fn sync_worker_live_reloads_enable_token_port_role_and_disable() -> Result<()> {
+        let state = test_state(Store::open_in_memory()?);
+        let worker = spawn_sync_worker(state.clone());
+
+        let port_a = reserve_free_port();
+        let port_b = reserve_free_port();
+
+        // Starts disabled: port_a is not listening.
+        assert!(crate::sync::probe_hub_health("127.0.0.1", port_a).is_none());
+
+        // Enable Hub on port_a with token "tok1".
+        let mut cfg = KopipeConfig::default();
+        cfg.sync.enabled = true;
+        cfg.sync.role = kopipe_core::SyncRole::Hub;
+        cfg.sync.bind = "127.0.0.1".into();
+        cfg.sync.port = port_a;
+        cfg.sync.auth_token = "tok1".into();
+        state.apply_config(cfg.clone())?;
+
+        assert!(wait_until(Duration::from_secs(3), || {
+            crate::sync::probe_hub_health("127.0.0.1", port_a).is_some()
+        }));
+        let unauth = crate::http_util::http_request(
+            "127.0.0.1",
+            port_a,
+            "GET",
+            "/api/v1/sync/status",
+            "wrong",
+            None,
+            &[],
+            8192,
+        )?;
+        assert_eq!(unauth.status, 401);
+        let ok = crate::http_util::http_request(
+            "127.0.0.1",
+            port_a,
+            "GET",
+            "/api/v1/sync/status",
+            "tok1",
+            None,
+            &[],
+            8192,
+        )?;
+        assert_eq!(ok.status, 200);
+
+        // Unrelated UI config change must not restart the sync worker.
+        let gen_before = state.sync_worker.generation();
+        let mut ui_only = cfg.clone();
+        ui_only.ui.font_size = 18.0;
+        state.apply_config(ui_only)?;
+        assert_eq!(state.sync_worker.generation(), gen_before);
+
+        // Rotating auth_token on the same port restarts the Hub cleanly.
+        cfg.sync.auth_token = "tok2".into();
+        state.apply_config(cfg.clone())?;
+        assert!(wait_until(Duration::from_secs(3), || {
+            crate::http_util::http_request(
+                "127.0.0.1",
+                port_a,
+                "GET",
+                "/api/v1/sync/status",
+                "tok2",
+                None,
+                &[],
+                8192,
+            )
+            .is_ok_and(|r| r.status == 200)
+        }));
+        let old_tok = crate::http_util::http_request(
+            "127.0.0.1",
+            port_a,
+            "GET",
+            "/api/v1/sync/status",
+            "tok1",
+            None,
+            &[],
+            8192,
+        )?;
+        assert_eq!(old_tok.status, 401);
+
+        // Moving to port_b stops port_a and serves on port_b.
+        cfg.sync.port = port_b;
+        state.apply_config(cfg.clone())?;
+        assert!(wait_until(Duration::from_secs(3), || {
+            crate::sync::probe_hub_health("127.0.0.1", port_b).is_some()
+                && crate::sync::probe_hub_health("127.0.0.1", port_a).is_none()
+        }));
+
+        // Switching role to Client stops the Hub listener and syncs from a remote Hub.
+        let remote_store = Arc::new(Mutex::new(Store::open_in_memory()?));
+        let remote_clip = remote_store
+            .lock()
+            .unwrap()
+            .record_history(NewHistoryEntry::text("foot", "term", "synced-after-role-switch".into()))?;
+        let mut remote_cfg = KopipeConfig::default();
+        remote_cfg.sync.enabled = true;
+        remote_cfg.sync.role = kopipe_core::SyncRole::Hub;
+        remote_cfg.sync.auth_token = "remote-tok".into();
+        let (remote_addr, remote_shutdown, remote_handle) = crate::sync::spawn_sync_hub_thread(
+            "127.0.0.1:0".parse()?,
+            remote_store,
+            remote_cfg,
+        )?;
+
+        cfg.sync.role = kopipe_core::SyncRole::Client;
+        cfg.sync.hub = format!("127.0.0.1:{}", remote_addr.port());
+        cfg.sync.auth_token = "remote-tok".into();
+        cfg.sync.interval_secs = 1;
+        state.apply_config(cfg.clone())?;
+
+        assert!(wait_until(Duration::from_secs(3), || {
+            crate::sync::probe_hub_health("127.0.0.1", port_b).is_none()
+                && state
+                    .store
+                    .lock()
+                    .unwrap()
+                    .get_history_item(remote_clip.id)
+                    .ok()
+                    .flatten()
+                    .is_some()
+        }));
+
+        // Disabling stops sync cleanly.
+        cfg.sync.enabled = false;
+        state.apply_config(cfg)?;
+        state.sync_worker.stop();
+        worker.join().expect("join sync worker");
+
+        remote_shutdown.store(true, Ordering::Release);
+        remote_handle.join().expect("join remote hub");
+        Ok(())
+    }
+
+    #[test]
+    fn tailscale_mcp_worker_live_reloads_token_modes_port_and_disable() -> Result<()> {
+        let state = test_state(Store::open_in_memory()?);
+        let worker = spawn_tailscale_mcp_worker(state.clone());
+
+        let port_a = reserve_free_port();
+        let port_b = reserve_free_port();
+
+        let tools_list = |port: u16, token: &str| -> Option<(u16, Vec<String>)> {
+            let body = br#"{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}"#;
+            let resp = crate::http_util::http_request(
+                "127.0.0.1",
+                port,
+                "POST",
+                "/mcp",
+                token,
+                Some("application/json"),
+                body,
+                1024 * 1024,
+            )
+            .ok()?;
+            let names = serde_json::from_slice::<serde_json::Value>(&resp.body)
+                .ok()
+                .and_then(|v| v["result"]["tools"].as_array().cloned())
+                .map(|arr| {
+                    arr.into_iter()
+                        .filter_map(|t| t["name"].as_str().map(str::to_string))
+                        .collect()
+                })
+                .unwrap_or_default();
+            Some((resp.status, names))
+        };
+
+        // Enable full (non-read-only, non-bundle-only) remote MCP with token "mcp1".
+        let mut cfg = KopipeConfig::default();
+        cfg.mcp.tailscale_enabled = true;
+        cfg.mcp.tailscale_bind = "127.0.0.1".into();
+        cfg.mcp.tailscale_port = port_a;
+        cfg.mcp.tailscale_auth_token = "mcp1".into();
+        cfg.mcp.tailscale_read_only = false;
+        cfg.mcp.tailscale_bundle_only = false;
+        state.apply_config(cfg.clone())?;
+
+        assert!(wait_until(Duration::from_secs(3), || {
+            tools_list(port_a, "mcp1").is_some_and(|(s, names)| {
+                s == 200
+                    && names.iter().any(|n| n == "clipboard_write")
+                    && !names.iter().any(|n| n == "secret_list" || n == "secret_get")
+            })
+        }));
+
+        // Unrelated config change does not bump MCP worker generation.
+        let gen_before = state.mcp_http_worker.generation();
+        let mut unrelated = cfg.clone();
+        unrelated.ui.compact_mode = true;
+        state.apply_config(unrelated)?;
+        assert_eq!(state.mcp_http_worker.generation(), gen_before);
+
+        // Switching to read_only on same port removes write tools.
+        cfg.mcp.tailscale_read_only = true;
+        state.apply_config(cfg.clone())?;
+        assert!(wait_until(Duration::from_secs(3), || {
+            tools_list(port_a, "mcp1").is_some_and(|(s, names)| {
+                s == 200
+                    && !names.iter().any(|n| n == "clipboard_write")
+                    && names.iter().any(|n| n == "clipboard_search")
+            })
+        }));
+
+        // Switching to bundle_only + rotating auth_token + moving to port_b.
+        cfg.mcp.tailscale_bundle_only = true;
+        cfg.mcp.tailscale_auth_token = "mcp2".into();
+        cfg.mcp.tailscale_port = port_b;
+        state.apply_config(cfg.clone())?;
+        assert!(wait_until(Duration::from_secs(3), || {
+            tools_list(port_a, "mcp1").is_none()
+                && tools_list(port_b, "mcp1").is_some_and(|(s, _)| s == 401)
+                && tools_list(port_b, "mcp2")
+                    .is_some_and(|(s, names)| s == 200 && names == vec!["clipboard_get_bundle"])
+        }));
+
+        // Disabling closes the listener.
+        cfg.mcp.tailscale_enabled = false;
+        state.apply_config(cfg)?;
+        assert!(wait_until(Duration::from_secs(3), || {
+            tools_list(port_b, "mcp2").is_none()
+        }));
+
+        state.mcp_http_worker.stop();
+        worker.join().expect("join mcp http worker");
+        Ok(())
     }
 }

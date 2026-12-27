@@ -15,7 +15,7 @@ use std::time::Duration;
 
 const MAX_MCP_BODY: usize = 16 * 1024 * 1024;
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TailscaleMcpConfig {
     pub bind: String,
     pub port: u16,
@@ -30,7 +30,12 @@ pub fn run_tailscale_mcp_server(
     cfg: TailscaleMcpConfig,
     shutdown: Arc<AtomicBool>,
 ) -> Result<()> {
-    let ts_status = query_tailscale_status();
+    let bind = cfg.bind.trim();
+    let ts_status = if bind.is_empty() || bind.eq_ignore_ascii_case("tailscale") {
+        query_tailscale_status()
+    } else {
+        kopipe_core::TailscaleStatus::unavailable("direct bind")
+    };
     let addr = resolve_bind_addr(&cfg.bind, cfg.port, &ts_status)?;
     let listener = TcpListener::bind(addr)
         .with_context(|| format!("bind Tailscale MCP server on {addr}"))?;
@@ -54,7 +59,7 @@ pub fn serve_mcp_listener<B: McpBackend + Send + Sync + 'static>(
 ) -> Result<()> {
     listener.set_nonblocking(true)?;
     let auth_token = Arc::new(auth_token);
-    while !shutdown.load(Ordering::Relaxed) {
+    while !shutdown.load(Ordering::Acquire) {
         match listener.accept() {
             Ok((stream, _peer)) => {
                 let _ = stream.set_nonblocking(false);
@@ -67,7 +72,7 @@ pub fn serve_mcp_listener<B: McpBackend + Send + Sync + 'static>(
                 });
             }
             Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => {
-                thread::sleep(Duration::from_millis(50));
+                thread::sleep(Duration::from_millis(25));
             }
             Err(err) => {
                 tracing::warn!("MCP HTTP accept error: {err:#}");
