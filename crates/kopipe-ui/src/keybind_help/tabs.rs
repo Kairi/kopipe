@@ -154,9 +154,13 @@ impl KopipeWindow {
                         "Shift+Enter",
                         t.pick("Copy file path", "ファイルのパスをコピー", "复制文件路径", "파일 경로 복사"),
                     ),
-                    ("Ctrl+R", t.pick("Read file path", "パスを閲覧モードで開く", "阅读文件路径", "파일 경로 읽기")),
                 ]);
                 let file = &self.recent_files[indices[idx]];
+                keys.push(("Ctrl+R", if file.is_image && file.path.is_file() {
+                    t.pick("Enlarge image", "画像を拡大", "放大图片", "이미지 확대")
+                } else {
+                    t.pick("Read file path", "パスを閲覧モードで開く", "阅读文件路径", "파일 경로 읽기")
+                }));
                 if file.is_image && self.config.features.image_editor && file.path.is_file() {
                     keys.push(("Ctrl+E", edit_image(t)));
                 }

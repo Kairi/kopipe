@@ -7,6 +7,7 @@
 - Hold the keys of the shortcut and press its letter again to step through the newest copies. On Hyprland, hold `Super+Ctrl` and press `V` until the clip you want is selected. Release the keys to paste it, or press `Esc` to cancel. Add `Shift` to step back.
 - Close the popup when another window takes the focus. It stays open while you edit, change settings, build a bundle, answer a secret request or drag a picture to another app.
 - Show the settings, the image editor and Reader View fully in Japanese, Chinese and Korean, and use clearer Japanese wording in the app.
+- Enlarge a picture in Recent Files with `Ctrl+R` or a click on its preview. Before, `Ctrl+R` showed only the path.
 - Make the detailed window easier to read. Each clip takes one line with larger text, the selected row has a clear colour and an outline, and the main keys are shown at the bottom. Hold `Alt` to see the tab letters and row numbers. The **…** button lists every action, including the ones that had small icons before.
 - Show part of the text or the picture of the selected clip in the simple window when a search leaves four rows or fewer. A line marks where yesterday's copies begin, counted from midnight.
 - Name images by their size in your language. Show no source instead of an unknown one, and call text from MCP tools **AI agent**.

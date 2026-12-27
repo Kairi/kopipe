@@ -563,9 +563,9 @@ impl KopipeWindow {
 
         match id {
             PaletteCommandId::Folder(step) => self.run_folder_step(step, typed, window, cx),
-            PaletteCommandId::OpenReaderView => {
-                self.open_reader_view(window, cx);
-            }
+            PaletteCommandId::OpenReaderView if self.category == CategoryTab::Files => self.view_selected(window, cx),
+            // For a copied picture this opens the text that was read in it.
+            PaletteCommandId::OpenReaderView => self.open_reader_view(window, cx),
             PaletteCommandId::PasteSelected => {
                 self.activate_selected(PasteStrategy::Auto, window, cx);
             }

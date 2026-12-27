@@ -106,6 +106,21 @@ fn dragged_files_keep_their_names_and_stay_where_they_are(cx: &mut TestAppContex
     let (win, view) = open_test_kopipe_window(cx, CategoryTab::Files);
     interact(cx, win, |w, cx| {
         view.update(cx, |state, _| state.recent_files = files.clone());
+        w.render_frame(cx);
+        for open in ["ctrl-r", "click"] {
+            if open == "click" { w.click("file-preview", cx) } else { w.press(open, cx) }
+            assert_eq!(view.read(cx).image_lightbox.as_ref(), Some(&files[0].path), "{open}");
+            assert!(view.read(cx).reader_view.is_none());
+            w.press("escape", cx);
+            w.render_frame(cx);
+            assert!(view.read(cx).image_lightbox.is_none());
+        }
+        view.update(cx, |state, _| state.selected_idx = 2);
+        w.press("ctrl-r", cx);
+        assert!(view.read(cx).reader_view.is_some(), "other files still show their path");
+        w.press("escape", cx);
+        view.update(cx, |state, _| state.selected_idx = 0);
+        w.render_frame(cx);
         w.press("ctrl-x", cx);
         w.press("ctrl-x", cx);
     });
