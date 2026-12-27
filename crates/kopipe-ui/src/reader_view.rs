@@ -111,19 +111,25 @@ impl ReaderState {
 
 impl KopipeWindow {
     fn extract_reader_payload(&self) -> Option<(String, String, String, ReaderSource)> {
+        let t = self.l10n();
         match self.category {
             crate::CategoryTab::Snippets => {
                 let list = self.visible_snippets();
                 let snip = list.get(self.selected_idx.min(list.len().saturating_sub(1)))?;
                 let title = snip.title.clone();
-                Some((title, "Snippet".to_string(), snip.body.clone(), ReaderSource::ReadOnly))
+                Some((
+                    title,
+                    t.pick("Snippet", "スニペット", "片段", "스니펫").to_string(),
+                    snip.body.clone(),
+                    ReaderSource::ReadOnly,
+                ))
             }
             crate::CategoryTab::Shell => {
                 let list = self.visible_shell_history();
                 let entry = list.get(self.selected_idx.min(list.len().saturating_sub(1)))?;
                 Some((
-                    format!("Shell · {}", entry.shell),
-                    "Command".to_string(),
+                    format!("{} · {}", t.pick("Shell", "シェル", "终端", "셸"), entry.shell),
+                    t.pick("Command", "コマンド", "命令", "명령어").to_string(),
                     entry.command.clone(),
                     ReaderSource::ReadOnly,
                 ))
@@ -132,8 +138,8 @@ impl KopipeWindow {
                 let list = self.visible_timeline();
                 let entry = list.get(self.selected_idx.min(list.len().saturating_sub(1)))?;
                 Some((
-                    format!("Timeline · {}", entry.origin),
-                    "Unified Timeline".to_string(),
+                    format!("{} · {}", t.pick("Timeline", "タイムライン", "时间线", "타임라인"), entry.origin),
+                    t.pick("Unified Timeline", "タイムライン", "统一时间线", "통합 타임라인").to_string(),
                     entry.text.clone(),
                     ReaderSource::ReadOnly,
                 ))
@@ -143,7 +149,7 @@ impl KopipeWindow {
                 let file = list.get(self.selected_idx.min(list.len().saturating_sub(1)))?;
                 Some((
                     file.file_name.clone(),
-                    "File Path".to_string(),
+                    t.pick("File Path", "ファイルパス", "文件路径", "파일 경로").to_string(),
                     file.path.display().to_string(),
                     ReaderSource::ReadOnly,
                 ))
@@ -153,7 +159,7 @@ impl KopipeWindow {
                 let sec = list.get(self.selected_idx.min(list.len().saturating_sub(1)))?;
                 Some((
                     sec.label.clone(),
-                    self.l10n().pick(
+                    t.pick(
                         "Secret preview", "シークレットのプレビュー", "密钥预览", "시크릿 미리보기",
                     ).into(),
                     sec.masked_preview.clone(),
@@ -168,16 +174,19 @@ impl KopipeWindow {
                     .source_app
                     .clone()
                     .unwrap_or_else(|| match item.kind {
-                        ContentKind::Url => "Link".to_string(),
-                        ContentKind::Color => "Color".to_string(),
-                        ContentKind::Image => "Image OCR".to_string(),
-                        _ => "Clipboard Text".to_string(),
+                        ContentKind::Url => t.pick("Link", "リンク", "链接", "링크").to_string(),
+                        ContentKind::Color => t.pick("Color", "カラー", "颜色", "색상").to_string(),
+                        ContentKind::Image => t.pick("Image OCR", "画像 OCR", "图片 OCR", "이미지 OCR").to_string(),
+                        _ => t.pick("Clipboard Text", "クリップボードのテキスト", "剪贴板文本", "클립보드 텍스트").to_string(),
                     });
-                let subtitle = format!(
-                    "{} chars · {} lines",
-                    text.chars().count(),
-                    text.lines().count().max(1)
-                );
+                let chars = text.chars().count();
+                let lines = text.lines().count().max(1);
+                let subtitle = match t.0 {
+                    kopipe_core::UiLanguage::En => format!("{chars} chars · {lines} lines"),
+                    kopipe_core::UiLanguage::Ja => format!("{chars} 文字 · {lines} 行"),
+                    kopipe_core::UiLanguage::Zh => format!("{chars} 字 · {lines} 行"),
+                    kopipe_core::UiLanguage::Ko => format!("{chars}자 · {lines}줄"),
+                };
                 let source = if item.kind == ContentKind::Image {
                     ReaderSource::ReadOnly
                 } else {

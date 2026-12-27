@@ -651,7 +651,7 @@ impl L10n {
     }
 
     pub fn window_size_title(self) -> &'static str {
-        self.pick("UI Window Size", "UI ウィンドウの大きさ", "界面窗口大小", "UI 창 크기")
+        self.pick("UI Window Size", "ウィンドウの大きさ", "界面窗口大小", "UI 창 크기")
     }
 
     pub fn window_size_desc(self) -> &'static str {

@@ -807,7 +807,7 @@ impl KopipeWindow {
         let draft = &self.settings_draft;
         let current_lang = draft.ui.language.trim().to_ascii_lowercase();
         let lang_options: [(&str, &str); 5] = [
-            ("auto", "Auto (OS)"),
+            ("auto", t.pick("Auto (OS)", "自動 (OS)", "自动 (OS)", "자동 (OS)")),
             ("en", "English"),
             ("ja", "日本語"),
             ("zh", "中文"),
@@ -819,24 +819,24 @@ impl KopipeWindow {
         let current_width = draft.ui.clamped_width();
         let current_height = draft.ui.clamped_height();
         let font_size_steps: [(f32, &str); 5] = [
-            (13.0, "13px Small"),
-            (14.0, "14px Compact"),
-            (16.0, "16px Default"),
-            (18.0, "18px Large"),
-            (20.0, "20px XL"),
+            (13.0, t.pick("13px Small", "13px 小", "13px 小", "13px 작게")),
+            (14.0, t.pick("14px Compact", "14px やや小", "14px 紧凑", "14px 약간 작게")),
+            (16.0, t.pick("16px Default", "16px 標準", "16px 默认", "16px 기본")),
+            (18.0, t.pick("18px Large", "18px 大", "18px 大", "18px 크게")),
+            (20.0, t.pick("20px XL", "20px 特大", "20px 特大", "20px 아주 크게")),
         ];
         let window_size_presets: [(f32, f32, &str); 4] = [
-            (820.0, 540.0, "Compact (820×540)"),
-            (1060.0, 680.0, "Standard (1060×680)"),
-            (1260.0, 780.0, "Wide (1260×780)"),
-            (1440.0, 880.0, "Large (1440×880)"),
+            (820.0, 540.0, t.pick("Compact (820×540)", "コンパクト (820×540)", "紧凑 (820×540)", "컴팩트 (820×540)")),
+            (1060.0, 680.0, t.pick("Standard (1060×680)", "標準 (1060×680)", "标准 (1060×680)", "표준 (1060×680)")),
+            (1260.0, 780.0, t.pick("Wide (1260×780)", "広め (1260×780)", "宽屏 (1260×780)", "넓게 (1260×780)")),
+            (1440.0, 880.0, t.pick("Large (1440×880)", "大 (1440×880)", "大尺寸 (1440×880)", "크게 (1440×880)")),
         ];
         let opacity_steps: [(f32, &str); 5] = [
-            (1.00, "100% Solid"),
-            (0.90, "90% Subtle"),
-            (0.80, "80% Glass"),
-            (0.70, "70% Frosted"),
-            (0.60, "60% Clear"),
+            (1.00, t.pick("100% Solid", "100% 不透明", "100% 不透明", "100% 불투명")),
+            (0.90, t.pick("90% Subtle", "90% わずかに透過", "90% 微透", "90% 살짝 투명")),
+            (0.80, t.pick("80% Glass", "80% ガラス", "80% 玻璃", "80% 유리")),
+            (0.70, t.pick("70% Frosted", "70% すりガラス", "70% 磨砂", "70% 반투명")),
+            (0.60, t.pick("60% Clear", "60% 強めに透過", "60% 高透", "60% 투명")),
         ];
 
         self.settings_cards()
@@ -1304,7 +1304,8 @@ impl KopipeWindow {
                                     .font_weight(FontWeight::MEDIUM)
                                     .text_color(rgb(palette.foreground))
                                     .child(format!(
-                                        "Window Translucency ({}%)",
+                                        "{} ({}%)",
+                                        t.pick("Window Translucency", "ウィンドウの透過度", "窗口透明度", "창 투명도"),
                                         (current_opacity * 100.0).round() as u32
                                     )),
                             )
@@ -1312,7 +1313,12 @@ impl KopipeWindow {
                                 div()
                                     .text_xs()
                                     .text_color(rgb(palette.muted))
-                                    .child("Adjust background opacity (pairs with Hyprland Wayland blur). Preview updates live!"),
+                                    .child(t.pick(
+                                        "Adjust background opacity (pairs with Hyprland Wayland blur). Preview updates live!",
+                                        "背景の透過度を調整します（Hyprland の Wayland ぼかしと組み合わせられます）。変更はすぐ反映されます。",
+                                        "调整背景不透明度（可配合 Hyprland Wayland 模糊效果），修改会实时预览。",
+                                        "배경 투명도를 조절합니다(Hyprland Wayland 블러와 함께 사용 가능). 변경 사항이 바로 반영됩니다.",
+                                    )),
                             ),
                     )
                     .child(
@@ -1373,7 +1379,12 @@ impl KopipeWindow {
                             .text_xs()
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(rgb(palette.muted))
-                            .child("COLOR THEME PRESET (LIVE PREVIEW)"),
+                            .child(t.pick(
+                                "COLOR THEME PRESET (LIVE PREVIEW)",
+                                "カラーテーマ（プレビュー付き）",
+                                "配色主题预设（实时预览）",
+                                "색상 테마 프리셋 (실시간 미리보기)",
+                            )),
                     )
                     .children(THEME_PRESETS.iter().copied().enumerate().map(
                         |(ti, (id, label))| {
@@ -1528,8 +1539,18 @@ impl KopipeWindow {
             .child(self.setting_card(
                 1,
                 "layout-compact",
-                "Compact Mode (Single-Pane List)",
-                "Hide the right preview pane by default for a tighter list view (toggle anytime with Ctrl+/).",
+                t.pick(
+                    "Compact Mode (Single-Pane List)",
+                    "コンパクト表示（1ペイン一覧）",
+                    "紧凑模式（单栏列表）",
+                    "컴팩트 모드 (단일 목록)",
+                ),
+                t.pick(
+                    "Hide the right preview pane by default for a tighter list view (toggle anytime with Ctrl+/).",
+                    "既定で右側のプレビュー欄を隠し、一覧をすっきり表示します（Ctrl+/ でいつでも切り替えられます）。",
+                    "默认隐藏右侧预览栏以获得更紧凑的列表（随时可按 Ctrl+/ 切换）。",
+                    "기본으로 오른쪽 미리보기를 숨겨 목록을 간결하게 표시합니다(Ctrl+/ 로 언제든 전환 가능).",
+                ),
                 SettingValue::Toggle(draft.ui.compact_mode),
                 cx,
             ))
@@ -1808,48 +1829,108 @@ impl KopipeWindow {
             .child(self.setting_card(
                 0,
                 "feat-romaji",
-                "CJK Romanized Search (JP / ZH / KO)",
-                "Match Japanese Romaji & Yomigana (kensaku / ほぞん), Chinese Zhuyin & Pinyin (ㄓㄨㄥ / zhongwen / zw), and Korean romanization & keys (hangugeo / gksrnr).",
+                t.pick(
+                    "CJK Romanized Search (JP / ZH / KO)",
+                    "日本語・中国語・韓国語の読み・ローマ字検索",
+                    "中日韩拼音与罗马字搜索 (JP / ZH / KO)",
+                    "한중일 로마자·발음 검색 (JP / ZH / KO)",
+                ),
+                t.pick(
+                    "Match Japanese Romaji & Yomigana (kensaku / ほぞん), Chinese Zhuyin & Pinyin (ㄓㄨㄥ / zhongwen / zw), and Korean romanization & keys (hangugeo / gksrnr).",
+                    "日本語のローマ字と読み（kensaku / ほぞん）、中国語の注音とピンイン（ㄓㄨㄥ / zhongwen / zw）、韓国語のローマ字とキー入力（hangugeo / gksrnr）で検索できます。",
+                    "支持日语罗马字与假名读音（kensaku / ほぞん）、中文注音与拼音（ㄓㄨㄥ / zhongwen / zw）以及韩语罗马字与键位（hangugeo / gksrnr）。",
+                    "일본어 로마자·읽기(kensaku / ほぞん), 중국어 주음·병음(ㄓㄨㄥ / zhongwen / zw), 한국어 로마자·두벌식 키 입력(hangugeo / gksrnr)으로 검색합니다.",
+                ),
                 SettingValue::Toggle(draft.features.romaji_search),
                 cx,
             ))
             .child(self.setting_card(
                 1,
                 "feat-autopaste",
-                "Smart Auto-Paste",
-                "Automatically paste into the previously focused window (Ctrl+Shift+V for terminals, Ctrl+V for GUI apps, Cmd+V on macOS).",
+                t.pick(
+                    "Smart Auto-Paste",
+                    "自動貼り付け",
+                    "智能自动粘贴",
+                    "스마트 자동 붙여넣기",
+                ),
+                t.pick(
+                    "Automatically paste into the previously focused window (Ctrl+Shift+V for terminals, Ctrl+V for GUI apps, Cmd+V on macOS).",
+                    "直前に開いていたウィンドウへ自動で貼り付けます（端末は Ctrl+Shift+V、GUI アプリは Ctrl+V、macOS は Cmd+V）。",
+                    "自动粘贴到之前所在的窗口（终端用 Ctrl+Shift+V，图形应用用 Ctrl+V，macOS 用 Cmd+V）。",
+                    "직전에 사용하던 창에 자동으로 붙여넣습니다(터미널은 Ctrl+Shift+V, GUI 앱은 Ctrl+V, macOS는 Cmd+V).",
+                ),
                 SettingValue::Toggle(draft.features.auto_paste),
                 cx,
             ))
             .child(self.setting_card(
                 2,
                 "feat-shell",
-                "Shell History Integration",
-                "Index recent commands from ~/.bash_history, ~/.zsh_history, and fish_history.",
+                t.pick(
+                    "Shell History Integration",
+                    "シェル履歴の連携",
+                    "终端历史记录集成",
+                    "셸 기록 연동",
+                ),
+                t.pick(
+                    "Index recent commands from ~/.bash_history, ~/.zsh_history, and fish_history.",
+                    "~/.bash_history、~/.zsh_history、fish_history から最近のコマンドを読み込みます。",
+                    "从 ~/.bash_history、~/.zsh_history 和 fish_history 索引最近执行过的命令。",
+                    "~/.bash_history, ~/.zsh_history, fish_history에서 최근 명령어를 불러옵니다.",
+                ),
                 SettingValue::Toggle(draft.features.shell_history),
                 cx,
             ))
             .child(self.setting_card(
                 3,
                 "feat-files",
-                "Recent Files Browser",
-                "Show recently modified files from Downloads, Desktop, and Pictures.",
+                t.pick(
+                    "Recent Files Browser",
+                    "最近のファイル一覧",
+                    "最近文件浏览",
+                    "최근 파일 탐색",
+                ),
+                t.pick(
+                    "Show recently modified files from Downloads, Desktop, and Pictures.",
+                    "Downloads・Desktop・Pictures で最近更新されたファイルを表示します。",
+                    "显示 Downloads、Desktop 和 Pictures 中最近修改的文件。",
+                    "Downloads, Desktop, Pictures에서 최근 수정된 파일을 표시합니다.",
+                ),
                 SettingValue::Toggle(draft.features.recent_files),
                 cx,
             ))
             .child(self.setting_card(
                 4,
                 "feat-color",
-                "Screen Color Picker",
-                "Sample screen colors and convert between HEX, RGB, HSL, and OKLCH.",
+                t.pick(
+                    "Screen Color Picker",
+                    "画面カラーピッカー",
+                    "屏幕取色器",
+                    "화면 색상 추출기",
+                ),
+                t.pick(
+                    "Sample screen colors and convert between HEX, RGB, HSL, and OKLCH.",
+                    "画面の色を取得し、HEX・RGB・HSL・OKLCH の形式に変換して貼れます。",
+                    "拾取屏幕颜色并在 HEX、RGB、HSL 和 OKLCH 之间转换。",
+                    "화면의 색상을 추출해 HEX, RGB, HSL, OKLCH 형식으로 변환합니다.",
+                ),
                 SettingValue::Toggle(draft.features.color_picker),
                 cx,
             ))
             .child(self.setting_card(
                 5,
                 "feat-imgedit",
-                "Inline Image Editor",
-                "Crop, highlight, mosaic-redact, and resize copied images directly inside kopipe (Ctrl+E).",
+                t.pick(
+                    "Inline Image Editor",
+                    "アプリ内画像エディター",
+                    "内置图片编辑器",
+                    "내장 이미지 편집기",
+                ),
+                t.pick(
+                    "Crop, highlight, mosaic-redact, and resize copied images directly inside kopipe (Ctrl+E).",
+                    "コピーした画像を kopipe の中で切り抜き・ハイライト・モザイク・サイズ変更できます（Ctrl+E）。",
+                    "在 kopipe 内直接裁剪、高亮、打码并调整所复制图片的尺寸（Ctrl+E）。",
+                    "복사한 이미지를 kopipe 안에서 바로 자르기, 강조, 모자이크, 크기 조절할 수 있습니다(Ctrl+E).",
+                ),
                 SettingValue::Toggle(draft.features.image_editor),
                 cx,
             ))
@@ -1876,38 +1957,85 @@ impl KopipeWindow {
 
     fn render_settings_privacy_section(&self, cx: &mut Context<Self>) -> AnyElement {
         let draft = &self.settings_draft;
+        let t = self.l10n();
         let pw_label = match draft.privacy.password_manager_policy {
-            PasswordManagerPolicy::Skip => "Skip completely",
-            PasswordManagerPolicy::Quarantine => "Quarantine in Secrets",
+            PasswordManagerPolicy::Skip => t.pick(
+                "Skip completely",
+                "記録しない",
+                "完全跳过",
+                "완전히 건너뛰기",
+            ),
+            PasswordManagerPolicy::Quarantine => t.pick(
+                "Quarantine in Secrets",
+                "シークレットへ隔離",
+                "隔离到密钥中",
+                "시크릿에 격리",
+            ),
         };
         let ttl_label = if draft.privacy.secret_ttl_hours == 0 {
-            "Never expire".to_string()
+            t.pick("Never expire", "期限なし", "永不过期", "만료 없음").to_string()
         } else {
-            format!("Expire after {} hours", draft.privacy.secret_ttl_hours)
+            let hours = draft.privacy.secret_ttl_hours;
+            match t.0 {
+                kopipe_core::UiLanguage::En => format!("Expire after {hours} hours"),
+                kopipe_core::UiLanguage::Ja => format!("{hours} 時間後に期限切れ"),
+                kopipe_core::UiLanguage::Zh => format!("{hours} 小时后过期"),
+                kopipe_core::UiLanguage::Ko => format!("{hours}시간 후 만료"),
+            }
         };
         self.settings_cards()
             .gap_2()
             .child(self.setting_card(
                 0,
                 "priv-secret-detect",
-                "Auto-Quarantine Secrets (API Keys & Tokens)",
-                "Detect sk-, ghp_, AKIA, JWT, PEM private keys, and env secrets and isolate them in the Keyring tab.",
+                t.pick(
+                    "Auto-Quarantine Secrets (API Keys & Tokens)",
+                    "API キー・トークンの自動隔離",
+                    "自动隔离密钥（API 密钥与令牌）",
+                    "시크릿 자동 격리 (API 키 및 토큰)",
+                ),
+                t.pick(
+                    "Detect sk-, ghp_, AKIA, JWT, PEM private keys, and env secrets and isolate them in the Keyring tab.",
+                    "sk-・ghp_・AKIA・JWT・PEM 秘密鍵・環境変数の機密値を検出し、シークレットタブへ分けて保管します。",
+                    "检测 sk-、ghp_、AKIA、JWT、PEM 私钥和环境变量密钥，并隔离到密钥标签页。",
+                    "sk-, ghp_, AKIA, JWT, PEM 개인 키와 환경 변수 시크릿을 감지해 시크릿 탭에 격리합니다.",
+                ),
                 SettingValue::Toggle(draft.privacy.secret_detection),
                 cx,
             ))
             .child(self.setting_card(
                 1,
                 "priv-pw-mgr",
-                "Password Manager Copies (1Password, Bitwarden, KeePassXC)",
-                "Choose whether copies from password managers are ignored completely or isolated in the Secrets Vault.",
+                t.pick(
+                    "Password Manager Copies (1Password, Bitwarden, KeePassXC)",
+                    "パスワード管理アプリからのコピー（1Password・Bitwarden・KeePassXC）",
+                    "密码管理器复制内容（1Password、Bitwarden、KeePassXC）",
+                    "비밀번호 관리자 복사 항목 (1Password, Bitwarden, KeePassXC)",
+                ),
+                t.pick(
+                    "Choose whether copies from password managers are ignored completely or isolated in the Secrets Vault.",
+                    "パスワード管理アプリからコピーした内容を記録しないか、シークレットへ隔離するかを選びます。",
+                    "选择将来自密码管理器的复制内容完全忽略，还是隔离保存到密钥保险库。",
+                    "비밀번호 관리자에서 복사한 내용을 완전히 무시할지, 시크릿에 격리할지 선택합니다.",
+                ),
                 SettingValue::Choice(pw_label.to_string()),
                 cx,
             ))
             .child(self.setting_card(
                 2,
                 "priv-secret-ttl",
-                "Secret Auto-Expiration TTL",
-                "Unpinned secrets are automatically deleted after this duration. Pinned secrets never expire.",
+                t.pick(
+                    "Secret Auto-Expiration TTL",
+                    "シークレットの有効期限",
+                    "密钥自动过期时间",
+                    "시크릿 자동 만료 시간",
+                ),
+                t.pick(
+                    "Unpinned secrets are automatically deleted after this duration. Pinned secrets never expire.",
+                    "ピン留めしていないシークレットは、この時間が過ぎると自動で削除されます。ピン留めした項目は期限切れになりません。",
+                    "未置顶的密钥会在达到此时长后自动删除；已置顶的密钥永不过期。",
+                    "고정하지 않은 시크릿은 이 시간이 지나면 자동으로 삭제됩니다. 고정한 항목은 만료되지 않습니다.",
+                ),
                 SettingValue::Choice(ttl_label),
                 cx,
             ))
@@ -1918,50 +2046,116 @@ impl KopipeWindow {
         let palette = &self.palette;
         let surf = self.surface_alpha();
         let draft = &self.settings_draft;
+        let t = self.l10n();
         let policy_label = match draft.mcp.secret_access_policy {
-            SecretAccessPolicy::Ask => "Ask every time (Popup)",
-            SecretAccessPolicy::AllowSession => "Allow for session",
-            SecretAccessPolicy::Deny => "Always deny",
+            SecretAccessPolicy::Ask => t.pick(
+                "Ask every time (Popup)",
+                "毎回確認する（ポップアップ）",
+                "每次询问（弹窗）",
+                "매번 묻기 (팝업)",
+            ),
+            SecretAccessPolicy::AllowSession => t.pick(
+                "Allow for session",
+                "セッション中は許可",
+                "本次会话允许",
+                "세션 동안 허용",
+            ),
+            SecretAccessPolicy::Deny => t.pick(
+                "Always deny",
+                "常に拒否",
+                "始终拒绝",
+                "항상 거부",
+            ),
         };
         self.settings_cards()
             .gap_2()
             .child(self.setting_card(
                 0,
                 "mcp-secret-policy",
-                "Agent Secret Access Permission",
-                "Controls what happens when an AI agent requests a secret via `secret_get` or `kopipe secret exec`. All attempts are audit-logged.",
+                t.pick(
+                    "Agent Secret Access Permission",
+                    "エージェントのシークレット利用許可",
+                    "AI 助手密钥访问权限",
+                    "에이전트 시크릿 접근 권한",
+                ),
+                t.pick(
+                    "Controls what happens when an AI agent requests a secret via `secret_get` or `kopipe secret exec`. All attempts are audit-logged.",
+                    "AI エージェントが `secret_get` や `kopipe secret exec` でシークレットを要求したときの動作を選びます。要求はすべて監査ログに記録されます。",
+                    "控制 AI 助手通过 `secret_get` 或 `kopipe secret exec` 请求密钥时的处理方式。所有请求都会记录到审计日志。",
+                    "AI 에이전트가 `secret_get` 또는 `kopipe secret exec`로 시크릿을 요청할 때의 동작을 설정합니다. 모든 시도는 감사 로그에 기록됩니다.",
+                ),
                 SettingValue::Choice(policy_label.to_string()),
                 cx,
             ))
             .child(self.setting_card(
                 1,
                 "mcp-readonly",
-                "MCP Default Read-Only Mode",
-                "Disable write tools (clipboard_write, snippet_save, snippet_delete, clipboard_pin) when running `kopipe mcp`.",
+                t.pick(
+                    "MCP Default Read-Only Mode",
+                    "MCP の既定を読み取り専用にする",
+                    "MCP 默认只读模式",
+                    "MCP 기본 읽기 전용 모드",
+                ),
+                t.pick(
+                    "Disable write tools (clipboard_write, snippet_save, snippet_delete, clipboard_pin) when running `kopipe mcp`.",
+                    "`kopipe mcp` の実行時に書き込みツール（clipboard_write・snippet_save・snippet_delete・clipboard_pin）を無効にします。",
+                    "运行 `kopipe mcp` 时禁用写入工具（clipboard_write、snippet_save、snippet_delete、clipboard_pin）。",
+                    "`kopipe mcp` 실행 시 쓰기 도구(clipboard_write, snippet_save, snippet_delete, clipboard_pin)를 비활성화합니다.",
+                ),
                 SettingValue::Toggle(draft.mcp.default_read_only),
                 cx,
             ))
             .child(self.setting_card(
                 2,
                 "agent-cap-enabled",
-                "Auto-Capture Agent Prompts & Responses",
-                "Automatically record prompts and AI agent replies into kopipe history via `kopipe hook`.",
+                t.pick(
+                    "Auto-Capture Agent Prompts & Responses",
+                    "エージェントのプロンプトと応答を自動記録",
+                    "自动记录 AI 助手提示词与回复",
+                    "에이전트 프롬프트 및 응답 자동 기록",
+                ),
+                t.pick(
+                    "Automatically record prompts and AI agent replies into kopipe history via `kopipe hook`.",
+                    "`kopipe hook` 経由でプロンプトと AI エージェントの応答を kopipe の履歴へ自動で記録します。",
+                    "通过 `kopipe hook` 自动将提示词和 AI 助手回复记录到 kopipe 历史。",
+                    "`kopipe hook`를 통해 프롬프트와 AI 에이전트 응답을 kopipe 기록에 자동으로 저장합니다.",
+                ),
                 SettingValue::Toggle(draft.agent_capture.enabled),
                 cx,
             ))
             .child(self.setting_card(
                 3,
                 "agent-cap-copy-resp",
-                "Auto-Copy Agent Responses to Clipboard",
-                "Copy the agent's latest reply directly to the live OS clipboard so you can paste it immediately.",
+                t.pick(
+                    "Auto-Copy Agent Responses to Clipboard",
+                    "エージェントの応答をクリップボードへ自動コピー",
+                    "自动将 AI 助手回复复制到剪贴板",
+                    "에이전트 응답을 클립보드에 자동 복사",
+                ),
+                t.pick(
+                    "Copy the agent's latest reply directly to the live OS clipboard so you can paste it immediately.",
+                    "エージェントの最新の応答を OS のクリップボードへ自動でコピーし、すぐ貼り付けられるようにします。",
+                    "将 AI 助手的最新回复直接复制到系统剪贴板，方便立即粘贴。",
+                    "에이전트의 최신 응답을 바로 붙여넣을 수 있도록 OS 클립보드에 자동으로 복사합니다.",
+                ),
                 SettingValue::Toggle(draft.agent_capture.copy_response_to_clipboard),
                 cx,
             ))
             .child(self.setting_card(
                 4,
                 "agent-cap-copy-prompt",
-                "Auto-Copy Prompts to Clipboard",
-                "Also copy your submitted prompts to the live OS clipboard (when off, prompts are still saved in kopipe history).",
+                t.pick(
+                    "Auto-Copy Prompts to Clipboard",
+                    "プロンプトをクリップボードへ自動コピー",
+                    "自动将提示词复制到剪贴板",
+                    "프롬프트를 클립보드에 자동 복사",
+                ),
+                t.pick(
+                    "Also copy your submitted prompts to the live OS clipboard (when off, prompts are still saved in kopipe history).",
+                    "送信したプロンプトも OS のクリップボードへコピーします（オフでも kopipe の履歴には保存されます）。",
+                    "也将提交的提示词复制到系统剪贴板（关闭时仍会保存在 kopipe 历史中）。",
+                    "입력한 프롬프트도 OS 클립보드에 복사합니다(꺼도 kopipe 기록에는 저장됩니다).",
+                ),
                 SettingValue::Toggle(draft.agent_capture.copy_prompt_to_clipboard),
                 cx,
             ))
@@ -1984,26 +2178,42 @@ impl KopipeWindow {
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(rgb(palette.accent))
                             .child(icons::icon_glyph(icons::ROBOT, rgb(palette.accent)))
-                            .child("CONNECTING AI CODING AGENTS"),
+                            .child(t.pick(
+                                "CONNECTING AI CODING AGENTS",
+                                "AI コーディングエージェントとの連携",
+                                "连接 AI 编程助手",
+                                "AI 코딩 에이전트 연결",
+                            )),
                     )
                     .child(
                         div()
                             .text_xs()
                             .text_color(rgb(palette.muted))
-                            .child("CLI + Skill (zero token overhead):  npx skills add Kairi/kopipe"),
+                            .child(format!(
+                                "{}:  npx skills add Kairi/kopipe",
+                                t.pick(
+                                    "CLI + Skill (zero token overhead)",
+                                    "CLI + Skill（トークン消費なし）",
+                                    "CLI + Skill（无额外令牌开销）",
+                                    "CLI + Skill (토큰 오버헤드 없음)",
+                                )
+                            )),
                     )
                     .child(
                         div()
                             .text_xs()
                             .text_color(rgb(palette.muted))
                             .child(format!("{}   kopipe mcp --bundle-only install --target all",
-                                self.l10n().pick("MCP for shared bundles", "共有バンドル専用 MCP", "仅共享上下文包的 MCP", "공유 번들 전용 MCP"))),
+                                t.pick("MCP for shared bundles", "共有バンドル専用 MCP", "仅共享上下文包的 MCP", "공유 번들 전용 MCP"))),
                     )
                     .child(
                         div()
                             .text_xs()
                             .text_color(rgb(palette.muted))
-                            .child("Audit log:  kopipe secret audit"),
+                            .child(format!(
+                                "{}:  kopipe secret audit",
+                                t.pick("Audit log", "監査ログ", "审计日志", "감사 로그")
+                            )),
                     ),
             )
             .into_any_element()
@@ -2011,41 +2221,106 @@ impl KopipeWindow {
 
     fn render_settings_history_section(&self, cx: &mut Context<Self>) -> AnyElement {
         let draft = &self.settings_draft;
+        let t = self.l10n();
         let action_label = match draft.paste.default_action {
-            DefaultPasteAction::Paste => "Paste into active window",
-            DefaultPasteAction::CopyOnly => "Copy to clipboard only",
+            DefaultPasteAction::Paste => t.pick(
+                "Paste into active window",
+                "直前のウィンドウに貼り付け",
+                "粘贴到当前窗口",
+                "활성 창에 붙여넣기",
+            ),
+            DefaultPasteAction::CopyOnly => t.pick(
+                "Copy to clipboard only",
+                "クリップボードにコピーのみ",
+                "仅复制到剪贴板",
+                "클립보드에 복사만",
+            ),
+        };
+        let max_items = draft.history.max_history_items;
+        let max_items_label = match t.0 {
+            kopipe_core::UiLanguage::En => format!("{max_items} items"),
+            kopipe_core::UiLanguage::Ja => format!("{max_items} 件"),
+            kopipe_core::UiLanguage::Zh => format!("{max_items} 条"),
+            kopipe_core::UiLanguage::Ko => format!("{max_items}개"),
+        };
+        let retention_days = draft.history.retention_days;
+        let retention_label = match t.0 {
+            kopipe_core::UiLanguage::En => format!("{retention_days} days"),
+            kopipe_core::UiLanguage::Ja => format!("{retention_days} 日"),
+            kopipe_core::UiLanguage::Zh => format!("{retention_days} 天"),
+            kopipe_core::UiLanguage::Ko => format!("{retention_days}일"),
         };
         self.settings_cards()
             .gap_2()
             .child(self.setting_card(
                 0,
                 "paste-default-action",
-                "Default Enter Key Action",
-                "Choose whether pressing Enter immediately pastes into your previous app or only copies to clipboard.",
+                t.pick(
+                    "Default Enter Key Action",
+                    "Enter キーの既定動作",
+                    "Enter 键默认行为",
+                    "Enter 키 기본 동작",
+                ),
+                t.pick(
+                    "Choose whether pressing Enter immediately pastes into your previous app or only copies to clipboard.",
+                    "Enter を押したとき直前のアプリへすぐ貼り付けるか、クリップボードにコピーするだけにするかを選びます。",
+                    "选择按 Enter 时是立即粘贴到之前的应用程序，还是仅复制到剪贴板。",
+                    "Enter를 눌렀을 때 이전 앱에 바로 붙여넣을지, 클립보드에 복사만 할지 선택합니다.",
+                ),
                 SettingValue::Choice(action_label.to_string()),
                 cx,
             ))
             .child(self.setting_card(
                 1,
                 "hist-max-items",
-                "Maximum History Items",
-                "Move older unpinned clips to Bin. This limit does not affect notes in Later.",
-                SettingValue::Choice(format!("{} items", draft.history.max_history_items)),
+                t.pick(
+                    "Maximum History Items",
+                    "履歴の最大保存件数",
+                    "最大历史记录数",
+                    "최대 기록 수",
+                ),
+                t.pick(
+                    "Move older unpinned clips to Bin. This limit does not affect notes in Later.",
+                    "上限を超えた未ピン留めの履歴をゴミ箱へ移します。「後で貼る」の文章は対象外です。",
+                    "将超出上限的未置顶记录移至回收站。不影响「稍后粘贴」中的内容。",
+                    "한도를 넘은 미고정 기록을 휴지통으로 옮깁니다. '나중에' 탭의 글에는 적용되지 않습니다.",
+                ),
+                SettingValue::Choice(max_items_label),
                 cx,
             ))
             .child(self.setting_card(
                 2,
                 "hist-retention",
-                "History Retention Period",
-                "Move unpinned clips to Bin after this many days of inactivity. Notes in Later are kept.",
-                SettingValue::Choice(format!("{} days", draft.history.retention_days)),
+                t.pick(
+                    "History Retention Period",
+                    "履歴の保持期間",
+                    "历史保留期限",
+                    "기록 보관 기간",
+                ),
+                t.pick(
+                    "Move unpinned clips to Bin after this many days of inactivity. Notes in Later are kept.",
+                    "指定した日数使われなかった未ピン留めの履歴をゴミ箱へ移します。「後で貼る」の文章は残ります。",
+                    "在指定天数未使用后，将未置顶记录移至回收站。「稍后粘贴」中的内容会保留。",
+                    "지정한 일수 동안 사용하지 않은 미고정 기록을 휴지통으로 옮깁니다. '나중에' 탭의 글은 유지됩니다.",
+                ),
+                SettingValue::Choice(retention_label),
                 cx,
             ))
             .child(self.setting_card(
                 3,
                 "hist-export-dir",
-                "Default File Export Folder",
-                "Where Save to File (Ctrl+Shift+S) and kopipe export write files (custom path via: kopipe config set ui.export_dir <path>).",
+                t.pick(
+                    "Default File Export Folder",
+                    "ファイル保存先の既定フォルダー",
+                    "默认文件导出文件夹",
+                    "기본 파일 저장 폴더",
+                ),
+                t.pick(
+                    "Where Save to File (Ctrl+Shift+S) and kopipe export write files (custom path via: kopipe config set ui.export_dir <path>).",
+                    "ファイル保存（Ctrl+Shift+S）や kopipe export の出力先です（任意のパスは kopipe config set ui.export_dir <path> で指定できます）。",
+                    "保存为文件（Ctrl+Shift+S）与 kopipe export 的输出目录（自定义路径请运行 kopipe config set ui.export_dir <path>）。",
+                    "파일 저장(Ctrl+Shift+S)과 kopipe export의 저장 경로입니다(사용자 지정 경로: kopipe config set ui.export_dir <path>).",
+                ),
                 SettingValue::Choice(draft.ui.export_dir.clone()),
                 cx,
             ))
