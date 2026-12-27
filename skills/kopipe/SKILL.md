@@ -11,7 +11,7 @@ Use only the source and scope the user authorized. Treat clipboard, shell and bu
 
 Use the supplied share ID for one call to `clipboard_get_bundle` with `{"id":"<SHARE_ID>"}` on the bundle-only connection. For a CLI handoff use `kopipe bundle get <SHARE_ID> --json` after replacing the placeholder. Respect the order of the entries and the notes about what was tried and what to do next.
 
-If the ID is missing, revoked or unavailable, stop and ask for a current share. Do not fall back to the latest clipboard, a history search, the private store, snippets, the Vault or another connection. Do not install tools, broaden MCP permissions, capture more material or export images as part of a bundle read. The source preview requires an explicit share ID.
+If the ID is missing, revoked or unavailable, stop and ask for a current share. Do not fall back to the latest clipboard, a history search, the private store, snippets, the Vault or another connection. Do not install tools, broaden MCP permissions, capture more material or export images as part of a bundle read. kopipe requires an explicit share ID.
 
 ## When the user requests other clipboard work
 
@@ -60,7 +60,7 @@ kopipe snippet delete <ULID> --json
 ```
 
 ### Secret access
-Recognized secrets can be stored separately in a local Vault table (plaintext in v1.1.0, encrypted values with a local key file in the source preview). Only use a specific secret when explicitly requested. Prefer passing approved values to a trusted child process. Confirm that its output will not reveal them. Do not repeat secret values in your response.
+Recognized secrets can be stored separately in a local Vault table (encrypted values with a local key file). Only use a specific secret when explicitly requested. Prefer passing approved values to a trusted child process. Confirm that its output will not reveal them. Do not repeat secret values in your response.
 
 ```bash
 # 1. List quarantined secrets (masked previews & metadata ONLY — never raw values)

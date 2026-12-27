@@ -1,89 +1,49 @@
 # Changelog
 
-## Unreleased
+## [1.2.0]
 
-- Open the new simple window, which shows a search field and the newest copies. Press `Space` to switch to the detailed window and back. While you type a search, press `↓` first.
-- Skip the simple window with `kopipe toggle --details`. On Hyprland, `kopipe setup` binds it to `Super+Ctrl+Shift+V` if the key is free.
-- Hold the keys of the shortcut and press its letter again to step through the newest copies. On Hyprland, hold `Super+Ctrl` and press `V` until the clip you want is selected. Release the keys to paste it, or press `Esc` to cancel. Add `Shift` to step back.
-- Close the popup when another window takes the focus. It stays open while you edit, change settings, build a bundle, answer a secret request or drag a picture to another app.
-- Show the settings, the image editor and Reader View fully in Japanese, Chinese and Korean, and use clearer Japanese wording in the app.
-- In the simple window, go past the newest copy with `↑` to bring out Later and Favorites. In a list that grows upwards, use `↓`.
-- Slide the selection to the next row, and fade in the contents when `Space` switches the window. Neither moves when the system asks for reduced motion.
-- Enlarge a picture in Recent Files with `Ctrl+R` or a click on its preview. Before, `Ctrl+R` showed only the path.
-- Make the detailed window easier to read. Each clip takes one line with larger text, the selected row has a clear colour and an outline, and the main keys are shown at the bottom. Hold `Alt` to see the tab letters and row numbers. The **…** button lists every action, including the ones that had small icons before.
-- Show part of the text or the picture of the selected clip in the simple window when a search leaves four rows or fewer. A line marks where yesterday's copies begin, counted from midnight.
-- Name images by their size in your language. Show no source instead of an unknown one, and call text from MCP tools **AI agent**.
-- Make the simple window easier to read. The selected row has a clear colour and an outline in every theme, the text and icons are larger, the titles start at the same place, and each key has a frame.
-- Select any rows with `Ctrl+X`, also from different searches. `Alt+Enter`, `Ctrl+click`, `Shift+click` and `Shift+↑` / `Shift+↓` also select. A bar below the list shows the keys that act on the selection.
-- Paste selected text, images and files one after another in numbered order. Delete, restore, pin, open, bundle, move or save all selected rows at once. One `Ctrl+Z` brings back every deleted row.
-- Look up the page title, description and picture of each copied link, so that a search finds them. kopipe does not open local addresses, text from AI tools or links that look like a sign-in, password reset or unsubscribe link. `Ctrl+I` looks up a link now. Turn the feature off with **Look Up Copied Links** in the settings or `features.link_prefetch`.
-- Show links as a card with the site, a readable address and **Open in browser** (`Ctrl+O`).
-- Read the text in every saved image with Tesseract, so that a search finds it. `kopipe doctor` lists the installed languages and shows how to add one.
-- Sort snippets into folders. Switch folders with `←` and `→`, and move the selected snippets with `Ctrl+M`.
-- Drag images out of the list, the preview, Recent Files or the image editor into another app on Wayland and macOS.
-- Fit tall and wide images into the image editor and the previews.
-- Paste into installed Linux terminals, such as Rex Rune, without adding them to `terminal_apps`. kopipe reads from the desktop file of an app whether it is a terminal. Unknown terminals got `Ctrl+V`, which pastes nothing and leaves `^[[200~` in a shell with the next paste.
-- Keep the list still behind Reader View, an enlarged image and the command palette. Keys such as `Tab` and `Alt+V` moved it unseen, and the next key then acted on another clip.
-- Keep the cursor on the same clip when `Ctrl+Z` brings back a deleted one.
-- Make `Ctrl+D`, `Ctrl+S` and `Ctrl+O` work in Events, and show link cards there. Scroll the settings to the card that the arrow keys select.
-- Keep all 14 tabs visible in two rows. Use `Ctrl+1` through `Ctrl+7` for the top row and add `Shift` for the bottom row. Press `Alt` plus the first letter of the English tab name in any language. Hold `Ctrl` to see both shortcuts. Tab IDs and custom orders stay the same.
-- In the default layout, `Ctrl+5` now opens Later, `Ctrl+6` opens Events (formerly Timeline) and `Ctrl+7` opens Bin (formerly Trash). The lower row replaces the old `Ctrl+8`, `Ctrl+9`, `Ctrl+0`, `Ctrl+-` and `Ctrl+=` shortcuts.
+### Before you upgrade
 
-- Open kopipe as a focused floating window on Hyprland with Lua window rules so Superwhisper can paste into the editor. Hide the Hyprbars title bar on the popup. Send the saved item back to its original window with Hyprland’s Lua shortcut dispatcher.
-- Save a reply in Later with `Ctrl+Shift+A` and `Ctrl+S`. Open it with `Alt+L` or `Ctrl+Shift+L`. Searching History also finds saved replies.
-- Press `Ctrl+K` while editing to insert text from history at the cursor. Use `Ctrl+N` and `Ctrl+P` in the search results and in Saved bundles.
-- Show unsaved changes and ask before pasting an edit once. Save an existing text clip without pasting with `Ctrl+Alt+S`.
-- Apply external editor saves to the same clip while the editor stays open. Show the recovery file if a conflict or privacy check prevents saving.
-- Accept `Ctrl+Shift+V` and `Shift+Insert` in Linux and Windows text inputs. Center the popup when following the caret or pointer would put it off screen.
-- Load recent history, pins and notes by ID. Search large histories without decoding full records for every nonmatch. Add a repeatable history benchmark and speed up local test runs.
-- Ask before closing a changed draft with `kopipe toggle`. Show the copy action on editor buttons when automatic pasting is off.
-- Keep the newest clip when timestamps tie at the history limit. Handle very large retention settings, invalid secret lifetimes and arrows on small images safely.
-- Open text clips at the first search hit with `Ctrl+R`. Move to the next or previous matching line with `n` or `N`.
-- Browse clips by last use even with many pins. Enable **Show pinned clips first** in **Tabs & Layout** to keep pins above the other clips.
-- Clear a search with no matches from the results panel. In Snippets, `Ctrl+Shift+A` creates a snippet even while searching.
-- Find katakana by typing hiragana and the other way round, so `すまほ` finds `スマホ`. This also works in Vault search and with romaji search off.
-- Find kanji by their reading in kana, so `ほぞん` finds `保存`. A part of the reading is enough, and `写真をほぞん` also works.
-- Find numbers and letters that a Japanese input method shows in full width, so `１２がつ` finds `12月`.
-- Find Chinese text in the other script, so `剪贴簿` finds `剪貼簿` and `账号` finds `帳號`. This also works in Vault search and with romaji search off.
-- Find Chinese text by more pinyin spellings, so `zhg` finds `中国` and `celue` finds `策略`. Before, only `zg` and `celve` did.
-- Find Chinese text by its Zhuyin, so `ㄓㄨㄥㄨㄣˊ` finds `中文`. The same keys without an input method (`5j/ jp6`) also work.
-- Find Korean text before a syllable is complete, so `검ㅅ` finds `검색`. The first consonants (`ㄱㅅ`) and the keys without an input method (`rjator`) also work. Spaces between Korean words make no difference.
-- Change the list with each key that you press in an input method, before you confirm the word. This works in every search field.
-- Search for a very long word or many repeated letters, such as a pasted token or `hahahahahaha`, without freezing or crashing.
-- Find commands in the command palette by more Chinese and Korean words in those display languages.
-- Use an installed Chinese font when the display language is Chinese. Before, the characters had their Japanese shapes.
-- Read simplified and traditional Chinese in images when the display language is Chinese and both `chi_sim` and `chi_tra` are installed. Miss fewer words in images with Korean text.
-- On Windows, open a copied URL or `config.toml` without `cmd`, which ran any text after an `&`.
-- Stop keeping an extra copy of every copied or edited text in the database. Existing copies are cleared on upgrade. History, snippets and the Vault stay.
-- Read `after:YYYY-MM-DD` and `before:YYYY-MM-DD` as local dates instead of UTC. Search all Vault entries, not only the newest 200.
-- Keep a clip that is pinned while history is being cleared.
-- Keep `config.toml` unchanged when it has a syntax error, and show the error instead of saving defaults over it.
-- On macOS, open the external editor with `Ctrl+Shift+E` while editing text.
-- Keep unsaved inline edits when the external editor closes without changes. If an edit cannot be saved, keep its file and show the path.
-- Give every image export its own file name, save in the selected format and ask before `Esc` discards image edits.
-- Paste the original image from the timeline buttons. Clicking a row clears the previous Shift selection.
-- Keep a secret request on screen when the decision could not be sent.
-- Keep recording off when kopipe starts with an invalid `config.toml`, and skip agent capture until it is fixed.
-- `kopipe hook install` leaves agent settings it cannot read unchanged and no longer adds duplicate hooks.
-- **Compatibility change:** `kopipe` commands that delete an unknown secret or snippet now fail. An unconfirmed pin, clear or snippet change is reported instead of being applied twice.
-- `kopipe secret exec` always shows the command in the approval prompt, also with `--reason`.
-- `kopipe pick-color` adds one history entry, and `kopipe ocr` removes its screenshot when OCR fails.
-- Record multi-word commands from the PowerShell hook. Leave out fish commands typed after a space, and stop the bash hook from logging the previous session's last command in a new terminal. Run `kopipe shell-init` again if you pasted its output into a profile.
-- On Windows, upgrade while kopipe is running and paste files copied from network shares.
-- Dim the Omarchy bar icon when recording has failed.
-- Keep the existing Unix executable if a replacement cannot start. Build both Linux release archives on Ubuntu 24.04.
-- Recognize Sway windows for app exclusions, source search and terminal paste when the session socket is available.
-- Reach all loaded rows of long snippet, command, file, timeline and Vault lists by keyboard.
-- Accept Vault values through `kopipe secret add --stdin`. Skip recognized Vault input commands in shell history and keep exact copies of active manual entries out of ordinary clipboard history.
-- Configure opening shortcuts on standard Hyprland Lua setups, distinguish a stopped recorder from a running daemon and show how to recover.
-- Use Ctrl+A to replace a bundle search on macOS as well as Linux and Windows.
-- Search the full saved clipboard history, keep the selected result stable and paste multiple text clips in numbered order.
-- Save private task bundles with notes and suggestions, review text and images, then share a fixed version by ID. Reopen, update or revoke without altering the source clips.
-- **Compatibility change** — `clipboard_get_bundle` and `kopipe bundle get` require a share ID. Older bundles become private drafts. Recheck MCP client configuration and use `--bundle-only` for reviewed shares.
-- Paste from Bin without restoring, restore separately and confirm permanent deletion. Clean up deleted records during migration.
-- Navigate snippet choices and masked Vault forms by keyboard. Preserve work on clipboard failures and avoid replaying uncertain edits.
-- Improve narrow windows, older results, local URL previews, OS language detection, clipboard monitoring and Windows image handling.
-- Try two copies in the English or Japanese website demo and follow the first paste on your own desktop.
+- Quit kopipe and back up its data folder. The first start encrypts the values in the Vault, and v1.1.0 cannot read them afterwards. Then back up `vault.key`, which is beside `config.toml`.
+- `Ctrl+5` now opens Later, `Ctrl+6` Events (formerly Timeline) and `Ctrl+7` Bin (formerly Trash). `Ctrl+Shift` plus a number opens the tabs of the second row. These replace `Ctrl+8`, `Ctrl+9`, `Ctrl+0`, `Ctrl+-` and `Ctrl+=`.
+- `clipboard_get_bundle` and `kopipe bundle get` need a share ID. Older bundles become private drafts.
+- `kopipe` commands that delete an unknown secret or snippet now fail.
+- If you pasted the output of `kopipe shell-init` into a profile, run it again.
+
+### New
+
+- **Simple window.** kopipe opens with a search field and your newest copies. `Space` switches to the detailed window and `kopipe toggle --details` starts there. `↑` from the newest copy brings out Later and Favorites.
+- **One-hand paste.** On Hyprland, hold `Super+Ctrl` and press `V` until the clip you want is selected. Release the keys to paste it.
+- **Select many.** Pick rows with `Ctrl+X`, also from different searches. Paste them in numbered order, or delete, pin, move, open and save them together.
+- **Search everything.** A search covers the whole history, the text inside images and the page titles of copied links. Japanese, Chinese and Korean text is found by its reading and while you still type with an input method.
+- **Links.** Copied links show their title, description and picture. `Ctrl+O` opens them. Turn the lookup off with **Look Up Copied Links** in the settings.
+- **Later.** Write a reply with `Ctrl+Shift+A`, insert earlier clips with `Ctrl+K` and keep it until you need it.
+- **Snippet folders.** Switch with `←` and `→`, move snippets with `Ctrl+M`.
+- **Drag images** from kopipe into another app on Wayland and macOS.
+- **Private bundles.** Collect clips and notes, review them, then share a fixed version with an AI agent by ID.
+
+### Better
+
+- The detailed window shows one line per clip with larger text, both rows of tabs and the main keys. Hold `Ctrl` to see all keys.
+- The popup closes when you move to another window, unless you are editing something.
+- Settings, the image editor and Reader View are fully translated into Japanese, Chinese and Korean.
+- Vault values are encrypted. Deleted text and secrets no longer stay in unused parts of the database.
+- Edits in an external editor update the clip on each save. Drafts ask before they are closed.
+- `kopipe status` and `kopipe doctor` tell you when recording has stopped, and why.
+- The Linux release runs on Ubuntu 24.04 and later.
+
+### Fixed
+
+- Source code that mentions a token or a password stays in the history. It no longer goes to the Vault.
+- Clicks and keys no longer reach the list behind the settings, Reader View or an enlarged image. Some pasted a clip by mistake.
+- `config.toml` is never overwritten when it has a typo or was edited by hand.
+- Terminals such as Rex Rune get the right paste key without a setting.
+- On macOS, Japanese and other non-ASCII text pastes correctly when kopipe starts at login. A copy is no longer missed when an app writes it slowly.
+- On Windows, pasting with `Alt+1` to `Alt+9` waits until you release the keys. Opening a copied URL no longer runs text after an `&`.
+- A text that you deleted is recorded when you copy it again.
+- Searching for a very long word no longer freezes or crashes kopipe.
+- The zsh and fish hooks leave out commands typed after a space.
+- The MCP server respects the shell history setting and hides snippets that hold secrets.
 
 ## [1.1.0] - 2026-12-21
 

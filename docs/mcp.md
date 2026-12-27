@@ -12,7 +12,7 @@ These modes apply to a single stdio MCP connection. The server cannot limit othe
 
 ## Share one reviewed task
 
-Use the [source preview](../README.md#build-the-source-preview) for the popup, daemon, CLI and MCP client. On v1.1.0, `Ctrl+B` immediately copies the combined text and exposes the latest bundle to connected tools without a review. That release has no bundle-only mode.
+Use v1.2.0 or later for the popup, daemon, CLI and MCP client. Earlier versions share a bundle without a review and have no bundle-only mode.
 
 1. Check that `kopipe bundle get --help` requires `<SHARE_ID>`.
 2. Preview the configuration with `kopipe mcp --bundle-only print-config`. To update Codex, run `kopipe mcp --bundle-only install --target codex`. Other targets are `claude`, `antigravity` and `cursor`. Specify one target unless you intend to configure all supported clients.
@@ -62,7 +62,7 @@ Full mode adds `clipboard_write`, `clipboard_pin`, `snippet_save`, `snippet_dele
 
 ## Vault and approval
 
-The Vault is a separate table in the local SQLite database. The source preview encrypts values with a local key file beside config.toml. v1.1.0 stores them in plain text. Labels are visible. Recognized tokens can be routed there during capture. Detection can miss secrets in text or images. Check material before sharing. Unpinned entries expire after 24 hours by default.
+The Vault is a separate table in the local SQLite database. Its values are encrypted with a local key file beside config.toml. Labels are visible. Recognized tokens can be routed there during capture. Detection can miss secrets in text or images. Check material before sharing. Unpinned entries expire after 24 hours by default.
 
 With `mcp.secret_access_policy = "ask"`, a request without an applicable grant or allow rule needs approval. Check the requester, secret label, reason and requested scope. A missing approval UI or timeout does not grant access. Use `"deny"` to reject requests. The `"allow_session"` policy grants requests automatically. Allow rules can match substrings of requester, label or detector. Requester text is supplied by the caller, so it does not establish identity.
 
