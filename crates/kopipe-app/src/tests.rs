@@ -158,6 +158,24 @@ fn the_cursor_goes_around_and_follows_the_direction_on_the_screen() {
 }
 
 #[test]
+fn a_page_stops_at_the_ends_and_follows_the_direction_on_the_screen() {
+    let mut app = app((0..25).map(|i| clip(&format!("row {i}"), 100 - i)).collect());
+    app.move_page(10);
+    app.move_page(10);
+    assert_eq!(app.selected_idx, 20);
+    app.move_page(10);
+    assert_eq!((app.selected_idx, app.scroll.take()), (24, Some(24)));
+    app.layout_direction = PopupLayoutDirection::BottomToTop;
+    app.move_page(10);
+    assert_eq!(app.selected_idx, 14, "down goes to newer rows if the newest is at the bottom");
+    app.move_page(20);
+    assert_eq!(app.selected_idx, 0);
+    app.items.clear();
+    app.move_page(-10);
+    assert_eq!(app.selected_idx, 0);
+}
+
+#[test]
 fn going_past_the_newest_copy_brings_out_the_saved_ones_only_in_the_simple_window() {
     let later = HistoryItem { paste_later: true, ..clip("later", 1) };
     let favorite = HistoryItem { pinned: true, ..clip("favorite", 2) };

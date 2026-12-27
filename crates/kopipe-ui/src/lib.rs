@@ -76,6 +76,8 @@ gpui_kit::actions!(
         Quit,
         SelectNext,
         SelectPrev,
+        PageDown,
+        PageUp,
         ExtendSelectNext,
         ExtendSelectPrev,
         SelectRow,
@@ -1470,6 +1472,15 @@ impl KopipeWindow {
             return;
         }
         self.move_selection(1, cx);
+    }
+
+    fn move_page(&mut self, step: isize, cx: &mut Context<Self>) {
+        if self.is_browsing() && self.command_palette.is_none() {
+            self.app.move_page(step);
+            self.settle(cx);
+        } else {
+            cx.propagate();
+        }
     }
 
     fn select_prev(&mut self, _: &SelectPrev, _window: &mut Window, cx: &mut Context<Self>) {
@@ -6066,6 +6077,8 @@ impl Render for KopipeWindow {
             .on_action(cx.listener(Self::quit_on_input_escape))
             .on_action(cx.listener(Self::select_next))
             .on_action(cx.listener(Self::select_prev))
+            .on_action(cx.listener(|this, _: &PageDown, _, cx| this.move_page(10, cx)))
+            .on_action(cx.listener(|this, _: &PageUp, _, cx| this.move_page(-10, cx)))
             .on_action(cx.listener(Self::extend_select_next))
             .on_action(cx.listener(Self::extend_select_prev))
             .on_action(cx.listener(Self::select_row))
@@ -6454,6 +6467,10 @@ fn bind_kopipe_keys(cx: &mut App) {
         KeyBinding::new("ctrl-p", SelectPrev, Some("KopipePopup")),
         KeyBinding::new("up", SelectPrev, Some("KopipePopup")),
         KeyBinding::new("shift-up", ExtendSelectPrev, Some("KopipePopup")),
+        KeyBinding::new("pagedown", PageDown, Some("KopipePopup")),
+        KeyBinding::new("pagedown", PageDown, Some("KopipeSearchInput > Input")),
+        KeyBinding::new("pageup", PageUp, Some("KopipePopup")),
+        KeyBinding::new("pageup", PageUp, Some("KopipeSearchInput > Input")),
         KeyBinding::new("ctrl-x", SelectRow, Some("KopipePopup")),
         KeyBinding::new("ctrl-x", SelectRow, Some("KopipeSearchInput > Input")),
         KeyBinding::new("alt-enter", SelectRow, Some("KopipeSearchInput > Input")),
