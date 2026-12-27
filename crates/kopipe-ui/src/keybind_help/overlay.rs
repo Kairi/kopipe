@@ -11,7 +11,16 @@ impl KopipeWindow {
         let t = self.l10n();
         let width = f32::from(window.viewport_size().width).min(920.) / self.preview_font_size;
         let wide = width >= 50.;
-        let close = if self.keybind_overlay_pinned { t.help_close_pinned() } else { t.help_close_release() };
+        let close = if self.keybind_overlay_pinned {
+            t.help_close_pinned()
+        } else {
+            t.pick(
+                "Release Ctrl to close · press any Ctrl key directly",
+                "Ctrl を離すと閉じる · 押したままショートカット実行可",
+                "松开 Ctrl 关闭 · 可直接按 Ctrl 组合键",
+                "Ctrl을 떼면 닫힘 · 누른 채 바로 실행 가능",
+            )
+        };
         let header = div()
             .flex_shrink_0()
             .h_flex()
@@ -33,7 +42,7 @@ impl KopipeWindow {
             .w_full()
             .gap_2()
             .child(context_panel(help.context.rows, help.note, p, wide))
-            .when(!help.tabs.is_empty(), |el| el.child(tab_keys(help.tabs, help.context.title, p, width)))
+            .when(!help.tabs.is_empty(), |el| el.child(self.tab_keys_grid(help.tabs, help.context.title, width, cx)))
             .when(!help.sections.is_empty(), |el| {
                 el.child(
                     div()
@@ -106,38 +115,53 @@ fn context_panel(rows: Vec<Row>, note: Option<&'static str>, p: &ThemePalette, w
         }))
 }
 
-fn tab_keys(tabs: Vec<TabKey>, current: &str, p: &ThemePalette, width: f32) -> impl IntoElement {
-    let columns = if width >= 56. { 7 } else if width >= 40. { 4 } else { 2 };
-    div()
-        .id("keybind-help-tabs")
-        .test_support()
-        .flex_shrink_0()
-        .grid()
-        .grid_cols(columns)
-        .gap_1()
-        .text_xs()
-        .p_2()
-        .rounded_lg()
-        .bg(rgb(p.surface))
-        .children(tabs.into_iter().map(|TabKey { number, initial, label }| {
-            div()
-                .v_flex()
-                .items_center()
-                .min_w_0()
-                .when(label == current, |el| el.text_color(rgb(p.accent)).font_weight(FontWeight::SEMIBOLD))
-                .child(label)
-                .child(
-                    div()
-                        .h_flex()
-                        .flex_wrap()
-                        .justify_center()
-                        .gap_x_1()
-                        .text_size(rems(0.65))
-                        .text_color(rgb(p.muted))
-                        .child(number)
-                        .child(initial),
-                )
-        }))
+impl KopipeWindow {
+    fn tab_keys_grid(&self, tabs: Vec<TabKey>, current: &str, width: f32, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = &self.palette;
+        let hover = hex_alpha(p.selection_bg, 0.55);
+        let columns = if width >= 56. { 7 } else if width >= 40. { 4 } else { 2 };
+        div()
+            .id("keybind-help-tabs")
+            .test_support()
+            .flex_shrink_0()
+            .grid()
+            .grid_cols(columns)
+            .gap_1()
+            .text_xs()
+            .p_2()
+            .rounded_lg()
+            .bg(rgb(p.surface))
+            .children(tabs.into_iter().map(|TabKey { tab, number, initial, label }| {
+                let is_cur = label == current;
+                div()
+                    .id(("help-tab-jump", tab as usize))
+                    .v_flex()
+                    .items_center()
+                    .min_w_0()
+                    .py_0p5()
+                    .px_1()
+                    .rounded_sm()
+                    .cursor_pointer()
+                    .when(is_cur, |el| el.bg(hex_alpha(p.accent, 0.14)).text_color(rgb(p.accent)).font_weight(FontWeight::SEMIBOLD))
+                    .when(!is_cur, |el| el.hover(move |s| s.bg(hover)))
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.close_keybind_help(cx);
+                        this.switch_to_tab(tab, window, cx);
+                    }))
+                    .child(div().truncate().child(label))
+                    .child(
+                        div()
+                            .h_flex()
+                            .flex_wrap()
+                            .justify_center()
+                            .gap_x_1()
+                            .text_size(rems(0.72))
+                            .text_color(rgb(p.muted))
+                            .child(number)
+                            .child(initial),
+                    )
+            }))
+    }
 }
 
 fn section_panel(section: Section, p: &ThemePalette, wide: bool) -> Div {
@@ -171,19 +195,7 @@ fn help_row((key, description): Row, p: &ThemePalette, primary: bool) -> Div {
         .min_w_0()
         .gap_2()
         .text_xs()
-        .child(
-            div()
-                .flex_shrink_0()
-                .whitespace_nowrap()
-                .px_1p5()
-                .py_0p5()
-                .rounded_md()
-                .bg(rgb(p.background))
-                .border_1()
-                .border_color(rgb(p.border))
-                .font_weight(FontWeight::SEMIBOLD)
-                .child(key),
-        )
+        .child(chrome::kbd_chip(key, false, p).font_weight(FontWeight::SEMIBOLD))
         .child(
             div()
                 .flex_1()

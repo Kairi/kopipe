@@ -16,7 +16,13 @@ impl KopipeWindow {
                         .await;
                     let _ = this.update_in(cx, |this, window, cx| {
                         if let Err(err) = this.app.finish_search(&request, result) {
-                            this.show_toast(format!("History search failed: {err}"), cx);
+                            let prefix = this.l10n().pick(
+                                "History search failed",
+                                "履歴の検索に失敗しました",
+                                "搜索历史记录失败",
+                                "기록 검색에 실패했습니다",
+                            );
+                            this.show_toast(format!("{prefix}: {err}"), cx);
                         }
                         this.run_work(cx);
                         this.finish_pending_paste(window, cx);
@@ -63,7 +69,8 @@ impl KopipeWindow {
 
     pub(super) fn sync_virtual_list(&self, idx: usize, len: usize) {
         if self.virtual_list.item_count() != len {
-            self.virtual_list.reset_with_uniform_height(len, px(56.));
+            let est_row_h = (self.preview_font_size * 3.5).round().max(40.0);
+            self.virtual_list.reset_with_uniform_height(len, px(est_row_h));
         }
         let idx = idx.min(len - 1);
         let visual = if self.app.layout_direction.is_reversed() {

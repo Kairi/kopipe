@@ -58,7 +58,13 @@ impl BundleView {
             .on_action(cx.listener(|this, _: &NextRow, _, cx| this.navigate(1, cx)))
             .on_action(cx.listener(|this, _: &Choose, w, cx| this.submit_result(false, w, cx)))
             .on_action(cx.listener(|this, _: &Revoke, w, cx| this.ask(Confirmation::Revoke, w, cx)))
-            .on_action(cx.listener(|this, _: &Delete, w, cx| this.ask(Confirmation::Delete, w, cx)))
+            .on_action(cx.listener(|this, _: &Delete, w, cx| {
+                if matches!(this.screen, Screen::Confirm { .. }) {
+                    this.confirm(w, cx);
+                } else {
+                    this.ask(Confirmation::Delete, w, cx);
+                }
+            }))
             .on_action(cx.listener(|this, _: &ShowShare, w, cx| this.show_share(w, cx)))
             .capture_any_mouse_down(cx.listener(|this, _, _, _| this.pending_choice = None))
             .on_scroll(cx.listener(|this, _, _, _| this.pending_choice = None))
@@ -86,6 +92,9 @@ impl BundleView {
             (Screen::Edit, "delete" | "backspace") if !event.is_held => self.remove(window, cx),
             (Screen::Edit, "enter") => self.cycle(1, window, cx),
             (Screen::Review(_) | Screen::Shared(_), "i") if !event.is_held => self.inspect_image(0, window, cx),
+            (Screen::Shared(_), "enter") if !event.is_held && !key.modifiers.control && !key.modifiers.shift => {
+                self.copy_for_mcp(cx);
+            }
             (Screen::Shared(_), "c") if key.modifiers.control || key.modifiers.platform => {
                 if key.modifiers.shift {
                     self.copy_for_mcp(cx);
@@ -484,6 +493,22 @@ impl BundleView {
                 this.screen = Screen::Shared(share);
                 this.review_scroll = ScrollHandle::new();
             });
+    }
+
+    pub(super) fn new_empty_bundle(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.busy { return; }
+        let draft = BundleDraft::new(String::new());
+        self.fields = Fields::new(&draft, self.t, window, cx);
+        self.draft = draft;
+        self.entries_changed = false;
+        self.selected = 0;
+        self.error = None;
+        self.notice = None;
+        self.screen = Screen::Edit;
+        let name_focus = self.fields.name.focus_handle(cx);
+        window.focus(&name_focus, cx);
+        self.load_catalog(cx);
+        cx.notify();
     }
 
     pub(super) fn show_share(&mut self, window: &mut Window, cx: &mut Context<Self>) {

@@ -105,15 +105,19 @@ impl SelectionBar {
     }
 }
 
+pub(super) fn fade_opacity(started: Option<Instant>, window: &Window, cx: &App) -> f32 {
+    let Some(started) = started.filter(|_| !cx.reduce_motion()) else { return 1. };
+    let shown = progress(started, cx.background_executor().now(), FADE);
+    if shown < 1. {
+        window.request_animation_frame();
+    }
+    shown
+}
+
 impl KopipeWindow {
     /// How visible the contents are just after switching between the two windows.
     pub(super) fn view_opacity(&self, window: &Window, cx: &App) -> f32 {
-        let Some(started) = self.view_switched_at.filter(|_| !cx.reduce_motion()) else { return 1. };
-        let shown = progress(started, cx.background_executor().now(), FADE);
-        if shown < 1. {
-            window.request_animation_frame();
-        }
-        shown
+        fade_opacity(self.view_switched_at, window, cx)
     }
 }
 

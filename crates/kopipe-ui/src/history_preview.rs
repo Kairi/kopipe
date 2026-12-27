@@ -23,6 +23,7 @@ impl KopipeWindow {
         if self.app.visible_len() > 4 {
             return None;
         }
+        let mut clipped_hint = false;
         let body = if let Some(hash) = item.blob_hash.as_deref().filter(|_| item.kind == ContentKind::Image) {
             let path = self.blob_path_for(hash);
             path.exists().then(|| img(path).size_full().object_fit(ObjectFit::Contain).into_any_element())?
@@ -31,26 +32,46 @@ impl KopipeWindow {
             if item.kind == ContentKind::Color || text.trim().chars().count() <= 50 && text.trim().lines().count() < 2 {
                 return None;
             }
+            clipped_hint = text.chars().count() > 260 || text.lines().count() > 6;
             let shown = excerpt(&text, self.app.history_hit(item).unwrap_or_default(), 40, 600);
             highlight::styled_text_with_romaji(
                 shown, false, &self.app.query, &self.palette, self.app.config.features.romaji_search,
             )
         };
+        let t = self.l10n();
+        let p = &self.palette;
         Some(
             div()
                 .id("simple-preview")
                 .test_support()
+                .v_flex()
                 .flex_1()
                 .min_h_0()
                 .overflow_hidden()
                 .mx_1()
                 .my_2()
                 .p_3()
+                .gap_1p5()
                 .rounded_md()
-                .bg(rgb(self.palette.surface))
+                .bg(self.surface_alpha())
+                .border_1()
+                .border_color(hex_alpha(p.border, 0.7))
                 .text_sm()
-                .text_color(rgb(self.palette.foreground))
-                .child(body)
+                .text_color(rgb(p.foreground))
+                .child(div().flex_1().min_h_0().overflow_hidden().child(body))
+                .when(clipped_hint, |el| {
+                    el.child(
+                        div()
+                            .h_flex()
+                            .justify_end()
+                            .items_center()
+                            .gap_1()
+                            .text_xs()
+                            .text_color(rgb(p.muted))
+                            .child(chrome::kbd_chip(self.view_key().0, false, p))
+                            .child(t.pick("Full preview", "全文を見る", "查看全文", "전체 보기")),
+                    )
+                })
                 .into_any_element(),
         )
     }

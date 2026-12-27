@@ -4,7 +4,7 @@ fn picked_icon(row: &Picked, palette: &ThemePalette) -> (&'static str, Rgba) {
     match row {
         Picked::Clip(item) => (icons::content_kind_icon(item.kind), icons::content_kind_color(item.kind, palette)),
         Picked::Snippet(_) => (icons::SNIPPET, rgb(palette.accent)),
-        Picked::File(file) => icons::file_icon(&file.file_name, file.is_image),
+        Picked::File(file) => icons::file_icon(&file.file_name, file.is_image, palette),
         Picked::Command(_) => (icons::TERMINAL, rgb(0x34D399)),
     }
 }
@@ -225,18 +225,28 @@ impl KopipeWindow {
     }
 
     pub(super) fn pick_button(&self, id: Ulid, cx: &mut Context<Self>) -> impl IntoElement {
-        let hover = self.palette.selection_bg;
+        let p = &self.palette;
+        let is_picked = self.selection().iter().any(|row| row.clip().is_some_and(|c| c.id == id));
+        let hover = if is_picked { hex_alpha(p.accent, 0.85) } else { hex_alpha(p.selection_bg, 0.72) };
+        let fg = rgb(if is_picked { p.background } else { p.accent });
         div()
             .id("history-pick")
             .test_support()
             .cursor_pointer()
             .rounded_sm()
             .p_1()
-            .hover(move |s| s.bg(rgb(hover)))
-            .tooltip(make_tooltip(self.l10n().pick(
-                "Select (Ctrl+X)", "選択 (Ctrl+X)", "选择 (Ctrl+X)", "선택 (Ctrl+X)",
-            )))
-            .child(icons::icon_glyph(icons::MULTI_SELECT, rgb(self.palette.accent)))
+            .when(is_picked, |el| el.bg(rgb(p.accent)))
+            .hover(move |s| s.bg(hover))
+            .tooltip(make_tooltip(if is_picked {
+                self.l10n().pick(
+                    "Deselect (Ctrl+X)", "選択を解除 (Ctrl+X)", "取消选择 (Ctrl+X)", "선택 해제 (Ctrl+X)",
+                )
+            } else {
+                self.l10n().pick(
+                    "Select (Ctrl+X)", "選択 (Ctrl+X)", "选择 (Ctrl+X)", "선택 (Ctrl+X)",
+                )
+            }))
+            .child(icons::icon_glyph(icons::MULTI_SELECT, fg))
             .on_click(cx.listener(move |this, _, window, cx| {
                 if let Some(idx) = this.app.visible_history().iter().position(|row| row.id == id) {
                     this.toggle_row(idx, cx);
@@ -286,7 +296,7 @@ impl KopipeWindow {
             .px_2()
             .py_1()
             .rounded_md()
-            .bg(rgb(p.surface))
+            .bg(self.surface_alpha())
             .border_1()
             .border_color(rgb(p.accent))
             .text_xs()
@@ -333,7 +343,10 @@ impl KopipeWindow {
     /// The selected rows in their order. Many of them can be from other searches.
     pub(super) fn selection_tray(&self, alone: bool, cx: &mut Context<Self>) -> AnyElement {
         let p = &self.palette;
+        let t = self.l10n();
         let hover = hex_alpha(p.selection_bg, 0.42);
+        let btn_hover = hex_alpha(p.selection_bg, 0.78);
+        let total = self.selection().len();
         div()
             .id("selection-tray")
             .test_support()
@@ -363,7 +376,7 @@ impl KopipeWindow {
                     .rounded_sm()
                     .cursor_pointer()
                     .hover(move |s| s.bg(hover))
-                    .tooltip(make_tooltip(self.l10n().pick(
+                    .tooltip(make_tooltip(t.pick(
                         "Remove from the selection", "選択から外す", "移出选择", "선택에서 빼기",
                     )))
                     .on_click(cx.listener(move |this, _, window, cx| {
@@ -378,7 +391,47 @@ impl KopipeWindow {
                         Some(path) => img(path).w(rems(2.)).h(rems(1.25)).object_fit(ObjectFit::Cover).into_any_element(),
                         None => icons::icon_glyph(icon, color).into_any_element(),
                     })
-                    .child(div().flex_1().min_w_0().truncate().child(row.title(self.l10n())))
+                    .child(div().flex_1().min_w_0().truncate().child(row.title(t)))
+                    .when(total > 1 && i > 0, |el| {
+                        el.child(
+                            div()
+                                .id(("tray-up", i))
+                                .test_support()
+                                .px_1()
+                                .rounded_sm()
+                                .hover(move |s| s.bg(btn_hover))
+                                .tooltip(make_tooltip(t.pick("Move up", "上へ", "上移", "위로")))
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    cx.stop_propagation();
+                                    if i > 0 && i < this.app.picked.len() {
+                                        this.app.picked.swap(i, i - 1);
+                                        cx.notify();
+                                    }
+                                    window.focus(&this.search_input.focus_handle(cx), cx);
+                                }))
+                                .child(icons::icon_glyph(icons::CHEVRON_UP, rgb(p.muted))),
+                        )
+                    })
+                    .when(total > 1 && i + 1 < total, |el| {
+                        el.child(
+                            div()
+                                .id(("tray-down", i))
+                                .test_support()
+                                .px_1()
+                                .rounded_sm()
+                                .hover(move |s| s.bg(btn_hover))
+                                .tooltip(make_tooltip(t.pick("Move down", "下へ", "下移", "아래로")))
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    cx.stop_propagation();
+                                    if i + 1 < this.app.picked.len() {
+                                        this.app.picked.swap(i, i + 1);
+                                        cx.notify();
+                                    }
+                                    window.focus(&this.search_input.focus_handle(cx), cx);
+                                }))
+                                .child(icons::icon_glyph(icons::CHEVRON_DOWN, rgb(p.muted))),
+                        )
+                    })
                     .child(icons::icon_glyph(icons::CLOSE, rgb(p.muted)))
             }))
             .children(self.app.selection_problem(self.app.default_copies()).map(|hint| {
@@ -396,22 +449,13 @@ pub(super) fn key_button(
     palette: &ThemePalette,
     id: &'static str,
 ) -> Stateful<Div> {
-    let key_color = rgb(if primary { palette.background } else { palette.foreground });
-    action_button("", primary, palette, id)
-        .h_flex()
-        .flex_shrink_0()
-        .items_center()
+    let tone = if primary { chrome::ButtonTone::Primary } else { chrome::ButtonTone::Ghost };
+    let fg = rgb(if primary { palette.background } else { palette.foreground });
+    chrome::button(id, "", "", None, tone, palette)
         .gap_1()
         .px_1p5()
         .py_0p5()
-        .child(
-            div()
-                .px_1()
-                .rounded_sm()
-                .border_1()
-                .border_color(Rgba { a: 0.45, ..key_color })
-                .text_color(key_color)
-                .child(key),
-        )
+        .text_color(fg)
+        .child(chrome::kbd_chip(key, primary, palette))
         .child(label)
 }

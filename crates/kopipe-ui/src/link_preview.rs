@@ -85,13 +85,17 @@ impl KopipeWindow {
             .and_then(|page| Some(self.blob_path_for(page.image.as_deref()?)))
             .filter(|path| path.is_file());
         // With a selection, the key opens its links instead of this one.
-        let open_key = if self.selection().is_empty() { "Ctrl+O" } else { "" };
+        let open_key = self.selection().is_empty().then_some("Ctrl+O");
         // Leave room for the address below the card.
         let short = compact || self.view_size().1 < self.preview_font_size * 38.;
-        let button = |icon, label: &'static str, key, primary, id| {
-            let caption = if compact { String::from(key) } else { format!("{label}  {key}") };
-            action_button_with_icon(icon, caption.trim_end(), primary, palette, id)
-                .flex_shrink_0()
+        let button = |icon, label: &'static str, key: Option<&'static str>, primary, id| {
+            let tone = if primary { chrome::ButtonTone::Primary } else { chrome::ButtonTone::Secondary };
+            let (shown_label, shown_key) = if compact {
+                ("", key)
+            } else {
+                (label, key)
+            };
+            chrome::button(id, icon, shown_label, shown_key, tone, palette)
                 .text_xs()
                 .test_support()
                 .when(compact, |el| el.px_1p5().tooltip(make_tooltip(label)))
@@ -105,9 +109,9 @@ impl KopipeWindow {
             .p_3()
             .when(compact, |el| el.p_2())
             .rounded_md()
-            .bg(rgb(palette.background))
+            .bg(self.inner_alpha())
             .border_1()
-            .border_color(rgb(palette.accent))
+            .border_color(rgb(palette.border))
             .when_some(picture, |el, path| {
                 el.child(
                     img(path)
@@ -144,7 +148,7 @@ impl KopipeWindow {
                     })
                     .when(page.is_none() && !loading, |el| {
                         el.child(
-                            button(icons::EYE, t.preview_link(), "Ctrl+I", false, "preview-link")
+                            button(icons::EYE, t.preview_link(), Some("Ctrl+I"), false, "preview-link")
                                 .on_click(cx.listener(move |this, _, _, cx| this.load_page(id, url.clone(), cx))),
                         )
                     })

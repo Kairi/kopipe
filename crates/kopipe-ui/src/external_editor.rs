@@ -105,6 +105,17 @@ fn spawn_editor(path: &Path) -> anyhow::Result<Child> {
         }
         #[cfg(not(windows))]
         {
+            if let Ok(env_term) = std::env::var("TERMINAL")
+                && !env_term.trim().is_empty()
+                && let Ok(child) = Command::new(env_term.trim())
+                    .arg("-e")
+                    .arg(cmd.get_program())
+                    .args(cmd.get_args())
+                    .arg(path)
+                    .spawn()
+            {
+                return Ok(child);
+            }
             // A launcher which hands off to an existing terminal exits too early.
             for (term, flags) in [
                 ("foot", &["-e"][..]),
@@ -112,6 +123,10 @@ fn spawn_editor(path: &Path) -> anyhow::Result<Child> {
                 ("alacritty", &["-e"]),
                 ("kitty", &["-e"]),
                 ("wezterm", &["start", "--always-new-process", "--"]),
+                ("gnome-terminal", &["--wait", "--"]),
+                ("konsole", &["--nofork", "-e"]),
+                ("xfce4-terminal", &["--disable-server", "-x"]),
+                ("xterm", &["-e"]),
             ] {
                 if let Ok(child) = Command::new(term)
                     .args(flags)
@@ -136,12 +151,25 @@ fn spawn_editor(path: &Path) -> anyhow::Result<Child> {
 
 impl KopipeWindow {
     pub(super) fn external_editor_button(&self, compact: bool, cx: &mut Context<Self>) -> AnyElement {
-        let label = if compact { "$EDITOR" } else { "$EDITOR  Ctrl+Shift+E" };
-        action_button_with_icon(icons::FILE_EDIT, label, false, &self.palette, "edit-ext-editor")
-            .tooltip(make_tooltip(self.l10n().cmd_external_editor()))
-            .on_click(cx.listener(|this, _, window, cx| this.open_in_external_editor(window, cx)))
-            .test_support()
-            .into_any_element()
+        let t = self.l10n();
+        let label = if compact {
+            t.pick("Editor", "エディター", "编辑器", "편집기")
+        } else {
+            t.pick("External Editor", "外部エディター", "外部编辑器", "외부 편집기")
+        };
+        chrome::button(
+            "edit-ext-editor",
+            icons::FILE_EDIT,
+            label,
+            (!compact).then_some("Ctrl+Shift+E"),
+            chrome::ButtonTone::Secondary,
+            &self.palette,
+        )
+        .text_xs()
+        .tooltip(make_tooltip(t.cmd_external_editor()))
+        .on_click(cx.listener(|this, _, window, cx| this.open_in_external_editor(window, cx)))
+        .test_support()
+        .into_any_element()
     }
 
     pub(super) fn open_in_external_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) {

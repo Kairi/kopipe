@@ -8,6 +8,7 @@ pub(crate) use tabs::pin_label;
 type Row = (&'static str, &'static str);
 
 struct TabKey {
+    tab: CategoryTab,
     number: &'static str,
     initial: &'static str,
     label: &'static str,

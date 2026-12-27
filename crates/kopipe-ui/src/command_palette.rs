@@ -63,6 +63,12 @@ pub(crate) struct CommandPaletteState {
     pub(crate) _sub: Subscription,
 }
 
+impl CommandPaletteState {
+    pub(crate) fn folder_prompt(&self) -> Option<FolderPrompt> {
+        self.folder
+    }
+}
+
 /// Other words that people type for a command in a Chinese or Korean interface, in simplified
 /// characters. In `keywords`, they would add commands to Japanese searches.
 fn local_words(id: &PaletteCommandId, t: L10n) -> &'static str {
@@ -110,62 +116,117 @@ fn local_words(id: &PaletteCommandId, t: L10n) -> &'static str {
 }
 
 impl KopipeWindow {
+    fn palette_command_active(&self, id: PaletteCommandId) -> bool {
+        match id {
+            PaletteCommandId::SwitchTab(tab) => self.app.category == tab,
+            PaletteCommandId::ToggleCompactMode => self.compact_mode,
+            PaletteCommandId::ToggleExpandPreview => self.expanded_preview,
+            PaletteCommandId::SetLanguage(code) => self.app.config.ui.language.eq_ignore_ascii_case(code),
+            PaletteCommandId::SetWindowSize(w, h) => {
+                (self.app.config.ui.width - w as f32).abs() < 1.0
+                    && (self.app.config.ui.height - h as f32).abs() < 1.0
+            }
+            _ => false,
+        }
+    }
+
     pub(crate) fn build_palette_commands(&self) -> Vec<PaletteCommand> {
         let t = self.l10n();
         let view = t.pick("View", "表示", "视图", "보기");
         let action = t.pick("Action", "操作", "操作", "동작");
         let edit = t.pick("Edit", "編集", "编辑", "편집");
-        let mut cmds = vec![
-            PaletteCommand {
-                id: PaletteCommandId::OpenReaderView,
-                category: view,
-                title: t.cmd_reader_view().to_string(),
-                keywords: "reader view read long text scroll vim 長文 閲覧 読む ビュー",
-                shortcut: "Ctrl+R",
-            },
-            PaletteCommand {
+        let create = t.pick("Create", "作成", "新建", "만들기");
+        let agent = t.pick("Agent", "AI 連携", "AI 助手", "AI 연동");
+        let tool = t.pick("Tool", "ツール", "工具", "도구");
+        let app = t.pick("App", "アプリ", "应用", "앱");
+        let lang_cat = t.pick("Language", "言語", "语言", "언어");
+        let has_rows = self.app.visible_len() > 0;
+        let browsing = matches!(self.right_mode, crate::RightPaneMode::Preview)
+            && !self.settings_open
+            && self.reader_view.is_none();
+        let no_approval = self.pending_approval.is_none();
+        let can_edit_item = browsing
+            && has_rows
+            && (self.app.category.is_active_history()
+                || (self.app.category == CategoryTab::Files
+                    && self
+                        .app
+                        .visible_recent_files()
+                        .get(self.app.selected_idx.min(self.app.visible_len().saturating_sub(1)))
+                        .is_some_and(|f| f.is_image)));
+        let can_delete_item = browsing
+            && has_rows
+            && no_approval
+            && !matches!(self.app.category, CategoryTab::Files | CategoryTab::Shell | CategoryTab::Timeline);
+        let is_prompt_selected = browsing
+            && has_rows
+            && self.app.category.is_active_history()
+            && self
+                .app
+                .visible_history()
+                .get(self.app.selected_idx.min(self.app.visible_len().saturating_sub(1)))
+                .is_some_and(|item| kopipe_core::is_agent_prompt_or_response(item.source_app.as_deref()));
+
+        let mut cmds = Vec::new();
+        if browsing && has_rows {
+            cmds.push(PaletteCommand {
                 id: PaletteCommandId::PasteSelected,
                 category: action,
                 title: t.cmd_paste_selected().to_string(),
                 keywords: "paste insert 貼付 ペースト",
                 shortcut: "Enter",
-            },
-            PaletteCommand {
+            });
+            cmds.push(PaletteCommand {
                 id: PaletteCommandId::CopyOnlySelected,
                 category: action,
                 title: t.cmd_copy_only().to_string(),
                 keywords: "copy clipboard コピー",
                 shortcut: "Shift+Enter",
-            },
-            PaletteCommand {
+            });
+            cmds.push(PaletteCommand {
+                id: PaletteCommandId::OpenReaderView,
+                category: view,
+                title: t.cmd_reader_view().to_string(),
+                keywords: "reader view read long text scroll vim 長文 閲覧 読む ビュー",
+                shortcut: "Ctrl+R",
+            });
+        }
+        if can_edit_item {
+            cmds.push(PaletteCommand {
                 id: PaletteCommandId::EditSelected,
                 category: edit,
                 title: t.cmd_edit_inline().to_string(),
                 keywords: "edit inline modify 編集",
                 shortcut: "Ctrl+E",
-            },
-            PaletteCommand {
+            });
+        }
+        if browsing && has_rows && self.app.category.is_active_history() {
+            cmds.push(PaletteCommand {
                 id: PaletteCommandId::OpenExternalEditor,
                 category: edit,
                 title: t.cmd_external_editor().to_string(),
                 keywords: "editor vim nvim code external 外部エディタ",
                 shortcut: "Ctrl+Shift+E",
-            },
-            PaletteCommand {
-                id: PaletteCommandId::SaveToFile,
-                category: action,
-                title: t.cmd_save_file().to_string(),
-                keywords: "save export file ファイル保存",
-                shortcut: "Ctrl+Shift+S",
-            },
-            PaletteCommand {
+            });
+            cmds.push(PaletteCommand {
                 id: PaletteCommandId::TogglePin,
                 category: action,
                 title: t.cmd_toggle_pin().to_string(),
                 keywords: "pin star favorite ピン留め",
                 shortcut: "Ctrl+S",
-            },
-            PaletteCommand {
+            });
+        }
+        if browsing && has_rows && self.app.category != CategoryTab::Files {
+            cmds.push(PaletteCommand {
+                id: PaletteCommandId::SaveToFile,
+                category: action,
+                title: t.cmd_save_file().to_string(),
+                keywords: "save export file ファイル保存",
+                shortcut: "Ctrl+Shift+S",
+            });
+        }
+        if can_delete_item {
+            cmds.push(PaletteCommand {
                 id: PaletteCommandId::DeleteSelected,
                 category: action,
                 title: match self.app.category {
@@ -177,24 +238,57 @@ impl KopipeWindow {
                 .to_string(),
                 keywords: "delete trash remove 削除 ゴミ箱",
                 shortcut: "Ctrl+D",
-            },
-            PaletteCommand {
+            });
+        }
+        if browsing && self.selected_link().is_some() {
+            cmds.push(PaletteCommand {
                 id: PaletteCommandId::OpenSelectedUrl,
                 category: action,
                 title: t.cmd_open_url().to_string(),
                 keywords: "url link browser open リンク ブラウザ",
                 shortcut: "Ctrl+O",
-            },
-            PaletteCommand {
+            });
+            cmds.push(PaletteCommand {
                 id: PaletteCommandId::PreviewLink,
                 category: action,
                 title: t.preview_link().to_string(),
                 keywords: "url link page preview title リンク プレビュー ページ",
                 shortcut: "Ctrl+I",
-            },
+            });
+        }
+        if browsing && self.app.category != CategoryTab::Secrets && has_rows && no_approval {
+            cmds.push(PaletteCommand {
+                id: PaletteCommandId::SelectRow,
+                category: action,
+                title: t.cmd_select_row().to_owned(),
+                keywords: "select multi batch pick across searches 選択 複数 追加 解除",
+                shortcut: "Ctrl+X",
+            });
+        }
+        cmds.extend(self.folder_commands());
+        if browsing && matches!(self.right_mode, crate::RightPaneMode::Preview) && no_approval {
+            let (shortcut, title) = self.view_key();
+            cmds.push(PaletteCommand {
+                id: PaletteCommandId::ToggleDetail,
+                category: view,
+                title: title.to_string(),
+                keywords: "simple detail view toggle small window シンプル 詳細 切替",
+                shortcut,
+            });
+        }
+        if self.app.category != CategoryTab::Later {
+            cmds.push(PaletteCommand {
+                id: PaletteCommandId::CycleScope,
+                category: view,
+                title: t.cmd_cycle_scope().to_string(),
+                keywords: "scope global app filter スコープ 範囲",
+                shortcut: "Ctrl+F",
+            });
+        }
+        cmds.extend([
             PaletteCommand {
                 id: PaletteCommandId::NewHistoryRecord,
-                category: t.pick("Create", "作成", "新建", "만들기"),
+                category: create,
                 title: t.new_text_label(self.app.category).to_string(),
                 keywords: "add new history record multiline paste later 追加 履歴 後で貼る",
                 shortcut: if matches!(self.app.category, CategoryTab::Snippets | CategoryTab::Secrets) {
@@ -205,49 +299,66 @@ impl KopipeWindow {
             },
             PaletteCommand {
                 id: PaletteCommandId::NewSnippet,
-                category: t.pick("Create", "作成", "新建", "만들기"),
+                category: create,
                 title: t.cmd_new_snippet().to_string(),
                 keywords: "add new snippet template スニペット テンプレート",
                 shortcut: if self.app.category == CategoryTab::Snippets { "Ctrl+Shift+A" } else { "" },
             },
             PaletteCommand {
                 id: PaletteCommandId::NewSecret,
-                category: t.pick("Create", "作成", "新建", "만들기"),
+                category: create,
                 title: t.cmd_new_secret().to_string(),
                 keywords: "add new secret vault token api key シークレット 機密",
                 shortcut: if self.app.category == CategoryTab::Secrets { "Ctrl+Shift+A" } else { "" },
             },
-            PaletteCommand {
+        ]);
+        if browsing && has_rows && self.app.category.can_bundle() && no_approval {
+            cmds.push(PaletteCommand {
                 id: PaletteCommandId::CreateAgentBundle,
-                category: t.pick("Agent", "AI 連携", "AI 助手", "AI 연동"),
+                category: agent,
                 title: t.cmd_agent_bundle().to_string(),
                 keywords: "agent mcp bundle context shared memory バンドル",
                 shortcut: "Ctrl+B",
-            },
-            PaletteCommand {
-                id: PaletteCommandId::OpenBundles,
-                category: t.pick("Agent", "AI 連携", "AI 助手", "AI 연동"),
-                title: t.saved_bundles().to_owned(),
-                keywords: "saved resume bundle find work バンドル 作業 再開",
-                shortcut: "Ctrl+Shift+B",
-            },
-            PaletteCommand {
+            });
+        }
+        cmds.push(PaletteCommand {
+            id: PaletteCommandId::OpenBundles,
+            category: agent,
+            title: t.saved_bundles().to_owned(),
+            keywords: "saved resume bundle find work バンドル 作業 再開",
+            shortcut: "Ctrl+Shift+B",
+        });
+        if is_prompt_selected {
+            cmds.push(PaletteCommand {
                 id: PaletteCommandId::PromotePrompt,
-                category: t.pick("Agent", "AI 連携", "AI 助手", "AI 연동"),
+                category: agent,
                 title: t.cmd_promote_prompt().to_string(),
                 keywords: "prompt template promote ai プロンプト テンプレ化",
                 shortcut: "Ctrl+T",
-            },
+            });
+        }
+        for (tab, shortcut) in self.tabs_with_shortcuts() {
+            cmds.push(PaletteCommand {
+                id: PaletteCommandId::SwitchTab(tab),
+                category: t.pick("Tab", "タブ", "标签页", "탭"),
+                title: format!("{}: {}", t.cmd_tab_prefix(), t.tab_label(tab.as_str())),
+                keywords: tab.as_str(),
+                shortcut,
+            });
+        }
+        let sz_prefix = t.cmd_window_size_prefix();
+        let lang_prefix = t.language_title();
+        cmds.extend([
             PaletteCommand {
                 id: PaletteCommandId::GrabScreenText,
-                category: t.pick("Tool", "ツール", "工具", "도구"),
+                category: tool,
                 title: t.cmd_screen_ocr().to_string(),
                 keywords: "ocr screen capture text grab 画像 テキスト抽出",
                 shortcut: "Ctrl+Shift+O",
             },
             PaletteCommand {
                 id: PaletteCommandId::PickColor,
-                category: t.pick("Tool", "ツール", "工具", "도구"),
+                category: tool,
                 title: t.cmd_pick_color().to_string(),
                 keywords: "color picker eyedropper hex rgb カラー ピッカー",
                 shortcut: "Ctrl+K",
@@ -268,30 +379,30 @@ impl KopipeWindow {
             },
             PaletteCommand {
                 id: PaletteCommandId::ToggleIncognito,
-                category: t.pick("App", "アプリ", "应用", "앱"),
+                category: app,
                 title: match self.daemon_status {
                     DaemonStatus::Offline | DaemonStatus::Failed(_) => t.refresh_recording(),
                     DaemonStatus::Paused => t.cmd_resume_recording(),
                     DaemonStatus::Live => t.cmd_pause_recording(),
-                }.to_string(),
+                }
+                .to_string(),
                 keywords: "incognito pause resume privacy recording 一時停止 再開",
                 shortcut: "",
             },
             PaletteCommand {
                 id: PaletteCommandId::OpenSettings,
-                category: t.pick("App", "アプリ", "应用", "앱"),
+                category: app,
                 title: t.cmd_open_settings().to_string(),
                 keywords: "settings preferences config theme 設定",
                 shortcut: "Ctrl+,",
             },
             PaletteCommand {
                 id: PaletteCommandId::OpenKeyboardGuide,
-                category: t.pick("App", "アプリ", "应用", "앱"),
+                category: app,
                 title: t.cmd_keyboard_guide().to_string(),
                 keywords: "help shortcuts keybindings guide ヘルプ ショートカット",
                 shortcut: t.pick("Hold Ctrl", "Ctrl 長押し", "长按 Ctrl", "Ctrl 길게 누르기"),
             },
-            // Font & Window Size quick controls
             PaletteCommand {
                 id: PaletteCommandId::AdjustFontSize(1),
                 category: view,
@@ -316,107 +427,79 @@ impl KopipeWindow {
             PaletteCommand {
                 id: PaletteCommandId::SetWindowSize(820, 540),
                 category: view,
-                title: format!("{}: Compact (820×540)", t.cmd_window_size_prefix()),
+                title: format!(
+                    "{sz_prefix}: {} (820×540)",
+                    t.pick("Compact", "コンパクト", "紧凑", "작게")
+                ),
                 keywords: "window ui size compact small ウィンドウ 大きさ サイズ 小 窗口 창 크기",
                 shortcut: "",
             },
             PaletteCommand {
                 id: PaletteCommandId::SetWindowSize(1060, 680),
                 category: view,
-                title: format!("{}: Standard (1060×680)", t.cmd_window_size_prefix()),
+                title: format!(
+                    "{sz_prefix}: {} (1060×680)",
+                    t.pick("Standard", "標準", "标准", "표준")
+                ),
                 keywords: "window ui size standard default medium ウィンドウ 大きさ サイズ 標準 窗口 창 크기",
                 shortcut: "",
             },
             PaletteCommand {
                 id: PaletteCommandId::SetWindowSize(1260, 780),
                 category: view,
-                title: format!("{}: Wide (1260×780)", t.cmd_window_size_prefix()),
+                title: format!(
+                    "{sz_prefix}: {} (1260×780)",
+                    t.pick("Wide", "ワイド", "宽屏", "넓게")
+                ),
                 keywords: "window ui size wide large ウィンドウ 大きさ サイズ 広 窗口 창 크기",
                 shortcut: "",
             },
             PaletteCommand {
                 id: PaletteCommandId::SetWindowSize(1440, 880),
                 category: view,
-                title: format!("{}: Large (1440×880)", t.cmd_window_size_prefix()),
+                title: format!(
+                    "{sz_prefix}: {} (1440×880)",
+                    t.pick("Large", "特大", "超大", "크게")
+                ),
                 keywords: "window ui size large big xl ウィンドウ 大きさ サイズ 大 窗口 창 크기",
                 shortcut: "",
             },
-            // Language quick switchers
             PaletteCommand {
                 id: PaletteCommandId::SetLanguage("auto"),
-                category: t.pick("Language", "言語", "语言", "언어"),
-                title: "Language: Auto (OS Locale)".to_string(),
+                category: lang_cat,
+                title: format!("{lang_prefix}: {}", t.pick("Auto (OS)", "自動 (OS)", "自动 (系统)", "자동 (OS)")),
                 keywords: "language locale auto 言語 自動 语言 언어",
                 shortcut: "",
             },
             PaletteCommand {
                 id: PaletteCommandId::SetLanguage("en"),
-                category: t.pick("Language", "言語", "语言", "언어"),
-                title: "Language: English".to_string(),
+                category: lang_cat,
+                title: format!("{lang_prefix}: English"),
                 keywords: "language english en 英語 言語",
                 shortcut: "",
             },
             PaletteCommand {
                 id: PaletteCommandId::SetLanguage("ja"),
-                category: t.pick("Language", "言語", "语言", "언어"),
-                title: "Language: 日本語 (Japanese)".to_string(),
+                category: lang_cat,
+                title: format!("{lang_prefix}: 日本語 (Japanese)"),
                 keywords: "language japanese ja nihongo 日本語 言語",
                 shortcut: "",
             },
             PaletteCommand {
                 id: PaletteCommandId::SetLanguage("zh"),
-                category: t.pick("Language", "言語", "语言", "언어"),
-                title: "Language: 中文 (Chinese)".to_string(),
+                category: lang_cat,
+                title: format!("{lang_prefix}: 中文 (Chinese)"),
                 keywords: "language chinese zh zhongwen 中国語 中文 言語",
                 shortcut: "",
             },
             PaletteCommand {
                 id: PaletteCommandId::SetLanguage("ko"),
-                category: t.pick("Language", "言語", "语言", "언어"),
-                title: "Language: 한국어 (Korean)".to_string(),
+                category: lang_cat,
+                title: format!("{lang_prefix}: 한국어 (Korean)"),
                 keywords: "language korean ko hanguk 韓国語 한국어 言語",
                 shortcut: "",
             },
-        ];
-
-        if matches!(self.right_mode, crate::RightPaneMode::Preview) && self.pending_approval.is_none() {
-            let (shortcut, title) = self.view_key();
-            cmds.push(PaletteCommand {
-                id: PaletteCommandId::ToggleDetail,
-                category: view,
-                title: title.to_string(),
-                keywords: "simple detail view toggle small window シンプル 詳細 切替",
-                shortcut,
-            });
-        }
-        if self.app.category != CategoryTab::Later {
-            cmds.push(PaletteCommand {
-                id: PaletteCommandId::CycleScope,
-                category: view,
-                title: t.cmd_cycle_scope().to_string(),
-                keywords: "scope global app filter スコープ 範囲",
-                shortcut: "Ctrl+F",
-            });
-        }
-        if self.app.category != CategoryTab::Secrets && self.app.visible_len() > 0 && self.pending_approval.is_none() {
-            cmds.push(PaletteCommand {
-                id: PaletteCommandId::SelectRow,
-                category: action,
-                title: t.cmd_select_row().to_owned(),
-                keywords: "select multi batch pick across searches 選択 複数 追加 解除",
-                shortcut: "Ctrl+X",
-            });
-        }
-        cmds.extend(self.folder_commands());
-        for (tab, shortcut) in self.tabs_with_shortcuts() {
-            cmds.push(PaletteCommand {
-                id: PaletteCommandId::SwitchTab(tab),
-                category: t.pick("Tab", "タブ", "标签页", "탭"),
-                title: format!("{}: {}", t.cmd_tab_prefix(), t.tab_label(tab.as_str())),
-                keywords: tab.as_str(),
-                shortcut,
-            });
-        }
+        ]);
 
         cmds
     }
@@ -431,21 +514,58 @@ impl KopipeWindow {
             .as_ref()
             .map(|p| p.query.trim())
             .unwrap_or("");
+        let mru_bonus = |id: PaletteCommandId| -> i32 {
+            self.recent_palette_commands
+                .iter()
+                .position(|r| *r == id)
+                .map(|pos| (12 - pos as i32 * 2).max(2))
+                .unwrap_or(0)
+        };
         if query.is_empty() {
-            return all;
+            if self.recent_palette_commands.is_empty() {
+                return all;
+            }
+            let mut indexed: Vec<(usize, i32, PaletteCommand)> = all
+                .into_iter()
+                .enumerate()
+                .map(|(i, cmd)| (i, mru_bonus(cmd.id), cmd))
+                .collect();
+            indexed.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+            return indexed.into_iter().map(|(_, _, cmd)| cmd).collect();
         }
+        let q_lower = query.to_ascii_lowercase();
         let matcher = KopipeMatcher::with_romaji(query, self.app.config.features.romaji_search);
-        all.into_iter()
-            .filter(|cmd| {
+        let mut scored: Vec<(usize, i32, PaletteCommand)> = all
+            .into_iter()
+            .enumerate()
+            .filter_map(|(idx, cmd)| {
                 let english_tab = match cmd.id {
                     PaletteCommandId::SwitchTab(tab) => tab.english_label(),
                     _ => "",
                 };
                 let words = local_words(&cmd.id, self.l10n());
                 let haystack = format!("{} {} {} {english_tab} {words}", cmd.category, cmd.title, cmd.keywords);
-                matcher.matches_text(&haystack)
+                if !matcher.matches_text(&haystack) {
+                    return None;
+                }
+                let title_lower = cmd.title.to_ascii_lowercase();
+                let mut score = if title_lower.starts_with(&q_lower) {
+                    120
+                } else if matcher.matches_text(&cmd.title) {
+                    90
+                } else if !english_tab.is_empty() && matcher.matches_text(english_tab) {
+                    75
+                } else if matcher.matches_text(cmd.keywords) || (!words.is_empty() && matcher.matches_text(words)) {
+                    50
+                } else {
+                    25
+                };
+                score += mru_bonus(cmd.id);
+                Some((idx, score, cmd))
             })
-            .collect()
+            .collect();
+        scored.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+        scored.into_iter().map(|(_, _, cmd)| cmd).collect()
     }
 
     pub(crate) fn open_command_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -563,6 +683,11 @@ impl KopipeWindow {
     ) {
         let typed = self.command_palette.as_ref().map(|p| p.query.trim().to_owned()).unwrap_or_default();
         self.close_command_palette(window, cx);
+        if !matches!(id, PaletteCommandId::Folder(_)) {
+            self.recent_palette_commands.retain(|r| *r != id);
+            self.recent_palette_commands.insert(0, id);
+            self.recent_palette_commands.truncate(6);
+        }
 
         match id {
             PaletteCommandId::Folder(step) => self.run_folder_step(step, typed, window, cx),
@@ -701,18 +826,26 @@ impl KopipeWindow {
         let palette = &self.palette;
         let t = self.l10n();
         let cmds = self.filtered_palette_commands();
-        let selected_idx = pal.selected_idx.min(cmds.len().saturating_sub(1));
-
+        let shown_count = cmds.len();
+        let total_count = if pal.folder.is_some() {
+            shown_count
+        } else {
+            self.build_palette_commands().len()
+        };
+        let selected_idx = pal.selected_idx.min(shown_count.saturating_sub(1));
+        let romaji = self.app.config.features.romaji_search;
         let query = pal.query.clone();
         let hover_bg = crate::hex_alpha(palette.selection_bg, 0.45);
+        let duplicate_folder = pal.folder.is_some() && self.app.folder_named(pal.query.trim()).is_some();
         let rows: Vec<AnyElement> = cmds
             .into_iter()
             .enumerate()
             .map(|(idx, cmd)| {
                 let is_sel = idx == selected_idx;
                 let cmd_id = cmd.id;
-                let title_el = if !is_sel && !query.trim().is_empty() {
-                    highlight::highlighted_text_element(cmd.title, &query, palette)
+                let is_active = self.palette_command_active(cmd_id);
+                let title_el = if !query.trim().is_empty() {
+                    highlight::match_text(cmd.title, &query, palette, romaji, is_sel)
                 } else {
                     cmd.title.into_any_element()
                 };
@@ -721,6 +854,7 @@ impl KopipeWindow {
                     .h_flex()
                     .items_center()
                     .justify_between()
+                    .gap_2()
                     .w_full()
                     .px_3()
                     .py_2()
@@ -744,6 +878,8 @@ impl KopipeWindow {
                     .child(
                         div()
                             .h_flex()
+                            .flex_1()
+                            .min_w_0()
                             .items_center()
                             .gap_2()
                             .child(
@@ -761,20 +897,11 @@ impl KopipeWindow {
                                     })))
                                     .child(icons::palette_command_icon(cmd_id)),
                             )
-                            .when(!cmd.category.is_empty(), |el| {
-                                el.child(
-                                    div()
-                                        .px_1p5()
-                                        .py_0p5()
-                                        .rounded_sm()
-                                        .bg(rgb(palette.surface))
-                                        .text_xs()
-                                        .text_color(rgb(palette.accent))
-                                        .child(cmd.category),
-                                )
-                            })
                             .child(
                                 div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .truncate()
                                     .text_sm()
                                     .font_weight(if is_sel {
                                         FontWeight::SEMIBOLD
@@ -787,27 +914,43 @@ impl KopipeWindow {
                                         rgb(palette.foreground)
                                     })
                                     .child(title_el),
-                            ),
+                            )
+                            .when(is_active, |el| {
+                                el.child(icons::icon_glyph(icons::CHECK, rgb(palette.accent)))
+                            }),
                     )
-                    .when(!cmd.shortcut.is_empty(), |el| {
-                        el.child(
-                            div()
-                                .px_1p5()
-                                .py_0p5()
-                                .rounded_sm()
-                                .bg(rgb(palette.surface))
-                                .border_1()
-                                .border_color(rgb(palette.border))
-                                .text_xs()
-                                .text_color(rgb(palette.muted))
-                                .child(cmd.shortcut),
-                        )
-                    })
+                    .child(
+                        div()
+                            .h_flex()
+                            .flex_shrink_0()
+                            .items_center()
+                            .gap_1p5()
+                            .when(!cmd.category.is_empty(), |el| {
+                                el.child(
+                                    div()
+                                        .px_1p5()
+                                        .py(px(1.0))
+                                        .rounded_sm()
+                                        .bg(crate::hex_alpha(palette.surface, 0.85))
+                                        .text_xs()
+                                        .text_color(rgb(palette.muted))
+                                        .child(cmd.category),
+                                )
+                            })
+                            .when(!cmd.shortcut.is_empty(), |el| {
+                                el.child(crate::chrome::kbd_chip(cmd.shortcut, false, palette))
+                            }),
+                    )
                     .into_any_element()
             })
             .collect();
 
         let empty_rows = rows.is_empty();
+        let nav_hint = if shown_count > 1 {
+            "↑/↓ · Enter · Esc"
+        } else {
+            "Enter · Esc"
+        };
 
         Some(
             div()
@@ -829,7 +972,7 @@ impl KopipeWindow {
                     div()
                         .id("command-palette-card")
                         .v_flex()
-                        .w(px(640.0))
+                        .w(px(552.0))
                         .max_w_full()
                         .max_h(px(480.0))
                         .p_3()
@@ -838,6 +981,7 @@ impl KopipeWindow {
                         .bg(rgb(palette.background))
                         .border_1()
                         .border_color(rgb(palette.accent))
+                        .shadow_lg()
                         .text_color(rgb(palette.foreground))
                         .on_click(|_, _, cx| {
                             cx.stop_propagation();
@@ -862,13 +1006,21 @@ impl KopipeWindow {
                                         .child(match pal.folder {
                                             Some(prompt) => self.folder_prompt_title(prompt),
                                             None => t.palette_title().to_owned(),
+                                        })
+                                        .when(pal.folder.is_none(), |el| {
+                                            el.child(
+                                                div()
+                                                    .font_weight(FontWeight::NORMAL)
+                                                    .text_color(rgb(palette.muted))
+                                                    .child(format!("{shown_count}/{total_count}")),
+                                            )
                                         }),
                                 )
                                 .child(
                                     div()
                                         .text_xs()
                                         .text_color(rgb(palette.muted))
-                                        .child("↑/↓ · Enter · Esc"),
+                                        .child(nav_hint),
                                 ),
                         )
                         .child(
@@ -887,15 +1039,34 @@ impl KopipeWindow {
                                 .overflow_y_scroll()
                                 .gap_0p5()
                                 .when(empty_rows, |el| {
-                                    el.p_4().items_center().justify_center().child(
+                                    el.p_4().v_flex().gap_1p5().items_center().justify_center().child(
+                                        icons::icon_glyph(
+                                            if duplicate_folder { icons::WARN } else { icons::SEARCH },
+                                            rgb(if duplicate_folder { palette.warning() } else { palette.muted }),
+                                        )
+                                        .text_lg(),
+                                    )
+                                    .child(
                                         div()
                                             .text_sm()
-                                            .text_color(rgb(palette.muted))
+                                            .text_color(rgb(if duplicate_folder { palette.warning() } else { palette.muted }))
                                             .child(match pal.folder {
                                                 Some(prompt) => self.folder_prompt_hint(prompt, &pal.query),
                                                 None => t.palette_no_match(),
                                             }),
                                     )
+                                    .when(pal.folder.is_none() && !pal.query.is_empty(), |el| {
+                                        el.child(
+                                            div()
+                                                .h_flex()
+                                                .items_center()
+                                                .gap_1()
+                                                .text_xs()
+                                                .text_color(rgb(palette.muted))
+                                                .child(crate::chrome::kbd_chip("Esc", false, palette))
+                                                .child(t.pick("Clear filter", "絞り込みをクリア", "清空筛选", "필터 지우기")),
+                                        )
+                                    })
                                 })
                                 .children(rows),
                         ),

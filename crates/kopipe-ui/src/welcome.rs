@@ -86,8 +86,8 @@ impl KopipeWindow {
         if self.app.category.is_active_history() {
             return !self.app.history_pending();
         }
-        // Keep loading and failed reads distinct from a completed search.
-        !self.app.query.trim().is_empty() && match self.app.category {
+        // Keep loading and failed reads distinct from an empty tab or a completed search.
+        match self.app.category {
             CategoryTab::Snippets => self.app.history_loaded,
             CategoryTab::Files => self.app.files_loaded,
             CategoryTab::Shell => self.app.shell_loaded,
@@ -102,8 +102,8 @@ impl KopipeWindow {
         let p = &self.palette;
         let t = self.l10n();
         let all = self.app.visible_tabs().contains(&CategoryTab::All);
-        let can_broaden = self.app.category.is_active_history()
-            && (self.app.category != CategoryTab::All || self.app.scope != SearchScope::Global);
+        let has_query = !self.app.query.trim().is_empty();
+        let can_broaden = self.app.category != CategoryTab::All || self.app.scope != SearchScope::Global;
         let mut panel = div()
             .id("history-guide")
             .v_flex()
@@ -117,42 +117,58 @@ impl KopipeWindow {
             .p_4()
             .overflow_y_scroll()
             .child(div().flex_1());
-        if self.app.category == CategoryTab::Later && self.app.query.trim().is_empty() {
+        if self.app.category == CategoryTab::Later && !has_query {
             panel = panel
-                .child(div().text_sm().child(t.tab_description("later")))
+                .child(div().text_xl().text_color(rgb(p.muted)).mb_2().child(icons::BOOKMARK))
+                .child(div().text_sm().text_center().child(t.tab_description("later")))
                 .child(div().mt_3().text_xs().child(
-                    action_button_with_icon(icons::PLUS, &format!("{}  Ctrl+Shift+A", t.new_text_label(self.app.category)), true, p, "new-later")
-                        .on_click(cx.listener(|this, _, w, cx| this.open_new_history_form(w, cx)))
-                        .test_support(),
+                    chrome::button(
+                        "new-later",
+                        icons::PLUS,
+                        t.new_text_label(self.app.category),
+                        Some("Ctrl+Shift+A"),
+                        chrome::ButtonTone::Primary,
+                        p,
+                    )
+                    .on_click(cx.listener(|this, _, w, cx| this.open_new_history_form(w, cx)))
+                    .test_support(),
                 ));
-        } else if !can_broaden && self.app.query.trim().is_empty() {
+        } else if self.app.category == CategoryTab::All && self.app.scope == SearchScope::Global && !has_query {
             panel = panel.child(self.first_paste_guide(cx));
         } else {
-            let nothing_yet = self.app.query.trim().is_empty() && self.app.scope == SearchScope::Global;
+            let nothing_yet = !has_query && self.app.scope == SearchScope::Global;
             let message = if !nothing_yet {
                 t.empty_no_match()
-            } else if self.app.category == CategoryTab::Pinned {
-                t.pick(
-                    "Press Ctrl+S on a copy in History to keep it here. Favorites are never deleted automatically.",
-                    "「履歴」でコピーを選んで Ctrl+S を押すと、ここに残せます。自動では削除されません。",
-                    "在历史记录中选中内容并按 Ctrl+S，即可保留在这里。收藏不会自动删除。",
-                    "기록에서 항목을 선택하고 Ctrl+S를 누르면 여기에 보관됩니다. 자동으로 삭제되지 않습니다.",
-                )
-            } else if self.app.category == CategoryTab::Prompts {
-                t.pick(
-                    "Prompts and responses from Claude Code appear here after you run kopipe hook install.",
-                    "kopipe hook install を実行すると、Claude Code とのやりとりがここに入ります。",
-                    "运行 kopipe hook install 后，Claude Code 的提示词和回复会显示在这里。",
-                    "kopipe hook install을 실행하면 Claude Code의 프롬프트와 응답이 여기에 표시됩니다.",
-                )
             } else {
-                t.pick(
-                    "Nothing here yet. New ones appear here automatically.",
-                    "まだありません。見つかると自動でここに並びます。",
-                    "暂无内容。有新内容时会自动显示在这里。",
-                    "아직 없습니다. 새 항목은 자동으로 여기에 표시됩니다.",
-                )
+                match self.app.category {
+                    CategoryTab::Pinned => t.pick(
+                        "Press Ctrl+S on a copy in History to keep it here. Favorites are never deleted automatically.",
+                        "「履歴」でコピーを選んで Ctrl+S を押すと、ここに残せます。自動では削除されません。",
+                        "在历史记录中选中内容并按 Ctrl+S，即可保留在这里。收藏不会自动删除。",
+                        "기록에서 항목을 선택하고 Ctrl+S를 누르면 여기에 보관됩니다. 자동으로 삭제되지 않습니다.",
+                    ),
+                    CategoryTab::Prompts => t.pick(
+                        "Prompts and responses from Claude Code appear here after you run kopipe hook install.",
+                        "kopipe hook install を実行すると、Claude Code とのやりとりがここに入ります。",
+                        "运行 kopipe hook install 后，Claude Code 的提示词和回复会显示在这里。",
+                        "kopipe hook install을 실행하면 Claude Code의 프롬프트와 응답이 여기에 표시됩니다.",
+                    ),
+                    CategoryTab::Snippets => t.empty_snippets(),
+                    CategoryTab::Files => t.empty_files(),
+                    CategoryTab::Shell => t.empty_shell(),
+                    CategoryTab::Secrets => t.empty_secrets(),
+                    CategoryTab::Timeline => t.empty_timeline(),
+                    CategoryTab::Trash => t.pick("Bin is empty", "ゴミ箱は空です", "回收站为空", "휴지통이 비어 있습니다"),
+                    _ => t.pick(
+                        "Nothing here yet. New ones appear here automatically.",
+                        "まだありません。見つかると自動でここに並びます。",
+                        "暂无内容。有新内容时会自动显示在这里。",
+                        "아직 없습니다. 새 항목은 자동으로 여기에 표시됩니다.",
+                    ),
+                }
             };
+            let create_cta = nothing_yet
+                && matches!(self.app.category, CategoryTab::Snippets | CategoryTab::Secrets | CategoryTab::Prompts);
             panel = panel.child(
                 div()
                     .v_flex()
@@ -173,9 +189,32 @@ impl KopipeWindow {
                             .justify_center()
                             .gap_2()
                             .text_xs()
+                            .when(create_cta, |el| {
+                                let label = match self.app.category {
+                                    CategoryTab::Snippets => t.pick("New Snippet", "新規スニペット", "新建片段", "새 스니펫"),
+                                    CategoryTab::Secrets => t.pick("New Secret", "新規シークレット", "新建密钥", "새 시크릿"),
+                                    _ => t.new_text_label(self.app.category),
+                                };
+                                el.child(
+                                    chrome::button(
+                                        "empty-create-item",
+                                        icons::PLUS,
+                                        label,
+                                        Some("Ctrl+Shift+A"),
+                                        chrome::ButtonTone::Primary,
+                                        p,
+                                    )
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.new_snippet_action(&NewSnippet, window, cx);
+                                    }))
+                                    .test_support(),
+                                )
+                            })
                             .when(all && can_broaden, |el| {
                                 el.child(
-                                    action_button(
+                                    chrome::button(
+                                        "broaden-history",
+                                        "",
                                         if nothing_yet {
                                             t.pick("Open History", "履歴を開く", "打开历史记录", "기록 열기")
                                         } else {
@@ -186,9 +225,9 @@ impl KopipeWindow {
                                                 "전체 기록 검색",
                                             )
                                         },
-                                        true,
+                                        None,
+                                        if create_cta { chrome::ButtonTone::Secondary } else { chrome::ButtonTone::Primary },
                                         p,
-                                        "broaden-history",
                                     )
                                     .on_click(cx.listener(move |this, _, window, cx| {
                                         this.app.pending_paste = None;
@@ -202,18 +241,20 @@ impl KopipeWindow {
                                     .test_support(),
                                 )
                             })
-                            .when(!self.app.query.trim().is_empty(), |el| {
+                            .when(has_query, |el| {
                                 el.child(
-                                    action_button(
-                                        t.pick(
-                                            "Clear search  Esc",
-                                            "検索をクリア  Esc",
-                                            "清空搜索  Esc",
-                                            "검색어 지우기  Esc",
-                                        ),
-                                        !can_broaden,
-                                        p,
+                                    chrome::button(
                                         "clear-empty-search",
+                                        "",
+                                        t.pick(
+                                            "Clear search",
+                                            "検索をクリア",
+                                            "清空搜索",
+                                            "검색어 지우기",
+                                        ),
+                                        Some("Esc"),
+                                        if can_broaden { chrome::ButtonTone::Secondary } else { chrome::ButtonTone::Primary },
+                                        p,
                                     )
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         this.set_search_query_text(String::new(), window, cx);
@@ -295,10 +336,41 @@ impl KopipeWindow {
             .when(self.daemon_status == DaemonStatus::Offline, |el| {
                 el.child(
                     div()
-                        .id("recording-offline")
-                        .text_color(rgb(p.accent))
-                        .child(t.start_recording())
-                        .test_support(),
+                        .h_flex()
+                        .flex_wrap()
+                        .items_center()
+                        .gap_2()
+                        .child(
+                            div()
+                                .id("recording-offline")
+                                .text_color(rgb(p.accent))
+                                .child(t.start_recording())
+                                .test_support(),
+                        )
+                        .child(
+                            chrome::button(
+                                "copy-daemon-cmd",
+                                icons::COPY,
+                                "kopipe daemon",
+                                None,
+                                chrome::ButtonTone::Secondary,
+                                p,
+                            )
+                            .text_xs()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                let write = backend::paste_text(
+                                    "kopipe daemon".to_string(),
+                                    PasteStrategy::CopyOnly,
+                                    this.app.target_window.clone(),
+                                );
+                                this.show_copy_result(
+                                    write,
+                                    this.l10n().pick("Copied command", "コマンドをコピーしました", "已复制命令", "명령어를 복사했습니다"),
+                                    cx,
+                                );
+                            }))
+                            .test_support(),
+                        ),
                 )
             })
             .when(self.daemon_status == DaemonStatus::Paused, |el| {
@@ -399,12 +471,13 @@ impl KopipeWindow {
                         .test_support(),
                     )
                     .child(
-                        action_button_with_icon(
-                            icons::PLUS,
-                            &format!("{}  Ctrl+Shift+A", t.new_text_label(self.app.category)),
-                            false,
-                            p,
+                        chrome::button(
                             "first-add",
+                            icons::PLUS,
+                            t.new_text_label(self.app.category),
+                            Some("Ctrl+Shift+A"),
+                            chrome::ButtonTone::Secondary,
+                            p,
                         )
                         .on_click(
                             cx.listener(|this, _, window, cx| {

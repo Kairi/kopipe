@@ -66,7 +66,13 @@ impl KopipeWindow {
     /// The key that switches between the two views, and what it does now.
     pub(super) fn view_key(&self) -> (&'static str, &'static str) {
         let t = self.l10n();
-        let key = if self.app.is_typing_search() { "↓ Space" } else { "Space" };
+        let key = if self.is_simple() {
+            "Tab"
+        } else if self.app.is_typing_search() {
+            "↓ Space"
+        } else {
+            "Space"
+        };
         let label = if self.is_simple() {
             t.pick("Show details", "詳細画面を開く", "打开详细视图", "자세히 보기")
         } else {
@@ -120,6 +126,7 @@ impl KopipeWindow {
         let shell = self.app.category == CategoryTab::Shell;
         let color = rgb(if global { p.muted } else { p.accent });
         let hover = hex_alpha(p.selection_bg, 0.60);
+        let active_bg = hex_alpha(p.selection_bg, 0.90);
         let icon = match self.app.scope {
             SearchScope::Global => icons::GLOBE,
             SearchScope::CurrentApp if shell => icons::FOLDER,
@@ -146,8 +153,11 @@ impl KopipeWindow {
             .px_2()
             .py_1()
             .rounded_md()
-            .bg(rgb(p.surface))
+            .bg(self.surface_alpha())
+            .border_1()
+            .border_color(hex_alpha(if global { p.border } else { p.accent }, 0.75))
             .hover(move |s| s.bg(hover))
+            .active(move |s| s.bg(active_bg))
             .text_color(color)
             .text_xs()
             .cursor_pointer()
@@ -164,11 +174,12 @@ impl KopipeWindow {
         let p = &self.palette;
         let t = self.l10n();
         let hover = hex_alpha(p.selection_bg, 0.60);
+        let active_bg = hex_alpha(p.selection_bg, 0.90);
         let (icon, dot, text) = match self.daemon_status {
-            DaemonStatus::Live => (icons::DOT_SOLID, rgb(0x34D399), rgb(p.accent)),
-            DaemonStatus::Paused => (icons::INCOGNITO, rgb(0xF59E0B), rgb(p.muted)),
+            DaemonStatus::Live => (icons::DOT_SOLID, rgb(p.success()), rgb(p.accent)),
+            DaemonStatus::Paused => (icons::INCOGNITO, rgb(p.warning()), rgb(p.muted)),
             DaemonStatus::Offline => (icons::PLUG_OFF, rgb(p.muted), rgb(p.muted)),
-            DaemonStatus::Failed(_) => (icons::PLUG_OFF, rgb(0xF59E0B), rgb(0xF59E0B)),
+            DaemonStatus::Failed(_) => (icons::PLUG_OFF, rgb(p.warning()), rgb(p.warning())),
         };
         div()
             .id("daemon-status-pill")
@@ -180,8 +191,11 @@ impl KopipeWindow {
             .px_2()
             .py_1()
             .rounded_md()
-            .bg(rgb(p.surface))
+            .bg(self.surface_alpha())
+            .border_1()
+            .border_color(hex_alpha(p.border, 0.7))
             .hover(move |s| s.bg(hover))
+            .active(move |s| s.bg(active_bg))
             .text_color(text)
             .text_xs()
             .cursor_pointer()
@@ -195,8 +209,13 @@ impl KopipeWindow {
             .child(t.recording_status(self.daemon_status))
     }
 
-    /// The search and, only when they matter, the app filter and the recorder's state.
+    /// The search and, only when they matter, the app filter, saved-above peek, and recorder state.
     pub(super) fn simple_search_bar(&self, cx: &mut Context<Self>) -> AnyElement {
+        let p = &self.palette;
+        let t = self.l10n();
+        let hover = hex_alpha(p.selection_bg, 0.60);
+        let active_bg = hex_alpha(p.selection_bg, 0.90);
+        let saved_above = self.app.has_saved_above() && self.app.visible_len() > 0;
         div()
             .id("simple-search")
             .test_support()
@@ -207,9 +226,46 @@ impl KopipeWindow {
             .gap_1()
             .px_1p5()
             .border_b_1()
-            .border_color(rgb(self.palette.border))
-            .child(icons::icon_glyph(icons::SEARCH, rgb(self.palette.foreground)).text_xl())
+            .border_color(rgb(p.border))
+            .child(icons::icon_glyph(icons::SEARCH, rgb(p.foreground)).text_xl())
             .child(self.search_box())
+            .when(saved_above, |el| {
+                el.child(
+                    div()
+                        .id("saved-above-peek")
+                        .test_support()
+                        .flex_shrink_0()
+                        .h_flex()
+                        .items_center()
+                        .gap_1()
+                        .px_2()
+                        .py_0p5()
+                        .rounded_md()
+                        .bg(self.surface_alpha())
+                        .border_1()
+                        .border_color(hex_alpha(p.border, 0.7))
+                        .hover(move |s| s.bg(hover))
+                        .active(move |s| s.bg(active_bg))
+                        .text_xs()
+                        .text_color(rgb(p.muted))
+                        .cursor_pointer()
+                        .tooltip(make_tooltip(t.pick(
+                            "Press ↑ from the top row to bring out Later & Favorites",
+                            "先頭行から ↑ を押すと「後で貼る」とお気に入りを引き出せます",
+                            "在首行按 ↑ 可呼出稍后粘贴与收藏",
+                            "첫 줄에서 ↑를 누르면 나중에 붙여넣기와 즐겨찾기가 나타납니다",
+                        )))
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.app.selected_idx = 0;
+                            if this.app.show_saved_above() {
+                                this.settle(cx);
+                            }
+                            window.focus(&this.search_input.focus_handle(cx), cx);
+                        }))
+                        .child(chrome::kbd_chip("↑", false, p))
+                        .child(t.pick("Saved", "保存済み", "已保存", "보관함")),
+                )
+            })
             .when(self.app.scope != SearchScope::Global, |el| el.child(self.scope_pill(false, false, cx)))
             .when(self.daemon_status != DaemonStatus::Live, |el| el.child(self.recording_pill(cx)))
             .into_any_element()
@@ -219,6 +275,8 @@ impl KopipeWindow {
         let p = &self.palette;
         let t = self.l10n();
         let is_link = self.selected_link().is_some();
+        let is_trash = self.app.category == CategoryTab::Trash;
+        let hover = hex_alpha(p.selection_bg, 0.55);
         let hint = |key, label, id, run: fn(&mut Self, &mut Window, &mut Context<Self>)| {
             selection::key_button(key, label, false, p, id)
                 .test_support()
@@ -253,18 +311,36 @@ impl KopipeWindow {
                 el.child(hint("Enter", paste, "hint-paste", |this, window, cx| {
                     this.activate_selected(PasteStrategy::Auto, window, cx);
                 }))
-                .when(self.can_select(), |el| {
+                .when(is_trash, |el| {
+                    el.child(hint(
+                        "Ctrl+Enter",
+                        t.pick("Restore", "復元", "恢复", "복원"),
+                        "hint-restore",
+                        |this, window, cx| {
+                            this.confirm_edit_paste(&ConfirmEditPaste, window, cx);
+                        },
+                    ))
+                    .child(hint(
+                        "Ctrl+D",
+                        t.delete_forever_btn(),
+                        "hint-purge",
+                        |this, window, cx| {
+                            this.delete_selected(&DeleteSelected, window, cx);
+                        },
+                    ))
+                })
+                .when(!is_trash && self.can_select(), |el| {
                     el.child(hint("Ctrl+X", t.pick("Select", "選択", "选择", "선택"), "hint-select", |this, window, cx| {
                         this.select_current(window, cx);
                     }))
                 })
             })
-            .when(is_link && !self.app.one_hand_paste_armed, |el| {
+            .when(is_link && !is_trash && !self.app.one_hand_paste_armed, |el| {
                 el.child(hint("Ctrl+O", t.open_in_browser(), "hint-open-link", |this, window, cx| {
                     this.open_selected_url(&OpenSelectedUrl, window, cx);
                 }))
             })
-            .when(!self.app.one_hand_paste_armed && (self.app.visible_len() > 0 || self.app.query.trim().is_empty()), |el| {
+            .when(!self.app.one_hand_paste_armed && !is_trash && (self.app.visible_len() > 0 || self.app.query.trim().is_empty()), |el| {
                 let details = if self.is_simple() {
                     t.pick("Details", "詳細", "详情", "자세히")
                 } else {
@@ -273,13 +349,36 @@ impl KopipeWindow {
                 el.child(hint(self.view_key().0, details, "hint-details", |this, _, cx| this.switch_view(cx)))
             })
             .child(div().flex_1())
-            .when(!is_link && !self.app.one_hand_paste_armed, |el| {
-                el.child(div().truncate().text_color(rgb(p.muted)).child(t.pick(
-                    "Hold Ctrl for all keys",
-                    "Ctrl 長押しでキー一覧",
-                    "按住 Ctrl 查看全部快捷键",
-                    "Ctrl을 길게 눌러 모든 키 보기",
-                )))
+            .when(!self.app.one_hand_paste_armed, |el| {
+                let label = if is_link {
+                    t.pick("Keys", "キー", "按键", "키")
+                } else {
+                    t.pick(
+                        "Hold Ctrl for all keys",
+                        "Ctrl 長押しでキー一覧",
+                        "按住 Ctrl 查看全部快捷键",
+                        "Ctrl을 길게 눌러 모든 키 보기",
+                    )
+                };
+                el.child(
+                    div()
+                        .id("hint-all-keys")
+                        .test_support()
+                        .flex_shrink_0()
+                        .h_flex()
+                        .items_center()
+                        .gap_1()
+                        .px_1p5()
+                        .py_0p5()
+                        .rounded_md()
+                        .hover(move |s| s.bg(hover))
+                        .cursor_pointer()
+                        .text_color(rgb(p.muted))
+                        .tooltip(make_tooltip(t.tip_help()))
+                        .on_click(cx.listener(|this, _, _, cx| this.toggle_keybind_overlay(cx)))
+                        .child(icons::icon_glyph(icons::KEYBOARD, rgb(p.muted)))
+                        .child(div().truncate().child(label)),
+                )
             })
             .into_any_element()
     }

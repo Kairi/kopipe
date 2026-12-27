@@ -60,7 +60,8 @@ impl KopipeWindow {
         match row {
             Row::Clip(item) => self.image_preview_path(item),
             Row::File(file) => (file.is_image && file.path.is_file()).then(|| file.path.clone()),
-            Row::Snippet(_) | Row::Command(_) => None,
+            Row::Snippet(snippet) => self.snippet_image_path(snippet),
+            Row::Command(_) => None,
         }
     }
 

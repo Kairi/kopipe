@@ -1,5 +1,5 @@
 use super::*;
-use crate::{action_button_with_icon, format_bytes, hex_alpha, icons, make_tooltip};
+use crate::{format_bytes, hex_alpha, icons, make_tooltip};
 use gpui_kit::component::input::{Input, Textarea};
 use gpui_kit::component::*;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -29,9 +29,25 @@ impl BundleView {
     }
 
     pub(super) fn button(&self, id: &'static str, icon: &'static str, label: &str, primary: bool) -> Stateful<Div> {
-        action_button_with_icon(icon, label, primary, &self.palette, id)
-            .flex_shrink_0().whitespace_nowrap().text_xs().py_1p5()
-            .when(!primary, |el| el.bg(rgb(self.palette.surface)).border_1().border_color(rgb(self.palette.border)))
+        let tone = if primary { crate::chrome::ButtonTone::Primary } else { crate::chrome::ButtonTone::Secondary };
+        crate::chrome::button(id, icon, label, None, tone, &self.palette)
+            .whitespace_nowrap()
+            .text_xs()
+            .py_1p5()
+    }
+
+    fn key_btn(
+        &self,
+        id: &'static str,
+        icon: &'static str,
+        label: &str,
+        key: Option<&str>,
+        tone: crate::chrome::ButtonTone,
+    ) -> Stateful<Div> {
+        crate::chrome::button(id, icon, label, key, tone, &self.palette)
+            .whitespace_nowrap()
+            .text_xs()
+            .py_1p5()
     }
 
     fn panel(&self) -> Div {
@@ -90,13 +106,37 @@ impl BundleView {
             .when(matches!(self.screen, Screen::Pick), |el| el.child(self.status(self.materials(self.draft.entries.len()), icons::PACKAGE)))
             .when(edit && self.draft.share_id.is_none(), |el| el.child(self.status(self.private(), icons::LOCK)))
             .when(edit && self.draft.share_id.is_some(), |el| el.child(
-                self.button("bundle-active-share", icons::EYE, &format!("{}  Ctrl+G", self.shared()), false)
+                self.key_btn("bundle-active-share", icons::EYE, self.shared(), Some("Ctrl+G"), crate::chrome::ButtonTone::Secondary)
                     .on_click(cx.listener(|this, _, w, cx| this.show_share(w, cx)))))
             .child(div().flex_1())
-            .when(edit && self.dirty(cx), |el| el.child(self.label(t.pick("Unsaved", "未保存", "未保存", "저장 안 됨"))))
-            .child(self.button("bundle-back", if close {icons::CLOSE} else {icons::UNDO},
-                &format!("{}  Esc", if close { t.close() } else { t.pick("Back", "戻る", "返回", "뒤로") }), false)
-                .on_click(cx.listener(|this, _, w, cx| this.back(w, cx))))
+            .when(matches!(self.screen, Screen::Library), |el| {
+                el.child(
+                    self.key_btn(
+                        "bundle-new-from-library",
+                        icons::PLUS,
+                        t.pick("New bundle", "新規バンドル", "新建上下文包", "새 번들"),
+                        None,
+                        crate::chrome::ButtonTone::Primary,
+                    )
+                    .on_click(cx.listener(|this, _, w, cx| this.new_empty_bundle(w, cx)))
+                    .test_support(),
+                )
+            })
+            .when(edit && self.dirty(cx), |el| el.child(
+                div()
+                    .text_xs()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(rgb(self.palette.accent))
+                    .child(t.pick("● Unsaved", "● 未保存", "● 未保存", "● 저장 안 됨")),
+            ))
+            .child(self.key_btn(
+                "bundle-back",
+                if close { icons::CLOSE } else { icons::UNDO },
+                if close { t.close() } else { t.pick("Back", "戻る", "返回", "뒤로") },
+                Some("Esc"),
+                crate::chrome::ButtonTone::Secondary,
+            )
+            .on_click(cx.listener(|this, _, w, cx| this.back(w, cx))))
     }
 
     fn material_row(&self, index: usize, cx: &mut Context<Self>) -> Stateful<Div> {
@@ -148,7 +188,7 @@ impl BundleView {
                 .when(len == 0 && !self.preparing, |el| el.child(div().p_2().child(self.label(t.pick("Add an item from history", "履歴から資料を追加できます", "从历史中添加资料", "기록에서 자료를 추가하세요")))))
                 .children((0..len).map(|i| self.material_row(i, cx))))
             .child(div().h_flex().items_center().justify_between().gap_2().flex_shrink_0().p_2()
-                .child(self.button("bundle-pick", icons::PLUS, t.pick("Add  Ctrl+K", "追加  Ctrl+K", "添加  Ctrl+K", "추가  Ctrl+K"), false)
+                .child(self.key_btn("bundle-pick", icons::PLUS, t.pick("Add", "追加", "添加", "추가"), Some("Ctrl+K"), crate::chrome::ButtonTone::Secondary)
                     .on_click(cx.listener(|this, _, w, cx| this.pick(w, cx))))
                 .child(self.label(t.pick("Alt+↑↓ Move · Del Remove", "Alt+↑↓ 並べ替え · Del 外す", "Alt+↑↓ 移动 · Del 移除", "Alt+↑↓ 이동 · Del 빼기")).truncate()))
     }
@@ -193,7 +233,20 @@ impl BundleView {
 
     fn body(&self, index: usize, content: &BundleContent, height: f32, cx: &mut Context<Self>) -> AnyElement {
         match content {
-            BundleContent::Text { text, .. } => div().w_full().flex_shrink_0().child(text.clone()).into_any_element(),
+            BundleContent::Text { text, kind } => {
+                let syntax = *kind == ContentKind::Code || crate::highlight::looks_like_code(text);
+                div()
+                    .w_full()
+                    .flex_shrink_0()
+                    .child(crate::highlight::styled_text_with_romaji(
+                        text.clone(),
+                        syntax,
+                        "",
+                        &self.palette,
+                        false,
+                    ))
+                    .into_any_element()
+            }
             BundleContent::Image { .. } => self.image_preview(index, height, cx),
         }
     }
@@ -237,19 +290,24 @@ impl BundleView {
         let active = Some(index) == self.cursor;
         let generation = Arc::downgrade(&self.results_generation);
         let hover = hex_alpha(p.selection_bg, 0.65);
-        let (glyph, title, detail, status) = match &self.screen {
+        let (glyph, title, detail, status, is_added) = match &self.screen {
             Screen::Library => {
                 let b = &self.library[index];
                 let title = line(&b.name);
+                let items = self.materials(b.entry_count);
                 let note = if b.next.is_empty() {
-                    if b.tried.is_empty() { self.materials(b.entry_count) } else { format!("{}   {}", self.tried(), line(&b.tried)) }
+                    if b.tried.is_empty() {
+                        items
+                    } else {
+                        format!("{items}  ·  {} {}", self.tried(), line(&b.tried))
+                    }
                 } else {
-                    format!("{}   {}", self.next(), line(&b.next))
+                    format!("{items}  ·  {} {}", self.next(), line(&b.next))
                 };
                 let status = if b.share_id.is_some() {
                     t.pick("Has a shared copy", "共有済み", "另有共享版本", "공유 버전 있음")
                 } else { self.private() };
-                (icons::PACKAGE, title, note, status)
+                (icons::PACKAGE, title, note, status, false)
             }
             Screen::Pick => {
                 let c = &self.catalog.as_ref().unwrap().choices[self.matches[index]];
@@ -261,14 +319,21 @@ impl BundleView {
                 };
                 let glyph = if s.id().is_none() { icons::TERMINAL } else { icons::content_kind_icon(s.kind()) };
                 let note = format!("{}   {}", t.content_kind(s.kind()), line(s.app()));
-                let status = if Catalog::contains(&self.draft.entries, s) {
+                let added = Catalog::contains(&self.draft.entries, s);
+                let status = if added {
                     t.pick("Added", "追加済み", "已添加", "추가됨")
                 } else {
                     c.reason.map(|reason| reason.label(t)).unwrap_or_default()
                 };
-                (glyph, title, note, status)
+                (glyph, title, note, status, added)
             }
             _ => return div().id(("bundle-hidden", index)),
+        };
+        let query = self.results_query.as_ref();
+        let title_el = if !query.trim().is_empty() {
+            crate::highlight::match_text(title, query, p, self.config.features.romaji_search, active)
+        } else {
+            title.into_any_element()
         };
         div().id(("bundle-result", index)).w_full().h(px(66.)).h_flex().gap_3().px_3()
             .items_center().rounded_md().cursor_pointer().border_l_2()
@@ -277,9 +342,17 @@ impl BundleView {
             .when(!active, |el| el.hover(move |el| el.bg(hover)))
             .child(icons::icon_glyph(glyph, rgb(if active { p.accent } else { p.muted })))
             .child(div().v_flex().flex_1().gap_1().min_w_0()
-                .child(div().truncate().text_ellipsis_middle().font_weight(FontWeight::MEDIUM).child(title))
+                .child(div().truncate().text_ellipsis_middle().font_weight(FontWeight::MEDIUM).child(title_el))
                 .child(self.label(detail).truncate()))
-            .child(self.label(status).text_color(rgb(p.accent)).flex_shrink_0())
+            .child(
+                div()
+                    .h_flex()
+                    .flex_shrink_0()
+                    .items_center()
+                    .gap_1()
+                    .when(is_added, |el| el.child(icons::icon_glyph(icons::CHECK, rgb(p.muted))))
+                    .child(self.label(status).text_color(rgb(if is_added { p.muted } else { p.accent }))),
+            )
             .on_click(cx.listener(move |this, _, w, cx| {
                 if generation.strong_count() != 0 { this.choose(index, w, cx); }
             }))
@@ -294,13 +367,35 @@ impl BundleView {
         } else if !library && self.catalog_failed {
             t.pick("Couldn't read history. Go back and try again.", "履歴を読み込めません。戻ってやり直してください。", "无法读取历史，请返回重试。", "기록을 읽지 못했습니다. 뒤로 가서 다시 시도하세요.")
         } else if library && self.library_query.is_empty() {
-            t.pick("Select items with Shift+↑↓, then Ctrl+B to create a bundle.", "履歴で Shift+↑↓ で選び、Ctrl+B でバンドルを作れます。", "在历史中按 Shift+↑↓ 选择，按 Ctrl+B 创建上下文包。", "기록에서 Shift+↑↓로 선택하고 Ctrl+B로 번들을 만드세요.")
+            t.pick("Select items with Ctrl+X or Shift+↑↓, then Ctrl+B to create a bundle.", "履歴で Ctrl+X や Shift+↑↓ で選び、Ctrl+B でバンドルを作れます。", "在历史中按 Ctrl+X 或 Shift+↑↓ 选择，按 Ctrl+B 创建上下文包。", "기록에서 Ctrl+X나 Shift+↑↓로 선택하고 Ctrl+B로 번들을 만드세요.")
         } else { t.empty_no_match() };
         div().v_flex().flex_1().min_h_0().gap_3()
             .child(div().key_context("BundleQuery").id("bundle-query").child(Input::new(&self.search).cleanable(true)
                 .aria_label(t.pick("Search", "検索", "搜索", "검색")).disabled(self.busy)))
             .child(self.panel().flex_1().p_1()
-                .when(n == 0, |el| el.items_center().justify_center().child(self.label(empty)))
+                .when(n == 0, |el| {
+                    el.items_center()
+                        .justify_center()
+                        .gap_3()
+                        .p_4()
+                        .child(icons::icon_glyph(
+                            if library { icons::PACKAGE } else { icons::SEARCH },
+                            rgb(self.palette.muted),
+                        ).text_xl())
+                        .child(self.label(empty))
+                        .when(library && self.library_query.is_empty(), |el| {
+                            el.child(
+                                self.key_btn(
+                                    "bundle-empty-new",
+                                    icons::PLUS,
+                                    t.pick("New bundle", "新規バンドル", "新建上下文包", "새 번들"),
+                                    None,
+                                    crate::chrome::ButtonTone::Primary,
+                                )
+                                .on_click(cx.listener(|this, _, w, cx| this.new_empty_bundle(w, cx))),
+                            )
+                        })
+                })
                 .when(n != 0, |el| el.child(
                     uniform_list("bundle-results", n, cx.processor(|this, range: std::ops::Range<usize>, _, cx| {
                         range.filter(|i| *i < this.result_count()).map(|i| this.result_row(i, cx)).collect()
@@ -405,12 +500,17 @@ impl BundleView {
 
     fn share_content(&self, share: &SharedBundle, cx: &mut Context<Self>) -> Div {
         let t = self.t;
-        div().v_flex().flex_1().min_h_0().gap_3()
-            .child(div().h_flex().items_center().flex_shrink_0().gap_3()
-                .child(div().flex_1().min_w_0().p_2().bg(rgb(self.palette.surface)).rounded_md()
-                    .text_color(rgb(self.palette.accent)).child(Self::command(share)))
-                .child(self.button("bundle-copy", icons::COPY, &format!("{} CLI  Ctrl+C", t.copy_btn()), false)
+        let mcp_call = kopipe_core::bundle_mcp_call(share.id);
+        div().v_flex().flex_1().min_h_0().gap_2p5()
+            .child(div().h_flex().items_center().flex_shrink_0().gap_2()
+                .child(div().flex_1().min_w_0().truncate().p_2().bg(rgb(self.palette.surface)).border_1().border_color(rgb(self.palette.border)).rounded_md()
+                    .text_xs().text_color(rgb(self.palette.accent)).child(Self::command(share)))
+                .child(self.key_btn("bundle-copy", icons::COPY, &format!("{} CLI", t.copy_btn()), Some("Ctrl+C"), crate::chrome::ButtonTone::Secondary)
                     .on_click(cx.listener(|this, _, _, cx| this.copy_command(cx))).test_support()))
+            .child(div().h_flex().items_center().flex_shrink_0().gap_2()
+                .child(div().flex_1().min_w_0().truncate().p_2().bg(rgb(self.palette.surface)).border_1().border_color(rgb(self.palette.border)).rounded_md()
+                    .text_xs().text_color(rgb(self.palette.foreground)).child(mcp_call))
+                .child(self.label("MCP").flex_shrink_0()))
             .child(self.label(t.pick("For access to shared bundles only, start MCP with kopipe mcp --bundle-only",
                 "共有したバンドルだけにアクセスを限るには、kopipe mcp --bundle-only を使います。",
                 "只允许访问已共享的上下文包，请使用 kopipe mcp --bundle-only",
@@ -420,6 +520,7 @@ impl BundleView {
 
     fn confirm_content(&self, action: Confirmation, library: bool) -> Div {
         let t = self.t;
+        let p = &self.palette;
         let (title, description) = match action {
             Confirmation::Revoke => (t.pick("Revoke this ID?", "この共有 ID を無効にしますか？", "撤销此共享 ID？", "이 공유 ID를 해제할까요?"),
                 t.pick("The saved bundle stays private. Copies already retrieved cannot be recalled.",
@@ -435,16 +536,37 @@ impl BundleView {
                     "按 Esc 返回编辑。已保存和共享的内容不会改变。", "Esc로 편집을 계속합니다. 저장된 버전과 공유 버전은 바뀌지 않습니다.")),
         };
         let name = if library { self.selected_bundle().map(|b| b.name.as_str()).unwrap_or_default() } else { &self.draft.name };
-        div().v_flex().flex_1().min_h_0().items_center().justify_center().gap_4()
-            .when(!name.is_empty(), |el| el.child(self.label(line(name)).max_w_full().truncate()))
-            .child(div().text_lg().font_weight(FontWeight::SEMIBOLD).child(title))
-            .child(self.label(description))
+        div().v_flex().flex_1().min_h_0().items_center().justify_center()
+            .child(
+                div()
+                    .v_flex()
+                    .w_full()
+                    .max_w(px(480.0))
+                    .p_5()
+                    .gap_3()
+                    .rounded_xl()
+                    .bg(rgb(p.surface))
+                    .border_1()
+                    .border_color(crate::hex_alpha(p.danger(), 0.55))
+                    .child(
+                        div()
+                            .h_flex()
+                            .items_center()
+                            .gap_2()
+                            .text_base()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(icons::icon_glyph(icons::WARN, rgb(p.danger())))
+                            .child(title),
+                    )
+                    .when(!name.is_empty(), |el| el.child(div().text_sm().font_weight(FontWeight::MEDIUM).max_w_full().truncate().child(line(name))))
+                    .child(self.label(description)),
+            )
     }
 
     fn footer(&self, cx: &mut Context<Self>) -> Div {
         let t = self.t;
         let footer = div().h_flex().flex_shrink_0().items_center().gap_2().min_w_0();
-        let revoke = || self.button("bundle-revoke", icons::LOCK, &format!("{}  Ctrl+R", self.revoke_label()), false)
+        let revoke = || self.key_btn("bundle-revoke", icons::LOCK, self.revoke_label(), Some("Ctrl+R"), crate::chrome::ButtonTone::Danger)
             .on_click(cx.listener(|this, _, w, cx| this.ask(Confirmation::Revoke, w, cx)));
         match self.screen {
             Screen::Library | Screen::Pick => {
@@ -460,26 +582,25 @@ impl BundleView {
                 }
                 let selected = if picker { None } else { self.selected_bundle() };
                 let enter = if matches!(self.screen, Screen::Library) {
-                    t.pick("Open  Enter", "開く  Enter", "打开  Enter", "열기  Enter")
-                } else { t.pick("Add & return  Enter", "追加して戻る  Enter", "添加并返回  Enter", "추가 후 돌아가기  Enter") };
+                    t.pick("Open", "開く", "打开", "열기")
+                } else { t.pick("Add & return", "追加して戻る", "添加并返回", "추가 후 돌아가기") };
                 footer.when(selected.is_some(), |el| el.child(
-                    self.button("bundle-delete", icons::TRASH, self.delete_label(), false)
-                        .tooltip(make_tooltip("Ctrl+Shift+D"))
+                    self.key_btn("bundle-delete", icons::TRASH, self.delete_label(), Some("Ctrl+Shift+D"), crate::chrome::ButtonTone::Danger)
                         .on_click(cx.listener(|this, _, w, cx| this.ask(Confirmation::Delete, w, cx))).test_support()))
                     .when(selected.is_some_and(|b| b.share_id.is_some()), |el| el.child(revoke()))
                     .child(div().flex_1())
                     .when(self.result_count() > 0, |el| match self.cursor {
-                        Some(i) => el.child(self.label(format!("↑↓  Ctrl+N/P   {} / {}", i + 1, self.result_count())).truncate())
+                        Some(i) => el.child(self.label(format!("↑↓ · {} / {}", i + 1, self.result_count())).truncate())
                             .when(picker, |el| {
                                 let generation = generation.clone();
-                                el.child(self.button("bundle-add-more", icons::PLUS, t.pick(
-                                    "Add & continue  Shift+Enter", "続けて追加  Shift+Enter",
-                                    "继续添加  Shift+Enter", "계속 추가  Shift+Enter",
-                                ), false).on_click(cx.listener(move |this, _, w, cx| {
+                                el.child(self.key_btn("bundle-add-more", icons::PLUS, t.pick(
+                                    "Add & continue", "続けて追加",
+                                    "继续添加", "계속 추가",
+                                ), Some("Shift+Enter"), crate::chrome::ButtonTone::Secondary).on_click(cx.listener(move |this, _, w, cx| {
                                     if generation.strong_count() != 0 && this.cursor == Some(i) { this.add_more(w, cx); }
                                 })).test_support())
                             })
-                            .child(self.button("bundle-choose", icons::CHECK, enter, true)
+                            .child(self.key_btn("bundle-choose", icons::CHECK, enter, Some("Enter"), crate::chrome::ButtonTone::Primary)
                                 .on_click(cx.listener(move |this, _, w, cx| {
                                     if generation.strong_count() != 0 && this.cursor == Some(i) { this.choose(i, w, cx); }
                                 })).test_support()),
@@ -487,41 +608,68 @@ impl BundleView {
                     })
             }
             Screen::Edit => footer
-                .child(self.label(t.pick("Tab  Switch fields", "Tab  入力欄と資料を移動", "Tab  切换焦点", "Tab  항목 이동")).truncate())
+                .when(self.draft.revision > 0, |el| {
+                    el.child(
+                        self.key_btn("bundle-edit-delete", icons::TRASH, self.delete_label(), Some("Ctrl+Shift+D"), crate::chrome::ButtonTone::Danger)
+                            .on_click(cx.listener(|this, _, w, cx| this.ask(Confirmation::Delete, w, cx))),
+                    )
+                })
+                .when(self.draft.revision == 0, |el| {
+                    el.child(self.label(t.pick("Tab  Switch fields & items", "Tab  入力欄と資料を移動", "Tab  切换焦点", "Tab  항목 이동")).truncate())
+                })
                 .child(div().flex_1())
-                .child(self.button("bundle-save", icons::SAVE, t.pick("Save privately  Ctrl+S", "自分用に保存  Ctrl+S", "私密保存  Ctrl+S", "비공개 저장  Ctrl+S"), true)
+                .child(self.key_btn("bundle-save", icons::SAVE, t.pick("Save privately", "自分用に保存", "私密保存", "비공개 저장"), Some("Ctrl+S"), crate::chrome::ButtonTone::Primary)
                     .on_click(cx.listener(|this, _, w, cx| this.save(w, cx))).test_support())
-                .child(self.button("bundle-review", icons::EYE, t.pick("Review  Ctrl+Enter", "共有内容を確認  Ctrl+Enter", "预览共享  Ctrl+Enter", "공유 검토  Ctrl+Enter"), false)
+                .child(self.key_btn("bundle-review", icons::EYE, t.pick("Review & share", "共有内容を確認", "预览共享", "공유 검토"), Some("Ctrl+Enter"), crate::chrome::ButtonTone::Secondary)
                     .on_click(cx.listener(|this, _, w, cx| this.review(w, cx)))),
             Screen::Shared(_) => footer.child(revoke()).child(div().flex_1())
                 .child(self.label(t.pick("↑↓  Scroll", "↑↓  スクロール", "↑↓  滚动", "↑↓  스크롤")).truncate())
-                .child(self.button("bundle-copy-mcp", icons::COPY, t.pick(
-                    "Copy MCP request  Ctrl+Shift+C", "MCP の依頼文をコピー  Ctrl+Shift+C",
-                    "复制 MCP 请求  Ctrl+Shift+C", "MCP 요청 복사  Ctrl+Shift+C",
-                ), true).on_click(cx.listener(|this, _, _, cx| this.copy_for_mcp(cx))).test_support()),
+                .child(self.key_btn("bundle-copy-mcp", icons::COPY, t.pick(
+                    "Copy MCP request", "MCP の依頼文をコピー",
+                    "复制 MCP 请求", "MCP 요청 복사",
+                ), Some("Enter"), crate::chrome::ButtonTone::Primary).on_click(cx.listener(|this, _, _, cx| this.copy_for_mcp(cx))).test_support()),
             Screen::Review(_) | Screen::Confirm { .. } => {
+                let is_confirm = matches!(self.screen, Screen::Confirm { .. });
                 let (label, glyph) = match self.screen {
                     Screen::Confirm { action: Confirmation::Delete, .. } => (self.delete_label(), icons::TRASH),
                     Screen::Confirm { action: Confirmation::Revoke, .. } => (self.revoke_label(), icons::LOCK),
                     Screen::Confirm { action: Confirmation::Discard, .. } => (t.pick("Discard", "保存せずに閉じる", "放弃更改", "변경 취소"), icons::CLOSE),
                     _ => (t.pick("Save and share", "保存して共有", "保存并共享", "저장 후 공유"), icons::CHECK),
                 };
-                let footer = footer.when(matches!(self.screen, Screen::Review(_)), |el| el.child(
+                let footer = footer.when(!is_confirm, |el| el.child(
                     self.label(t.pick("↑↓  Scroll · Esc  Cancel", "↑↓  スクロール · Esc  共有をキャンセル", "↑↓  滚动 · Esc  取消", "↑↓  스크롤 · Esc  취소")).truncate()))
                     .child(div().flex_1());
-                if matches!(self.screen, Screen::Review(_)) {
+                if !is_confirm {
                     let Some(ReviewCheck::Ready(locations)) = &self.review_check else { return footer };
                     if locations.any() {
                         let checked = Arc::downgrade(locations);
                         let label = t.pick("Share anyway", "警告を確認して共有", "仍然共享", "경고를 확인하고 공유");
-                        return footer.child(self.button("bundle-share-anyway", icons::WARN, &format!("{label}  Ctrl+Alt+Enter"), false)
+                        return footer.child(self.key_btn("bundle-share-anyway", icons::WARN, label, Some("Ctrl+Alt+Enter"), crate::chrome::ButtonTone::Danger)
                             .on_click(cx.listener(move |this, _, w, cx| {
                                 if checked.strong_count() != 0 { this.publish(true, w, cx); }
                             })).test_support());
                     }
                 }
-                footer.child(self.button("bundle-confirm", glyph, &format!("{label}  Ctrl+Shift+Enter"), true)
-                    .on_click(cx.listener(|this, _, w, cx| this.confirm(w, cx))).test_support())
+                let tone = if is_confirm {
+                    crate::chrome::ButtonTone::Danger
+                } else {
+                    crate::chrome::ButtonTone::Primary
+                };
+                footer
+                    .when(is_confirm, |el| {
+                        el.child(
+                            self.key_btn(
+                                "bundle-confirm-cancel",
+                                "",
+                                t.cancel_btn(),
+                                Some("Esc"),
+                                crate::chrome::ButtonTone::Primary,
+                            )
+                            .on_click(cx.listener(|this, _, w, cx| this.back(w, cx))),
+                        )
+                    })
+                    .child(self.key_btn("bundle-confirm", glyph, label, Some("Ctrl+Shift+Enter"), tone)
+                        .on_click(cx.listener(|this, _, w, cx| this.confirm(w, cx))).test_support())
             }
         }
     }

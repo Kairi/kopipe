@@ -5,6 +5,7 @@ use std::ops::Range;
 /// Find non-overlapping, sorted byte ranges in `text` matching any query term,
 /// including CJK romanized search (e.g. `sosite` -> `そして`, `kurippu` -> `クリップ`,
 /// `nihongo` -> `日本語`) and reverse IME-on matching.
+#[cfg(test)]
 pub fn find_query_match_ranges(text: &str, query: &str) -> Vec<Range<usize>> {
     query_ranges(text, query, true)
 }
@@ -18,20 +19,34 @@ pub(super) fn query_ranges(text: &str, query: &str, romaji: bool) -> Vec<Range<u
 }
 
 /// Render `text` with search query matches highlighted using `StyledText`.
-pub fn highlighted_text_element(
+/// Works consistently on both unselected and selected rows while honoring `romaji`.
+pub fn match_text(
     text: String,
     query: &str,
     palette: &ThemePalette,
+    romaji: bool,
+    selected: bool,
 ) -> AnyElement {
-    let ranges = find_query_match_ranges(&text, query);
+    let ranges = query_ranges(&text, query, romaji);
     if ranges.is_empty() {
         return text.into_any_element();
     }
-    let style = HighlightStyle {
-        color: Some(rgb(palette.accent).into()),
-        background_color: Some(crate::hex_alpha(palette.accent, 0.22).into()),
-        font_weight: Some(FontWeight::SEMIBOLD),
-        ..HighlightStyle::default()
+    let style = if selected {
+        HighlightStyle {
+            color: Some(rgb(palette.background).into()),
+            background_color: Some(rgb(palette.accent).into()),
+            font_weight: Some(FontWeight::BOLD),
+            ..HighlightStyle::default()
+        }
+    } else {
+        HighlightStyle {
+            color: Some(rgb(palette.accent).into()),
+            background_color: Some(
+                crate::hex_alpha(palette.accent, if palette.is_light() { 0.16 } else { 0.22 }).into(),
+            ),
+            font_weight: Some(FontWeight::SEMIBOLD),
+            ..HighlightStyle::default()
+        }
     };
     let highlights: Vec<(Range<usize>, HighlightStyle)> =
         ranges.into_iter().map(|r| (r, style)).collect();
@@ -47,26 +62,27 @@ pub fn syntax_highlights(text: &str, palette: &ThemePalette) -> Vec<(Range<usize
         return Vec::new();
     }
 
+    let light = palette.is_light();
     let comment_style = HighlightStyle {
         color: Some(rgb(palette.muted).into()),
         font_style: Some(FontStyle::Italic),
         ..HighlightStyle::default()
     };
     let string_style = HighlightStyle {
-        color: Some(rgb(0x9ECE6A).into()),
+        color: Some(rgb(if light { 0x166534 } else { 0x9ECE6A }).into()),
         ..HighlightStyle::default()
     };
     let key_style = HighlightStyle {
-        color: Some(rgb(0x7DCFFF).into()),
+        color: Some(rgb(if light { 0x0369A1 } else { 0x7DCFFF }).into()),
         ..HighlightStyle::default()
     };
     let keyword_style = HighlightStyle {
-        color: Some(rgb(0xBB9AF7).into()),
+        color: Some(rgb(if light { 0x7E22CE } else { 0xBB9AF7 }).into()),
         font_weight: Some(FontWeight::SEMIBOLD),
         ..HighlightStyle::default()
     };
     let number_style = HighlightStyle {
-        color: Some(rgb(0xFF9E64).into()),
+        color: Some(rgb(if light { 0xC2410C } else { 0xFF9E64 }).into()),
         ..HighlightStyle::default()
     };
 
@@ -294,15 +310,26 @@ pub fn looks_like_code(text: &str) -> bool {
         let t = l.trim_start();
         t.starts_with("fn ")
             || t.starts_with("pub fn ")
+            || t.starts_with("pub struct ")
+            || t.starts_with("pub enum ")
             || t.starts_with("struct ")
+            || t.starts_with("enum ")
             || t.starts_with("impl ")
+            || t.starts_with("use ")
+            || t.starts_with("let ")
             || t.starts_with("import ")
             || t.starts_with("export ")
+            || t.starts_with("from ")
             || t.starts_with("const ")
             || t.starts_with("function ")
+            || t.starts_with("func ")
+            || t.starts_with("package ")
             || t.starts_with("def ")
             || t.starts_with("class ")
             || t.starts_with("SELECT ")
+            || t.starts_with("INSERT ")
+            || t.starts_with("UPDATE ")
+            || t.starts_with("DELETE ")
             || t.starts_with("CREATE ")
             || t.starts_with("#!/")
     })
@@ -439,5 +466,16 @@ mod tests {
             assert!(src.is_char_boundary(r.end));
             prev_end = r.end;
         }
+    }
+
+    #[::core::prelude::v1::test]
+    fn light_theme_syntax_uses_high_contrast_colors() {
+        let dark = ThemePalette::default_dark();
+        let light = ThemePalette::from_preset("light").unwrap();
+        let src = r#"pub fn demo() { let s = "hi"; let n = 42; }"#;
+        let dark_spans = syntax_highlights(src, &dark);
+        let light_spans = syntax_highlights(src, &light);
+        assert_eq!(dark_spans.len(), light_spans.len());
+        assert_ne!(dark_spans[0].1.color, light_spans[0].1.color);
     }
 }

@@ -7,11 +7,28 @@ impl KopipeWindow {
         if let Some(palette) = &self.command_palette {
             let mut keys = Vec::new();
             let count = self.filtered_palette_commands().len();
+            if let Some(folder) = palette.folder_prompt() {
+                if count > 1 {
+                    keys.push((
+                        "↑ ↓ / Ctrl+P / Ctrl+N",
+                        t.pick("Select folder", "フォルダーを選ぶ", "选择文件夹", "폴더 선택"),
+                    ));
+                }
+                if count > 0 {
+                    keys.push(("Enter", folder.title(t)));
+                }
+                keys.push(("Esc", t.close()));
+                return Help::new(icons::FOLDER, folder.title(t), keys)
+                    .note(self.folder_prompt_hint(folder, &palette.query));
+            }
             if count > 1 {
                 keys.push((
                     "↑ ↓ / Ctrl+P / Ctrl+N",
                     t.pick("Select command", "コマンドを選ぶ", "选择命令", "명령 선택"),
                 ));
+            }
+            if count > 8 {
+                keys.push(("PageUp / PageDown", t.pick("Jump 8 commands", "8 件ずつ移動", "跳转 8 项", "8개씩 이동")));
             }
             if count > 0 {
                 keys.push(("Enter", t.pick("Run command", "実行する", "执行命令", "명령 실행")));
@@ -231,17 +248,36 @@ impl KopipeWindow {
                     ("Ctrl+Shift+S", t.save_file()),
                 ];
                 if let RightPaneMode::InlineImageEdit(state) = &self.right_mode {
-                    keys.extend([
-                        ("1", t.pick("Crop", "切り抜き", "裁剪", "자르기")),
-                        ("2", t.pick("Highlight", "ハイライト", "高亮", "강조")),
-                        ("3", t.pick("Mosaic", "モザイク", "马赛克", "모자이크")),
-                        ("4", t.pick("Arrow", "矢印", "箭头", "화살표")),
-                    ]);
-                    if !state.ops.is_empty() {
+                    if state.text_input_focused(window, cx) {
                         keys.push((
-                            "Ctrl+Z",
-                            t.pick("Undo image edit", "画像の編集を元に戻す", "撤销图片编辑", "이미지 편집 실행 취소"),
+                            "Enter",
+                            t.pick(
+                                "Ready to click and place text",
+                                "入力を終えて画像をクリック配置",
+                                "完成输入并点击图片放置",
+                                "입력 완료 후 이미지 클릭 배치",
+                            ),
                         ));
+                    } else {
+                        keys.extend([
+                            ("1", t.pick("Crop", "切り抜き", "裁剪", "자르기")),
+                            ("2", t.pick("Highlight", "ハイライト", "高亮", "강조")),
+                            ("3", t.pick("Mosaic", "モザイク", "马赛克", "모자이크")),
+                            ("4", t.pick("Arrow", "矢印", "箭头", "화살표")),
+                            ("5", t.pick("Text", "テキスト", "文本", "텍스트")),
+                        ]);
+                        if !state.ops.is_empty() {
+                            keys.push((
+                                "Ctrl+Z",
+                                t.pick("Undo image edit", "画像の編集を元に戻す", "撤销图片编辑", "이미지 편집 실행 취소"),
+                            ));
+                        }
+                        if !state.redo_ops.is_empty() {
+                            keys.push((
+                                "Ctrl+Shift+Z",
+                                t.pick("Redo image edit", "画像の編集をやり直す", "重做图片编辑", "이미지 편집 다시 실행"),
+                            ));
+                        }
                     }
                     (icons::IMAGE, edit_image(t), keys)
                 } else {
@@ -253,13 +289,18 @@ impl KopipeWindow {
             }
         };
         if let Some(editor) = self.right_mode.text_editor()
-            && editor.focus_handle(cx).is_focused(window)
+            && (editor.focus_handle(cx).is_focused(window)
+                || matches!(self.right_mode, RightPaneMode::NewSnippetForm { .. }))
         {
             keys.push(("Ctrl+K", t.insert_history()));
         }
         keys.push((
             "Esc",
-            if self.draft_changed(cx) {
+            if let RightPaneMode::InlineImageEdit(state) = &self.right_mode
+                && state.text_input_focused(window, cx)
+            {
+                t.pick("Back to tools", "ツール選択に戻る", "返回工具栏", "도구로 돌아가기")
+            } else if self.draft_changed(cx) {
                 t.pick("Review unsaved changes", "変更を破棄するか確認", "确认是否放弃更改", "변경 사항 버리기 확인")
             } else {
                 t.cancel_btn()
@@ -284,10 +325,10 @@ impl KopipeWindow {
                 ],
             ),
             RightPaneMode::InlineImageEdit(_) => help.note(t.pick(
-                "Choose a tool and drag on the image.",
-                "ツールを選び、画像の上でドラッグします。",
-                "选择工具后在图片上拖动。",
-                "도구를 선택한 다음 이미지 위에서 드래그하세요.",
+                "Drag for Crop, Highlight, Mosaic, or Arrow. With Text, type a label and click the image.",
+                "切り抜き・ハイライト・モザイク・矢印はドラッグ。テキストは入力して画像をクリックします。",
+                "裁剪、高亮、马赛克和箭头在图上拖动；文本工具输入后点击图片放置。",
+                "자르기·강조·모자이크·화살표는 드래그하고, 텍스트는 입력 후 이미지를 클릭하세요.",
             )),
             _ => help,
         }

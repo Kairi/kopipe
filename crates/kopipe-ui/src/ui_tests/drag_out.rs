@@ -182,6 +182,26 @@ fn the_editor_shows_the_whole_picture(cx: &mut TestAppContext) {
     }
 }
 
+#[gpui_kit::test]
+fn image_snippet_previews_and_drags_out(cx: &mut TestAppContext) {
+    let _env = TempKopipeEnv::new("drag-image-snippet");
+    let store = Store::open_default().unwrap();
+    let bytes = keybind_help::small_bmp().to_vec();
+    let hash = store.blobs().put(&bytes).unwrap();
+    store
+        .upsert_snippet_with_image(None, Some("Assets"), "Logo".into(), String::new(), None, Some(hash))
+        .unwrap();
+    let (win, view) = open_test_kopipe_window(cx, CategoryTab::Snippets);
+    interact(cx, win, |w, cx| {
+        assert_eq!(view.read(cx).app.visible_snippets().len(), 1);
+        assert!(view.read(cx).app.visible_snippets()[0].is_image());
+        w.find("snip-img-preview");
+    });
+    let files = drag_out(cx, win, "snip-img-preview");
+    assert_eq!(files.len(), 1);
+    assert_eq!(std::fs::read(&files[0]).unwrap(), bytes);
+}
+
 fn blank_bmp(width: u32, height: u32) -> Vec<u8> {
     let pixels = height * (width * 3).next_multiple_of(4);
     let mut bmp = keybind_help::small_bmp()[..54].to_vec();

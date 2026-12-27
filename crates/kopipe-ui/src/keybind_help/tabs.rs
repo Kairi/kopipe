@@ -75,7 +75,7 @@ impl KopipeWindow {
         let tabs = self.tabs_with_shortcuts();
         if tabs.len() > 1 {
             help.tabs = tabs
-                .map(|(tab, number)| TabKey { number, initial: tab.mnemonic().1, label: t.tab_label(tab.as_str()) })
+                .map(|(tab, number)| TabKey { tab, number, initial: tab.mnemonic().1, label: t.tab_label(tab.as_str()) })
                 .collect();
         }
         let navigation = self.navigation_keys(rows, !help.tabs.is_empty());
@@ -306,7 +306,7 @@ impl KopipeWindow {
     fn navigation_keys(&self, rows: &ListRows, can_switch: bool) -> Vec<Row> {
         let t = self.l10n();
         let mut keys = Vec::new();
-        if can_switch {
+        if can_switch && !self.is_simple() {
             keys.push((
                 "Tab / Shift+Tab",
                 t.pick("Next / previous tab", "次／前のタブへ", "下一标签 / 上一标签", "다음 / 이전 탭"),

@@ -96,10 +96,11 @@ impl KopipeWindow {
         let t = self.l10n();
         let p = &self.palette;
         let width_rem = width / self.preview_font_size;
-        let icons = width_rem >= 65.;
+        let icons = width_rem >= 58.;
         let hints = width_rem >= 55.;
         let font_size = (self.preview_font_size * 0.75).min(width / 56.);
         let hover = hex_alpha(p.selection_bg, 0.60);
+        let active_press = hex_alpha(p.selection_bg, 0.88);
         div()
             .id("category-tabs")
             .test_support()
@@ -113,7 +114,18 @@ impl KopipeWindow {
                 let active = self.app.category == tab;
                 let label = t.tab_label(tab.as_str());
                 let alt = tab.mnemonic().1;
+                let count = self.app.tab_item_count(tab);
+                let empty_loaded = !active
+                    && count == 0
+                    && match tab {
+                        CategoryTab::Files => self.app.files_loaded,
+                        CategoryTab::Shell => self.app.shell_loaded,
+                        CategoryTab::Secrets => self.app.secrets_loaded,
+                        CategoryTab::Trash => matches!(self.app.trash_load, kopipe_app::Load::Ready),
+                        _ => self.app.history_loaded,
+                    };
                 let fg = rgb(if active { p.background } else { p.muted });
+                let hover_fg = rgb(p.foreground);
                 div()
                     .id(("cat-tab", tab as usize))
                     .test_support()
@@ -130,7 +142,11 @@ impl KopipeWindow {
                     )
                     .rounded_md()
                     .when(active, |el| el.bg(rgb(p.accent)).font_weight(FontWeight::SEMIBOLD))
-                    .when(!active, |el| el.hover(move |s| s.bg(hover)))
+                    .when(!active, |el| {
+                        el.when(empty_loaded, |el| el.opacity(0.65))
+                            .hover(move |s| s.bg(hover).text_color(hover_fg).opacity(1.0))
+                            .active(move |s| s.bg(active_press))
+                    })
                     .text_color(fg)
                     .cursor_pointer()
                     .tooltip(move |window, cx| {
@@ -146,19 +162,15 @@ impl KopipeWindow {
                     .when(icons, |el| {
                         el.child(icons::icon_glyph(icons::category_icon(tab), fg))
                     })
-                    .child(label)
+                    .child(div().truncate().child(label))
                     .when(hints, |el| {
                         el.child(div().flex_1()).child(
-                            div()
-                                .text_color(rgb(if active { p.background } else { p.foreground }))
+                            chrome::kbd_chip(alt.trim_start_matches("Alt+"), active, p)
+                                .px_1()
                                 // Kept in the layout, so that the names stay in place when Alt goes down.
                                 .when(!alt_held, |el| el.opacity(0.))
-                                .rounded_sm()
-                                .px_1()
-                                .bg(hex_alpha(if active { p.background } else { p.foreground }, 0.10))
                                 .id(("tab-initial", tab as usize))
-                                .test_support()
-                                .child(alt.trim_start_matches("Alt+")),
+                                .test_support(),
                         )
                     })
             }))

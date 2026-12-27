@@ -41,7 +41,6 @@ pub const SPLIT_PANE: &str = "\u{EB56}"; // nf-cod-split_horizontal
 pub const LIST_VIEW: &str = "\u{F0572}"; // nf-md-view_list
 pub const OCR: &str = "\u{F113D}"; // nf-md-text_recognition
 pub const COMMAND: &str = "\u{F0633}"; // nf-md-apple_keyboard_command
-pub const MORE: &str = "\u{F01D8}"; // nf-md-dots_horizontal
 pub const KEYBOARD: &str = "\u{F030C}"; // nf-md-keyboard
 pub const SETTINGS: &str = "\u{F0493}"; // nf-md-cog
 pub const DOT_SOLID: &str = "\u{F111}"; // nf-fa-circle
@@ -63,6 +62,8 @@ pub const EYE: &str = "\u{F0208}"; // nf-md-eye
 pub const EYE_OFF: &str = "\u{F0209}"; // nf-md-eye_off
 pub const RESTORE: &str = "\u{F099B}"; // nf-md-restore
 pub const UNDO: &str = "\u{F054C}"; // nf-md-undo
+pub const REDO: &str = "\u{F044E}"; // nf-md-redo
+pub const BOOKMARK: &str = "\u{F00C0}"; // nf-md-bookmark_outline
 pub const SYNC: &str = "\u{F04E6}"; // nf-md-sync
 pub const PLUS: &str = "\u{F0415}"; // nf-md-plus
 pub const CHECK: &str = "\u{F012C}"; // nf-md-check
@@ -119,7 +120,7 @@ pub fn icon_glyph(glyph: &'static str, color: Rgba) -> Div {
 pub fn category_icon(tab: CategoryTab) -> &'static str {
     match tab {
         CategoryTab::All => GRID,
-        CategoryTab::Later => CLIPBOARD,
+        CategoryTab::Later => BOOKMARK,
         CategoryTab::Pinned => PIN,
         CategoryTab::Snippets => SNIPPET,
         CategoryTab::Prompts => SPARKLE,
@@ -151,19 +152,22 @@ pub fn content_kind_icon(kind: ContentKind) -> &'static str {
 }
 
 pub fn content_kind_color(kind: ContentKind, palette: &ThemePalette) -> Rgba {
+    let light = palette.is_light();
     match kind {
         ContentKind::Text => rgb(palette.muted),
-        ContentKind::Code => rgb(0x7DCFFF),
+        ContentKind::Code => rgb(if light { 0x0369A1 } else { 0x7DCFFF }),
         ContentKind::Url => rgb(palette.accent),
-        ContentKind::Image => rgb(0xBB9AF7),
-        ContentKind::Color => rgb(0xF7768E),
-        ContentKind::File => rgb(0xE0AF68),
+        ContentKind::Image => rgb(if light { 0x7E22CE } else { 0xBB9AF7 }),
+        ContentKind::Color => rgb(if light { 0xBE123C } else { 0xF7768E }),
+        ContentKind::File => rgb(if light { 0xB45309 } else { 0xE0AF68 }),
     }
 }
 
-pub fn file_icon(file_name: &str, is_image: bool) -> (&'static str, Rgba) {
+pub fn file_icon(file_name: &str, is_image: bool, palette: &ThemePalette) -> (&'static str, Rgba) {
+    let light = palette.is_light();
+    let pick = |dark: u32, bright: u32| rgb(if light { bright } else { dark });
     if is_image {
-        return (IMAGE, rgb(0xBB9AF7));
+        return (IMAGE, pick(0xBB9AF7, 0x7E22CE));
     }
     let ext = file_name
         .rsplit('.')
@@ -172,26 +176,26 @@ pub fn file_icon(file_name: &str, is_image: bool) -> (&'static str, Rgba) {
         .unwrap_or("")
         .to_ascii_lowercase();
     match ext.as_str() {
-        "rs" => (FILE_RUST, rgb(0xF7768E)),
-        "ts" | "tsx" | "mts" | "cts" => (FILE_TS, rgb(0x7AA2F7)),
-        "js" | "jsx" | "mjs" | "cjs" => (FILE_JS, rgb(0xE0AF68)),
-        "py" | "pyi" => (FILE_PY, rgb(0x9ECE6A)),
-        "go" => (FILE_GO, rgb(0x7DCFFF)),
-        "md" | "markdown" | "mdx" => (FILE_MD, rgb(0x7AA2F7)),
-        "json" | "jsonc" | "jsonl" => (FILE_JSON, rgb(0xE0AF68)),
-        "toml" | "yaml" | "yml" | "ini" | "conf" | "cfg" | "env" => (FILE_CFG, rgb(0x9ECE6A)),
-        "html" | "htm" | "xml" | "svg" => (FILE_HTML, rgb(0xFF9E64)),
-        "css" | "scss" | "sass" | "less" => (FILE_CSS, rgb(0x7DCFFF)),
-        "sh" | "bash" | "zsh" | "fish" | "ps1" => (FILE_SH, rgb(0x34D399)),
-        "sql" | "db" | "sqlite" | "sqlite3" => (FILE_DB, rgb(0x7AA2F7)),
-        "pdf" => (FILE_PDF, rgb(0xF7768E)),
+        "rs" => (FILE_RUST, pick(0xF7768E, 0xBE123C)),
+        "ts" | "tsx" | "mts" | "cts" => (FILE_TS, pick(0x7AA2F7, 0x1D4ED8)),
+        "js" | "jsx" | "mjs" | "cjs" => (FILE_JS, pick(0xE0AF68, 0xB45309)),
+        "py" | "pyi" => (FILE_PY, pick(0x9ECE6A, 0x15803D)),
+        "go" => (FILE_GO, pick(0x7DCFFF, 0x0369A1)),
+        "md" | "markdown" | "mdx" => (FILE_MD, pick(0x7AA2F7, 0x1D4ED8)),
+        "json" | "jsonc" | "jsonl" => (FILE_JSON, pick(0xE0AF68, 0xB45309)),
+        "toml" | "yaml" | "yml" | "ini" | "conf" | "cfg" | "env" => (FILE_CFG, pick(0x9ECE6A, 0x15803D)),
+        "html" | "htm" | "xml" | "svg" => (FILE_HTML, pick(0xFF9E64, 0xC2410C)),
+        "css" | "scss" | "sass" | "less" => (FILE_CSS, pick(0x7DCFFF, 0x0369A1)),
+        "sh" | "bash" | "zsh" | "fish" | "ps1" => (FILE_SH, pick(0x34D399, 0x047857)),
+        "sql" | "db" | "sqlite" | "sqlite3" => (FILE_DB, pick(0x7AA2F7, 0x1D4ED8)),
+        "pdf" => (FILE_PDF, pick(0xF7768E, 0xBE123C)),
         "zip" | "tar" | "gz" | "tgz" | "bz2" | "xz" | "zst" | "7z" | "rar" => {
-            (FILE_ARCHIVE, rgb(0xE0AF68))
+            (FILE_ARCHIVE, pick(0xE0AF68, 0xB45309))
         }
-        "mp4" | "mkv" | "webm" | "mov" | "avi" => (FILE_VIDEO, rgb(0xBB9AF7)),
-        "mp3" | "wav" | "flac" | "ogg" | "m4a" | "opus" => (FILE_AUDIO, rgb(0x7DCFFF)),
-        "txt" | "log" | "csv" => (TEXT_DOC, rgb(0xA9B1D6)),
-        _ => (FILE, rgb(0xA9B1D6)),
+        "mp4" | "mkv" | "webm" | "mov" | "avi" => (FILE_VIDEO, pick(0xBB9AF7, 0x7E22CE)),
+        "mp3" | "wav" | "flac" | "ogg" | "m4a" | "opus" => (FILE_AUDIO, pick(0x7DCFFF, 0x0369A1)),
+        "txt" | "log" | "csv" => (TEXT_DOC, rgb(palette.muted)),
+        _ => (FILE, rgb(palette.muted)),
     }
 }
 
@@ -212,6 +216,7 @@ pub fn image_tool_icon(tool: ImageEditTool) -> &'static str {
         ImageEditTool::Highlight => MARKER,
         ImageEditTool::Mosaic => MOSAIC,
         ImageEditTool::Arrow => ARROW_TOP_RIGHT,
+        ImageEditTool::Text => FONT_SIZE,
     }
 }
 
@@ -306,6 +311,8 @@ mod tests {
         ("EYE_OFF", EYE_OFF),
         ("RESTORE", RESTORE),
         ("UNDO", UNDO),
+        ("REDO", REDO),
+        ("BOOKMARK", BOOKMARK),
         ("SYNC", SYNC),
         ("PLUS", PLUS),
         ("CHECK", CHECK),

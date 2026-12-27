@@ -42,12 +42,15 @@ pub(super) fn bind_keys(cx: &mut App) {
     let picker = Some("KopipeInsert > Input");
     cx.bind_keys([
         KeyBinding::new("ctrl-k", InsertFromHistory, Some("KopipeEditor > Input")),
+        KeyBinding::new("ctrl-k", InsertFromHistory, Some("KopipeSnippetForm > Input")),
         KeyBinding::new("escape", Quit, picker),
         KeyBinding::new("ctrl-k", Quit, picker),
         KeyBinding::new("up", SelectPrev, picker),
         KeyBinding::new("ctrl-p", SelectPrev, picker),
         KeyBinding::new("down", SelectNext, picker),
         KeyBinding::new("ctrl-n", SelectNext, picker),
+        KeyBinding::new("pageup", PageUp, picker),
+        KeyBinding::new("pagedown", PageDown, picker),
         KeyBinding::new("enter", PasteSelected, picker),
     ]);
 }
@@ -56,12 +59,13 @@ impl KopipeWindow {
     pub(super) fn insert_button(&self, compact: bool, cx: &mut Context<Self>) -> AnyElement {
         let t = self.l10n();
         let label = if compact { t.pick("Insert", "挿入", "插入", "삽입") } else { t.insert_history() };
-        action_button_with_icon(
-            icons::HISTORY,
-            &format!("{label}  Ctrl+K"),
-            false,
-            &self.palette,
+        chrome::button(
             "insert-history",
+            icons::HISTORY,
+            label,
+            (!compact).then_some("Ctrl+K"),
+            chrome::ButtonTone::Secondary,
+            &self.palette,
         )
         .tooltip(make_tooltip(t.insert_history()))
         .on_click(cx.listener(|this, _, w, cx| this.open_insert(w, cx)))
@@ -212,10 +216,12 @@ impl KopipeWindow {
                 .gap_1()
                 .cursor_pointer()
                 .rounded_md()
+                .border_l_2()
+                .border_color(if active { rgb(p.accent) } else { rgba(0) })
                 .overflow_hidden()
-                .when(active, |el| el.bg(rgb(p.selection_bg)))
+                .when(active, |el| el.bg(self.selection_alpha()).text_color(rgb(p.selection_fg)))
                 .when(!active, |el| el.hover(move |el| el.bg(hover)))
-                .child(div().text_sm().truncate().child(title))
+                .child(div().text_sm().truncate().when(active, |el| el.font_weight(FontWeight::SEMIBOLD)).child(title))
                 .child(
                     div()
                         .text_xs()
@@ -259,27 +265,31 @@ impl KopipeWindow {
             .on_action(cx.listener(|this, _: &Quit, w, cx| this.finish_insert(None, w, cx)))
             .on_action(cx.listener(|this, _: &SelectNext, _, cx| this.move_insert(1, cx)))
             .on_action(cx.listener(|this, _: &SelectPrev, _, cx| this.move_insert(-1, cx)))
+            .on_action(cx.listener(|this, _: &PageDown, _, cx| this.move_insert(8, cx)))
+            .on_action(cx.listener(|this, _: &PageUp, _, cx| this.move_insert(-8, cx)))
             .on_action(cx.listener(|this, _: &PasteSelected, w, cx| this.insert_selected(w, cx)))
             .size_full()
             .v_flex()
             .gap_3()
             .p_4()
-            .rounded_lg()
+            .rounded_xl()
             .font(Font {
                 family: self.ui_font.clone(),
                 fallbacks: Some(self.ui_font_fallbacks()),
                 ..Default::default()
             })
-            .bg(rgb(p.background))
+            .bg(self.bg_alpha())
             .text_color(rgb(p.foreground))
             .child(
                 div()
                     .h_flex()
                     .justify_between()
+                    .items_center()
                     .text_sm()
                     .child(
                         div()
                             .h_flex()
+                            .items_center()
                             .gap_2()
                             .text_color(rgb(p.accent))
                             .font_weight(FontWeight::SEMIBOLD)
@@ -287,9 +297,17 @@ impl KopipeWindow {
                             .child(t.insert_history()),
                     )
                     .child(
-                        action_button(t.cancel_esc(), false, p, "insert-close")
-                            .on_click(cx.listener(|this, _, w, cx| this.finish_insert(None, w, cx)))
-                            .test_support(),
+                        chrome::button(
+                            "insert-close",
+                            icons::CLOSE,
+                            t.cancel_btn(),
+                            Some("Esc"),
+                            chrome::ButtonTone::Secondary,
+                            p,
+                        )
+                        .text_xs()
+                        .on_click(cx.listener(|this, _, w, cx| this.finish_insert(None, w, cx)))
+                        .test_support(),
                     ),
             )
             .child(
@@ -323,7 +341,9 @@ impl KopipeWindow {
                                 .w(px((width * 0.4).min(480.)))
                                 .h_full()
                                 .rounded_lg()
-                                .bg(rgb(p.surface))
+                                .bg(self.surface_alpha())
+                                .border_1()
+                                .border_color(rgb(p.border))
                                 .p_1()
                                 .child(
                                     uniform_list(
@@ -346,7 +366,9 @@ impl KopipeWindow {
                                 .gap_2()
                                 .p_3()
                                 .rounded_lg()
-                                .bg(rgb(p.surface))
+                                .bg(self.surface_alpha())
+                                .border_1()
+                                .border_color(rgb(p.border))
                                 .child(
                                     div()
                                         .text_xs()
@@ -373,19 +395,30 @@ impl KopipeWindow {
                     .items_center()
                     .gap_2()
                     .text_xs()
-                    .child(div().text_color(rgb(p.muted)).truncate().child("↑ ↓   Ctrl+P / Ctrl+N"))
+                    .child(
+                        div()
+                            .h_flex()
+                            .items_center()
+                            .gap_1p5()
+                            .text_color(rgb(p.muted))
+                            .child(chrome::kbd_chip("↑ ↓", false, p))
+                            .child(chrome::kbd_chip("PgUp/PgDn", false, p)),
+                    )
                     .when_some(selection, |el, _| {
-                        el.child(div().flex_1()).child(format!("{} / {len}", picker.selected + 1)).child(
-                            action_button_with_icon(
-                                icons::PASTE,
-                                t.pick("Insert  Enter", "挿入  Enter", "插入  Enter", "삽입  Enter"),
-                                true,
-                                p,
-                                "insert-confirm",
+                        el.child(div().flex_1())
+                            .child(div().text_color(rgb(p.muted)).child(format!("{} / {len}", picker.selected + 1)))
+                            .child(
+                                chrome::button(
+                                    "insert-confirm",
+                                    icons::PASTE,
+                                    t.pick("Insert", "挿入", "插入", "삽입"),
+                                    Some("Enter"),
+                                    chrome::ButtonTone::Primary,
+                                    p,
+                                )
+                                .on_click(cx.listener(|this, _, w, cx| this.insert_selected(w, cx)))
+                                .test_support(),
                             )
-                            .on_click(cx.listener(|this, _, w, cx| this.insert_selected(w, cx)))
-                            .test_support(),
-                        )
                     }),
             )
     }
@@ -397,8 +430,9 @@ impl KopipeWindow {
             t.insert_history(),
             vec![
                 ("↑ ↓ / Ctrl+P N", t.pick("Select a result", "検索結果を選択", "选择结果", "검색 결과 선택")),
+                ("PageUp / PageDown", t.pick("Jump 8 rows", "8 行ずつ移動", "跳转 8 行", "8행씩 이동")),
                 ("Enter", t.pick("Insert at cursor", "カーソル位置に挿入", "插入光标处", "커서 위치에 삽입")),
-                ("Esc", t.cancel_btn()),
+                ("Esc / Ctrl+K", t.cancel_btn()),
             ],
         )
     }

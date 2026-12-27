@@ -459,7 +459,7 @@ fn ctrl_help_in_image_edit_matches_the_actual_tool_keys(cx: &mut TestAppContext)
     interact(cx, window, |w, cx| {
         check_keys(
             &guide(view.read(cx), w, cx),
-            &["1", "2", "3", "4", "Ctrl+Enter", "Ctrl+S"],
+            &["1", "2", "3", "4", "5", "Ctrl+Enter", "Ctrl+S"],
             &["Ctrl+D", "Ctrl+B", "Ctrl+Shift+E"],
         );
     });
@@ -470,6 +470,7 @@ fn ctrl_help_in_image_edit_matches_the_actual_tool_keys(cx: &mut TestAppContext)
             ("3", ImageEditTool::Mosaic),
             ("4", ImageEditTool::Arrow),
             ("1", ImageEditTool::Crop),
+            ("5", ImageEditTool::Text),
         ] {
             w.press(key, cx);
             let RightPaneMode::InlineImageEdit(editor) = &view.read(cx).right_mode else {
@@ -478,6 +479,26 @@ fn ctrl_help_in_image_edit_matches_the_actual_tool_keys(cx: &mut TestAppContext)
             assert_eq!(editor.tool, tool);
             assert!(view.read(cx).app.query.is_empty());
         }
+        // Typing into the text annotation input works and does not trigger tool switches.
+        w.input("OK12", cx);
+        let label = view.read_with(cx, |state, cx| {
+            let RightPaneMode::InlineImageEdit(editor) = &state.right_mode else {
+                panic!("image editor not open")
+            };
+            assert_eq!(editor.tool, ImageEditTool::Text);
+            editor.text_input.as_ref().unwrap().read(cx).value().to_string()
+        });
+        assert_eq!(label, "OK12");
+        view.update(cx, |state, cx| {
+            let RightPaneMode::InlineImageEdit(editor) = &mut state.right_mode else {
+                panic!("image editor not open")
+            };
+            editor.add_text(0.5, 0.5, label);
+            assert_eq!(editor.ops.len(), 1);
+            editor.undo();
+            w.focus(&state.image_focus, cx);
+            cx.notify();
+        });
         check_keys(&guide(view.read(cx), w, cx), &[], &["Ctrl+Z"]);
         view.update(cx, |state, cx| {
             let RightPaneMode::InlineImageEdit(editor) = &mut state.right_mode else { unreachable!() };

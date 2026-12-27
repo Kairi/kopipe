@@ -69,13 +69,14 @@ impl KopipeWindow {
             "휴지통으로 이동 (Ctrl+D)",
         );
         let color = self.palette.muted;
-        let hover = self.palette.selection_bg;
+        let danger = self.palette.danger();
+        let hover = hex_alpha(danger, 0.16);
         div()
             .id("history-trash-btn")
             .cursor_pointer()
             .rounded_sm()
             .p_1()
-            .hover(move |s| s.bg(rgb(hover)))
+            .hover(move |s| s.bg(hover).text_color(rgb(danger)))
             .tooltip(make_tooltip(hint))
             .child(icons::icon_glyph(icons::TRASH, rgb(color)))
             .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
@@ -93,28 +94,31 @@ impl KopipeWindow {
 
     pub(super) fn trash_buttons(&self, id: Ulid, cx: &mut Context<Self>) -> impl IntoElement {
         let t = self.l10n();
+        let p = &self.palette;
         div()
             .h_flex()
             .gap_2()
             .text_xs()
             .child(
-                action_button_with_icon(
-                    icons::RESTORE,
-                    t.restore_btn(),
-                    true,
-                    &self.palette,
+                chrome::button(
                     "trash-restore-btn",
+                    icons::RESTORE,
+                    t.pick("Restore", "復元", "恢复", "복원"),
+                    Some("Ctrl+Enter"),
+                    chrome::ButtonTone::Primary,
+                    p,
                 )
                 .on_click(cx.listener(move |this, _, _, cx| this.restore_trashed(vec![id], cx)))
                 .test_support(),
             )
             .child(
-                action_button_with_icon(
+                chrome::button(
+                    "trash-purge-btn",
                     icons::DELETE_FOREVER,
                     t.delete_forever_btn(),
-                    false,
-                    &self.palette,
-                    "trash-purge-btn",
+                    Some("Ctrl+D"),
+                    chrome::ButtonTone::Danger,
+                    p,
                 )
                 .on_click(
                     cx.listener(move |this, _, window, cx| this.ask_clip_purge(id, window, cx)),
@@ -199,7 +203,7 @@ impl KopipeWindow {
         self.show_toast(done_of(message, done, total), cx);
     }
 
-    pub(super) fn render_purge(&self, prompt: &PurgePrompt, cx: &mut Context<Self>) -> Div {
+    pub(super) fn render_purge(&self, prompt: &PurgePrompt, cx: &mut Context<Self>) -> AnyElement {
         let t = self.l10n();
         let p = &self.palette;
         let (names, clip, in_bin) = match &prompt.target {
@@ -212,12 +216,9 @@ impl KopipeWindow {
         };
         let question = done_of(prompt.question(t), names.len(), names.len());
         let source = clip.map(|item| {
-            format!(
-                "{} · {} · {}",
-                item.source_app.as_deref().unwrap_or(t.content_kind(item.kind)),
-                format_bytes(item.byte_size),
-                item.source_title.as_deref().filter(|s| !s.is_empty()).unwrap_or(t.content_kind(item.kind))
-            )
+            let meta = kopipe_app::row_metadata(item, t);
+            let bytes = format_bytes(item.byte_size);
+            if meta.is_empty() { bytes } else { format!("{meta} · {bytes}") }
         });
         let image = clip.and_then(|item| self.image_preview_path(item));
         const NAMES: usize = 6;
@@ -237,14 +238,7 @@ impl KopipeWindow {
                 "휴지통으로 이동하지 않으며 삭제를 취소할 수 없습니다.",
             )
         };
-        let confirm = format!("{} (Ctrl+Shift+D)", t.delete_forever_btn());
-        div()
-            .size_full()
-            .font(Font {
-                family: self.ui_font.clone(),
-                fallbacks: Some(self.ui_font_fallbacks()),
-                ..Font::default()
-            })
+        chrome::modal_backdrop("purge-modal-backdrop")
             .track_focus(&prompt.focus)
             .key_context("KopipePurge")
             .on_action(cx.listener(|this, _: &Quit, window, cx| {
@@ -253,26 +247,17 @@ impl KopipeWindow {
             .on_action(
                 cx.listener(|this, _: &ConfirmPurge, window, cx| this.confirm_purge(window, cx)),
             )
-            .v_flex()
-            .items_center()
-            .justify_center()
-            .rounded_xl()
-            .bg(rgb(p.background))
-            .text_color(rgb(p.foreground))
-            .p_3()
             .child(
-                div()
-                    .v_flex()
-                    .w_full()
+                chrome::modal_card("purge-modal-card", p, false)
                     .max_w(px(480.))
-                    .gap_3()
-                    .p_4()
-                    .rounded_lg()
-                    .bg(rgb(p.surface))
                     .child(
                         div()
+                            .h_flex()
+                            .items_center()
+                            .gap_2()
                             .text_sm()
                             .font_weight(FontWeight::SEMIBOLD)
+                            .child(icons::icon_glyph(icons::WARN, rgb(p.danger())))
                             .child(question),
                     )
                     .when(prompt.approval_denied, |el| {
@@ -292,27 +277,36 @@ impl KopipeWindow {
                             .or_else(|| (hidden > 0).then(|| format!("+ {hidden}")))
                             .map(|line| div().text_xs().text_color(rgb(p.muted)).truncate().child(line)),
                     )
-                    .child(div().text_xs().child(warning))
+                    .child(div().text_xs().text_color(rgb(p.muted)).child(warning))
                     .child(
                         div()
                             .h_flex()
                             .flex_wrap()
+                            .justify_end()
                             .gap_2()
                             .text_xs()
                             .child(
-                                action_button(t.cancel_esc(), true, p, "trash-cancel-btn")
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        this.close_purge(window, cx);
-                                    }))
-                                    .test_support(),
+                                chrome::button(
+                                    "trash-cancel-btn",
+                                    "",
+                                    t.pick("Cancel", "キャンセル", "取消", "취소"),
+                                    Some("Esc"),
+                                    chrome::ButtonTone::Primary,
+                                    p,
+                                )
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.close_purge(window, cx);
+                                }))
+                                .test_support(),
                             )
                             .child(
-                                action_button_with_icon(
-                                    icons::DELETE_FOREVER,
-                                    &confirm,
-                                    false,
-                                    p,
+                                chrome::button(
                                     "trash-confirm-btn",
+                                    icons::DELETE_FOREVER,
+                                    t.delete_forever_btn(),
+                                    Some("Ctrl+Shift+D"),
+                                    chrome::ButtonTone::Danger,
+                                    p,
                                 )
                                 .on_click(cx.listener(|this, event: &ClickEvent, window, cx| {
                                     if event.click_count() == 1 {
@@ -323,5 +317,6 @@ impl KopipeWindow {
                             ),
                     ),
             )
+            .into_any_element()
     }
 }

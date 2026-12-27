@@ -1271,7 +1271,8 @@ fn keyboard_only_reader_view_and_command_palette_work(cx: &mut TestAppContext) {
         assert_eq!(view.read(cx).reader_view.as_ref().unwrap().current_line, 1);
 
         window.press("space", cx);
-        assert_eq!(view.read(cx).reader_view.as_ref().unwrap().current_line, 13);
+        let after_page = view.read(cx).reader_view.as_ref().unwrap().current_line;
+        assert!((9..=29).contains(&after_page), "expected dynamic page jump, got {after_page}");
 
         window.press("b", cx);
         assert_eq!(view.read(cx).reader_view.as_ref().unwrap().current_line, 1);

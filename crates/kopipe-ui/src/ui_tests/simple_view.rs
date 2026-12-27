@@ -42,16 +42,44 @@ fn the_popup_opens_small_and_space_switches_to_the_details_and_back(cx: &mut Tes
         assert_simple(w, cx, true);
         assert_eq!(view.read(cx).app.category, CategoryTab::All);
         assert_eq!(view.read(cx).app.selected_idx, 2);
+        // Tab in the simple window opens the detailed window on History, keeping the selection.
         w.press("tab", cx);
     });
     interact(cx, win, |w, cx| {
         assert_simple(w, cx, false);
+        assert_eq!(view.read(cx).app.category, CategoryTab::All);
+        assert_eq!(view.read(cx).app.selected_idx, 2);
+        // A second Tab switches tabs normally in the detailed window.
+        w.press("tab", cx);
+    });
+    interact(cx, win, |w, cx| {
+        assert_simple(w, cx, false);
+        assert_ne!(view.read(cx).app.category, CategoryTab::All);
         // Passing the first tab again must not shrink the window.
         w.press("shift-tab", cx);
     });
     interact(cx, win, |w, cx| {
         assert_eq!(view.read(cx).app.category, CategoryTab::All);
         assert_simple(w, cx, false);
+    });
+}
+
+#[gpui_kit::test]
+fn tab_opens_details_even_while_typing_a_search(cx: &mut TestAppContext) {
+    let _env = TempKopipeEnv::new("simple-tab-search");
+    let store = Store::open_default().unwrap();
+    record_test_clip(&store, "alpha note");
+    record_test_clip(&store, "beta note");
+    let (win, view) = open_popup(cx);
+    interact(cx, win, |w, cx| {
+        w.input("alpha", cx);
+        w.press("tab", cx);
+    });
+    interact(cx, win, |w, cx| {
+        assert_simple(w, cx, false);
+        assert_eq!(view.read(cx).app.category, CategoryTab::All);
+        assert_eq!(view.read(cx).app.query, "alpha");
+        assert_eq!(view.read(cx).app.visible_len(), 1);
     });
 }
 

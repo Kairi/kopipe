@@ -138,16 +138,27 @@ impl KopipeWindow {
             shortcut: "",
         };
         let mut choices = Vec::new();
+        let unfiled_name = unfiled_label(t);
         if prompt == FolderPrompt::Move {
             let matcher = KopipeMatcher::with_romaji(typed, self.app.config.features.romaji_search);
             let folders = self.app.snippets.folders.iter().filter(|folder| matcher.matches_text(&folder.name));
             choices.extend(folders.map(|folder| choice(FolderStep::MoveTo(Some(folder.id)), folder.name.clone())));
-            if typed.is_empty() && !self.app.snippets.folders.is_empty() {
-                choices.push(choice(FolderStep::MoveTo(None), unfiled_label(t).into()));
+            let matches_unfiled = typed.is_empty()
+                || matcher.matches_text(unfiled_name)
+                || matcher.matches_text("Unfiled");
+            if matches_unfiled && !self.app.snippets.folders.is_empty() {
+                choices.push(choice(FolderStep::MoveTo(None), unfiled_name.into()));
             }
         }
+        let matches_unfiled_exact = prompt == FolderPrompt::Move
+            && (typed.eq_ignore_ascii_case("Unfiled") || typed.eq_ignore_ascii_case(unfiled_name));
+        let unchanged_rename = matches!(prompt, FolderPrompt::Rename(id) if self.app.folder(id).is_some_and(|f| f.name == typed));
         let own_name = |folder: &SnippetFolder| prompt == FolderPrompt::Rename(folder.id);
-        if !typed.is_empty() && self.app.folder_named(typed).is_none_or(own_name) {
+        if !typed.is_empty()
+            && !matches_unfiled_exact
+            && !unchanged_rename
+            && self.app.folder_named(typed).is_none_or(own_name)
+        {
             let title = match prompt {
                 FolderPrompt::Rename(_) => t.pick("Rename to", "この名前に変更:", "重命名为", "이 이름으로 바꾸기:"),
                 _ => t.pick("Create folder", "フォルダーを作成:", "新建文件夹", "폴더 만들기:"),
@@ -163,9 +174,10 @@ impl KopipeWindow {
             return Vec::new();
         }
         let t = self.l10n();
+        let folder_cat = t.pick("Folder", "フォルダー", "文件夹", "폴더");
         let command = |step, title: String, shortcut| PaletteCommand {
             id: PaletteCommandId::Folder(step),
-            category: "Folder",
+            category: folder_cat,
             title,
             keywords: "snippet folder move new rename delete スニペット フォルダ フォルダー 移動 作成 名前 削除",
             shortcut,
@@ -307,11 +319,11 @@ impl KopipeWindow {
     }
 
     /// Existing folders to choose from in the form for a new snippet.
-    pub(super) fn folder_suggestions(&self, input: &Entity<InputState>, cx: &mut Context<Self>) -> Option<Div> {
+    pub(super) fn folder_suggestions(&self, input: &Entity<InputState>, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
         let folders = &self.app.snippets.folders;
         let typed = input.read(cx).value();
         (!folders.is_empty()).then(|| {
-            div().h_flex().flex_shrink_0().flex_wrap().gap_1p5().max_h(rems(4.)).overflow_hidden().children(
+            div().id("folder-suggestions").h_flex().flex_shrink_0().flex_wrap().gap_1p5().max_h(rems(4.5)).overflow_y_scroll().children(
                 folders.iter().enumerate().map(|(i, folder)| {
                     let input = input.clone();
                     let name = folder.name.clone();
@@ -341,11 +353,17 @@ impl KopipeWindow {
                 FolderFilter::Folder(id) => self.app.folder(id),
                 _ => None,
             };
-            let label = match filter {
-                FolderFilter::All => t.pick("All", "すべて", "全部", "전체").into(),
-                FolderFilter::Unfiled => unfiled_label(t).into(),
+            let count = match filter {
+                FolderFilter::All => self.app.snippets.snippets.len(),
+                FolderFilter::Unfiled => self.app.snippets.snippets.iter().filter(|s| s.folder_id.is_none()).count(),
+                FolderFilter::Folder(id) => self.app.snippets.snippets.iter().filter(|s| s.folder_id == Some(id)).count(),
+            };
+            let base = match filter {
+                FolderFilter::All => t.pick("All", "すべて", "全部", "전체").to_string(),
+                FolderFilter::Unfiled => unfiled_label(t).to_string(),
                 FolderFilter::Folder(_) => folder.map(|folder| folder.name.clone()).unwrap_or_default(),
             };
+            let label = format!("{base} ({count})");
             self.folder_chip(("folder-chip", i), folder, label, filter == active).test_support().on_click(
                 cx.listener(move |this, _, window, cx| {
                     this.show_folder(filter, cx);
@@ -392,7 +410,7 @@ impl KopipeWindow {
                         .children(chips),
                 )
                 .when(!self.app.snippets.folders.is_empty() && self.app.query.is_empty(), |el| {
-                    el.child(div().flex_shrink_0().text_color(rgb(p.muted)).child("← →"))
+                    el.child(chrome::kbd_chip("← →", false, p))
                 })
                 .children(edit.into_iter().flatten())
                 .child(button(

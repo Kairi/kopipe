@@ -340,6 +340,9 @@ impl KopipeWindow {
             return;
         }
 
+        let visible_lines = (f32::from(window.viewport_size().height) - 180.0)
+            / (reader.font_size_px * 1.65).max(16.0);
+        let page_lines = (visible_lines * 0.63).round().clamp(8.0, 28.0) as isize;
         let mut handled = true;
         match (key, ctrl, shift) {
             ("j", false, false) | ("down", false, false) | ("n", true, false) => {
@@ -349,10 +352,10 @@ impl KopipeWindow {
                 reader.move_line(-1);
             }
             ("space", false, false) | ("pagedown", false, false) | ("d", true, false) => {
-                reader.move_line(12);
+                reader.move_line(page_lines);
             }
             ("b", false, false) | ("pageup", false, false) | ("u", true, false) => {
-                reader.move_line(-12);
+                reader.move_line(-page_lines);
             }
             ("g", false, false) | ("home", false, false) => {
                 reader.jump_to(0);
@@ -391,9 +394,20 @@ impl KopipeWindow {
             }
             ("y", false, false) | ("enter", false, true) => {
                 let text = reader.text.clone();
+                let masked = reader.source == ReaderSource::MaskedSecret;
                 let target = self.app.target_window.clone();
                 let write = backend::paste_text(text, PasteStrategy::CopyOnly, target);
-                self.show_copy_result(write, self.l10n().copied_full_text(), cx);
+                let msg = if masked {
+                    self.l10n().pick(
+                        "Copied masked preview",
+                        "伏せ字のプレビューをコピーしました",
+                        "已复制掩码预览",
+                        "가려진 미리 보기를 복사했습니다",
+                    )
+                } else {
+                    self.l10n().copied_full_text()
+                };
+                self.show_copy_result(write, msg, cx);
             }
             ("enter", false, false) => {
                 let text = reader.text.clone();
@@ -434,27 +448,31 @@ impl KopipeWindow {
         let palette = &self.palette;
         let t = self.l10n();
         let total_lines = reader.lines.len().max(1);
+        let digits = total_lines.to_string().len().max(4);
+        let gutter_w = px((digits as f32 * 9.5 + 10.0).max(44.0));
         let narrow = f32::from(window.viewport_size().width) < self.preview_font_size * 50.;
         let current_1 = (reader.current_line + 1).min(total_lines);
         let pct = ((current_1 * 100) / total_lines).min(100);
         let wrap = reader.wrap;
         let show_ln = reader.show_line_numbers;
         let is_code = reader.is_code;
+        let is_masked = reader.source == ReaderSource::MaskedSecret;
+        let can_edit = matches!(reader.source, ReaderSource::Clip(id)
+            if self.app.visible_history().get(self.app.selected_idx).is_some_and(|item| item.id == id));
+        let copies = self.app.default_copies();
         let search_query = reader.search_query.clone();
         let font_sz = reader.font_size_px;
         let current_line = reader.current_line;
+        let match_count = reader.match_lines.len();
+        let active_match_1 = reader.active_match + 1;
         let match_set: std::collections::HashSet<usize> =
             reader.match_lines.iter().copied().collect();
         let active_match_line = reader.match_lines.get(reader.active_match).copied();
         let match_badge = if !reader.search_query.trim().is_empty() {
-            if reader.match_lines.is_empty() {
+            if match_count == 0 {
                 Some("0/0".to_string())
             } else {
-                Some(format!(
-                    "{}/{}",
-                    reader.active_match + 1,
-                    reader.match_lines.len()
-                ))
+                Some(format!("{active_match_1}/{match_count}"))
             }
         } else {
             None
@@ -490,7 +508,7 @@ impl KopipeWindow {
                         el.child(
                             div()
                                 .flex_shrink_0()
-                                .w(px(44.0))
+                                .w(gutter_w)
                                 .pr_2()
                                 .text_xs()
                                 .text_color(if is_current {
@@ -498,7 +516,7 @@ impl KopipeWindow {
                                 } else {
                                     rgb(palette.muted)
                                 })
-                                .child(format!("{:>4}", idx + 1)),
+                                .child(format!("{:>width$}", idx + 1, width = digits)),
                         )
                     })
                     .child(
@@ -586,7 +604,26 @@ impl KopipeWindow {
                                         .font_weight(FontWeight::SEMIBOLD)
                                         .child(reader.title.clone()),
                                 )
-                                .when(!narrow, |el| el.child(
+                                .when(is_masked, |el| {
+                                    el.child(
+                                        div()
+                                            .flex_shrink_0()
+                                            .h_flex()
+                                            .items_center()
+                                            .gap_1()
+                                            .px_2()
+                                            .py_0p5()
+                                            .rounded_md()
+                                            .bg(crate::hex_alpha(palette.warning(), 0.16))
+                                            .border_1()
+                                            .border_color(crate::hex_alpha(palette.warning(), 0.5))
+                                            .text_xs()
+                                            .text_color(rgb(palette.warning()))
+                                            .child(icons::icon_glyph(icons::SHIELD_OUTLINE, rgb(palette.warning())))
+                                            .child(t.pick("Masked preview", "伏せ字プレビュー", "掩码预览", "가려진 미리보기")),
+                                    )
+                                })
+                                .when(!narrow && !is_masked, |el| el.child(
                                     div()
                                         .flex_shrink_0()
                                         .text_xs()
@@ -599,61 +636,115 @@ impl KopipeWindow {
                                 .h_flex()
                                 .flex_shrink_0()
                                 .items_center()
-                                .gap_1p5()
+                                .gap_1()
                                 .text_xs()
                                 .child(
                                     div()
                                         .px_2()
                                         .py_0p5()
                                         .rounded_md()
-                                        .bg(rgb(palette.surface))
+                                        .bg(self.surface_alpha())
                                         .text_color(rgb(palette.accent))
                                         .font_weight(FontWeight::SEMIBOLD)
                                         .child(format!("L{current_1}/{total_lines} · {pct}%")),
                                 )
-                                .when(!narrow, |el| el.child(
-                                    div()
-                                        .h_flex()
-                                        .items_center()
-                                        .gap_1p5()
-                                        .px_2()
-                                        .py_0p5()
-                                        .rounded_md()
-                                        .bg(rgb(palette.surface))
-                                        .text_color(rgb(palette.muted))
-                                        .child(format!(
-                                            "{} {} · {} {} · {}px",
+                                .when(!narrow, |el| {
+                                    el.child(
+                                        crate::chrome::button(
+                                            "reader-toggle-wrap",
                                             icons::WRAP,
-                                            if wrap { t.pick("Wrap", "折り返し", "换行", "줄바꿈") } else { t.pick("No wrap", "折り返しなし", "不换行", "줄바꿈 없음") },
-                                            icons::LINE_NUM,
-                                            if show_ln { t.pick("Line numbers", "行番号", "行号", "줄 번호") } else { t.pick("No line numbers", "行番号なし", "无行号", "줄 번호 없음") },
-                                            font_sz as u32
-                                        )),
-                                ))
-                                .child({
-                                    let hover_bg = crate::hex_alpha(palette.selection_bg, 0.55);
-                                    div()
-                                        .id("reader-close-btn")
-                                        .test_support()
-                                        .h_flex()
-                                        .items_center()
-                                        .gap_1()
-                                        .px_2()
+                                            if wrap { t.pick("Wrap", "折り返し", "换行", "줄바꿈") } else { t.pick("No wrap", "折返しなし", "不换行", "줄바꿈 없음") },
+                                            Some("w"),
+                                            if wrap { crate::chrome::ButtonTone::Secondary } else { crate::chrome::ButtonTone::Ghost },
+                                            palette,
+                                        )
+                                        .px_1p5()
                                         .py_0p5()
-                                        .rounded_md()
-                                        .bg(rgb(palette.surface))
-                                        .hover(move |s| s.bg(hover_bg))
-                                        .text_color(rgb(palette.foreground))
-                                        .cursor_pointer()
-                                        .on_click(cx.listener(|this, _, window, cx| {
-                                            this.close_reader_view(window, cx);
-                                        }))
-                                        .child(icons::icon_glyph(
-                                            icons::CLOSE,
-                                            rgb(palette.foreground),
-                                        ))
-                                        .child(format!("{} (q)", t.close()))
-                                }),
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            if let Some(r) = &mut this.reader_view {
+                                                r.wrap = !r.wrap;
+                                                cx.notify();
+                                            }
+                                        })),
+                                    )
+                                    .child(
+                                        crate::chrome::button(
+                                            "reader-toggle-lines",
+                                            icons::LINE_NUM,
+                                            "",
+                                            Some("l"),
+                                            if show_ln { crate::chrome::ButtonTone::Secondary } else { crate::chrome::ButtonTone::Ghost },
+                                            palette,
+                                        )
+                                        .px_1p5()
+                                        .py_0p5()
+                                        .tooltip(crate::make_tooltip(t.pick("Line numbers (l)", "行番号 (l)", "行号 (l)", "줄 번호 (l)")))
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            if let Some(r) = &mut this.reader_view {
+                                                r.show_line_numbers = !r.show_line_numbers;
+                                                cx.notify();
+                                            }
+                                        })),
+                                    )
+                                    .child(
+                                        crate::chrome::button(
+                                            "reader-font-dec",
+                                            "",
+                                            "−",
+                                            None,
+                                            crate::chrome::ButtonTone::Secondary,
+                                            palette,
+                                        )
+                                        .px_1p5()
+                                        .py_0p5()
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            if let Some(r) = &mut this.reader_view {
+                                                r.font_size_px = (r.font_size_px - 1.0).max(11.0);
+                                                cx.notify();
+                                            }
+                                        })),
+                                    )
+                                    .child(
+                                        div()
+                                            .px_1()
+                                            .text_color(rgb(palette.muted))
+                                            .child(format!("{}px", font_sz as u32)),
+                                    )
+                                    .child(
+                                        crate::chrome::button(
+                                            "reader-font-inc",
+                                            "",
+                                            "+",
+                                            None,
+                                            crate::chrome::ButtonTone::Secondary,
+                                            palette,
+                                        )
+                                        .px_1p5()
+                                        .py_0p5()
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            if let Some(r) = &mut this.reader_view {
+                                                r.font_size_px = (r.font_size_px + 1.0).min(22.0);
+                                                cx.notify();
+                                            }
+                                        })),
+                                    )
+                                })
+                                .child(
+                                    crate::chrome::button(
+                                        "reader-close-btn",
+                                        icons::CLOSE,
+                                        t.close(),
+                                        Some("q"),
+                                        crate::chrome::ButtonTone::Secondary,
+                                        palette,
+                                    )
+                                    .px_2()
+                                    .py_0p5()
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.close_reader_view(window, cx);
+                                    }))
+                                    .test_support(),
+                                ),
                         ),
                 )
                 // Optional in-reader search bar (opened with `/`)
@@ -663,7 +754,7 @@ impl KopipeWindow {
                             .flex_shrink_0()
                             .h_flex()
                             .items_center()
-                            .gap_2()
+                            .gap_1p5()
                             .child(
                                 div()
                                     .h_flex()
@@ -691,7 +782,67 @@ impl KopipeWindow {
                                         .text_color(rgb(palette.accent))
                                         .child(badge),
                                 )
-                            }),
+                            })
+                            .when(match_count > 1, |el| {
+                                el.child(
+                                    crate::chrome::button(
+                                        "reader-match-prev",
+                                        icons::CHEVRON_UP,
+                                        "",
+                                        None,
+                                        crate::chrome::ButtonTone::Secondary,
+                                        palette,
+                                    )
+                                    .px_1p5()
+                                    .py_0p5()
+                                    .tooltip(crate::make_tooltip("N"))
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        if let Some(r) = &mut this.reader_view {
+                                            r.jump_match(false);
+                                            cx.notify();
+                                        }
+                                    })),
+                                )
+                                .child(
+                                    crate::chrome::button(
+                                        "reader-match-next",
+                                        icons::CHEVRON_DOWN,
+                                        "",
+                                        None,
+                                        crate::chrome::ButtonTone::Secondary,
+                                        palette,
+                                    )
+                                    .px_1p5()
+                                    .py_0p5()
+                                    .tooltip(crate::make_tooltip("n"))
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        if let Some(r) = &mut this.reader_view {
+                                            r.jump_match(true);
+                                            cx.notify();
+                                        }
+                                    })),
+                                )
+                            })
+                            .child(
+                                crate::chrome::button(
+                                    "reader-search-close",
+                                    icons::CLOSE,
+                                    "",
+                                    Some("Esc"),
+                                    crate::chrome::ButtonTone::Ghost,
+                                    palette,
+                                )
+                                .px_1p5()
+                                .py_0p5()
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    if let Some(r) = &mut this.reader_view {
+                                        r.search_open = false;
+                                        let rf = r.focus.clone();
+                                        window.focus(&rf, cx);
+                                        cx.notify();
+                                    }
+                                })),
+                            ),
                     )
                 })
                 // Scrollable reading body
@@ -712,7 +863,7 @@ impl KopipeWindow {
                         .when(!wrap, |el| el.overflow_x_scroll())
                         .children(line_rows),
                 )
-                // Keyboard-only control strip
+                // Interactive + keyboard-discoverable footer strip
                 .child(
                     div()
                         .flex_shrink_0()
@@ -720,26 +871,134 @@ impl KopipeWindow {
                         .flex_wrap()
                         .items_center()
                         .justify_between()
-                        .gap_2()
-                        .pt_1()
+                        .gap_1p5()
+                        .pt_0p5()
                         .text_xs()
-                        .text_color(rgb(palette.muted))
-                        .when(!reader.search_open && !reader.match_lines.is_empty(), |el| {
-                            el.child(div().text_color(rgb(palette.accent)).child(format!(
-                                "n/N  {}/{}", reader.active_match + 1, reader.match_lines.len(),
-                            )))
-                        })
-                        .child(if reader.search_open && reader.search_input.focus_handle(cx).is_focused(window) {
-                            t.pick("Enter  Return to text", "Enter  本文に戻る", "Enter  返回正文", "Enter  본문으로 돌아가기")
-                        } else {
-                            t.pick(
-                                "j/k  Scroll · Space/b  Page · /  Find · y  Copy · q  Back",
-                                "j/k  行移動 · Space/b  ページ移動 · /  検索 · y  コピー · q  戻る",
-                                "j/k  滚动 · Space/b  翻页 · /  查找 · y  复制 · q  返回",
-                                "j/k  줄 이동 · Space/b  페이지 이동 · /  검색 · y  복사 · q  돌아가기",
+                        .child(
+                            div()
+                                .h_flex()
+                                .flex_wrap()
+                                .items_center()
+                                .gap_1p5()
+                                .when(match_count > 0, |el| {
+                                    el.child(
+                                        crate::chrome::button(
+                                            "reader-footer-match",
+                                            icons::SEARCH,
+                                            &format!("{active_match_1}/{match_count}"),
+                                            Some("n/N"),
+                                            crate::chrome::ButtonTone::Secondary,
+                                            palette,
+                                        )
+                                        .px_1p5()
+                                        .py_0p5()
+                                        .text_color(rgb(palette.accent))
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            if let Some(r) = &mut this.reader_view {
+                                                r.jump_match(true);
+                                                cx.notify();
+                                            }
+                                        })),
+                                    )
+                                })
+                                .child(
+                                    crate::chrome::button(
+                                        "reader-find-btn",
+                                        icons::SEARCH,
+                                        t.pick("Find", "検索", "查找", "찾기"),
+                                        Some("/"),
+                                        crate::chrome::ButtonTone::Ghost,
+                                        palette,
+                                    )
+                                    .px_1p5()
+                                    .py_0p5()
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        if let Some(r) = &mut this.reader_view {
+                                            r.search_open = true;
+                                            let si = r.search_input.focus_handle(cx);
+                                            window.focus(&si, cx);
+                                            cx.notify();
+                                        }
+                                    })),
+                                )
+                                .when(can_edit, |el| {
+                                    el.child(
+                                        crate::chrome::button(
+                                            "reader-edit-btn",
+                                            icons::PENCIL,
+                                            t.pick("Edit", "編集", "编辑", "편집"),
+                                            Some("e"),
+                                            crate::chrome::ButtonTone::Ghost,
+                                            palette,
+                                        )
+                                        .px_1p5()
+                                        .py_0p5()
+                                        .on_click(cx.listener(|this, _, window, cx| {
+                                            this.close_reader_view(window, cx);
+                                            this.edit_selected(&crate::EditSelected, window, cx);
+                                        })),
+                                    )
+                                })
+                                .child(
+                                    crate::chrome::button(
+                                        "reader-copy-btn",
+                                        icons::COPY,
+                                        t.copy_btn(),
+                                        Some("y"),
+                                        crate::chrome::ButtonTone::Secondary,
+                                        palette,
+                                    )
+                                    .px_2()
+                                    .py_0p5()
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        let Some(r) = &this.reader_view else { return };
+                                        let text = r.text.clone();
+                                        let masked = r.source == ReaderSource::MaskedSecret;
+                                        let target = this.app.target_window.clone();
+                                        let write = backend::paste_text(text, PasteStrategy::CopyOnly, target);
+                                        let msg = if masked {
+                                            this.l10n().pick("Copied masked preview", "伏せ字のプレビューをコピーしました", "已复制掩码预览", "가려진 미리 보기를 복사했습니다")
+                                        } else {
+                                            this.l10n().copied_full_text()
+                                        };
+                                        this.show_copy_result(write, msg, cx);
+                                    })),
+                                )
+                                .when(!copies, |el| {
+                                    el.child(
+                                        crate::chrome::button(
+                                            "reader-paste-btn",
+                                            icons::PASTE,
+                                            t.pick("Paste", "貼り付け", "粘贴", "붙여넣기"),
+                                            Some("Enter"),
+                                            crate::chrome::ButtonTone::Primary,
+                                            palette,
+                                        )
+                                        .px_2()
+                                        .py_0p5()
+                                        .on_click(cx.listener(|this, _, window, cx| {
+                                            let Some(r) = &this.reader_view else { return };
+                                            let text = r.text.clone();
+                                            let target = this.app.target_window.clone();
+                                            let write = backend::paste_text(text, PasteStrategy::Auto, target);
+                                            this.finish_paste(write, window, cx);
+                                        })),
+                                    )
+                                }),
+                        )
+                        .child(
+                            crate::chrome::button(
+                                "reader-help-btn",
+                                icons::KEYBOARD,
+                                t.pick("Hold Ctrl", "Ctrl 長押し", "按住 Ctrl", "Ctrl 길게"),
+                                None,
+                                crate::chrome::ButtonTone::Ghost,
+                                palette,
                             )
-                        })
-                        .child(t.tip_help()),
+                            .px_1p5()
+                            .py_0p5()
+                            .on_click(cx.listener(|this, _, _, cx| this.toggle_keybind_overlay(cx))),
+                        ),
                 ),
         )
     }

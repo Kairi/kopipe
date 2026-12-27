@@ -51,7 +51,7 @@ impl RightPaneMode {
             Self::NewHistoryForm { body_input } => vec![area(body_input)],
             Self::InlineTextEdit { editor } => vec![area(editor)],
             Self::NewSecretForm { label_input, value_input } => vec![input(label_input), input(value_input)],
-            Self::NewSnippetForm { folder_input, title_input, body_input } => {
+            Self::NewSnippetForm { folder_input, title_input, body_input, .. } => {
                 vec![input(folder_input), input(title_input), area(body_input)]
             }
             Self::SnippetVariableForm { fields, .. } => fields
@@ -158,82 +158,83 @@ impl KopipeWindow {
         }
     }
 
-    pub(super) fn render_discard(&self, prompt: &DiscardPrompt, cx: &mut Context<Self>) -> Div {
+    pub(super) fn render_discard(&self, prompt: &DiscardPrompt, cx: &mut Context<Self>) -> AnyElement {
         let t = self.l10n();
         let p = &self.palette;
         let keep = t.pick(
-            "Keep editing (Esc)",
-            "編集を続ける (Esc)",
-            "继续编辑 (Esc)",
-            "계속 편집 (Esc)",
+            "Keep editing",
+            "編集を続ける",
+            "继续编辑",
+            "계속 편집",
         );
-        let (context, question, shortcut, label, id) = if self.pastes_once() {
+        let pastes_once = self.pastes_once();
+        let (context, question, shortcut, label, id, tone, icon) = if pastes_once {
             let question = if self.app.default_copies() {
                 t.pick("Copy without saving changes?", "変更を保存せずにコピーしますか？", "不保存修改直接复制？", "변경 사항을 저장하지 않고 복사할까요?")
             } else {
                 t.pick("Paste without saving changes?", "変更を保存せずに貼り付けますか？", "不保存修改直接粘贴？", "변경 사항을 저장하지 않고 붙여넣을까요?")
             };
-            ("KopipePasteOnce", question, "Ctrl+Enter", self.paste_once_label(), "draft-paste-once")
+            ("KopipePasteOnce", question, "Ctrl+Enter", self.paste_once_label(), "draft-paste-once", chrome::ButtonTone::Secondary, icons::PASTE)
         } else {
             ("KopipeDiscard", t.pick(
                 "Discard unsaved changes?",
                 "保存していない変更を破棄しますか？",
                 "放弃未保存的更改？",
                 "저장하지 않은 변경 사항을 버릴까요?",
-            ), "Ctrl+Shift+D", t.pick("Discard", "破棄する", "放弃更改", "변경 사항 버리기"), "draft-discard")
+            ), "Ctrl+Shift+D", t.pick("Discard", "破棄する", "放弃更改", "변경 사항 버리기"), "draft-discard", chrome::ButtonTone::Danger, icons::WARN)
         };
-        div()
-            .size_full()
-            .font(Font {
-                family: self.ui_font.clone(),
-                fallbacks: Some(self.ui_font_fallbacks()),
-                ..Font::default()
-            })
+        chrome::modal_backdrop("discard-modal-backdrop")
             .track_focus(&prompt.focus)
             .key_context(context)
             .on_action(cx.listener(|this, _: &Quit, window, cx| this.resume_form(window, cx)))
             .on_action(
                 cx.listener(|this, _: &ConfirmDiscard, window, cx| this.discard_form(window, cx)),
             )
-            .v_flex()
-            .items_center()
-            .justify_center()
-            .rounded_xl()
-            .bg(rgb(p.background))
-            .text_color(rgb(p.foreground))
-            .p_3()
             .child(
-                div()
-                    .v_flex()
-                    .gap_3()
-                    .p_4()
-                    .rounded_lg()
-                    .bg(rgb(p.surface))
+                chrome::modal_card("discard-modal-card", p, pastes_once)
+                    .max_w(px(460.))
                     .child(
                         div()
+                            .h_flex()
+                            .items_center()
+                            .gap_2()
                             .text_sm()
                             .font_weight(FontWeight::SEMIBOLD)
+                            .child(icons::icon_glyph(
+                                icon,
+                                rgb(if pastes_once { p.accent } else { p.danger() }),
+                            ))
                             .child(question),
                     )
                     .child(
                         div()
                             .h_flex()
                             .flex_wrap()
+                            .justify_end()
                             .gap_2()
                             .text_xs()
                             .child(
-                                action_button(keep, true, p, "draft-keep")
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        this.resume_form(window, cx)
-                                    }))
-                                    .test_support(),
+                                chrome::button(
+                                    "draft-keep",
+                                    "",
+                                    keep,
+                                    Some("Esc"),
+                                    chrome::ButtonTone::Primary,
+                                    p,
+                                )
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.resume_form(window, cx)
+                                }))
+                                .test_support(),
                             )
                             .child(
-                                action_button(
-                                    &format!("{label} ({shortcut})"),
-                                    false,
-                                    p,
+                                chrome::button(
                                     id,
+                                    "",
+                                    label,
+                                    Some(shortcut),
+                                    tone,
+                                    p,
                                 )
                                 .on_click(cx.listener(|this, event: &ClickEvent, window, cx| {
                                     if event.click_count() == 1 {
@@ -244,5 +245,6 @@ impl KopipeWindow {
                             ),
                     ),
             )
+            .into_any_element()
     }
 }
