@@ -244,9 +244,9 @@ This connection offers one tool. `--read-only` also exposes history and secret r
 
 Run `cargo test --workspace --locked`, including [headless GPUI tests](crates/kopipe-ui/src/ui_tests.rs). The [CI workflow](.github/workflows/ci.yml) also builds the release binary and opens the popup on Linux, macOS and Windows.
 
-For repeated local builds, use `cargo build --profile fast --locked --bin kopipe`. The `fast` profile keeps incremental compilation and debug assertions but omits debug symbols. It caches builds in `target/fast`. Use the default profile when you need source lines in a debugger.
+For repeated builds, run `cargo build --profile fast --locked --bin kopipe`. The `fast` profile caches builds in `target/fast` and keeps incremental compilation and debug assertions. It omits debug symbols. CI uses this profile for tests. The default profiles keep full debug information for workspace crates and show dependency file names and line numbers in backtraces.
 
-Use `python3 scripts/test-fast.py` with Python 3.9 or later for repeated local tests. The [script](scripts/test-fast.py) uses the same `fast` profile and runs the test binaries and documentation tests in parallel. It splits the UI tests across up to 12 processes. Each process runs one UI test at a time because they share environment variables.
+For repeated local tests, run `python3 scripts/test-fast.py` with Python 3.9 or later. The [script](scripts/test-fast.py) uses the `fast` profile and runs native test binaries alongside documentation tests. It splits UI tests across up to 12 processes. Each process runs one UI test at a time because the tests share environment variables. Use Cargo directly if your target requires a custom runner.
 
 After a workspace run, `python3 scripts/test-fast.py --lib ui_tests::keybind_help::` reuses the library test binaries to run just the keyboard guide tests. Add `-p kopipe-ui` to build only that package and its dependencies. Cargo can rebuild dependencies when the package selection changes. Name filters still run matching UI tests in parallel. Options such as `-- --list` and `-- --nocapture` go directly to the test harness.
 

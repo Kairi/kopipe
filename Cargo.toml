@@ -43,6 +43,7 @@ wayland-protocols-wlr = { version = "0.3", features = ["client"] }
 
 # Optimize rendering, matching and SQLite without optimizing workspace crates on every edit.
 [profile.dev.package]
+"*" = { debug = "line-tables-only" }
 gpui = { opt-level = 2 }
 aho-corasick = { opt-level = 2 }
 ib-romaji = { opt-level = 2 }
@@ -51,6 +52,7 @@ libsqlite3-sys = { opt-level = 1 }
 [profile.fast]
 inherits = "dev"
 debug = 0
+package."*".debug = 0
 
 [profile.release]
 lto = "thin"
