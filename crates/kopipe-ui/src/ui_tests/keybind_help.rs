@@ -435,7 +435,7 @@ fn edit_buttons_and_shortcuts_agree_when_auto_paste_is_off(cx: &mut TestAppConte
                 assert_eq!(label(&help, "Ctrl+S"), save);
                 assert_eq!(label(&help, "Ctrl+Enter"), state.paste_once_label());
                 assert_eq!(label(&help, "Ctrl+Alt+S"), t.save_only());
-                assert_eq!(label(&help, "Ctrl+K"), t.insert_history());
+                assert_eq!(label(&help, "Ctrl+Shift+I"), t.insert_history());
             }
         });
     });
@@ -531,14 +531,14 @@ fn ctrl_help_distinguishes_bundle_fields_picker_review_and_discard(cx: &mut Test
         release_ctrl(cx, window, &view);
     };
     interact(cx, window, |w, cx| w.press("ctrl-b", cx));
-    verify(cx, &["Ctrl+K", "Ctrl+S", "Ctrl+Enter"], &["Ctrl+Shift+Enter", "Del / Backspace"]);
+    verify(cx, &["Ctrl+Shift+I", "Ctrl+S", "Ctrl+Enter"], &["Ctrl+Shift+Enter", "Del / Backspace"]);
     interact(cx, window, |w, cx| {
         w.input("draft", cx);
         w.press("shift-tab", cx);
     });
-    verify(cx, &["Del / Backspace", "Ctrl+K"], &["Ctrl+Shift+Enter"]);
+    verify(cx, &["Del / Backspace", "Ctrl+Shift+I"], &["Ctrl+Shift+Enter"]);
     interact(cx, window, |w, cx| {
-        w.press("ctrl-k", cx);
+        w.press("ctrl-shift-i", cx);
         w.input("kensaku", cx);
     });
     verify(cx, &["Enter", "Shift+Enter"], &["Ctrl+S", "Ctrl+Enter"]);
@@ -546,12 +546,12 @@ fn ctrl_help_distinguishes_bundle_fields_picker_review_and_discard(cx: &mut Test
         w.press("escape", cx);
         w.press("ctrl-enter", cx);
     });
-    verify(cx, &["Ctrl+Shift+Enter"], &["Ctrl+S", "Ctrl+K", "Ctrl+Alt+Enter", "I"]);
+    verify(cx, &["Ctrl+Shift+Enter"], &["Ctrl+S", "Ctrl+Shift+I", "Ctrl+Alt+Enter", "I"]);
     interact(cx, window, |w, cx| {
         w.press("escape", cx);
         w.press("escape", cx);
     });
-    verify(cx, &["Ctrl+Shift+Enter"], &["Ctrl+S", "Ctrl+K"]);
+    verify(cx, &["Ctrl+Shift+Enter"], &["Ctrl+S", "Ctrl+Shift+I"]);
     assert!(store.find_bundles("", true).unwrap().is_empty());
 }
 

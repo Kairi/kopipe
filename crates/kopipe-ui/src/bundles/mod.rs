@@ -32,6 +32,9 @@ impl KopipeWindow {
     }
 
     pub(super) fn create_bundle_action(&mut self, _: &CreateBundle, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.is_browsing() {
+            return;
+        }
         let sources = self.selected_sources();
         if sources.is_empty() {
             self.show_toast(self.l10n().pick("Select a clipboard item or command", "履歴かコマンドを選んでください", "请选择剪贴板内容或命令", "클립보드 항목이나 명령어를 선택하세요"), cx);

@@ -1040,7 +1040,7 @@ fn bundle_add_by_search_then_cancel_discard_or_delete_privately(cx: &mut TestApp
     });
     interact(cx, window, |w, cx| {
         w.input("Notes", cx);
-        w.press("ctrl-k", cx);
+        w.press("ctrl-shift-i", cx);
         w.input("kensaku", cx);
     });
     interact(cx, window, |w, cx| {
@@ -1122,7 +1122,7 @@ fn disabled_shell_history_and_unreadable_config_fail_closed(cx: &mut TestAppCont
         w.press("ctrl-b", cx);
     });
     interact(cx, window, |w, cx| {
-        w.press("ctrl-k", cx);
+        w.press("ctrl-shift-i", cx);
         w.input("hiddencommand", cx);
     });
     interact(cx, window, |w, cx| {
@@ -2843,7 +2843,7 @@ fn bundle_reload_disarms_removed_command_until_the_user_selects_a_row(cx: &mut T
         w.input("Keep the draft", cx);
         w.press("tab", cx);
         w.input("Keep the notes", cx);
-        w.press("ctrl-k", cx);
+        w.press("ctrl-shift-i", cx);
         w.input("Windows", cx);
     });
     interact(cx, window, |w, cx| {
@@ -2902,7 +2902,7 @@ fn bundle_reload_refilters_open_query_and_cancels_a_pending_add(cx: &mut TestApp
     interact(cx, window, |w, cx| w.press("ctrl-b", cx));
     interact(cx, window, |w, cx| {
         w.input("Privacy", cx);
-        w.press("ctrl-k", cx);
+        w.press("ctrl-shift-i", cx);
         w.input("kensaku", cx);
     });
     cx.update_window(window.into(), |_, w, cx| {
@@ -3102,7 +3102,7 @@ fn bundle_keep_adding_retains_filter_skips_added_rows_and_returns_to_last(cx: &m
     });
     interact(cx, window, |w, cx| {
         w.input("Collect notes", cx);
-        w.press("ctrl-k", cx);
+        w.press("ctrl-shift-i", cx);
         w.input("needle", cx);
     });
     interact(cx, window, |w, cx| {
@@ -3143,7 +3143,7 @@ fn bundle_add_more_allows_another_search_then_enter_returns(cx: &mut TestAppCont
     interact(cx, window, |w, cx| w.press("ctrl-b", cx));
     interact(cx, window, |w, cx| {
         w.input("More notes", cx);
-        w.press("ctrl-k", cx);
+        w.press("ctrl-shift-i", cx);
         w.input("kensaku", cx);
     });
     interact(cx, window, |w, cx| w.click("bundle-add-more", cx));
@@ -3187,7 +3187,7 @@ fn bundle_immediate_enter_adds_the_new_match_once(cx: &mut TestAppContext) {
     });
     interact(cx, window, |w, cx| {
         w.input("Immediate", cx);
-        w.press("ctrl-k", cx);
+        w.press("ctrl-shift-i", cx);
         w.input("kensaku", cx);
         w.press("shift-enter", cx);
     });
@@ -3268,7 +3268,7 @@ fn bundle_immediate_enter_cancels_on_later_input_or_blur(cx: &mut TestAppContext
     });
     interact(cx, window, |w, cx| {
         w.input("Cancel", cx);
-        w.press("ctrl-k", cx);
+        w.press("ctrl-shift-i", cx);
     });
     for (query, change) in [
         ("W", "down"), ("Wi", "tab"), ("Win", "left"),
@@ -3310,7 +3310,7 @@ fn bundle_picker_explains_hidden_sources_even_after_search(cx: &mut TestAppConte
     let (window, _) = open_test_kopipe_window(cx, CategoryTab::Links);
     interact(cx, window, |w, cx| w.press("ctrl-b", cx));
     interact(cx, window, |w, cx| {
-        w.press("ctrl-k", cx);
+        w.press("ctrl-shift-i", cx);
         w.input("kensaku", cx);
     });
     interact(cx, window, |w, cx| {
@@ -3333,7 +3333,7 @@ fn bundle_immediate_enter_waits_for_initial_selection_and_catalog(cx: &mut TestA
     interact(cx, window, |w, _| w.activate_window());
     interact(cx, window, |w, cx| {
         w.press("ctrl-b", cx);
-        w.press("ctrl-k", cx);
+        w.press("ctrl-shift-i", cx);
         w.input("kensaku", cx);
         w.press("enter", cx);
     });
@@ -3342,7 +3342,7 @@ fn bundle_immediate_enter_waits_for_initial_selection_and_catalog(cx: &mut TestA
         w.press("ctrl-s", cx);
     });
     let rows = Store::open_default().unwrap().find_bundles("検索", false).unwrap();
-    assert_eq!(rows.len(), 1, "missing search match after Ctrl+B, Ctrl+K, query, Enter");
+    assert_eq!(rows.len(), 1, "missing search match after Ctrl+B, Ctrl+Shift+I, query, Enter");
     assert_eq!(rows[0].entry_count, 2);
 }
 
@@ -3355,7 +3355,7 @@ fn bundle_immediate_enter_does_not_queue_a_second_add(cx: &mut TestAppContext) {
         w.activate_window();
         w.press("ctrl-b", cx);
     });
-    interact(cx, window, |w, cx| w.press("ctrl-k", cx));
+    interact(cx, window, |w, cx| w.press("ctrl-shift-i", cx));
     // Flush input notifications without letting the background search finish.
     cx.update_window(window.into(), |_, w, cx| w.input("i", cx)).unwrap();
     interact(cx, window, |w, cx| {

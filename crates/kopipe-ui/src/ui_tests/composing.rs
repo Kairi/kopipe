@@ -101,7 +101,7 @@ fn the_other_search_fields_follow_too(cx: &mut TestAppContext) {
         compose(&input, "", w, cx);
         view.update(cx, |state, cx| state.close_reader_view(w, cx));
         w.press("ctrl-shift-a", cx);
-        w.press("ctrl-k", cx);
+        w.press("ctrl-shift-i", cx);
     });
 
     let input = view.read_with(cx, |state, _| state.insert_picker.as_ref().unwrap().input.clone());
@@ -120,7 +120,7 @@ fn the_other_search_fields_follow_too(cx: &mut TestAppContext) {
 
     interact(cx, win, |w, cx| {
         w.input("Notes", cx);
-        w.press("ctrl-k", cx);
+        w.press("ctrl-shift-i", cx);
     });
     let input = view.read_with(cx, |state, cx| state.bundle_view.as_ref().unwrap().read(cx).search.clone());
     interact(cx, win, |w, cx| compose(&input, "없ㅇ", w, cx));

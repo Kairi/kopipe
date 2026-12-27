@@ -263,7 +263,7 @@ fn bundles_library_new_and_shared_enter_copies_mcp(cx: &mut TestAppContext) {
             "clicking New bundle should enter Edit screen"
         );
         w.input("Quick UX Bundle", cx);
-        w.press("ctrl-k", cx);
+        w.press("ctrl-shift-i", cx);
         w.press("enter", cx);
     });
     interact(cx, win, |w, cx| {
@@ -385,5 +385,256 @@ fn selection_tray_reorders_picked_items(cx: &mut TestAppContext) {
             .filter_map(|p| p.clip().map(|c| c.id))
             .collect();
         assert_eq!(after_up, vec![a, b]);
+    });
+}
+
+#[gpui_kit::test]
+fn emacs_cursor_keys_move_caret_in_editors_without_breaking_search_shortcuts(cx: &mut TestAppContext) {
+    let _env = TempKopipeEnv::new("ux-emacs-cursor");
+    let store = Store::open_default().unwrap();
+    record_test_clip(&store, "alpha beta\ngamma delta");
+
+    let (win, view) = open_test_kopipe_window(cx, CategoryTab::All);
+    interact(cx, win, |w, cx| {
+        w.press("ctrl-e", cx);
+        w.render_frame(cx);
+        let editor = match &view.read(cx).right_mode {
+            RightPaneMode::InlineTextEdit { editor, .. } => editor.clone(),
+            _ => panic!("expected InlineTextEdit"),
+        };
+
+        // Move to start of buffer (Alt+<), then line end (Ctrl+E), then insert '!'
+        w.press("alt-shift-,", cx);
+        w.press("ctrl-e", cx);
+        w.input("!", cx);
+        assert_eq!(editor.read(cx).value().as_ref(), "alpha beta!\ngamma delta");
+
+        // Ctrl+A moves to start of current line (NOT SelectAll); typing prepends to line 1.
+        w.press("ctrl-a", cx);
+        w.input(">", cx);
+        assert_eq!(editor.read(cx).value().as_ref(), ">alpha beta!\ngamma delta");
+
+        // Ctrl+F moves right 1 char, Ctrl+B moves back 1 char, Alt+F moves word right.
+        w.press("ctrl-f", cx);
+        w.press("ctrl-b", cx);
+        w.press("alt-f", cx);
+        w.input("_", cx);
+        assert_eq!(editor.read(cx).value().as_ref(), ">alpha_ beta!\ngamma delta");
+
+        // Ctrl+N moves down to line 2, Ctrl+A moves to line 2 start, Alt+F then Alt+B returns to word start.
+        w.press("ctrl-n", cx);
+        w.press("ctrl-a", cx);
+        w.press("alt-f", cx);
+        w.press("alt-b", cx);
+        w.input("#", cx);
+        assert_eq!(editor.read(cx).value().as_ref(), ">alpha_ beta!\n#gamma delta");
+
+        // Ctrl+P moves back up to line 1, Alt+> moves to end of buffer.
+        w.press("ctrl-p", cx);
+        w.press("alt-shift-.", cx);
+        w.input(".", cx);
+        assert_eq!(editor.read(cx).value().as_ref(), ">alpha_ beta!\n#gamma delta.");
+
+        // Pressing Ctrl+F at end of text or Ctrl+B at start must not trigger browse shortcuts.
+        let scope_before = view.read(cx).app.scope;
+        w.press("ctrl-f", cx);
+        assert_eq!(view.read(cx).app.scope, scope_before);
+        w.press("alt-shift-,", cx);
+        w.press("ctrl-b", cx);
+        assert!(view.read(cx).bundle_view.is_none());
+        assert!(view.read(cx).toast.is_none());
+    });
+
+    // Discard editor, test NewSnippetForm (where Ctrl+B at cursor 0 previously triggered empty-bundle toast),
+    // and verify main search bar keeps Ctrl+A (SelectQuery) and Alt+F (Favorites).
+    interact(cx, win, |w, cx| {
+        w.press("escape", cx);
+        w.press("ctrl-shift-d", cx);
+        w.render_frame(cx);
+        assert!(matches!(view.read(cx).right_mode, RightPaneMode::Preview));
+
+        w.press("alt-s", cx);
+        w.press("ctrl-shift-a", cx);
+        w.render_frame(cx);
+        let title = match &view.read(cx).right_mode {
+            RightPaneMode::NewSnippetForm { title_input, .. } => title_input.clone(),
+            _ => panic!("expected NewSnippetForm"),
+        };
+        // Ctrl+B at start of empty snippet title must not bubble into CreateBundle toast.
+        w.press("ctrl-b", cx);
+        assert!(view.read(cx).toast.is_none());
+        w.input("bar", cx);
+        w.press("ctrl-a", cx);
+        w.input("foo ", cx);
+        assert_eq!(title.read(cx).value().as_ref(), "foo bar");
+        w.press("escape", cx);
+        w.press("ctrl-shift-d", cx);
+        w.press("alt-h", cx);
+        w.render_frame(cx);
+        w.input("alpha", cx);
+    });
+    interact(cx, win, |w, cx| {
+        w.press("ctrl-a", cx);
+        w.input("beta", cx);
+    });
+    interact(cx, win, |w, cx| {
+        assert_eq!(view.read(cx).app.query, "beta", "Ctrl+A in search bar must still replace query");
+        w.press("alt-f", cx);
+        assert_eq!(view.read(cx).app.category, CategoryTab::Pinned, "Alt+F in search bar must still switch to Favorites");
+    });
+}
+
+#[gpui_kit::test]
+fn emacs_edit_kill_yank_and_conflict_reorganization_in_editors(cx: &mut TestAppContext) {
+    let _env = TempKopipeEnv::new("ux-emacs-edit");
+    let store = Store::open_default().unwrap();
+    record_test_clip(&store, "one two three\nfour five");
+    cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string("FROM_OS".to_string()));
+
+    let (win, view) = open_test_kopipe_window(cx, CategoryTab::All);
+    interact(cx, win, |w, cx| {
+        w.press("ctrl-e", cx);
+        w.render_frame(cx);
+        let editor = match &view.read(cx).right_mode {
+            RightPaneMode::InlineTextEdit { editor, .. } => editor.clone(),
+            _ => panic!("expected InlineTextEdit"),
+        };
+
+        // Ctrl+Y falls back to OS clipboard paste when the in-memory kill buffer is empty.
+        w.press("alt-shift-,", cx);
+        w.press("ctrl-y", cx);
+        assert_eq!(editor.read(cx).value().as_ref(), "FROM_OSone two three\nfour five");
+
+        // Ctrl+/ undoes and Ctrl+Shift+Z redoes; Ctrl+/ on empty undo stack must not toggle compact mode.
+        w.press("ctrl-/", cx);
+        assert_eq!(editor.read(cx).value().as_ref(), "one two three\nfour five");
+        w.press("ctrl-/", cx);
+        assert!(!view.read(cx).compact_mode, "Ctrl+/ in editor must not toggle compact mode");
+        w.press("ctrl-shift-z", cx);
+        assert_eq!(editor.read(cx).value().as_ref(), "FROM_OSone two three\nfour five");
+        w.press("ctrl-_", cx);
+        assert_eq!(editor.read(cx).value().as_ref(), "one two three\nfour five");
+
+        // Ctrl+Space must not open command palette in editor, while Ctrl+Shift+P still opens it.
+        w.press("ctrl-space", cx);
+        assert!(view.read(cx).command_palette.is_none());
+        w.press("ctrl-l", cx);
+        assert!(!view.read(cx).expanded_preview);
+        w.press("ctrl-shift-p", cx);
+        assert!(view.read(cx).command_palette.is_some());
+        w.press("escape", cx);
+        assert!(view.read(cx).command_palette.is_none());
+
+        // Ctrl+D deletes forward char and Ctrl+H backspaces.
+        w.press("alt-shift-,", cx);
+        w.press("ctrl-f", cx);
+        w.press("ctrl-d", cx);
+        assert_eq!(editor.read(cx).value().as_ref(), "oe two three\nfour five");
+        w.press("ctrl-h", cx);
+        assert_eq!(editor.read(cx).value().as_ref(), "e two three\nfour five");
+        w.press("ctrl-/", cx);
+        w.press("ctrl-/", cx);
+        assert_eq!(editor.read(cx).value().as_ref(), "one two three\nfour five");
+
+        // Consecutive Ctrl+K kills line + newline into in-memory kill buffer without touching OS clipboard.
+        w.press("alt-shift-,", cx);
+        w.press("ctrl-k", cx);
+        assert_eq!(editor.read(cx).value().as_ref(), "\nfour five");
+        w.press("ctrl-k", cx);
+        assert_eq!(editor.read(cx).value().as_ref(), "four five");
+        assert_eq!(
+            cx.read_from_clipboard().and_then(|c| c.text()),
+            Some("FROM_OS".to_string()),
+            "Emacs kill must not pollute OS clipboard"
+        );
+        w.press("alt-shift-.", cx);
+        w.input("\n", cx);
+        w.press("ctrl-y", cx);
+        assert_eq!(editor.read(cx).value().as_ref(), "four five\none two three\n");
+
+        // Ctrl+U kills to start of line, Alt+D kills next word, consecutive Ctrl+W prepends words.
+        w.press("alt-shift-,", cx);
+        w.press("alt-d", cx);
+        assert_eq!(editor.read(cx).value().as_ref(), " five\none two three\n");
+        w.press("ctrl-y", cx);
+        assert_eq!(editor.read(cx).value().as_ref(), "four five\none two three\n");
+
+        w.press("ctrl-e", cx);
+        w.press("ctrl-w", cx);
+        w.press("ctrl-w", cx);
+        assert_eq!(editor.read(cx).value().as_ref(), "\none two three\n");
+        w.press("ctrl-y", cx);
+        assert_eq!(editor.read(cx).value().as_ref(), "four five\none two three\n");
+
+        w.press("ctrl-e", cx);
+        w.press("ctrl-u", cx);
+        assert_eq!(editor.read(cx).value().as_ref(), "\none two three\n");
+        w.press("ctrl-y", cx);
+        assert_eq!(editor.read(cx).value().as_ref(), "four five\none two three\n");
+
+        // Ctrl+Shift+I opens and toggles the InsertFromHistory picker.
+        w.press("ctrl-shift-i", cx);
+        assert!(view.read(cx).insert_picker.is_some());
+        w.press("ctrl-shift-i", cx);
+        assert!(view.read(cx).insert_picker.is_none());
+
+        // Discard editor cleanly.
+        w.press("escape", cx);
+        w.press("ctrl-shift-d", cx);
+    });
+
+    // Secret field deletion must never overwrite the shared kill buffer with secret text.
+    interact(cx, win, |w, cx| {
+        w.press("alt-k", cx);
+        w.press("ctrl-shift-a", cx);
+        w.render_frame(cx);
+        w.input("db-pass", cx);
+        w.press("tab", cx);
+        w.input("super-secret-value", cx);
+        w.press("ctrl-u", cx);
+        w.press("escape", cx);
+        w.press("ctrl-shift-d", cx);
+
+        // Open a new note and yank: must still yank previous non-secret text ("four five"), never the secret.
+        w.press("alt-h", cx);
+        w.press("ctrl-shift-a", cx);
+        w.render_frame(cx);
+        let body = match &view.read(cx).right_mode {
+            RightPaneMode::NewHistoryForm { body_input } => body_input.clone(),
+            _ => panic!("expected NewHistoryForm"),
+        };
+        w.press("ctrl-y", cx);
+        assert_eq!(body.read(cx).value().as_ref(), "four five");
+        w.press("escape", cx);
+        w.press("ctrl-shift-d", cx);
+    });
+
+    // Bundle fields support Ctrl+K / Ctrl+Y, suppress Ctrl+G / Ctrl+Space, and open picker on Ctrl+Shift+I.
+    interact(cx, win, |w, cx| {
+        w.press("ctrl-b", cx);
+        w.render_frame(cx);
+        w.input("alpha beta", cx);
+        w.press("ctrl-a", cx);
+        w.press("alt-f", cx);
+        w.press("ctrl-k", cx);
+        w.press("ctrl-g", cx);
+        w.press("ctrl-space", cx);
+        let name = view.read(cx).bundle_view.as_ref().unwrap().read(cx).name_value(cx);
+        assert_eq!(name.as_ref(), "alpha");
+        w.press("ctrl-y", cx);
+        let name = view.read(cx).bundle_view.as_ref().unwrap().read(cx).name_value(cx);
+        assert_eq!(name.as_ref(), "alpha beta");
+        w.press("ctrl-shift-i", cx);
+        w.render_frame(cx);
+        let search_focused = view
+            .read(cx)
+            .bundle_view
+            .as_ref()
+            .unwrap()
+            .read(cx)
+            .search
+            .focus_handle(cx)
+            .is_focused(w);
+        assert!(search_focused, "Ctrl+Shift+I in bundle editor must open picker and focus search");
     });
 }

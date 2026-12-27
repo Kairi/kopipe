@@ -277,7 +277,7 @@ fn snippets_can_be_composed_with_tab_and_saved_from_the_body(cx: &mut TestAppCon
         window.press("tab", cx);
         window.press("tab", cx);
         assert!(body.focus_handle(cx).is_focused(window));
-        window.press("ctrl-k", cx);
+        window.press("ctrl-shift-i", cx);
         window.input("hello", cx);
         window.press("enter", cx);
     });

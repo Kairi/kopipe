@@ -3,6 +3,7 @@ mod chrome;
 mod command_palette;
 mod drafts;
 mod drag_out;
+mod emacs;
 mod external_editor;
 mod folders;
 mod highlight;
@@ -628,6 +629,9 @@ impl KopipeWindow {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if !self.is_browsing() {
+            return;
+        }
         self.simple = false;
         self.compact_mode = !self.compact_mode;
         if self.compact_mode {
@@ -647,6 +651,9 @@ impl KopipeWindow {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if !self.is_browsing() {
+            return;
+        }
         self.simple = false;
         self.expanded_preview = !self.expanded_preview;
         if self.expanded_preview {
@@ -850,10 +857,70 @@ impl KopipeWindow {
     }
 
     fn close_popup(&self, window: &mut Window, cx: &mut Context<Self>) {
+        emacs::clear_kill_buffer(cx);
         if self.resident {
             window.remove_window();
         } else {
             cx.quit();
+        }
+    }
+
+    fn focused_editor_field(&self, window: &Window, cx: &App) -> Option<(emacs::EditorField, bool)> {
+        match &self.right_mode {
+            RightPaneMode::Preview => None,
+            RightPaneMode::InlineTextEdit { editor }
+                if editor.focus_handle(cx).is_focused(window) =>
+            {
+                Some((emacs::EditorField::Textarea(editor.clone()), false))
+            }
+            RightPaneMode::InlineImageEdit(state) => state
+                .text_input
+                .as_ref()
+                .filter(|input| input.focus_handle(cx).is_focused(window))
+                .map(|input| (emacs::EditorField::Input(input.clone()), false)),
+            RightPaneMode::SnippetVariableForm { fields, .. } => fields.iter().find_map(|field| {
+                let PlaceholderField::Text(input) = field else {
+                    return None;
+                };
+                input
+                    .focus_handle(cx)
+                    .is_focused(window)
+                    .then(|| (emacs::EditorField::Input(input.clone()), false))
+            }),
+            RightPaneMode::NewSnippetForm {
+                folder_input,
+                title_input,
+                body_input,
+                ..
+            } => {
+                if folder_input.focus_handle(cx).is_focused(window) {
+                    Some((emacs::EditorField::Input(folder_input.clone()), false))
+                } else if title_input.focus_handle(cx).is_focused(window) {
+                    Some((emacs::EditorField::Input(title_input.clone()), false))
+                } else if body_input.focus_handle(cx).is_focused(window) {
+                    Some((emacs::EditorField::Textarea(body_input.clone()), false))
+                } else {
+                    None
+                }
+            }
+            RightPaneMode::NewHistoryForm { body_input }
+                if body_input.focus_handle(cx).is_focused(window) =>
+            {
+                Some((emacs::EditorField::Textarea(body_input.clone()), false))
+            }
+            RightPaneMode::NewSecretForm {
+                label_input,
+                value_input,
+            } => {
+                if label_input.focus_handle(cx).is_focused(window) {
+                    Some((emacs::EditorField::Input(label_input.clone()), false))
+                } else if value_input.focus_handle(cx).is_focused(window) {
+                    Some((emacs::EditorField::Input(value_input.clone()), true))
+                } else {
+                    None
+                }
+            }
+            _ => None,
         }
     }
 
@@ -3014,6 +3081,7 @@ impl KopipeWindow {
                 let live_preview =
                     expand_template(&snippet.body, &values, &self.app.builtin_context());
                 div()
+                    .key_context("KopipeFormInput")
                     .v_flex()
                     .flex_1()
                     .min_h_0()
@@ -3331,6 +3399,7 @@ impl KopipeWindow {
                 label_input,
                 value_input,
             } => div()
+                .key_context("KopipeFormInput")
                 .v_flex()
                 .flex_1()
                 .min_h_0()
@@ -6916,6 +6985,17 @@ impl Render for KopipeWindow {
             .on_action(cx.listener(Self::delete_selected))
             .on_action(cx.listener(Self::undo_last_delete))
             .on_action(cx.listener(Self::edit_selected))
+            .on_action(cx.listener(|this, action: &emacs::EmacsKill, window, cx| {
+                if let Some((field, secret)) = this.focused_editor_field(window, cx) {
+                    emacs::kill(field, *action, secret, window, cx);
+                }
+            }))
+            .on_action(cx.listener(|this, _: &emacs::EmacsYank, window, cx| {
+                if let Some((field, _)) = this.focused_editor_field(window, cx) {
+                    emacs::yank(field, window, cx);
+                }
+            }))
+            .on_action(cx.listener(|_, _: &emacs::EmacsNoop, _, _| {}))
             .on_action(cx.listener(|this, _: &InsertFromHistory, window, cx| this.open_insert(window, cx)))
             .on_action(cx.listener(Self::new_snippet_action))
             .on_action(cx.listener(|this, _: &SelectQuery, window, cx| {
@@ -7492,6 +7572,7 @@ fn bind_kopipe_keys(cx: &mut App) {
         KeyBinding::new("ctrl-s", TogglePin, Some("KopipeSettingsSearch > Input")),
         KeyBinding::new("ctrl-,", OpenSettings, Some("KopipeSettingsSearch > Input")),
     ]);
+    emacs::bind_keys(cx);
 }
 
 fn apply_font_size_to_window(font_size: f32, window: &mut Window, cx: &mut App) {

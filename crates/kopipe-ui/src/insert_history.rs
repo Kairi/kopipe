@@ -41,10 +41,10 @@ impl RightPaneMode {
 pub(super) fn bind_keys(cx: &mut App) {
     let picker = Some("KopipeInsert > Input");
     cx.bind_keys([
-        KeyBinding::new("ctrl-k", InsertFromHistory, Some("KopipeEditor > Input")),
-        KeyBinding::new("ctrl-k", InsertFromHistory, Some("KopipeSnippetForm > Input")),
+        KeyBinding::new("ctrl-shift-i", InsertFromHistory, Some("KopipeEditor > Input")),
+        KeyBinding::new("ctrl-shift-i", InsertFromHistory, Some("KopipeSnippetForm > Input")),
         KeyBinding::new("escape", Quit, picker),
-        KeyBinding::new("ctrl-k", Quit, picker),
+        KeyBinding::new("ctrl-shift-i", Quit, picker),
         KeyBinding::new("up", SelectPrev, picker),
         KeyBinding::new("ctrl-p", SelectPrev, picker),
         KeyBinding::new("down", SelectNext, picker),
@@ -63,7 +63,7 @@ impl KopipeWindow {
             "insert-history",
             icons::HISTORY,
             label,
-            (!compact).then_some("Ctrl+K"),
+            (!compact).then_some("Ctrl+Shift+I"),
             chrome::ButtonTone::Secondary,
             &self.palette,
         )
@@ -432,7 +432,7 @@ impl KopipeWindow {
                 ("↑ ↓ / Ctrl+P N", t.pick("Select a result", "検索結果を選択", "选择结果", "검색 결과 선택")),
                 ("PageUp / PageDown", t.pick("Jump 8 rows", "8 行ずつ移動", "跳转 8 行", "8행씩 이동")),
                 ("Enter", t.pick("Insert at cursor", "カーソル位置に挿入", "插入光标处", "커서 위치에 삽입")),
-                ("Esc / Ctrl+K", t.cancel_btn()),
+                ("Esc / Ctrl+Shift+I", t.cancel_btn()),
             ],
         )
     }

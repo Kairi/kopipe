@@ -113,7 +113,7 @@ impl BundleView {
                     "입력란과 자료 목록 이동",
                 ),
             ),
-            ("Ctrl+K", t.pick("Add from history", "履歴から追加", "从历史中添加", "기록에서 추가")),
+            ("Ctrl+Shift+I", t.pick("Add from history", "履歴から追加", "从历史中添加", "기록에서 추가")),
         ];
         if list {
             if count > 1 {
@@ -156,7 +156,9 @@ impl BundleView {
             }
         }
         if self.draft.share_id.is_some() {
-            actions.push(("Ctrl+G", self.shared()));
+            if list {
+                actions.push(("Ctrl+G", self.shared()));
+            }
             actions.push(("Ctrl+R", self.revoke_label()));
         }
         if self.draft.revision != 0 {

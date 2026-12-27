@@ -188,7 +188,7 @@ impl BundleView {
                 .when(len == 0 && !self.preparing, |el| el.child(div().p_2().child(self.label(t.pick("Add an item from history", "履歴から資料を追加できます", "从历史中添加资料", "기록에서 자료를 추가하세요")))))
                 .children((0..len).map(|i| self.material_row(i, cx))))
             .child(div().h_flex().items_center().justify_between().gap_2().flex_shrink_0().p_2()
-                .child(self.key_btn("bundle-pick", icons::PLUS, t.pick("Add", "追加", "添加", "추가"), Some("Ctrl+K"), crate::chrome::ButtonTone::Secondary)
+                .child(self.key_btn("bundle-pick", icons::PLUS, t.pick("Add", "追加", "添加", "추가"), Some("Ctrl+Shift+I"), crate::chrome::ButtonTone::Secondary)
                     .on_click(cx.listener(|this, _, w, cx| this.pick(w, cx))))
                 .child(self.label(t.pick("Alt+↑↓ Move · Del Remove", "Alt+↑↓ 並べ替え · Del 外す", "Alt+↑↓ 移动 · Del 移除", "Alt+↑↓ 이동 · Del 빼기")).truncate()))
     }

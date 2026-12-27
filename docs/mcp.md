@@ -17,7 +17,7 @@ Use v1.2.0 or later for the popup, daemon, CLI and MCP client. Earlier versions 
 1. Check that `kopipe bundle get --help` requires `<SHARE_ID>`.
 2. Preview the configuration with `kopipe mcp --bundle-only print-config`. To update Codex, run `kopipe mcp --bundle-only install --target codex`. Other targets are `claude`, `antigravity` and `cursor`. Specify one target unless you intend to configure all supported clients.
 3. Restart the client and verify that the kopipe connection lists only `clipboard_get_bundle`. If you edit the configuration manually, point it at the same executable and pass `["mcp", "--bundle-only"]` as arguments.
-4. Select a log in kopipe, press `Ctrl+B` and name the task. Use `Ctrl+K` to find related material. Add the items you need, in the order you want. Fill in what you tried and the next step. `Ctrl+S` saves a private draft.
+4. Select a log in kopipe, press `Ctrl+B` and name the task. Use `Ctrl+Shift+I` to find related material. Add the items you need, in the order you want. Fill in what you tried and the next step. `Ctrl+S` saves a private draft.
 5. Reopen it with `Ctrl+Shift+B`. Press `Ctrl+Enter` and inspect the name, notes and every entry. Press `I` to inspect images. `Esc` backs out of review without sharing. Remove sensitive information even if the detector didn’t flag it.
 6. Press `Ctrl+Shift+Enter` to share the reviewed version. `Ctrl+Shift+C` copies the MCP request. Paste it into a client you trust. For a terminal, `Ctrl+C` copies the equivalent CLI command.
 

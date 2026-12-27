@@ -306,7 +306,7 @@ impl KopipeWindow {
             && (editor.focus_handle(cx).is_focused(window)
                 || matches!(self.right_mode, RightPaneMode::NewSnippetForm { .. }))
         {
-            keys.push(("Ctrl+K", t.insert_history()));
+            keys.push(("Ctrl+Shift+I", t.insert_history()));
         }
         keys.push((
             "Esc",

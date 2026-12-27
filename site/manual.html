@@ -307,12 +307,20 @@ cargo build --release --locked --bin kopipe</pre>
                 <td>Save an edit to an existing text clip and return to the list without copying or pasting.</td>
               </tr>
               <tr>
+                <td>Emacs editing keys</td>
+                <td>In text editors and form inputs: <code>Ctrl+A</code> / <code>Ctrl+E</code> (line start / end), <code>Ctrl+F</code> / <code>Ctrl+B</code> / <code>Ctrl+N</code> / <code>Ctrl+P</code>, <code>Alt+F</code> / <code>Alt+B</code>, <code>Alt+&lt;</code> / <code>Alt+&gt;</code>; <code>Ctrl+D</code> / <code>Ctrl+H</code>; kill to an in-memory buffer with <code>Ctrl+K</code> / <code>Ctrl+U</code> / <code>Ctrl+W</code> / <code>Alt+Backspace</code> / <code>Alt+D</code> and yank with <code>Ctrl+Y</code> (falls back to OS paste when empty); undo with <code>Ctrl+/</code> or <code>Ctrl+_</code> and redo with <code>Ctrl+Shift+Z</code>. <code>Ctrl+Space</code> and bundle <code>Ctrl+G</code> are suppressed while typing in fields. Search bars keep their normal shortcuts.</td>
+              </tr>
+              <tr>
                 <td><code data-key="OpenExternalEditor">Ctrl+Shift+E</code></td>
                 <td>Open a text clip or new note in your <a href="#external-editor">external editor</a>.</td>
               </tr>
               <tr>
-                <td><code>Ctrl+K</code></td>
-                <td>In a text editor or snippet body, search and insert from history. In a bundle draft, find more material. In the main list, pick a screen color.</td>
+                <td><code data-key="InsertFromHistory">Ctrl+Shift+I</code></td>
+                <td>In a text editor or snippet body, search and insert from history. In a bundle draft, find more material.</td>
+              </tr>
+              <tr>
+                <td><code data-key="PickColor">Ctrl+K</code></td>
+                <td>In the main list, pick a screen color. In text editors, kills to the end of the line.</td>
               </tr>
               <tr>
                 <td><code data-key="PreviewLink">Ctrl+I</code></td>
@@ -380,7 +388,7 @@ cargo build --release --locked --bin kopipe</pre>
             Search History with the global scope to see both. Pasting a note keeps it available for next time.</p>
           <ol>
             <li>In History, press <kbd data-key="NewSnippet.2">Ctrl+Shift+A</kbd> and type a message. To edit an existing clip or note, select it and press <kbd data-key="EditSelected">Ctrl+E</kbd>.</li>
-            <li>Press <kbd data-key="InsertFromHistory">Ctrl+K</kbd> to <a href="functions.html#paste-later">find a clip or note</a>.
+            <li>Press <kbd data-key="InsertFromHistory">Ctrl+Shift+I</kbd> to <a href="functions.html#paste-later">find a clip or note</a>.
               Use <kbd>Ctrl+N</kbd> and <kbd>Ctrl+P</kbd> to move. Press <kbd>Enter</kbd> or click a result to insert its full text at the cursor, replacing any selection.
               <kbd>Esc</kbd> cancels. This also works in the body of a snippet. Your clipboard stays unchanged.</li>
             <li>For a new note, use <kbd>Ctrl+S</kbd> or <kbd>Ctrl+Enter</kbd> to save. Open <strong>Later</strong> with <kbd data-key="tab.later">Alt+L</kbd>.
@@ -415,7 +423,7 @@ cargo build --release --locked --bin kopipe</pre>
             the bundle leaves the original in history. Sharing never selects extra material for you.</p>
           <ol>
             <li><strong>Collect.</strong> In History, Events or Commands, select a row or a range
-              and press <kbd data-key="CreateBundle">Ctrl+B</kbd>. Press <kbd>Ctrl+K</kbd> for suggestions and full-history
+              and press <kbd data-key="CreateBundle">Ctrl+B</kbd>. Press <kbd data-key="InsertFromHistory">Ctrl+Shift+I</kbd> for suggestions and full-history
               search. Check the reason beside each suggestion. A shared path is a clue, and a nearby
               timestamp can still belong to a different task. <kbd>Enter</kbd> adds the chosen row.
               <kbd>Shift+Enter</kbd> keeps the picker open for another.</li>

@@ -101,7 +101,7 @@ fn picker_search_reaches_older_clips_and_pastes_the_whole_match(cx: &mut TestApp
         w.activate_window();
         assert!(!view.read(cx).app.items.iter().any(|i| i.id == old.id));
         w.press("ctrl-shift-a", cx);
-        w.press("ctrl-k", cx);
+        w.press("ctrl-shift-i", cx);
         w.input("find-here", cx);
     });
     interact(cx, win, |w, cx| {
@@ -140,7 +140,7 @@ fn insert_from_history_replaces_only_the_selection_and_undo_restores_it(cx: &mut
         w.press("ctrl-e", cx);
         w.press("shift-left", cx);
         w.press("shift-left", cx);
-        w.press("ctrl-k", cx);
+        w.press("ctrl-shift-i", cx);
         assert!(w.try_find("insert-search").is_some());
         w.input("tesuto", cx);
         w.press("enter", cx);
@@ -181,7 +181,7 @@ fn draft_picker_cancels_stale_enter_and_inserts_saved_notes_by_click(cx: &mut Te
     });
     interact(cx, win, |w, cx| {
         w.input(" ", cx);
-        w.press("ctrl-k", cx);
+        w.press("ctrl-shift-i", cx);
         w.input("集合", cx);
     });
     interact(cx, win, |w, cx| {
@@ -207,15 +207,15 @@ fn dictation_paste_shortcuts_insert_once_in_the_focused_editor(cx: &mut TestAppC
         interact(cx, win, |w, cx| {
             w.press(open, cx);
             for paste in ["ctrl-v", "ctrl-shift-v", "shift-insert"] {
-                w.press("ctrl-a", cx);
+                let input = match &view.read(cx).right_mode {
+                    RightPaneMode::InlineTextEdit { editor, .. } => editor.clone(),
+                    RightPaneMode::NewHistoryForm { body_input, .. } => body_input.clone(),
+                    _ => panic!("lost editor before {paste}"),
+                };
+                input.update(cx, |s, cx| s.select_all(w, cx));
                 let spoken = format!("音声で入力\n{paste}");
                 cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(spoken.clone()));
                 w.press(paste, cx);
-                let input = match &view.read(cx).right_mode {
-                    RightPaneMode::InlineTextEdit { editor, .. } => editor,
-                    RightPaneMode::NewHistoryForm { body_input, .. } => body_input,
-                    _ => panic!("lost editor after {paste}"),
-                };
                 assert_eq!(input.read(cx).value().as_ref(), spoken, "{open} then {paste}");
             }
         });

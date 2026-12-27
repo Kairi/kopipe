@@ -13,7 +13,7 @@ pub(crate) fn bind_keys(cx: &mut App) {
         cx.bind_keys([
             KeyBinding::new("escape", Back, context),
             KeyBinding::new("ctrl-s", Save, context),
-            KeyBinding::new("ctrl-k", Pick, context),
+            KeyBinding::new("ctrl-shift-i", Pick, context),
             KeyBinding::new("ctrl-enter", Review, context),
             KeyBinding::new("ctrl-shift-enter", Confirm, context),
             KeyBinding::new("ctrl-alt-enter", ShareAnyway, context),
@@ -23,10 +23,11 @@ pub(crate) fn bind_keys(cx: &mut App) {
             KeyBinding::new("alt-down", MoveDown, context),
             KeyBinding::new("ctrl-r", Revoke, context),
             KeyBinding::new("ctrl-shift-d", Delete, context),
-            KeyBinding::new("ctrl-g", ShowShare, context),
         ]);
     }
     cx.bind_keys([
+        KeyBinding::new("ctrl-g", ShowShare, Some("KopipeBundle")),
+        KeyBinding::new("ctrl-g", ShowShare, Some("BundleQuery > Input")),
         KeyBinding::new("tab", NextField, Some("BundleImage")),
         KeyBinding::new("shift-tab", PreviousField, Some("BundleImage")),
         KeyBinding::new("escape", Back, Some("BundleImage")),
@@ -71,6 +72,17 @@ impl BundleView {
                     this.ask(Confirmation::Delete, w, cx);
                 }
             }))
+            .on_action(cx.listener(|this, action: &crate::emacs::EmacsKill, w, cx| {
+                if let Some(field) = this.focused_editor_field(w, cx) {
+                    crate::emacs::kill(field, *action, false, w, cx);
+                }
+            }))
+            .on_action(cx.listener(|this, _: &crate::emacs::EmacsYank, w, cx| {
+                if let Some(field) = this.focused_editor_field(w, cx) {
+                    crate::emacs::yank(field, w, cx);
+                }
+            }))
+            .on_action(cx.listener(|_, _: &crate::emacs::EmacsNoop, _, _| {}))
             .on_action(cx.listener(|this, _: &ShowShare, w, cx| this.show_share(w, cx)))
             .capture_any_mouse_down(cx.listener(|this, _, _, _| this.pending_choice = None))
             .on_scroll(cx.listener(|this, _, _, _| this.pending_choice = None))
@@ -85,6 +97,23 @@ impl BundleView {
                 }
             }))
             .on_key_down(cx.listener(Self::list_keys))
+    }
+
+    #[cfg(test)]
+    pub(crate) fn name_value(&self, cx: &App) -> SharedString {
+        self.fields.name.read(cx).value()
+    }
+
+    fn focused_editor_field(&self, window: &Window, cx: &App) -> Option<crate::emacs::EditorField> {
+        if self.fields.name.focus_handle(cx).is_focused(window) {
+            Some(crate::emacs::EditorField::Input(self.fields.name.clone()))
+        } else if self.fields.tried.focus_handle(cx).is_focused(window) {
+            Some(crate::emacs::EditorField::Textarea(self.fields.tried.clone()))
+        } else if self.fields.next.focus_handle(cx).is_focused(window) {
+            Some(crate::emacs::EditorField::Textarea(self.fields.next.clone()))
+        } else {
+            None
+        }
     }
 
     fn list_keys(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {

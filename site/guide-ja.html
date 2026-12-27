@@ -167,7 +167,7 @@ kopipe doctor</pre></div>
           <p>会議のリンクを先にコピーしておきます。その後に別の文をコピーしていても、クリップボードの中身を変えずに案内を作れます。</p>
           <ol>
             <li>「履歴」で <kbd data-key="NewSnippet.2">Ctrl+Shift+A</kbd> を押します。「金曜のデザイン定例はこちらです。」と入力して改行します。</li>
-            <li><kbd data-key="InsertFromHistory">Ctrl+K</kbd> で「履歴から挿入」を開き、<code>meet.</code> で検索します。
+            <li><kbd data-key="InsertFromHistory">Ctrl+Shift+I</kbd> で「履歴から挿入」を開き、<code>meet.</code> で検索します。
               <kbd>Ctrl+N</kbd> で次へ、<kbd>Ctrl+P</kbd> で前へ移動し、右側でリンクを確認して <kbd>Enter</kbd> を押します。</li>
             <li><kbd>Ctrl+S</kbd> または <kbd>Ctrl+Enter</kbd> で「後で貼る」に保存します。送るときは <kbd data-key="tab.later">Alt+L</kbd> で一覧を開き、案内を選んで <kbd>Enter</kbd> で貼ります。</li>
           </ol>
@@ -177,11 +177,12 @@ kopipe doctor</pre></div>
             <figcaption>クリックでも挿入できます。選択中の文字があれば置き換えます。<kbd>Esc</kbd> で挿入せずに編集に戻れます。</figcaption>
           </figure>
           <p>「履歴」にはコピーしたもの、「後で貼る」には自分で書いたものが並びます。「履歴」で範囲を「すべて」にして検索すると両方が見つかります。
-            <kbd data-key="InsertFromHistory">Ctrl+K</kbd> は保存済みの文の編集やスニペットの本文でも使えます。</p>
+            <kbd data-key="InsertFromHistory">Ctrl+Shift+I</kbd> は保存済みの文の編集やスニペットの本文でも使えます。</p>
           <p>端末からは <code>kopipe ui --tab later</code> で開けます。タブの順序をカスタマイズしている場合は、<code>ui.tabs</code> に <code>"later"</code> を入れてください。</p>
           <h3>保存してから閉じる</h3>
           <p>保存済みの文を選び、<kbd data-key="EditSelected">Ctrl+E</kbd> で編集します。<kbd data-key="SaveOnly">Ctrl+Alt+S</kbd> なら上書き保存だけ、<kbd>Ctrl+S</kbd> なら保存して貼り付けます。
             コピーのみの設定では <kbd>Ctrl+S</kbd> で保存してコピーします。
+            編集画面や入力欄では Emacs キーバインドが使えます。移動は <kbd>Ctrl+A</kbd> / <kbd>Ctrl+E</kbd>（行頭・行末）、<kbd>Ctrl+F</kbd> / <kbd>Ctrl+B</kbd> / <kbd>Ctrl+N</kbd> / <kbd>Ctrl+P</kbd>、<kbd>Alt+F</kbd> / <kbd>Alt+B</kbd>、<kbd>Alt+&lt;</kbd> / <kbd>Alt+&gt;</kbd>。編集は <kbd>Ctrl+D</kbd> / <kbd>Ctrl+H</kbd>、アプリ内キルバッファへの削除 <kbd>Ctrl+K</kbd> / <kbd>Ctrl+U</kbd> / <kbd>Ctrl+W</kbd> / <kbd>Alt+Backspace</kbd> / <kbd>Alt+D</kbd>、ヤンク <kbd>Ctrl+Y</kbd>（空のときは OS 貼り付け）、元に戻す <kbd>Ctrl+/</kbd> / <kbd>Ctrl+_</kbd>、やり直し <kbd>Ctrl+Shift+Z</kbd> が使えます（検索バーのショートカットはそのままです）。
             未保存の文や画像は <kbd>Ctrl+Enter</kbd> を押すと確認が出ます。もう一度押すと元の内容を残したまま今回だけ貼れます。
             ウィンドウを閉じるときや <code>kopipe toggle</code> でも、未保存の変更があると確認が出ます。<kbd>Esc</kbd> で編集を続け、<kbd data-key="ConfirmDiscard">Ctrl+Shift+D</kbd> で破棄します。</p>
           <h3 id="dictation">Superwhisper で音声入力する</h3>
@@ -413,7 +414,7 @@ cargo build --release --locked --bin kopipe</pre></div>
           <ol>
             <li><a href="#chat">送料の例</a>なら、テスト結果とコードを <kbd>Shift+↓</kbd> で選び、<kbd>Ctrl+B</kbd> を押します。</li>
             <li><kbd>Tab</kbd> で欄を移りながら、作業名に「送料の計算」、試したことに「店頭受取では正しい」、次の一手に「配送時に 300 円を加える」と書きます。</li>
-            <li>ほかの資料も必要なら、<kbd>Ctrl+K</kbd> で候補とその理由を確認し、<kbd>Enter</kbd> で追加します。検索語を替えるには <kbd>Ctrl+A</kbd> で選択し、次の語を入力します。</li>
+            <li>ほかの資料も必要なら、<kbd data-key="InsertFromHistory">Ctrl+Shift+I</kbd> で候補とその理由を確認し、<kbd>Enter</kbd> で追加します。検索語を替えるには <kbd>Ctrl+A</kbd> で選択し、次の語を入力します。</li>
             <li>一覧で <kbd>Alt</kbd> と上下の矢印で並べ替え、<kbd>Delete</kbd> で項目を外します。元の履歴には残ります。</li>
             <li><kbd>Ctrl</kbd> <kbd>S</kbd> で保存します。後で <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>B</kbd> で保存済みの一覧を開き、検索欄から <kbd>Ctrl+N</kbd> と <kbd>Ctrl+P</kbd> で選び、<kbd>Enter</kbd> で続きを開けます。</li>
           </ol>

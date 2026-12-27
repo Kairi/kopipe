@@ -181,8 +181,9 @@ Hold `Ctrl` for half a second to see shortcuts for the current tab and selection
 | Edit, toggle compact view | <!--key:EditSelected-->`Ctrl+E`, <!--key:ToggleCompactMode-->`Ctrl+/` |
 | Write a note for later | In History, <!--key:NewSnippet.2-->`Ctrl+Shift+A`, then `Ctrl+S` or `Ctrl+Enter` to save. In Snippets, AI and Keyring, the same keys create an item in that tab. |
 | Open Later | <!--key:tab.later-->`Alt+L` or <!--key:jump.later-->`Ctrl+Shift+L`, or run `kopipe ui --tab later` |
-| Insert text into a reply or snippet body | <!--key:InsertFromHistory-->`Ctrl+K`, search, move with <!--key:SelectNext-->`Ctrl+N` / <!--key:SelectPrev-->`Ctrl+P`, then `Enter` or click. `Esc` cancels. |
+| Insert text into a reply or snippet body | <!--key:InsertFromHistory-->`Ctrl+Shift+I`, search, move with <!--key:SelectNext-->`Ctrl+N` / <!--key:SelectPrev-->`Ctrl+P`, then `Enter` or click. `Esc` cancels. |
 | Edit an existing text item | <!--key:EditSelected-->`Ctrl+E`, then <!--key:SaveOnly-->`Ctrl+Alt+S` to save in place or `Ctrl+S` to save and paste (save and copy in copy-only mode) |
+| Edit with Emacs keys in text editors | Movement: `Ctrl+A` / `Ctrl+E` (line start / end), `Ctrl+F` / `Ctrl+B` / `Ctrl+N` / `Ctrl+P`, `Alt+F` / `Alt+B`, `Alt+<` / `Alt+>`. Editing: `Ctrl+D` / `Ctrl+H`, `Ctrl+K` / `Ctrl+U` / `Ctrl+W` / `Alt+Backspace` / `Alt+D` (in-memory kill buffer), `Ctrl+Y` (yank, or OS paste when empty), `Ctrl+/` or `Ctrl+_` (undo), `Ctrl+Shift+Z` (redo). Search bars keep their normal shortcuts. |
 | Open a clip or note in an external editor | <!--key:OpenExternalEditor-->`Ctrl+Shift+E`. File saves update the same item while the editor stays open. |
 | Open settings | <!--key:OpenSettings-->`Ctrl+,` (`/` searches all sections, `←` / `→` steps options or reorders tabs, `Ctrl+S` saves) |
 
@@ -198,7 +199,7 @@ The daemon also looks up the page title, description and picture of each link th
 
 ### Write a reply from earlier clips
 
-Press <!--key:NewSnippet.2-->`Ctrl+Shift+A` in History and start a message. Press <!--key:InsertFromHistory-->`Ctrl+K`, find a meeting link and press `Enter`. This inserts the full result at the cursor or replaces your selection. The search includes older clips and saved notes. Press `Ctrl+S` to save the message to Later. Your clipboard stays unchanged. Press `Alt+L` to find it again.
+Press <!--key:NewSnippet.2-->`Ctrl+Shift+A` in History and start a message. Press <!--key:InsertFromHistory-->`Ctrl+Shift+I`, find a meeting link and press `Enter`. This inserts the full result at the cursor or replaces your selection. The search includes older clips and saved notes. Press `Ctrl+S` to save the message to Later. Your clipboard stays unchanged. Press `Alt+L` to find it again.
 
 To dictate with Superwhisper, put the cursor in the message body before recording. On Hyprland with Lua window rules, kopipe opens a focused floating window so Superwhisper can target kopipe. The original app remains the destination when you press `Enter` on a saved note. Linux and Windows accept `Ctrl+V`, `Ctrl+Shift+V` and `Shift+Insert` in the editor. On macOS use `⌘V`.
 
@@ -209,7 +210,7 @@ An **Unsaved** indicator follows edits. When pasting unsaved changes to an exist
 ### Save work for later
 
 1. Select a log and press <!--key:CreateBundle-->`Ctrl+B`. Enter a task name, what you tried and the next step.
-2. Use `Ctrl+K` to find more material. Suggestions explain a shared path, source or time. Only items you choose enter the draft.
+2. Use `Ctrl+Shift+I` to find more material. Suggestions explain a shared path, source or time. Only items you choose enter the draft.
 3. In the item list, use `Alt+↑` / `Alt+↓` to reorder and `Delete` to remove a row. Original clips stay in history.
 4. Save privately with `Ctrl+S`. After a restart, press `Ctrl+Shift+B` and find the bundle by name, notes or text. Move through matches with `Ctrl+N` and `Ctrl+P`.
 

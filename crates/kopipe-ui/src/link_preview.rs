@@ -40,6 +40,9 @@ impl KopipeWindow {
     }
 
     pub(crate) fn preview_link(&mut self, _: &PreviewLink, _: &mut Window, cx: &mut Context<Self>) {
+        if !self.is_browsing() {
+            return;
+        }
         let Some((id, url)) = self.selected_link().and_then(|item| Some((item.id, item.text_content.clone()?))) else {
             return;
         };
