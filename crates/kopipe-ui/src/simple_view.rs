@@ -17,45 +17,6 @@ pub(super) fn selected_row_bg(selection: Rgba, palette: &ThemePalette) -> Rgba {
 }
 
 impl KopipeWindow {
-    /// Whether going past the newest copy brings out Later and the favorites.
-    pub(super) fn has_saved_above(&self) -> bool {
-        self.is_simple()
-            && !self.app.saved_above
-            && !self.app.history_pending()
-            && self.app.query.trim().is_empty()
-            && self.app.items.iter().any(is_saved)
-    }
-
-    /// Puts Later and the favorites before the newest copy and goes to the nearest one.
-    pub(super) fn show_saved_above(&mut self, cx: &mut Context<Self>) -> bool {
-        if self.app.selected_idx != 0 || !self.has_saved_above() {
-            return false;
-        }
-        let current = self.app.history_cursor();
-        self.app.saved_above = true;
-        // The newest copy can be a favorite itself.
-        let nearest = self
-            .app.visible_history()
-            .iter()
-            .enumerate()
-            .take_while(|(_, item)| is_saved(item))
-            .filter(|(_, item)| Some(item.id) != current)
-            .last()
-            .map(|(idx, _)| idx);
-        let Some(nearest) = nearest else {
-            self.app.saved_above = false;
-            return false;
-        };
-        self.app.anchor_history_cursor();
-        self.app.color_adjust = (0.0, 0.0, 0.0);
-        // Show some of the saved rows further on too, with their headings.
-        self.app.selected_idx = nearest.saturating_sub(5);
-        self.scroll_list_to_selected();
-        self.app.selected_idx = nearest;
-        cx.notify();
-        true
-    }
-
     /// Whether the simple window is showing. It holds recent copies only, so
     /// everything else takes the detailed window.
     pub(super) fn is_simple(&self) -> bool {
@@ -99,17 +60,13 @@ impl KopipeWindow {
     /// While someone types a search, Space is part of it. Once they move to a row, or
     /// before they type, it switches the view.
     fn space_is_text(&self, cx: &App) -> bool {
-        !self.is_browsing() || self.search_input.read(cx).is_composing() || self.is_typing_search()
-    }
-
-    fn is_typing_search(&self) -> bool {
-        !self.app.row_chosen && !self.app.query.trim().is_empty()
+        !self.is_browsing() || self.search_input.read(cx).is_composing() || self.app.is_typing_search()
     }
 
     /// The key that switches between the two views, and what it does now.
     pub(super) fn view_key(&self) -> (&'static str, &'static str) {
         let t = self.l10n();
-        let key = if self.is_typing_search() { "↓ Space" } else { "Space" };
+        let key = if self.app.is_typing_search() { "↓ Space" } else { "Space" };
         let label = if self.is_simple() {
             t.pick("Show details", "詳細画面を開く", "打开详细视图", "자세히 보기")
         } else {
@@ -296,7 +253,7 @@ impl KopipeWindow {
                 ))
             })
             .when(!self.app.one_hand_paste_armed && self.app.visible_len() > 0, |el| {
-                let paste = if self.default_copies() {
+                let paste = if self.app.default_copies() {
                     t.copy_btn()
                 } else {
                     t.pick("Paste", "貼り付け", "粘贴", "붙여넣기")

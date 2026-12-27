@@ -1,6 +1,4 @@
 use super::*;
-use kopipe_core::PasteStep;
-use std::time::Duration;
 
 fn picked_icon(row: &Picked, palette: &ThemePalette) -> (&'static str, Rgba) {
     match row {
@@ -20,30 +18,11 @@ pub(super) struct BatchAction {
 }
 
 impl KopipeWindow {
-    // Fast Ctrl+X, Enter must not paste the earlier picks before the
-    // requested row has arrived. The same cancellation rules apply to both.
-    pub(super) fn awaiting_pick(&mut self, strategy: PasteStrategy) -> bool {
-        if let Some(PendingPaste { action: OnMatch::Select { then_paste, .. }, .. }) = &mut self.app.pending_paste {
-            *then_paste = Some(strategy);
-            return true;
-        }
-        false
-    }
-
     pub(super) fn finish_pending_paste(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        // A query submitted during startup needs both the first read and the
-        // ranked results. Keep it queued until the final read finishes.
-        if self.app.pending_paste.is_none() || self.app.history_pending() {
-            return;
-        }
-        let Some(paste) = self.app.pending_paste.take() else {
+        let Some(action) = self.app.take_pending_paste(std::time::Instant::now()) else {
             return;
         };
-        if paste.submitted.elapsed() >= Duration::from_secs(1)
-            || paste.query != self.app.query
-            || paste.tab != self.app.category
-            || paste.scope != self.app.scope
-            || !window.is_window_active()
+        if !window.is_window_active()
             || !self.search_input.focus_handle(cx).is_focused(window)
             || !matches!(self.right_mode, RightPaneMode::Preview)
             || self.bundle_view.is_some()
@@ -51,14 +30,14 @@ impl KopipeWindow {
             || self.reader_view.is_some()
             || self.pending_approval.is_some()
             || self.settings_open
-            || self.app.selected_idx != 0
         {
             return;
         }
-        match paste.action {
+        match action {
             OnMatch::Paste(strategy) => self.activate_selected(strategy, window, cx),
             OnMatch::Select { rows, then_paste } => {
-                let selected = (0..rows).all(|_| self.select_and_advance(cx));
+                let selected = (0..rows).all(|_| self.app.select_and_advance());
+                self.settle(cx);
                 if let Some(strategy) = then_paste.filter(|_| selected) {
                     self.activate_selected(strategy, window, cx);
                 }
@@ -66,50 +45,36 @@ impl KopipeWindow {
         }
     }
 
-    /// The selection. A tab that cannot show these rows hides it, so passing
-    /// through that tab on the way to another one loses nothing. The reader and an
-    /// enlarged picture hide it too, because their keys act on what they show.
+    /// The selection as it shows. The reader and an enlarged picture hide it, because
+    /// their keys act on what they show.
     pub(super) fn selection(&self) -> &[Picked] {
-        let hidden = self.reader_view.is_some()
-            || self.image_lightbox.is_some()
-            || !self.app.picked.iter().all(|row| row.fits(self.app.category));
-        if hidden { &[] } else { &self.app.picked }
+        if self.shows_one_row() { &[] } else { self.app.selection() }
+    }
+
+    pub(super) fn shows_one_row(&self) -> bool {
+        self.reader_view.is_some() || self.image_lightbox.is_some()
     }
 
     /// What a key applies to: the selection, or the row under the cursor.
     pub(super) fn targets(&self) -> Vec<Picked> {
-        if self.selection().is_empty() { self.shown_row() } else { self.selection().to_vec() }
+        if self.shows_one_row() { self.app.shown_row() } else { self.app.targets() }
     }
 
-    /// The row under the cursor, for the buttons beside its preview.
-    pub(super) fn shown_row(&self) -> Vec<Picked> {
-        if self.app.category.is_active_history() && self.app.history_selection_lost {
-            return Vec::new();
-        }
-        self.row(&self.app.visible_rows(), self.app.selected_idx).map(Picked::from).into_iter().collect()
-    }
-
-    pub(super) fn row(&self, rows: &ListRows, idx: usize) -> Option<Row<'_>> {
-        match rows {
-            ListRows::History(rows) => self.app.active_history_slice().get(*rows.get(idx)?).map(Row::Clip),
-            ListRows::Snippets(rows) => self.app.snippets.snippets.get(*rows.get(idx)?).map(Row::Snippet),
-            ListRows::Files(rows) => self.app.recent_files.get(*rows.get(idx)?).map(Row::File),
-            ListRows::Shell(rows) => self.app.shell_history.get(*rows.get(idx)?).map(Row::Command),
-            ListRows::Timeline(rows) => {
-                let entry = rows.get(idx)?;
-                match entry.source {
-                    TimelineSource::Clipboard => self.app.items.get(entry.index).map(Row::Clip),
-                    TimelineSource::Shell => self.app.shell_history.get(entry.index).map(Row::Command),
-                }
-            }
-            ListRows::Secrets(_) => None,
-        }
-    }
-
-    /// The position of a row in the selection, counted from 1.
     pub(super) fn selection_number(&self, rows: &ListRows, idx: usize) -> Option<usize> {
-        let row = self.row(rows, idx)?;
-        self.selection().iter().position(|picked| picked.is(&row)).map(|n| n + 1)
+        if self.shows_one_row() { None } else { self.app.selection_number(rows, idx) }
+    }
+
+    pub(super) fn toggle_row(&mut self, idx: usize, cx: &mut Context<Self>) {
+        if self.can_select() && self.app.toggle_row(idx) {
+            self.settle(cx);
+        }
+    }
+
+    pub(super) fn select_through(&mut self, idx: usize, cx: &mut Context<Self>) {
+        if self.can_select() {
+            self.app.select_through(idx);
+            self.settle(cx);
+        }
     }
 
     pub(super) fn clear_selection(&mut self, cx: &mut Context<Self>) {
@@ -149,69 +114,8 @@ impl KopipeWindow {
             return;
         }
         self.sync_search_input(window, cx);
-        self.app.one_hand_paste_armed = false;
-        if self.app.waiting_for_best_match() || (self.app.history_pending() && self.app.visible_len() == 0) {
-            let rows = match &self.app.pending_paste {
-                Some(PendingPaste { action: OnMatch::Select { rows, .. }, .. }) => rows + 1,
-                _ => 1,
-            };
-            self.app.pending_paste = Some(PendingPaste::new(&self.app, OnMatch::Select { rows, then_paste: None }));
-            return;
-        }
-        self.select_and_advance(cx);
-    }
-
-    fn select_and_advance(&mut self, cx: &mut Context<Self>) -> bool {
-        let next = self.app.selected_idx + 1;
-        let row_chosen = self.app.row_chosen;
-        let toggled = self.toggle_row(self.app.selected_idx, cx);
-        if toggled && next < self.app.visible_len() {
-            self.move_cursor(next, cx);
-        }
-        // Another word of the search can follow, so Space stays what it was.
-        self.app.row_chosen = row_chosen;
-        toggled
-    }
-
-    pub(super) fn toggle_row(&mut self, idx: usize, cx: &mut Context<Self>) -> bool {
-        let rows = self.app.visible_rows();
-        let Some(row) = self.row(&rows, idx).filter(|_| self.can_select()).map(Picked::from) else {
-            return false;
-        };
-        match self.selection_number(&rows, idx) {
-            Some(number) => drop(self.app.picked.remove(number - 1)),
-            None => self.add_to_selection([row]),
-        }
-        self.app.pending_paste = None;
-        self.app.history_selection_lost = false;
-        self.move_cursor(idx, cx);
-        true
-    }
-
-    fn add_to_selection(&mut self, rows: impl IntoIterator<Item = Picked>) {
-        // A hidden selection belongs to another tab. Choosing here starts a new one.
-        if self.selection().is_empty() {
-            self.app.picked.clear();
-        }
-        self.app.picked.extend(rows);
-    }
-
-    pub(super) fn select_through(&mut self, idx: usize, cx: &mut Context<Self>) {
-        if !self.can_select() {
-            return;
-        }
-        let rows = self.app.visible_rows();
-        let from = self.app.selected_idx;
-        let range: Vec<_> = if from <= idx { (from..=idx).collect() } else { (idx..=from).rev().collect() };
-        let added: Vec<_> = range
-            .into_iter()
-            .filter(|&i| self.selection_number(&rows, i).is_none())
-            .filter_map(|i| self.row(&rows, i).map(Picked::from))
-            .collect();
-        self.add_to_selection(added);
-        self.app.pending_paste = None;
-        self.move_cursor(idx, cx);
-        self.app.extending = true;
+        self.app.select_current();
+        self.settle(cx);
     }
 
     pub(super) fn extend_select_next(&mut self, _: &ExtendSelectNext, _: &mut Window, cx: &mut Context<Self>) {
@@ -223,156 +127,15 @@ impl KopipeWindow {
     }
 
     fn extend_selection(&mut self, down: bool, cx: &mut Context<Self>) {
-        let rows = self.app.visible_rows();
-        let current = self.app.selected_idx;
-        let next = if down == self.app.layout_direction.is_reversed() {
-            current.saturating_sub(1)
-        } else {
-            current + 1
-        };
-        if !self.can_select() || current >= rows.len() || next >= rows.len() || next == current {
-            return;
-        }
-        let last = self.selection().len();
-        let back = self.app.extending
-            && last > 1
-            && self.selection_number(&rows, current) == Some(last)
-            && self.selection_number(&rows, next) == Some(last - 1);
-        if back {
-            // Going back over the last step takes it out. One row left is no
-            // longer a range, and Enter should follow the cursor again.
-            self.app.picked.truncate(if last == 2 { 0 } else { last - 1 });
-            self.move_cursor(next, cx);
-            self.app.extending = true;
-        } else {
-            self.select_through(next, cx);
+        if self.can_select() {
+            self.app.extend_selection(down);
+            self.settle(cx);
         }
     }
 
-    /// Puts the cursor on a row and drops what belonged to the previous one.
     pub(super) fn move_cursor(&mut self, idx: usize, cx: &mut Context<Self>) {
-        self.app.anchor_history_cursor();
-        self.app.one_hand_paste_armed = false;
-        self.app.selected_idx = idx;
-        self.app.color_adjust = (0.0, 0.0, 0.0);
-        self.scroll_list_to_selected();
-        cx.notify();
-    }
-
-    /// Why Enter cannot send the selection as it is.
-    pub(super) fn selection_hint(&self, copy: bool) -> Option<&'static str> {
-        let t = self.l10n();
-        let rows = self.selection();
-        if rows.len() < 2 {
-            return None;
-        }
-        if rows.iter().any(
-            |row| matches!(row, Picked::Snippet(snippet) if !extract_custom_placeholders(&snippet.body).is_empty()),
-        ) {
-            return Some(t.pick(
-                "Paste snippets with input fields one at a time.",
-                "入力欄のあるスニペットは、1件ずつ貼り付けてください",
-                "含输入字段的片段请逐个粘贴。",
-                "입력란이 있는 스니펫은 하나씩 붙여넣어 주세요.",
-            ));
-        }
-        let one_write = !rows.iter().any(Picked::is_image)
-            && (rows.iter().all(Picked::is_file) || !rows.iter().any(Picked::is_file));
-        (copy && !one_write).then(|| {
-            t.pick(
-                "The clipboard cannot hold these together. Copy them one at a time.",
-                "この組み合わせは一度にコピーできません。1件ずつコピーしてください",
-                "剪贴板无法同时存放这些内容，请逐个复制。",
-                "이 항목들은 한 번에 복사할 수 없습니다. 하나씩 복사하세요.",
-            )
-        })
-    }
-
-    fn copies(&self, strategy: PasteStrategy) -> bool {
-        strategy == PasteStrategy::CopyOnly || (strategy == PasteStrategy::Auto && self.default_copies())
-    }
-
-    /// The selection in its order. Neighbouring texts share one paste, and so do files.
-    fn selection_steps(&self) -> Vec<PasteStep> {
-        let mut steps: Vec<PasteStep> = Vec::new();
-        let mut has_text = false;
-        let mut add_text = |steps: &mut Vec<PasteStep>, line: &str| {
-            if !matches!(steps.last(), Some(PasteStep::Text { .. })) {
-                steps.push(PasteStep::Text { text: String::new() });
-            }
-            if let Some(PasteStep::Text { text }) = steps.last_mut() {
-                // An image between two texts adds no line break of its own.
-                if has_text {
-                    text.push('\n');
-                }
-                text.push_str(line);
-            }
-            has_text = true;
-        };
-        let add_files = |steps: &mut Vec<PasteStep>, more: &str| match steps.last_mut() {
-            Some(PasteStep::Files { uris }) => {
-                uris.push_str("\r\n");
-                uris.push_str(more.trim_end());
-            }
-            _ => steps.push(PasteStep::Files { uris: more.trim_end().to_owned() }),
-        };
-        let mut context = None;
-        for row in self.selection() {
-            match row {
-                Picked::Clip(item) if item.kind == ContentKind::Image => {
-                    steps.push(PasteStep::Item { id: item.id, from_trash: item.deleted_at_ms.is_some() });
-                }
-                Picked::Clip(item) if item.kind == ContentKind::File => {
-                    add_files(&mut steps, item.text_content.as_deref().unwrap_or_default());
-                }
-                Picked::Clip(item) => add_text(&mut steps, &kopipe_app::display_text(item)),
-                Picked::File(file) => add_files(&mut steps, &file.file_uri),
-                Picked::Command(entry) => add_text(&mut steps, &entry.command),
-                Picked::Snippet(snippet) if snippet.body.contains("{{") => {
-                    let context = context.get_or_insert_with(|| self.app.builtin_context());
-                    add_text(&mut steps, &expand_template(&snippet.body, &BTreeMap::new(), context));
-                }
-                Picked::Snippet(snippet) => add_text(&mut steps, &snippet.body),
-            }
-        }
-        steps
-    }
-
-    pub(super) fn selected_text(&self) -> Option<String> {
-        if self.selection_hint(false).is_some() {
-            return None;
-        }
-        let mut steps = self.selection_steps();
-        match (steps.pop(), steps.is_empty()) {
-            (Some(PasteStep::Text { text }), true) => Some(text),
-            _ => None,
-        }
-    }
-
-    pub(super) fn paste_selection(&mut self, strategy: PasteStrategy, window: &mut Window, cx: &mut Context<Self>) {
-        if let [row] = self.selection() {
-            return self.activate(row.clone(), strategy, window, cx);
-        }
-        if let Some(hint) = self.selection_hint(self.copies(strategy)) {
-            return self.show_toast(hint, cx);
-        }
-        let target = self.app.target_window.clone();
-        // Like a single file, an explicit copy takes the paths as text.
-        let paths = (strategy == PasteStrategy::CopyOnly).then(|| {
-            let path = |row: &Picked| match row {
-                Picked::File(file) => Some(file.path.to_string_lossy().into_owned()),
-                _ => None,
-            };
-            self.selection().iter().map(path).collect::<Option<Vec<_>>>()
-        });
-        let write = if let Some(paths) = paths.flatten() {
-            backend::paste_text(paths.join("\n"), strategy, target)
-        } else if let Some(text) = self.selected_text() {
-            backend::paste_text(text, strategy, target)
-        } else {
-            backend::paste_steps(self.selection_steps(), strategy, target)
-        };
-        self.finish_paste(write, window, cx);
+        self.app.move_cursor(idx);
+        self.settle(cx);
     }
 
     pub(super) fn selection_actions(&self) -> Vec<BatchAction> {
@@ -380,9 +143,9 @@ impl KopipeWindow {
         let rows = self.selection();
         let trash = self.app.category == CategoryTab::Trash;
         let ready = self.pending_approval.is_none();
-        let copies = self.default_copies();
+        let copies = self.app.default_copies();
         let mut actions = Vec::new();
-        if self.selection_hint(copies).is_none() {
+        if self.app.selection_problem(copies).is_none() {
             actions.push(BatchAction {
                 key: "Enter",
                 label: if copies {
@@ -394,7 +157,7 @@ impl KopipeWindow {
                 run: |this, window, cx| this.activate_selected(PasteStrategy::Auto, window, cx),
             });
         }
-        if !copies && self.selection_hint(true).is_none() {
+        if !copies && self.app.selection_problem(true).is_none() {
             actions.push(BatchAction {
                 key: "Shift+Enter",
                 label: t.copy_btn(),
@@ -618,8 +381,8 @@ impl KopipeWindow {
                     .child(div().flex_1().min_w_0().truncate().child(row.title(self.l10n())))
                     .child(icons::icon_glyph(icons::CLOSE, rgb(p.muted)))
             }))
-            .children(self.selection_hint(self.default_copies()).map(|hint| {
-                div().id("selection-hint").test_support().p_1().text_color(rgb(p.muted)).child(hint)
+            .children(self.app.selection_problem(self.app.default_copies()).map(|hint| {
+                div().id("selection-hint").test_support().p_1().text_color(rgb(p.muted)).child(hint.message(self.l10n()))
             }))
             .into_any_element()
     }

@@ -190,10 +190,10 @@ impl KopipeWindow {
                     _ => None,
                 };
                 let gone: Vec<Ulid> = rows.iter().filter_map(purge).collect();
-                self.keep_cursor_without(&gone);
+                self.app.keep_cursor_without(&gone);
                 self.app.trashed_items.retain(|item| !gone.contains(&item.id));
                 self.app.snippets.snippets.retain(|item| !gone.contains(&item.id));
-                self.drop_picks(&gone);
+                self.app.drop_picks(&gone);
                 (message, gone.len(), rows.len())
             }
         };
@@ -210,7 +210,8 @@ impl KopipeWindow {
             return;
         }
         self.app.one_hand_paste_armed = false;
-        self.clamp_after_removal(cx);
+        self.app.clamp_after_removal();
+        self.settle(cx);
         self.show_toast(done_of(message, done, total), cx);
     }
 

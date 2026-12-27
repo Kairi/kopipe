@@ -305,6 +305,6 @@ impl AppState {
             self.history_selection_lost = true;
         }
         self.selected_idx = next.unwrap_or(fallback);
-        self.scroll = true;
+        self.show_cursor();
     }
 }

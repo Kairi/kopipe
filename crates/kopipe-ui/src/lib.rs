@@ -27,7 +27,7 @@ mod ui_tests;
 use backend::{DaemonStatus, load_initial_data};
 pub use kopipe_app::CategoryTab;
 use kopipe_app::{
-    AppState, ListRows, OnMatch, PendingPaste, Picked, PromptRoleFilter, Row, SearchScope, TimelineEntry, TimelineSource, backend,
+    AppState, Enter, ListRows, OnMatch, Paste, Picked, PromptRoleFilter, SearchScope, TimelineEntry, TimelineSource, backend,
     display_text, excerpt, i18n, is_saved, row_title,
 };
 use drafts::Destination;
@@ -866,14 +866,24 @@ impl KopipeWindow {
     }
 
     pub(crate) fn scroll_list_to_selected(&self) {
-        self.scroll_selection(self.app.visible_len());
+        self.scroll_list_to(self.app.selected_idx);
     }
 
-    fn scroll_selection(&self, len: usize) {
+    fn scroll_list_to(&self, idx: usize) {
+        let len = self.app.visible_len();
         if len > kopipe_app::STATIC_ROWS {
-            self.sync_virtual_list(len);
-        } else if let Some(child_idx) = self.list_scroll_child_index(self.app.selected_idx, len) {
+            self.sync_virtual_list(idx, len);
+        } else if let Some(child_idx) = self.list_scroll_child_index(idx, len) {
             self.list_scroll.scroll_to_item(child_idx);
+        }
+    }
+
+    /// Paste what the state decided on, or show why it cannot.
+    fn finish(&mut self, paste: Paste, strategy: PasteStrategy, window: &mut Window, cx: &mut Context<Self>) {
+        match paste {
+            Paste::Sent(write) => self.finish_paste(write, window, cx),
+            Paste::NeedsFields(snippet) => self.ask_snippet_fields(snippet, strategy, window, cx),
+            Paste::Blocked(problem) => self.show_toast(problem.message(self.l10n()), cx),
         }
     }
 
@@ -920,44 +930,11 @@ impl KopipeWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.app.category == CategoryTab::Secrets {
-            if self.block_list_action(cx) {
-                return;
-            }
-            let Some(id) = self.app.visible_secrets().get(index).map(|secret| secret.id) else { return };
-            let write = backend::copy_secret(id, strategy, self.app.target_window.clone());
-            return self.finish_paste(write, window, cx);
+        if !self.block_list_action(cx)
+            && let Some(paste) = self.app.paste_index(index, strategy)
+        {
+            self.finish(paste, strategy, window, cx);
         }
-        let Some(row) = self.row(&self.app.visible_rows(), index).map(Picked::from) else { return };
-        self.activate(row, strategy, window, cx);
-    }
-
-    fn activate(
-        &mut self,
-        row: Picked,
-        strategy: PasteStrategy,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if self.block_list_action(cx) {
-            return;
-        }
-        let target = self.app.target_window.clone();
-        let write = match row {
-            Picked::Snippet(snippet) => return self.activate_snippet(snippet, strategy, window, cx),
-            Picked::Command(entry) => backend::paste_text(entry.command, strategy, target),
-            Picked::File(file) if strategy == PasteStrategy::CopyOnly => {
-                backend::paste_text(file.path.to_string_lossy().to_string(), strategy, target)
-            }
-            Picked::File(file) => backend::paste_file_uri(file.file_uri, strategy, target),
-            Picked::Clip(item) => match item.text_content.as_deref() {
-                Some(raw) if kopipe_core::is_agent_prompt_or_response(item.source_app.as_deref()) => {
-                    backend::paste_text(kopipe_core::clean_agent_prompt_text(raw), strategy, target)
-                }
-                _ => backend::paste_item(&item, strategy, target),
-            },
-        };
-        self.finish_paste(write, window, cx);
     }
 
     // A popup shortcut can arrive before the input's Change notification.
@@ -1051,7 +1028,7 @@ impl KopipeWindow {
         self.set_search_query_text(next, window, cx);
     }
 
-    fn activate_snippet(
+    fn ask_snippet_fields(
         &mut self,
         snippet: Snippet,
         strategy: PasteStrategy,
@@ -1059,16 +1036,6 @@ impl KopipeWindow {
         cx: &mut Context<Self>,
     ) {
         let placeholders = extract_custom_placeholders(&snippet.body);
-        if placeholders.is_empty() {
-            let expanded = expand_template(&snippet.body, &BTreeMap::new(), &self.app.builtin_context());
-            let write = backend::paste_text(expanded, strategy, self.app.target_window.clone());
-            if write.is_ok() {
-                backend::mark_snippet_used(snippet.id);
-            }
-            self.finish_paste(write, window, cx);
-            return;
-        }
-
         let mut fields = Vec::with_capacity(placeholders.len());
         let mut subs = Vec::new();
 
@@ -1160,11 +1127,7 @@ impl KopipeWindow {
             snippet, strategy, ..
         } = &self.right_mode
         {
-            let expanded = expand_template(&snippet.body, &values, &self.app.builtin_context());
-            let write = backend::paste_text(expanded, *strategy, self.app.target_window.clone());
-            if write.is_ok() {
-                backend::mark_snippet_used(snippet.id);
-            }
+            let write = self.app.paste_snippet(snippet, &values, *strategy);
             self.finish_paste(write, window, cx);
         }
     }
@@ -1678,22 +1641,11 @@ impl KopipeWindow {
         if self.block_list_action(cx) {
             return;
         }
-        if self.awaiting_pick(strategy) {
-            return;
+        match self.app.enter(strategy, !self.shows_one_row()) {
+            Enter::Nothing => {}
+            Enter::Selection => self.finish(self.app.paste_selection(strategy), strategy, window, cx),
+            Enter::Row(index) => self.activate_index(index, strategy, window, cx),
         }
-        self.app.pending_paste = None;
-        if !self.selection().is_empty() {
-            return self.paste_selection(strategy, window, cx);
-        }
-        let len = self.app.visible_len();
-        if self.app.waiting_for_best_match() || (len == 0 && self.app.history_pending()) {
-            self.app.pending_paste = Some(PendingPaste::new(&self.app, OnMatch::Paste(strategy)));
-            return;
-        }
-        if self.app.selected_idx >= len || (self.app.category.is_active_history() && self.app.history_selection_lost) {
-            return;
-        }
-        self.activate_index(self.app.selected_idx, strategy, window, cx);
     }
 
     fn select_next(&mut self, _: &SelectNext, _window: &mut Window, cx: &mut Context<Self>) {
@@ -1736,20 +1688,9 @@ impl KopipeWindow {
         self.move_selection(-1, cx);
     }
 
-    /// Moves down by `step` rows on the screen, and around at the ends.
     fn move_selection(&mut self, step: isize, cx: &mut Context<Self>) {
-        let step = if self.app.layout_direction.is_reversed() { -step } else { step };
-        if step < 0 && self.show_saved_above(cx) {
-            return;
-        }
-        let len = self.app.visible_len();
-        if len > 0 {
-            self.app.anchor_history_cursor();
-            self.app.color_adjust = (0.0, 0.0, 0.0);
-            self.app.selected_idx = (self.app.selected_idx as isize + step).rem_euclid(len as isize) as usize;
-            self.scroll_selection(len);
-            cx.notify();
-        }
+        self.app.move_selection(step, self.is_simple());
+        self.settle(cx);
     }
 
     fn next_category(&mut self, _: &NextCategory, window: &mut Window, cx: &mut Context<Self>) {
@@ -1916,12 +1857,12 @@ impl KopipeWindow {
             return;
         }
         let ids: Vec<Ulid> = gone.iter().map(|item| item.id).collect();
-        self.keep_cursor_without(&ids);
+        self.app.keep_cursor_without(&ids);
         self.app.items.retain(|item| !ids.contains(&item.id));
         if let Some(search) = self.app.history_search.as_mut() {
             search.rows.retain(|item| !ids.contains(&item.id));
         }
-        self.drop_picks(&ids);
+        self.app.drop_picks(&ids);
         self.app.one_hand_paste_armed = false;
         self.app.cancel_trash_load();
         let now = now_ms();
@@ -1932,32 +1873,8 @@ impl KopipeWindow {
         self.history_changed(cx);
         let done = t.pick("Moved to Bin", "ゴミ箱に移動しました", "已移至回收站", "휴지통으로 이동했습니다");
         self.show_toast_with_undo(done_of(done, ids.len(), total), Some(Undo::Trash(ids)), cx);
-        self.clamp_after_removal(cx);
-    }
-
-    /// Rows that disappear above the cursor must not move it to another clip.
-    fn keep_cursor_without(&mut self, ids: &[Ulid]) {
-        let rows = self.app.visible_rows();
-        let above = (0..self.app.selected_idx)
-            .filter_map(|i| self.row(&rows, i))
-            .filter(|row| {
-                matches!(row, Row::Clip(HistoryItem { id, .. }) | Row::Snippet(Snippet { id, .. }) if ids.contains(id))
-            })
-            .count();
-        self.app.selected_idx -= above;
-    }
-
-    fn drop_picks(&mut self, ids: &[Ulid]) {
-        self.app.picked.retain(|row| {
-            !matches!(row, Picked::Clip(HistoryItem { id, .. }) | Picked::Snippet(Snippet { id, .. }) if ids.contains(id))
-        });
-    }
-
-    fn clamp_after_removal(&mut self, cx: &mut Context<Self>) {
-        let len = self.app.visible_len();
-        self.app.selected_idx = self.app.selected_idx.min(len.saturating_sub(1));
-        self.scroll_selection(len);
-        cx.notify();
+        self.app.clamp_after_removal();
+        self.settle(cx);
     }
 
     fn restore_trashed(&mut self, mut ids: Vec<Ulid>, cx: &mut Context<Self>) {
@@ -1976,7 +1893,7 @@ impl KopipeWindow {
         // Undo can restore a visible row above a different selection.
         let cursor = self.app.history_cursor();
         if self.app.category == CategoryTab::Trash {
-            self.keep_cursor_without(&ids);
+            self.app.keep_cursor_without(&ids);
         }
         let now = now_ms();
         for mut item in self.app.trashed_items.extract_if(.., |item| ids.contains(&item.id)) {
@@ -1985,10 +1902,11 @@ impl KopipeWindow {
             self.app.items.insert(0, item);
         }
         self.app.order_recent_history();
-        self.drop_picks(&ids);
+        self.app.drop_picks(&ids);
         self.history_changed(cx);
         self.app.restore_history_cursor(cursor);
-        self.clamp_after_removal(cx);
+        self.app.clamp_after_removal();
+        self.settle(cx);
         let done = t.pick("Restored from Bin", "復元しました", "已从回收站恢复", "휴지통에서 복원했습니다");
         self.show_toast(done_of(done, ids.len(), total), cx);
     }
@@ -2032,29 +1950,12 @@ impl KopipeWindow {
         self.cycle_rows(1, cx);
     }
 
-    /// Moves the cursor and pastes that row once the modifier keys are up.
     fn cycle_rows(&mut self, step: isize, cx: &mut Context<Self>) {
-        if self.settings_open
-            || self.is_covered()
-            || !self.selection().is_empty()
-            || !matches!(self.right_mode, RightPaneMode::Preview)
-        {
+        if self.settings_open || self.is_covered() || !matches!(self.right_mode, RightPaneMode::Preview) {
             return;
         }
-        let len = self.app.visible_len();
-        if len == 0 {
-            if self.app.history_pending() {
-                self.app.one_hand_paste_armed = true;
-                self.app.steps_before_load += step;
-            }
-            return;
-        }
-        self.app.anchor_history_cursor();
-        self.app.one_hand_paste_armed = true;
-        self.app.selected_idx = (self.app.selected_idx as isize + step).rem_euclid(len as isize) as usize;
-        self.app.color_adjust = (0.0, 0.0, 0.0);
-        self.scroll_selection(len);
-        cx.notify();
+        self.app.cycle_rows(step);
+        self.settle(cx);
     }
 
 
@@ -2074,7 +1975,7 @@ impl KopipeWindow {
         let Some(clip) = rows.iter().find_map(Picked::clip) else {
             return;
         };
-        let text = if rows.len() > 1 { self.selected_text() } else { clip.text_content.clone() };
+        let text = if rows.len() > 1 { self.app.selected_text() } else { clip.text_content.clone() };
         let Some(text) = text.filter(|t| !t.trim().is_empty()) else {
             self.show_toast(self.l10n().pick("Selected item has no text to promote", "テキストがないためスニペットにできません", "所选项目没有可转换的文本", "스니펫으로 만들 텍스트가 없습니다"), cx);
             return;
@@ -2086,7 +1987,7 @@ impl KopipeWindow {
 
     fn save_edit_label(&self) -> &'static str {
         let t = self.l10n();
-        if self.default_copies() {
+        if self.app.default_copies() {
             t.pick("Save and copy", "保存してコピー", "保存并复制", "저장하고 복사")
         } else {
             t.save_and_paste_btn()
@@ -2094,7 +1995,7 @@ impl KopipeWindow {
     }
 
     fn paste_once_label(&self) -> &'static str {
-        if self.default_copies() {
+        if self.app.default_copies() {
             self.l10n().pick("Copy once", "今回だけコピー", "仅复制一次", "한 번만 복사")
         } else {
             self.l10n().paste_edited_btn()
@@ -4582,7 +4483,7 @@ impl KopipeWindow {
                                             "preview-img-save-file",
                                         )
                                         .on_click(cx.listener(|this, _, _, cx| {
-                                            this.save_to_file(&this.shown_row(), cx);
+                                            this.save_to_file(&this.app.shown_row(), cx);
                                         })),
                                     )
                                     .child(
@@ -4664,7 +4565,7 @@ impl KopipeWindow {
                                             quick_action(icons::SAVE, self.l10n().save_file(), "quick-save-file")
                                             .test_support()
                                             .on_click(cx.listener(|this, _, _, cx| {
-                                                this.save_to_file(&this.shown_row(), cx);
+                                                this.save_to_file(&this.app.shown_row(), cx);
                                             })),
                                         )
                                         .when(line_count > 1, |el| {
@@ -4693,7 +4594,7 @@ impl KopipeWindow {
                                                 el.child(
                                                     quick_action(icons::SPARKLE, self.l10n().promote_template(), "quick-promote-prompt")
                                                     .on_click(cx.listener(|this, _, window, cx| {
-                                                        this.promote_to_snippet(&this.shown_row(), window, cx);
+                                                        this.promote_to_snippet(&this.app.shown_row(), window, cx);
                                                     })),
                                                 )
                                             },
@@ -5480,7 +5381,7 @@ impl Render for KopipeWindow {
         let logical_index = move |visual| if is_reversed { visible_len - 1 - visual } else { visual };
         let left_rows: Vec<AnyElement> = if use_virtual_list {
             if self.virtual_list.item_count() != visible_len {
-                self.sync_virtual_list(visible_len);
+                self.sync_virtual_list(self.app.selected_idx, visible_len);
             }
             let render = cx.processor(move |this, visual: usize, _, cx| {
                 render_row(this, logical_index(visual), cx)

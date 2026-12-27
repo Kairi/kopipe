@@ -18,7 +18,7 @@ mod trash;
 pub use folders::FolderFilter;
 pub use list::{ListRows, PromptRoleFilter, TimelineEntry, TimelineSource, filter_history_indices, is_saved};
 pub use search::{HistorySearch, STATIC_ROWS, SearchRequest, search};
-pub use selection::{OnMatch, PendingPaste, Picked, Row};
+pub use selection::{Enter, OnMatch, Paste, PendingPaste, Picked, Row, SelectionProblem};
 pub use state::{AppState, Work};
 pub use tabs::{CategoryTab, SearchScope};
 pub use text::{

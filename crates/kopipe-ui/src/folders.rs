@@ -263,7 +263,8 @@ impl KopipeWindow {
         if let Some(row) = self.app.visible_snippets().iter().position(|snippet| Some(snippet.id) == cursor) {
             self.app.selected_idx = row;
         }
-        self.clamp_after_removal(cx);
+        self.app.clamp_after_removal();
+        self.settle(cx);
         true
     }
 

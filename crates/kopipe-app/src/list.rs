@@ -424,3 +424,110 @@ impl AppState {
         saved
     }
 }
+
+impl AppState {
+    /// Rows that disappear above the cursor must not move it to another clip.
+    pub fn keep_cursor_without(&mut self, ids: &[Ulid]) {
+        let rows = self.visible_rows();
+        let above = (0..self.selected_idx)
+            .filter_map(|i| self.row(&rows, i))
+            .filter(|row| {
+                matches!(row, Row::Clip(HistoryItem { id, .. }) | Row::Snippet(Snippet { id, .. }) if ids.contains(id))
+            })
+            .count();
+        self.selected_idx -= above;
+    }
+
+    pub fn drop_picks(&mut self, ids: &[Ulid]) {
+        self.picked.retain(|row| {
+            !matches!(row, Picked::Clip(HistoryItem { id, .. }) | Picked::Snippet(Snippet { id, .. }) if ids.contains(id))
+        });
+    }
+
+    pub fn clamp_after_removal(&mut self) {
+        let len = self.visible_len();
+        self.selected_idx = self.selected_idx.min(len.saturating_sub(1));
+        self.show_cursor();
+    }
+
+    /// Asks the UI to bring the row under the cursor into view.
+    pub fn show_cursor(&mut self) {
+        self.scroll = Some(self.selected_idx);
+    }
+
+    /// Moves down by `step` rows on the screen, and around at the ends. In the simple
+    /// window, going past the newest copy brings out the saved ones.
+    pub fn move_selection(&mut self, step: isize, simple: bool) {
+        let step = if self.layout_direction.is_reversed() { -step } else { step };
+        if step < 0 && simple && self.show_saved_above() {
+            return;
+        }
+        let len = self.visible_len();
+        if len > 0 {
+            self.anchor_history_cursor();
+            self.color_adjust = (0.0, 0.0, 0.0);
+            self.selected_idx = (self.selected_idx as isize + step).rem_euclid(len as isize) as usize;
+            self.show_cursor();
+        }
+    }
+
+    /// Moves the cursor and pastes that row once the modifier keys are up.
+    pub fn cycle_rows(&mut self, step: isize) {
+        if !self.selection().is_empty() {
+            return;
+        }
+        let len = self.visible_len();
+        if len == 0 {
+            if self.history_pending() {
+                self.one_hand_paste_armed = true;
+                self.steps_before_load += step;
+            }
+            return;
+        }
+        self.anchor_history_cursor();
+        self.one_hand_paste_armed = true;
+        self.selected_idx = (self.selected_idx as isize + step).rem_euclid(len as isize) as usize;
+        self.color_adjust = (0.0, 0.0, 0.0);
+        self.show_cursor();
+    }
+
+    /// Whether going past the newest copy brings out Later and the favorites.
+    pub fn has_saved_above(&self) -> bool {
+        !self.saved_above
+            && !self.history_pending()
+            && self.query.trim().is_empty()
+            && self.items.iter().any(is_saved)
+    }
+
+    /// Puts Later and the favorites before the newest copy and goes to the nearest one.
+    pub fn show_saved_above(&mut self) -> bool {
+        if self.selected_idx != 0 || !self.has_saved_above() {
+            return false;
+        }
+        let current = self.history_cursor();
+        self.saved_above = true;
+        // The newest copy can be a favorite itself.
+        let nearest = self
+            .visible_history()
+            .iter()
+            .enumerate()
+            .take_while(|(_, item)| is_saved(item))
+            .filter(|(_, item)| Some(item.id) != current)
+            .last()
+            .map(|(idx, _)| idx);
+        let Some(nearest) = nearest else {
+            self.saved_above = false;
+            return false;
+        };
+        self.anchor_history_cursor();
+        self.color_adjust = (0.0, 0.0, 0.0);
+        // Show some of the saved rows further on too, with their headings.
+        self.scroll = Some(nearest.saturating_sub(5));
+        self.selected_idx = nearest;
+        true
+    }
+
+    pub fn is_typing_search(&self) -> bool {
+        !self.row_chosen && !self.query.trim().is_empty()
+    }
+}

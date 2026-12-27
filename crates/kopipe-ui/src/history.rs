@@ -40,9 +40,15 @@ impl KopipeWindow {
             }
             .detach();
         }
-        if std::mem::take(&mut self.app.scroll) {
-            self.scroll_list_to_selected();
+        if let Some(idx) = self.app.scroll.take() {
+            self.scroll_list_to(idx);
         }
+    }
+
+    /// Shows what a key changed.
+    pub(super) fn settle(&mut self, cx: &mut Context<Self>) {
+        self.run_work(cx);
+        cx.notify();
     }
 
     pub(super) fn refresh_history_search(&mut self, cx: &mut Context<Self>) {
@@ -65,11 +71,11 @@ impl KopipeWindow {
         self.run_work(cx);
     }
 
-    pub(super) fn sync_virtual_list(&self, len: usize) {
+    pub(super) fn sync_virtual_list(&self, idx: usize, len: usize) {
         if self.virtual_list.item_count() != len {
             self.virtual_list.reset_with_uniform_height(len, px(56.));
         }
-        let idx = self.app.selected_idx.min(len - 1);
+        let idx = idx.min(len - 1);
         let visual = if self.app.layout_direction.is_reversed() {
             len - 1 - idx
         } else {

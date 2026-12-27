@@ -56,11 +56,6 @@ impl Help {
 }
 
 impl KopipeWindow {
-    pub(super) fn default_copies(&self) -> bool {
-        let app = self.app.target_window.as_ref().map(|w| w.app_class.as_str());
-        self.app.config.effective_paste_strategy(app) == PasteStrategy::CopyOnly
-    }
-
     fn handle_modifiers_changed(&mut self, event: &ModifiersChangedEvent, window: &mut Window, cx: &mut Context<Self>) {
         let m = event.modifiers;
         let was_down = self.ctrl_pressed;

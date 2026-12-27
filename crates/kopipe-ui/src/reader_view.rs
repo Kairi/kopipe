@@ -202,7 +202,7 @@ impl KopipeWindow {
         if matches!(self.right_mode, crate::RightPaneMode::Preview) && self.reader_view.is_none() {
             let rows = self.app.visible_rows();
             let idx = self.app.selected_idx.min(self.app.visible_len().saturating_sub(1));
-            if let Some(path) = self.row(&rows, idx).and_then(|row| self.row_picture(&row)) {
+            if let Some(path) = self.app.row(&rows, idx).and_then(|row| self.row_picture(&row)) {
                 self.image_lightbox = Some(path);
                 cx.notify();
                 return;

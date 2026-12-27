@@ -3,7 +3,7 @@ use std::sync::Weak;
 
 /// What the popup shows and what the keys act on, without the window that draws it.
 ///
-/// The UI calls its methods, then runs what `work` asks for and scrolls if `scroll` is set.
+/// The UI calls its methods, then runs what `work` asks for and shows the row in `scroll`.
 pub struct AppState {
     pub config: KopipeConfig,
     /// The app that was in front when the popup opened.
@@ -50,8 +50,8 @@ pub struct AppState {
     pub steps_before_load: isize,
 
     pub work: Vec<Work>,
-    /// The cursor or the rows moved, so the list must show the cursor again.
-    pub scroll: bool,
+    /// A row that the list must bring into view, because the cursor or the rows moved.
+    pub scroll: Option<usize>,
 }
 
 /// A read that must not hold up the window. The UI calls `run` in the background and
@@ -107,7 +107,7 @@ impl AppState {
             one_hand_paste_armed: false,
             steps_before_load: 0,
             work: Vec::new(),
-            scroll: false,
+            scroll: None,
             config,
         }
     }
@@ -127,7 +127,7 @@ impl AppState {
             self.snippets = snippets;
         }
         self.history_loaded = true;
-        self.scroll = true;
+        self.show_cursor();
     }
 
     /// Takes what was copied after the popup opened with an empty history.
@@ -143,18 +143,24 @@ impl AppState {
     pub fn load_files(&mut self, files: Vec<RecentFile>) {
         self.recent_files = files;
         self.files_loaded = true;
-        self.scroll |= self.category == CategoryTab::Files;
+        if self.category == CategoryTab::Files {
+            self.show_cursor();
+        }
     }
 
     pub fn load_commands(&mut self, commands: Vec<ShellHistoryEntry>) {
         self.shell_history = commands;
         self.shell_loaded = true;
-        self.scroll |= matches!(self.category, CategoryTab::Shell | CategoryTab::Timeline);
+        if matches!(self.category, CategoryTab::Shell | CategoryTab::Timeline) {
+            self.show_cursor();
+        }
     }
 
     pub fn load_secrets(&mut self, secrets: Vec<SecretSummary>) {
         merge_initial_rows(&mut self.secrets, secrets, |secret| secret.id);
         self.secrets_loaded = true;
-        self.scroll |= self.category == CategoryTab::Secrets;
+        if self.category == CategoryTab::Secrets {
+            self.show_cursor();
+        }
     }
 }

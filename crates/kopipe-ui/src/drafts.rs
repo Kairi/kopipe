@@ -194,7 +194,7 @@ impl KopipeWindow {
             "계속 편집 (Esc)",
         );
         let (context, question, shortcut, label, id) = if prompt.paste_once() {
-            let question = if self.default_copies() {
+            let question = if self.app.default_copies() {
                 t.pick("Copy without saving changes?", "変更を保存せずにコピーしますか？", "不保存修改直接复制？", "변경 사항을 저장하지 않고 복사할까요?")
             } else {
                 t.pick("Paste without saving changes?", "変更を保存せずに貼り付けますか？", "不保存修改直接粘贴？", "변경 사항을 저장하지 않고 붙여넣을까요?")

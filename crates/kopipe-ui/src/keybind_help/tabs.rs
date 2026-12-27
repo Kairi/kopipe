@@ -14,7 +14,7 @@ impl KopipeWindow {
         let selecting = !self.selection().is_empty();
         if selecting {
             keys.extend(self.selection_actions().iter().map(|action| (action.key, action.label)));
-            note = self.selection_hint(self.default_copies());
+            note = self.app.selection_problem(self.app.default_copies()).map(|problem| problem.message(t));
         } else if len == 0 {
             note = Some(if self.app.query.trim().is_empty() {
                 t.tab_description(self.app.category.as_str())
@@ -92,7 +92,7 @@ impl KopipeWindow {
     }
 
     fn activation_keys(&self, paste: &'static str, copy: &'static str) -> [Row; 2] {
-        [("Enter", if self.default_copies() { copy } else { paste }), ("Shift+Enter", copy)]
+        [("Enter", if self.app.default_copies() { copy } else { paste }), ("Shift+Enter", copy)]
     }
 
     fn item_keys(&self, rows: &ListRows, keys: &mut Vec<Row>) {
@@ -144,7 +144,7 @@ impl KopipeWindow {
                 keys.extend([
                     (
                         "Enter",
-                        if self.default_copies() {
+                        if self.app.default_copies() {
                             t.pick("Copy file URI", "ファイルの URI をコピー", "复制文件 URI", "파일 URI 복사")
                         } else {
                             t.pick("Paste file URI", "ファイルの URI を貼り付け", "粘贴文件 URI", "파일 URI 붙여넣기")
@@ -319,7 +319,7 @@ impl KopipeWindow {
         if len > 1 {
             keys.push(("↑ ↓ / Ctrl+P / Ctrl+N", t.pick("Move selection", "選択を移動", "移动选择", "선택 이동")));
         }
-        if self.has_saved_above() {
+        if self.is_simple() && self.app.has_saved_above() {
             keys.push((
                 if self.app.layout_direction.is_reversed() { "↓" } else { "↑" },
                 t.pick(
@@ -333,7 +333,7 @@ impl KopipeWindow {
         if len > 0 && !self.app.history_pending() && self.selection().is_empty() {
             let range =
                 ["", "Alt+1", "Alt+1–2", "Alt+1–3", "Alt+1–4", "Alt+1–5", "Alt+1–6", "Alt+1–7", "Alt+1–8", "Alt+1–9"];
-            let copy = self.default_copies();
+            let copy = self.app.default_copies();
             keys.push((
                 range[len.min(9)],
                 if copy {

@@ -20,15 +20,15 @@ fn ctrl_x_selects_rows_that_are_not_next_to_each_other(cx: &mut TestAppContext) 
         assert_eq!(view.read(cx).app.selected_idx, 1);
         w.press("down", cx);
         w.press("ctrl-x", cx);
-        assert_eq!(view.read(cx).selected_text().unwrap(), "date\nurl");
+        assert_eq!(view.read(cx).app.selected_text().unwrap(), "date\nurl");
         w.press("ctrl-x", cx);
-        assert_eq!(view.read(cx).selected_text().unwrap(), "date");
+        assert_eq!(view.read(cx).app.selected_text().unwrap(), "date");
         w.press("alt-enter", cx);
         w.press("alt-2", cx);
         assert_eq!(CLIPBOARD_WRITES.get(), 0);
         w.press("shift-enter", cx);
         assert_eq!(CLIPBOARD_WRITES.get(), 1);
-        assert_eq!(view.read(cx).selected_text().unwrap(), "date\nurl");
+        assert_eq!(view.read(cx).app.selected_text().unwrap(), "date\nurl");
         w.press("escape", cx);
         assert!(w.try_find("selection-bar").is_none());
         w.click("history-pick", cx);
@@ -80,7 +80,7 @@ fn picks_use_the_final_search_and_cancel_if_the_query_changes(cx: &mut TestAppCo
         w.press("ctrl-x", cx);
     });
     interact(cx, win, |w, cx| {
-        assert_eq!(view.read(cx).selected_text().unwrap(), "date");
+        assert_eq!(view.read(cx).app.selected_text().unwrap(), "date");
         w.press("ctrl-a", cx);
         w.input("unrelated", cx);
         w.press("ctrl-x", cx);
@@ -88,7 +88,7 @@ fn picks_use_the_final_search_and_cancel_if_the_query_changes(cx: &mut TestAppCo
     });
     interact(cx, win, |w, cx| {
         assert_eq!(view.read(cx).app.visible_len(), 0);
-        assert_eq!(view.read(cx).selected_text().unwrap(), "date");
+        assert_eq!(view.read(cx).app.selected_text().unwrap(), "date");
         assert!(w.try_find("selection-tray").is_some());
         // The earlier choice must not be sent without the row that was asked for.
         w.input("y", cx);
@@ -103,7 +103,7 @@ fn picks_use_the_final_search_and_cancel_if_the_query_changes(cx: &mut TestAppCo
         w.press("shift-enter", cx);
     });
     interact(cx, win, |_, cx| {
-        assert_eq!(view.read(cx).selected_text().unwrap(), "date\nroom");
+        assert_eq!(view.read(cx).app.selected_text().unwrap(), "date\nroom");
         assert_eq!(CLIPBOARD_WRITES.get(), 1);
     });
 }
@@ -130,7 +130,7 @@ fn selecting_across_searches_keeps_only_the_requested_clips_in_order(cx: &mut Te
         assert_eq!(view.read(cx).app.visible_len(), 1);
         w.press("ctrl-x", cx);
         assert_eq!(
-            view.read(cx).selected_text().as_deref(),
+            view.read(cx).app.selected_text().as_deref(),
             Some("Friday at 2\nhttps://meet.example.org/review")
         );
         w.press("ctrl-b", cx);
@@ -254,15 +254,15 @@ fn reordering_pins_and_deleting_a_pick_keep_the_other_clip_selected(cx: &mut Tes
             assert!(state.app.config.ui.pins_first);
             assert_eq!(state.app.visible_history()[0].id, pin);
             assert_eq!(state.app.selected_idx, 0);
-            assert_eq!(state.selected_text().as_deref(), Some("latest\nold pin"));
+            assert_eq!(state.app.selected_text().as_deref(), Some("latest\nold pin"));
         });
         w.render_frame(cx);
         // This button belongs to the clip in the preview, not to the selection.
         w.click("history-trash-btn", cx);
-        assert_eq!(view.read(cx).selected_text().as_deref(), Some("latest"));
+        assert_eq!(view.read(cx).app.selected_text().as_deref(), Some("latest"));
         assert_eq!(view.read(cx).app.visible_len(), 1);
         w.press("ctrl-z", cx);
-        assert_eq!(view.read(cx).selected_text().as_deref(), Some("latest"));
+        assert_eq!(view.read(cx).app.selected_text().as_deref(), Some("latest"));
         w.render_frame(cx);
         w.click("selection-clear", cx);
         assert!(view.read(cx).app.picked.is_empty());
@@ -388,11 +388,11 @@ fn a_selection_with_images_is_pasted_step_by_step_but_never_as_ocr_text(cx: &mut
         for _ in 0..6 {
             w.press("ctrl-x", cx);
         }
-        assert!(view.read(cx).selected_text().is_none());
+        assert!(view.read(cx).app.selected_text().is_none());
         assert!(w.try_find("selection-paste").is_some());
         assert!(w.try_find("selection-copy").is_none());
         w.press("shift-enter", cx);
-        assert_eq!(view.read(cx).toast.as_deref(), view.read(cx).selection_hint(true));
+        assert_eq!(view.read(cx).toast.as_deref(), view.read(cx).app.selection_problem(true).map(|problem| problem.message(view.read(cx).l10n())));
     });
     let daemon = clicks::serve_once();
     interact(cx, win, |w, cx| w.press("enter", cx));
@@ -496,7 +496,7 @@ fn the_same_command_in_two_folders_is_two_rows(cx: &mut TestAppContext) {
         for _ in 0..4 {
             w.press("ctrl-x", cx);
         }
-        assert_eq!(view.read(cx).selected_text().as_deref(), Some("cargo build\ncargo test\ncargo test\ngit push"));
+        assert_eq!(view.read(cx).app.selected_text().as_deref(), Some("cargo build\ncargo test\ncargo test\ngit push"));
     });
 }
 
@@ -534,7 +534,7 @@ fn the_reader_and_the_link_card_act_on_the_clip_they_show(cx: &mut TestAppContex
         w.press("ctrl-s", cx);
         assert!(!store.get_history_item(link.id).unwrap().unwrap().pinned);
         w.press("escape", cx);
-        assert_eq!(view.read(cx).selected_text().as_deref(), Some("selected"));
+        assert_eq!(view.read(cx).app.selected_text().as_deref(), Some("selected"));
         // An enlarged picture works the same way.
         view.update(cx, |state, _| state.image_lightbox = Some(env.root.join("picture.png")));
         w.press("up", cx);
@@ -581,13 +581,13 @@ fn shift_and_an_arrow_only_take_back_their_own_steps(cx: &mut TestAppContext) {
         w.press("ctrl-x", cx);
         w.press("up", cx);
         w.press("shift-up", cx);
-        assert_eq!(view.read(cx).selected_text().as_deref(), Some("a\nb"));
+        assert_eq!(view.read(cx).app.selected_text().as_deref(), Some("a\nb"));
         assert_eq!(view.read(cx).app.selected_idx, 0);
         w.press("escape", cx);
         for key in ["shift-down", "shift-down", "shift-up"] {
             w.press(key, cx);
         }
-        assert_eq!(view.read(cx).selected_text().as_deref(), Some("a\nb"));
+        assert_eq!(view.read(cx).app.selected_text().as_deref(), Some("a\nb"));
     });
 }
 
@@ -603,9 +603,9 @@ fn shift_click_selects_up_to_the_clicked_row(cx: &mut TestAppContext) {
         w.render_frame(cx);
         w.click(("history-row-body", 3usize), cx);
         w.click_with_modifiers(("history-row-body", 1usize), gpui_kit::Modifiers::shift(), cx);
-        assert_eq!(view.read(cx).selected_text().as_deref(), Some("d\nc\nb"));
+        assert_eq!(view.read(cx).app.selected_text().as_deref(), Some("d\nc\nb"));
         w.press("shift-down", cx);
-        assert_eq!(view.read(cx).selected_text().as_deref(), Some("d\nc"));
+        assert_eq!(view.read(cx).app.selected_text().as_deref(), Some("d\nc"));
     });
 }
 

@@ -182,9 +182,9 @@ fn ctrl_click_and_ordinary_click_send_only_the_numbered_clips(cx: &mut TestAppCo
         w.render_frame(cx);
         w.click_with_modifiers(("history-row-body", 2usize), gpui_kit::Modifiers::control(), cx);
         w.click(("history-row-body", 0usize), cx);
-        assert_eq!(view.read(cx).selected_text().as_deref(), Some("date\nroom"));
+        assert_eq!(view.read(cx).app.selected_text().as_deref(), Some("date\nroom"));
         w.click(("history-row-body", 0usize), cx);
-        assert_eq!(view.read(cx).selected_text().as_deref(), Some("date"));
+        assert_eq!(view.read(cx).app.selected_text().as_deref(), Some("date"));
         w.click(("history-row-body", 0usize), cx);
     });
     let daemon = serve_once();

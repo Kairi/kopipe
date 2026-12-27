@@ -33,7 +33,7 @@ impl KopipeWindow {
             return None;
         }
         let rows = self.app.visible_rows();
-        match self.row(&rows, self.app.selected_idx.min(rows.len().saturating_sub(1)))? {
+        match self.app.row(&rows, self.app.selected_idx.min(rows.len().saturating_sub(1)))? {
             kopipe_app::Row::Clip(item) if item.kind == ContentKind::Url && item.text_content.is_some() => Some(item),
             _ => None,
         }
@@ -150,7 +150,7 @@ impl KopipeWindow {
                     })
                     .child(
                         button(icons::OPEN_EXTERNAL, t.open_in_browser(), open_key, true, "open-link")
-                            .on_click(cx.listener(|this, _, _, cx| this.open_links(&this.shown_row(), cx))),
+                            .on_click(cx.listener(|this, _, _, cx| this.open_links(&this.app.shown_row(), cx))),
                     ),
             )
             .when(page.is_none() && path.len() > 1, |el| {

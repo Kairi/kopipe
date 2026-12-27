@@ -132,7 +132,7 @@ impl KopipeWindow {
             ("y / Shift+Enter", t.pick("Copy full text", "全文をコピー", "复制全文", "전체 복사")),
             (
                 "Enter",
-                if self.default_copies() {
+                if self.app.default_copies() {
                     t.copy_btn()
                 } else {
                     t.pick("Paste full text", "全文を貼り付け", "粘贴全文", "전체 붙여넣기")
@@ -208,7 +208,7 @@ impl KopipeWindow {
                     keys.push(("← → / ↑ ↓", t.pick("Select option", "候補を選ぶ", "选择选项", "옵션 선택")));
                 }
                 let submit = if *strategy == PasteStrategy::CopyOnly
-                    || (*strategy == PasteStrategy::Auto && self.default_copies())
+                    || (*strategy == PasteStrategy::Auto && self.app.default_copies())
                 {
                     t.pick("Copy filled snippet", "入力した内容でコピー", "复制填好的片段", "입력한 스니펫 복사")
                 } else {

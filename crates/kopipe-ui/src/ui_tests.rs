@@ -2089,7 +2089,7 @@ fn snippets_with_user_fields_never_paste_blanks_in_a_batch(cx: &mut TestAppConte
         assert_eq!(picked_rows(view.read(cx)), [0, 1]);
         assert!(w.try_find("selection-hint").is_some());
         assert!(w.try_find("selection-paste").is_none());
-        assert!(view.read(cx).selected_text().is_none());
+        assert!(view.read(cx).app.selected_text().is_none());
         w.press("enter", cx);
         assert_eq!(picked_rows(view.read(cx)), [0, 1]);
         assert!(view.read(cx).toast.is_some());
@@ -2237,14 +2237,14 @@ fn timeline_pastes_all_selected_text_and_never_substitutes_ocr(cx: &mut TestAppC
         w.render_frame(cx);
         w.press("shift-down", cx);
         assert!(w.try_find("selection-tray").is_some());
-        assert_eq!(view.read(cx).selected_text().as_deref(), Some("schedule\ndate -u"));
+        assert_eq!(view.read(cx).app.selected_text().as_deref(), Some("schedule\ndate -u"));
         w.press("shift-up", cx);
         view.update(cx, |state, cx| {
             state.app.items[0].kind = ContentKind::Image;
             cx.notify();
         });
         w.press("shift-down", cx);
-        assert!(view.read(cx).selected_text().is_none());
+        assert!(view.read(cx).app.selected_text().is_none());
         w.press("shift-enter", cx);
         assert!(view.read(cx).toast.is_some());
     });
@@ -2300,7 +2300,7 @@ fn selection_follows_the_order_of_the_meeting_invitation(cx: &mut TestAppContext
         w.press("shift-up", cx);
         w.press("shift-down", cx);
         assert_eq!(picked_rows(view.read(cx)), [2, 1]);
-        assert_eq!(view.read(cx).selected_text().unwrap(), "Thursday at 2\nhttps://example.org/room/34");
+        assert_eq!(view.read(cx).app.selected_text().unwrap(), "Thursday at 2\nhttps://example.org/room/34");
         w.press("ctrl-b", cx);
     });
     interact(cx, win, |w, cx| w.press("ctrl-s", cx));

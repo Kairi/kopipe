@@ -44,7 +44,7 @@ impl AppState {
             Ok(rows) => {
                 self.trashed_items = rows;
                 self.trash_load = Load::Ready;
-                self.scroll = true;
+                self.show_cursor();
             }
             Err(_) => self.trash_load = Load::Failed,
         }
