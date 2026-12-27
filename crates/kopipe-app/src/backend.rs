@@ -190,9 +190,14 @@ pub fn submit_secret_approval(request_id: String, decision: &str) -> anyhow::Res
     send_request(&default_socket_path(), &IpcRequest::SubmitSecretApproval { request_id, decision }).map(drop)
 }
 
-pub fn save_and_reload_config(config: &KopipeConfig) -> anyhow::Result<()> {
-    // The UI falls back to defaults when the file has a typo. Never save those over it.
-    KopipeConfig::load()?;
+/// Saves `config`, which was made from `before`.
+pub fn save_and_reload_config(before: &KopipeConfig, config: &KopipeConfig) -> anyhow::Result<()> {
+    // The UI falls back to defaults when the file has a typo, and its copy is old after an edit
+    // by hand. Never save over either.
+    anyhow::ensure!(
+        KopipeConfig::load()? == *before,
+        "config.toml was changed elsewhere. Reopen kopipe and try again."
+    );
     config.save()?;
     let sock = default_socket_path();
     let _ = send_request(&sock, &IpcRequest::ReloadConfig);
