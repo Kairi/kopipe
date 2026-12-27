@@ -101,6 +101,8 @@ pub enum IpcRequest {
         title: String,
         body: String,
         shortcut_keyword: Option<String>,
+        #[serde(default)]
+        image_blob_hash: Option<String>,
     },
     DeleteSnippet {
         id: Ulid,

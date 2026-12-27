@@ -205,9 +205,17 @@ pub struct Snippet {
     pub title: String,
     pub body: String,
     pub shortcut_keyword: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image_blob_hash: Option<String>,
     pub use_count: u64,
     pub updated_at_ms: i64,
     pub deleted_at_ms: Option<i64>,
+}
+
+impl Snippet {
+    pub fn is_image(&self) -> bool {
+        self.image_blob_hash.is_some()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -282,6 +290,7 @@ pub enum PasteStep {
     /// File URIs, one per line.
     Files { uris: String },
     Item { id: Ulid, from_trash: bool },
+    ImageBlob { blob_hash: String },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

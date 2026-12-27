@@ -44,7 +44,7 @@ impl ThemePalette {
                 background: 0x1a1b26,
                 surface: 0x24283b,
                 foreground: 0xc0caf5,
-                muted: 0x7aa2f7,
+                muted: 0x7982a9,
                 accent: 0x7aa2f7,
                 border: 0x3b4261,
                 selection_bg: 0x2f3549,
@@ -90,5 +90,42 @@ impl ThemePalette {
 
     pub fn resolve_with_preset(preset: &str, platform_default: Self) -> Self {
         Self::from_preset(preset).unwrap_or(platform_default)
+    }
+
+    pub fn is_light(&self) -> bool {
+        let r = (self.background >> 16) & 0xFF;
+        let g = (self.background >> 8) & 0xFF;
+        let b = self.background & 0xFF;
+        (r * 299 + g * 587 + b * 114) / 1000 >= 128
+    }
+
+    pub fn danger(&self) -> u32 {
+        if self.is_light() { 0xD93025 } else { 0xF38BA8 }
+    }
+
+    pub fn warning(&self) -> u32 {
+        if self.is_light() { 0xB45309 } else { 0xF59E0B }
+    }
+
+    pub fn success(&self) -> u32 {
+        if self.is_light() { 0x15803D } else { 0x34D399 }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn theme_presets_keep_distinct_roles_and_luminance() {
+        for &(id, _) in &THEME_PRESETS {
+            if id == "auto" {
+                continue;
+            }
+            let palette = ThemePalette::from_preset(id).expect("preset must resolve");
+            assert_ne!(palette.muted, palette.accent, "{id} muted must differ from accent");
+            assert_ne!(palette.foreground, palette.background, "{id} fg must differ from bg");
+            assert_eq!(palette.is_light(), id == "light", "{id} luminance");
+        }
     }
 }

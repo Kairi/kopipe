@@ -12,6 +12,7 @@ image.workspace = true
 serde = { workspace = true }
 serde_json.workspace = true
 shlex = "2"
+swash.workspace = true
 toml.workspace = true
 ulid.workspace = true
 url.workspace = true

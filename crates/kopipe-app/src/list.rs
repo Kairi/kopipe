@@ -321,7 +321,20 @@ impl AppState {
     }
 
     pub fn visible_secrets(&self) -> Vec<&SecretSummary> {
-        self.secrets.iter().filter(|s| s.matches(&self.query)).collect()
+        let plain: Vec<&str> = self
+            .query
+            .split_whitespace()
+            .filter(|tok| {
+                let lower = tok.to_ascii_lowercase();
+                ![
+                    "app:", "kind:", "after:", "before:", "len:", "uses:", "dir:", "cwd:",
+                ]
+                .iter()
+                .any(|prefix| lower.starts_with(prefix))
+            })
+            .collect();
+        let cleaned = plain.join(" ");
+        self.secrets.iter().filter(|s| s.matches(&cleaned)).collect()
     }
 
     pub fn visible_timeline(&self) -> Vec<TimelineEntry> {

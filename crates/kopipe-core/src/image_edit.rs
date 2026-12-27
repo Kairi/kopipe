@@ -40,7 +40,7 @@ impl NormalizedRect {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum ImageEditOp {
     Crop(NormalizedRect),
     ResizePercent(u8),
@@ -60,6 +60,13 @@ pub enum ImageEditOp {
         y1: f32,
         color_rgb: u32,
         stroke_px: u32,
+    },
+    Text {
+        x: f32,
+        y: f32,
+        text: String,
+        color_rgb: u32,
+        font_px: u32,
     },
 }
 
@@ -158,10 +165,18 @@ pub struct EditedImage {
 }
 
 pub fn apply_image_edits(original_bytes: &[u8], ops: &[ImageEditOp]) -> Result<EditedImage> {
+    apply_image_edits_with_fonts(original_bytes, ops, &[])
+}
+
+pub fn apply_image_edits_with_fonts(
+    original_bytes: &[u8],
+    ops: &[ImageEditOp],
+    fonts: &[&[u8]],
+) -> Result<EditedImage> {
     let mut img = image::load_from_memory(original_bytes).context("decode source image")?;
 
     for op in ops {
-        match *op {
+        match op {
             ImageEditOp::Crop(rect) => {
                 let (w, h) = img.dimensions();
                 if let Some((x, y, cw, ch)) = rect.to_pixel_bounds(w, h) {
@@ -169,7 +184,7 @@ pub fn apply_image_edits(original_bytes: &[u8], ops: &[ImageEditOp]) -> Result<E
                 }
             }
             ImageEditOp::ResizePercent(pct) => {
-                let pct = pct.clamp(10, 200);
+                let pct = (*pct).clamp(10, 200);
                 if pct != 100 {
                     let (w, h) = img.dimensions();
                     let nw = ((w as f32 * pct as f32 / 100.0).round() as u32).max(1);
@@ -183,12 +198,12 @@ pub fn apply_image_edits(original_bytes: &[u8], ops: &[ImageEditOp]) -> Result<E
                 stroke_px,
             } => {
                 let mut rgba = img.to_rgba8();
-                apply_highlight(&mut rgba, rect, color_rgb, stroke_px.max(2));
+                apply_highlight(&mut rgba, *rect, *color_rgb, (*stroke_px).max(2));
                 img = DynamicImage::ImageRgba8(rgba);
             }
             ImageEditOp::Mosaic { rect, block_size } => {
                 let mut rgba = img.to_rgba8();
-                apply_mosaic(&mut rgba, rect, block_size.max(4));
+                apply_mosaic(&mut rgba, *rect, (*block_size).max(4));
                 img = DynamicImage::ImageRgba8(rgba);
             }
             ImageEditOp::Arrow {
@@ -200,8 +215,21 @@ pub fn apply_image_edits(original_bytes: &[u8], ops: &[ImageEditOp]) -> Result<E
                 stroke_px,
             } => {
                 let mut rgba = img.to_rgba8();
-                apply_arrow(&mut rgba, x0, y0, x1, y1, color_rgb, stroke_px.max(2));
+                apply_arrow(&mut rgba, *x0, *y0, *x1, *y1, *color_rgb, (*stroke_px).max(2));
                 img = DynamicImage::ImageRgba8(rgba);
+            }
+            ImageEditOp::Text {
+                x,
+                y,
+                text,
+                color_rgb,
+                font_px,
+            } => {
+                if !text.trim().is_empty() {
+                    let mut rgba = img.to_rgba8();
+                    apply_text(&mut rgba, *x, *y, text, *color_rgb, (*font_px).max(12), fonts);
+                    img = DynamicImage::ImageRgba8(rgba);
+                }
             }
         }
     }
@@ -363,6 +391,170 @@ fn apply_arrow(
     draw_thick_segment(rgba, x1, y1, rx, ry, radius, color);
 }
 
+fn blend_rgba(dst: &mut Rgba<u8>, src: [u8; 3], alpha: u8) {
+    if alpha == 0 {
+        return;
+    }
+    let a = alpha as u32;
+    let inv = 255 - a;
+    dst.0[0] = ((src[0] as u32 * a + dst.0[0] as u32 * inv + 127) / 255) as u8;
+    dst.0[1] = ((src[1] as u32 * a + dst.0[1] as u32 * inv + 127) / 255) as u8;
+    dst.0[2] = ((src[2] as u32 * a + dst.0[2] as u32 * inv + 127) / 255) as u8;
+    dst.0[3] = dst.0[3].saturating_add(alpha);
+}
+
+fn fill_rounded_pill(rgba: &mut RgbaImage, x0: i32, y0: i32, w: i32, h: i32, radius: i32, rgb: [u8; 3], alpha: u8) {
+    let (img_w, img_h) = rgba.dimensions();
+    let r = radius.min(w / 2).min(h / 2).max(0);
+    let r_sq = (r * r) as f32;
+    for py in y0.max(0)..(y0 + h).min(img_h as i32) {
+        for px in x0.max(0)..(x0 + w).min(img_w as i32) {
+            let lx = px - x0;
+            let ly = py - y0;
+            let dx = if lx < r {
+                r - lx
+            } else if lx >= w - r {
+                lx - (w - r - 1)
+            } else {
+                0
+            };
+            let dy = if ly < r {
+                r - ly
+            } else if ly >= h - r {
+                ly - (h - r - 1)
+            } else {
+                0
+            };
+            if dx > 0 && dy > 0 && (dx * dx + dy * dy) as f32 > r_sq {
+                continue;
+            }
+            blend_rgba(rgba.get_pixel_mut(px as u32, py as u32), rgb, alpha);
+        }
+    }
+}
+
+fn apply_text(
+    rgba: &mut RgbaImage,
+    nx: f32,
+    ny: f32,
+    text: &str,
+    color_rgb: u32,
+    font_px: u32,
+    fonts: &[&[u8]],
+) {
+    use swash::scale::{Render, ScaleContext, Source};
+    use swash::zeno::Format;
+    use swash::FontRef;
+
+    let (img_w, img_h) = rgba.dimensions();
+    if img_w == 0 || img_h == 0 {
+        return;
+    }
+    let font_refs: Vec<FontRef<'_>> = fonts
+        .iter()
+        .filter_map(|bytes| FontRef::from_index(bytes, 0))
+        .collect();
+    let size = font_px as f32;
+
+    struct RasterGlyph {
+        x: i32,
+        y: i32,
+        w: u32,
+        h: u32,
+        alpha: Vec<u8>,
+    }
+
+    let mut glyphs = Vec::new();
+    let mut pen_x: f32 = 0.0;
+    let mut ascent: f32 = size * 0.8;
+    let mut descent: f32 = size * 0.2;
+
+    if let Some(primary) = font_refs.first() {
+        let m = primary.metrics(&[]).scale(size);
+        if m.ascent > 0.0 {
+            ascent = m.ascent;
+            descent = m.descent.abs();
+        }
+    }
+
+    let mut scale_ctx = ScaleContext::new();
+    for ch in text.chars() {
+        if ch == '\n' || ch == '\r' {
+            pen_x += size * 0.5;
+            continue;
+        }
+        let found = font_refs
+            .iter()
+            .copied()
+            .find_map(|f| {
+                let gid = f.charmap().map(ch);
+                (gid != 0).then_some((f, gid))
+            });
+        let Some((font, gid)) = found else {
+            pen_x += if ch.is_whitespace() { size * 0.45 } else { size * 0.6 };
+            continue;
+        };
+        let advance = font.glyph_metrics(&[]).scale(size).advance_width(gid);
+        let mut scaler = scale_ctx.builder(font).size(size).hint(true).build();
+        if let Some(image) = Render::new(&[Source::Outline])
+            .format(Format::Alpha)
+            .render(&mut scaler, gid)
+        {
+            glyphs.push(RasterGlyph {
+                x: pen_x.round() as i32 + image.placement.left,
+                y: -image.placement.top,
+                w: image.placement.width,
+                h: image.placement.height,
+                alpha: image.data,
+            });
+        }
+        pen_x += if advance > 0.0 { advance } else { size * 0.5 };
+    }
+
+    let pad_x = ((font_px as f32 * 0.45).round() as i32).max(6);
+    let pad_y = ((font_px as f32 * 0.28).round() as i32).max(4);
+    let text_w = (pen_x.ceil() as i32).max(font_px as i32 / 2);
+    let text_h = ((ascent + descent).ceil() as i32).max(font_px as i32);
+    let box_w = text_w + pad_x * 2;
+    let box_h = text_h + pad_y * 2;
+
+    let anchor_x = (nx.clamp(0.0, 1.0) * (img_w - 1) as f32).round() as i32;
+    let anchor_y = (ny.clamp(0.0, 1.0) * (img_h - 1) as f32).round() as i32;
+    let x0 = (anchor_x - box_w / 2).clamp(0, (img_w as i32 - box_w).max(0));
+    let y0 = (anchor_y - box_h / 2).clamp(0, (img_h as i32 - box_h).max(0));
+
+    let bg_rgb = [
+        ((color_rgb >> 16) & 0xff) as u8,
+        ((color_rgb >> 8) & 0xff) as u8,
+        (color_rgb & 0xff) as u8,
+    ];
+    let radius = (box_h / 4).clamp(4, 12);
+    fill_rounded_pill(rgba, x0, y0, box_w, box_h, radius, bg_rgb, 235);
+
+    let baseline_x = x0 + pad_x;
+    let baseline_y = y0 + pad_y + ascent.round() as i32;
+    let fg_rgb = [255, 255, 255];
+
+    for g in glyphs {
+        for gy in 0..g.h {
+            let py = baseline_y + g.y + gy as i32;
+            if py < 0 || py >= img_h as i32 {
+                continue;
+            }
+            for gx in 0..g.w {
+                let px = baseline_x + g.x + gx as i32;
+                if px < 0 || px >= img_w as i32 {
+                    continue;
+                }
+                let a = g.alpha[(gy * g.w + gx) as usize];
+                if a > 0 {
+                    blend_rgba(rgba.get_pixel_mut(px as u32, py as u32), fg_rgb, a);
+                }
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -490,5 +682,25 @@ mod tests {
         assert!(jpg.starts_with(&[0xFF, 0xD8]));
         let webp = export_image_format_with_quality(&edited.png_bytes, ImageExportFormat::Webp, 85).expect("webp");
         assert!(webp.starts_with(b"RIFF"));
+    }
+
+    #[test]
+    fn draws_text_annotation_pill_inside_image_bounds() {
+        let src = sample_png(160, 80);
+        let edited = apply_image_edits(
+            &src,
+            &[ImageEditOp::Text {
+                x: 0.5,
+                y: 0.5,
+                text: "Note".into(),
+                color_rgb: 0xE53955,
+                font_px: 18,
+            }],
+        )
+        .expect("text annotation");
+        let decoded = image::load_from_memory(&edited.png_bytes).unwrap().to_rgba8();
+        // Center pixel is blended toward the annotation pill color, while corner stays untouched.
+        assert_ne!(*decoded.get_pixel(80, 40), Rgba([20, 240, 50, 255]));
+        assert_eq!(*decoded.get_pixel(0, 0), Rgba([200, 100, 50, 255]));
     }
 }

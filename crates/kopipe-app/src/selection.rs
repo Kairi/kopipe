@@ -67,6 +67,7 @@ impl Picked {
 
     pub fn is_image(&self) -> bool {
         self.clip().is_some_and(|item| item.kind == ContentKind::Image)
+            || matches!(self, Self::Snippet(snippet) if snippet.is_image())
     }
 
     pub fn is_file(&self) -> bool {
@@ -318,9 +319,9 @@ impl AppState {
         if rows.len() < 2 {
             return None;
         }
-        if rows.iter().any(
-            |row| matches!(row, Picked::Snippet(snippet) if !extract_custom_placeholders(&snippet.body).is_empty()),
-        ) {
+        if rows.iter().any(|row| {
+            matches!(row, Picked::Snippet(snippet) if !snippet.is_image() && !extract_custom_placeholders(&snippet.body).is_empty())
+        }) {
             return Some(SelectionProblem::InputFields);
         }
         let one_write = !rows.iter().any(Picked::is_image)
@@ -364,6 +365,11 @@ impl AppState {
                 Picked::Clip(item) => add_text(&mut steps, &display_text(item)),
                 Picked::File(file) => add_files(&mut steps, &file.file_uri),
                 Picked::Command(entry) => add_text(&mut steps, &entry.command),
+                Picked::Snippet(snippet) if snippet.image_blob_hash.is_some() => {
+                    if let Some(hash) = &snippet.image_blob_hash {
+                        steps.push(PasteStep::ImageBlob { blob_hash: hash.clone() });
+                    }
+                }
                 Picked::Snippet(snippet) if snippet.body.contains("{{") => {
                     let context = context.get_or_insert_with(|| self.builtin_context());
                     add_text(&mut steps, &expand_template(&snippet.body, &BTreeMap::new(), context));
@@ -454,7 +460,7 @@ impl AppState {
         let target = self.target_window.clone();
         Paste::Sent(match row {
             Picked::Snippet(snippet) => {
-                if !extract_custom_placeholders(&snippet.body).is_empty() {
+                if !snippet.is_image() && !extract_custom_placeholders(&snippet.body).is_empty() {
                     return Paste::NeedsFields(snippet);
                 }
                 self.paste_snippet(&snippet, &BTreeMap::new(), strategy)
@@ -479,8 +485,12 @@ impl AppState {
         fields: &BTreeMap<String, String>,
         strategy: PasteStrategy,
     ) -> backend::ClipboardResult {
-        let expanded = expand_template(&snippet.body, fields, &self.builtin_context());
-        let write = backend::paste_text(expanded, strategy, self.target_window.clone());
+        let write = if let Some(hash) = &snippet.image_blob_hash {
+            backend::paste_image_blob(hash.clone(), strategy, self.target_window.clone())
+        } else {
+            let expanded = expand_template(&snippet.body, fields, &self.builtin_context());
+            backend::paste_text(expanded, strategy, self.target_window.clone())
+        };
         if write.is_ok() {
             backend::mark_snippet_used(snippet.id);
         }

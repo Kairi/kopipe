@@ -127,14 +127,26 @@ impl AppState {
     }
 
     pub fn save_snippet(&mut self, folder: &str, title: &str, body: &str) -> Result<Option<SavedRow>, Missing> {
+        self.save_snippet_with_image(folder, title, body, None)
+    }
+
+    pub fn save_snippet_with_image(
+        &mut self,
+        folder: &str,
+        title: &str,
+        body: &str,
+        image_blob_hash: Option<String>,
+    ) -> Result<Option<SavedRow>, Missing> {
         if title.trim().is_empty() {
             return Err(Missing::Title);
         }
-        if body.trim().is_empty() {
+        if image_blob_hash.is_none() && body.trim().is_empty() {
             return Err(Missing::Body);
         }
         let folder = (!folder.trim().is_empty()).then(|| folder.trim().to_string());
-        let Some(saved) = backend::upsert_snippet(folder, title.trim().to_string(), body.to_string()) else {
+        let Some(saved) =
+            backend::upsert_snippet_with_image(folder, title.trim().to_string(), body.to_string(), image_blob_hash)
+        else {
             return Ok(None);
         };
         self.category = CategoryTab::Snippets;

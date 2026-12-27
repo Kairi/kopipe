@@ -109,6 +109,16 @@ impl DaemonState {
                 };
                 Paste { payload, echo, clip: (!from_trash).then_some(id) }
             }
+            PasteStep::ImageBlob { blob_hash } => {
+                let bytes = self
+                    .store()?
+                    .blobs()
+                    .get(&blob_hash)?
+                    .filter(|b| !b.is_empty())
+                    .context("the image is missing")?;
+                let payload = ClipboardPayload { entries: [("image/png".to_string(), bytes)].into() };
+                Paste { payload, echo: blob_hash, clip: None }
+            }
         })
     }
 
@@ -607,9 +617,17 @@ fn dispatch_request(state: &Arc<DaemonState>, req: IpcRequest) -> IpcResponse {
             title,
             body,
             shortcut_keyword,
+            image_blob_hash,
         } => with_store(state, |store| {
             let folder = folder_name.as_deref();
-            let snippet = store.upsert_snippet(id, folder, title, body, shortcut_keyword)?;
+            let snippet = store.upsert_snippet_with_image(
+                id,
+                folder,
+                title,
+                body,
+                shortcut_keyword,
+                image_blob_hash,
+            )?;
             Ok(IpcResponse::SnippetSaved { snippet })
         }),
         IpcRequest::EditSnippetFolders { edit } => with_store(state, |store| {

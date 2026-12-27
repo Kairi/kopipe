@@ -183,6 +183,7 @@ impl McpBackend for LiveMcpBackend {
             title: title.clone(),
             body: body.clone(),
             shortcut_keyword: keyword.clone(),
+            image_blob_hash: None,
         };
         request_or_local(
             &self.socket_path,

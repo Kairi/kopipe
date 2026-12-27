@@ -182,6 +182,7 @@ impl Store {
                 title TEXT NOT NULL,
                 body TEXT NOT NULL,
                 shortcut_keyword TEXT,
+                image_blob_hash TEXT,
                 use_count INTEGER NOT NULL DEFAULT 0,
                 updated_at_ms INTEGER NOT NULL,
                 deleted_at_ms INTEGER
@@ -250,6 +251,7 @@ impl Store {
         self.migrate_paste_later()?;
         self.migrate_enrichment()?;
         self.migrate_bundles()?;
+        self.migrate_snippet_images()?;
         self.clean_on_open()?;
         self.encrypt_legacy_values()?;
         self.rebuild_once();
@@ -612,6 +614,20 @@ impl Store {
         })
     }
 
+    fn migrate_snippet_images(&self) -> Result<()> {
+        let has_col: bool = self
+            .conn
+            .prepare("PRAGMA table_info(snippets)")?
+            .query_map([], |row| row.get::<_, String>(1))?
+            .filter_map(|r| r.ok())
+            .any(|name| name == "image_blob_hash");
+        if !has_col {
+            self.conn
+                .execute_batch("ALTER TABLE snippets ADD COLUMN image_blob_hash TEXT;")?;
+        }
+        Ok(())
+    }
+
     pub fn upsert_snippet(
         &self,
         id: Option<Ulid>,
@@ -619,6 +635,18 @@ impl Store {
         title: String,
         body: String,
         shortcut_keyword: Option<String>,
+    ) -> Result<Snippet> {
+        self.upsert_snippet_with_image(id, folder_name, title, body, shortcut_keyword, None)
+    }
+
+    pub fn upsert_snippet_with_image(
+        &self,
+        id: Option<Ulid>,
+        folder_name: Option<&str>,
+        title: String,
+        body: String,
+        shortcut_keyword: Option<String>,
+        image_blob_hash: Option<String>,
     ) -> Result<Snippet> {
         self.with_immediate_tx(|| {
             let folder_id = match folder_name {
@@ -634,18 +662,27 @@ impl Store {
             };
             let use_count = self.conn.query_row(
                 r#"
-                INSERT INTO snippets (id, folder_id, title, body, shortcut_keyword, use_count, updated_at_ms, deleted_at_ms)
-                VALUES (?1, ?2, ?3, ?4, ?5, 0, ?6, NULL)
+                INSERT INTO snippets (id, folder_id, title, body, shortcut_keyword, image_blob_hash, use_count, updated_at_ms, deleted_at_ms)
+                VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0, ?7, NULL)
                 ON CONFLICT(id) DO UPDATE SET
                     folder_id = excluded.folder_id,
                     title = excluded.title,
                     body = excluded.body,
                     shortcut_keyword = excluded.shortcut_keyword,
+                    image_blob_hash = excluded.image_blob_hash,
                     updated_at_ms = excluded.updated_at_ms,
                     deleted_at_ms = NULL
                 RETURNING use_count
                 "#,
-                params![id.to_string(), folder_id.map(|f| f.to_string()), title, body, shortcut_keyword, now],
+                params![
+                    id.to_string(),
+                    folder_id.map(|f| f.to_string()),
+                    title,
+                    body,
+                    shortcut_keyword,
+                    image_blob_hash,
+                    now
+                ],
                 |row| row.get(0),
             )?;
             Ok(Snippet {
@@ -654,6 +691,7 @@ impl Store {
                 title,
                 body,
                 shortcut_keyword,
+                image_blob_hash,
                 use_count,
                 updated_at_ms: now,
                 deleted_at_ms: None,
@@ -676,7 +714,7 @@ impl Store {
 
         let mut stmt = self.conn.prepare(
             r#"
-            SELECT id, folder_id, title, body, shortcut_keyword, use_count, updated_at_ms, deleted_at_ms
+            SELECT id, folder_id, title, body, shortcut_keyword, image_blob_hash, use_count, updated_at_ms, deleted_at_ms
             FROM snippets
             WHERE deleted_at_ms IS NULL
             ORDER BY use_count DESC, updated_at_ms DESC
@@ -774,7 +812,8 @@ impl Store {
     pub fn gc_blobs(&self) -> Result<usize> {
         let mut stmt = self.conn.prepare(
             "SELECT blob_hash FROM history_items WHERE blob_hash IS NOT NULL
-             UNION SELECT link_image FROM history_items WHERE link_image IS NOT NULL",
+             UNION SELECT link_image FROM history_items WHERE link_image IS NOT NULL
+             UNION SELECT image_blob_hash FROM snippets WHERE image_blob_hash IS NOT NULL",
         )?;
         let hashes: HashSet<String> = stmt
             .query_map([], |row| row.get(0))?
@@ -1187,9 +1226,10 @@ fn row_to_snippet(row: &rusqlite::Row<'_>) -> rusqlite::Result<Snippet> {
         title: row.get(2)?,
         body: row.get(3)?,
         shortcut_keyword: row.get(4)?,
-        use_count: row.get::<_, i64>(5)? as u64,
-        updated_at_ms: row.get(6)?,
-        deleted_at_ms: row.get(7)?,
+        image_blob_hash: row.get(5)?,
+        use_count: row.get::<_, i64>(6)? as u64,
+        updated_at_ms: row.get(7)?,
+        deleted_at_ms: row.get(8)?,
     })
 }
 
@@ -1401,6 +1441,37 @@ mod tests {
 
         assert!(store.delete_snippet(s.id).expect("delete snippet"));
         assert_eq!(store.list_snippets("").expect("list after delete").snippets.len(), 0);
+    }
+
+    #[test]
+    fn image_snippet_survives_blob_gc_after_history_purge() -> Result<()> {
+        let dir = std::env::temp_dir().join(format!("kopipe-img-snip-{}", Ulid::new()));
+        let store = Store::open_in_dir(&dir)?;
+        let bytes = b"\x89PNG\r\n\x1a\nfake-png-payload".to_vec();
+        let hash = store.blobs().put(&bytes)?;
+        let saved = store.upsert_snippet_with_image(
+            None,
+            Some("Brand"),
+            "Company Logo".into(),
+            String::new(),
+            None,
+            Some(hash.clone()),
+        )?;
+        assert!(saved.is_image());
+        assert_eq!(saved.image_blob_hash.as_deref(), Some(hash.as_str()));
+
+        let listed = store.list_snippets("logo")?;
+        assert_eq!(listed.snippets.len(), 1);
+        assert_eq!(listed.snippets[0].image_blob_hash.as_deref(), Some(hash.as_str()));
+
+        assert_eq!(store.gc_blobs()?, 0);
+        assert_eq!(store.blobs().get(&hash)?.as_deref(), Some(bytes.as_slice()));
+
+        assert!(store.delete_snippet(saved.id)?);
+        assert_eq!(store.gc_blobs()?, 1);
+        assert!(store.blobs().get(&hash)?.is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+        Ok(())
     }
 
     #[test]

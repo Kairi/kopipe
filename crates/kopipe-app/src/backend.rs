@@ -388,6 +388,15 @@ pub fn upsert_snippet(
     title: String,
     body: String,
 ) -> Option<Snippet> {
+    upsert_snippet_with_image(folder_name, title, body, None)
+}
+
+pub fn upsert_snippet_with_image(
+    folder_name: Option<String>,
+    title: String,
+    body: String,
+    image_blob_hash: Option<String>,
+) -> Option<Snippet> {
     let sock = default_socket_path();
     let req = IpcRequest::UpsertSnippet {
         id: None,
@@ -395,13 +404,24 @@ pub fn upsert_snippet(
         title: title.clone(),
         body: body.clone(),
         shortcut_keyword: None,
+        image_blob_hash: image_blob_hash.clone(),
     };
     match send_request_if_running(&sock, &req) {
         Ok(Some(IpcResponse::SnippetSaved { snippet })) => Some(snippet),
-        Ok(None) => Store::open_default().ok()?
-            .upsert_snippet(None, folder_name.as_deref(), title, body, None).ok(),
+        Ok(None) => Store::open_default()
+            .ok()?
+            .upsert_snippet_with_image(None, folder_name.as_deref(), title, body, None, image_blob_hash)
+            .ok(),
         _ => None,
     }
+}
+
+pub fn paste_image_blob(
+    blob_hash: String,
+    strategy: PasteStrategy,
+    target: Option<WindowContext>,
+) -> ClipboardResult {
+    paste_steps(vec![PasteStep::ImageBlob { blob_hash }], strategy, target)
 }
 
 pub fn edit_folders(edit: FolderEdit) -> Option<SnippetBundle> {
@@ -520,6 +540,14 @@ pub fn paste_steps(
                 PasteStep::Text { text } => Ok(ClipboardPayload::text(text)),
                 PasteStep::Files { uris } => Ok(ClipboardPayload::files(uris)),
                 PasteStep::Item { id, from_trash } => Ok(store.clip_for_paste(id, from_trash)?.1),
+                PasteStep::ImageBlob { blob_hash } => {
+                    let bytes = store
+                        .blobs()
+                        .get(&blob_hash)?
+                        .filter(|b| !b.is_empty())
+                        .context("the image is missing")?;
+                    Ok(ClipboardPayload { entries: [("image/png".to_string(), bytes)].into() })
+                }
             })
             .collect::<anyhow::Result<Vec<_>>>()?
             .into_iter();
