@@ -14,8 +14,8 @@ impl L10n {
         }
     }
 
-    pub fn recording_status(self, status: super::DaemonStatus) -> &'static str {
-        use super::DaemonStatus::*;
+    pub fn recording_status(self, status: crate::backend::DaemonStatus) -> &'static str {
+        use crate::backend::DaemonStatus::*;
         match status {
             Live => self.pick("Recording", "記録中", "记录中", "기록 중"),
             Paused => self.pick("Paused", "一時停止", "已暂停", "일시 정지"),

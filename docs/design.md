@@ -89,7 +89,8 @@ Hyprland では起動元の貼り付け先を記録してから、クラス名�
 | `crates/kopipe-platform-linux` | Wayland data control、Hyprland、Omarchy、貼り付け |
 | `crates/kopipe-platform-macos` | macOS のテキスト監視と貼り付け |
 | `crates/kopipe-platform-windows` | Windows のテキスト・画像監視と貼り付け |
-| `crates/kopipe-ui` | GPUI、キーボード操作、プレビュー、編集、確認画面、表示言語 |
+| `crates/kopipe-app` | 画面が使う保存と貼り付けの呼び出し、表示言語、タブの定義。GPUI などの UI ライブラリには依存しない |
+| `crates/kopipe-ui` | GPUI、キーボード操作、プレビュー、編集、確認画面 |
 | `crates/kopipe-cli` | バイナリ、常駐処理、導入、CLI、stdio MCP、フック |
 | `omarchy/` | QML プラグインと設定例 |
 | `site/` | 日英トップ、使い方、実画面と動画 |

@@ -11,23 +11,23 @@ use kopipe_platform::{
     PlatformWindowBackend, RecentFile, ShellHistoryEntry, paste_in_order,
     scan_recent_files, scan_shell_history,
 };
-#[cfg(not(test))]
+#[cfg(not(any(test, feature = "test-support")))]
 use kopipe_platform::PlatformClipboardBackend;
 use kopipe_store::Store;
 use std::process::{Child, Command};
 use ulid::Ulid;
 
 // No headless test may alter the desktop clipboard or send a paste keystroke.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 struct PlatformClipboardBackend;
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 thread_local! {
-    pub(super) static CLIPBOARD_WRITES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-    pub(super) static OPENED_URLS: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+    pub static CLIPBOARD_WRITES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    pub static OPENED_URLS: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 impl ClipboardBackend for PlatformClipboardBackend {
     fn set_content(&self, _: &ClipboardPayload) -> anyhow::Result<()> {
         CLIPBOARD_WRITES.set(CLIPBOARD_WRITES.get() + 1);
@@ -64,7 +64,7 @@ pub struct InitialData {
     pub snippets: SnippetBundle,
 }
 
-pub(super) const HISTORY_PAGE: usize = 500;
+pub const HISTORY_PAGE: usize = 500;
 
 pub fn load_initial_data() -> InitialData {
     let sock = default_socket_path();
@@ -147,14 +147,14 @@ pub fn load_secrets() -> Vec<SecretSummary> {
 pub type ClipboardResult = Result<Option<LocalPaste>, ClipboardWriteError>;
 
 /// A one-shot shortcut to send after the popup has released focus.
-pub(super) struct LocalPaste {
+pub struct LocalPaste {
     target: Option<WindowContext>,
     strategy: PasteStrategy,
     rest: Vec<ClipboardPayload>,
 }
 
 impl LocalPaste {
-    pub(super) fn send(self) {
+    pub fn send(self) {
         let window = PlatformWindowBackend::new(KopipeConfig::load_or_default());
         let write = |payload| PlatformClipboardBackend.set_content(&payload);
         if paste_in_order(&window, self.target.as_ref(), self.strategy, self.rest, write).is_err() {
@@ -219,9 +219,9 @@ fn open_url(url: impl AsRef<std::ffi::OsStr>) -> std::io::Result<Child> {
 }
 
 pub fn open_urls(urls: Vec<String>) {
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     OPENED_URLS.set(urls);
-    #[cfg(not(test))]
+    #[cfg(not(any(test, feature = "test-support")))]
     std::thread::spawn(move || {
         use std::time::{Duration, Instant};
         for url in urls {
@@ -587,7 +587,7 @@ pub fn paste_image_file(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ui_tests::TempKopipeEnv;
+    use crate::testing::TempKopipeEnv;
 
     #[test]
     fn only_a_successful_local_paste_returns_a_deferred_shortcut() {

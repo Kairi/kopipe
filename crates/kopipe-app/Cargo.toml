@@ -1,0 +1,17 @@
+[package]
+name = "kopipe-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[features]
+# Replaces the desktop clipboard and the browser. Only for dev-dependencies.
+test-support = []
+
+[dependencies]
+anyhow.workspace = true
+kopipe-core = { path = "../kopipe-core" }
+kopipe-ipc = { path = "../kopipe-ipc" }
+kopipe-platform = { path = "../kopipe-platform" }
+kopipe-store = { path = "../kopipe-store" }
+ulid.workspace = true

@@ -1,5 +1,5 @@
 use super::*;
-use crate::ui_tests::TempKopipeEnv;
+use crate::testing::TempKopipeEnv;
 
 #[cfg(unix)]
 #[test]

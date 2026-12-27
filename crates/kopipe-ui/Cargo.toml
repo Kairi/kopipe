@@ -7,6 +7,7 @@ license.workspace = true
 [dependencies]
 anyhow.workspace = true
 gpui-kit.workspace = true
+kopipe-app = { path = "../kopipe-app" }
 kopipe-core = { path = "../kopipe-core" }
 kopipe-ipc = { path = "../kopipe-ipc" }
 kopipe-platform = { path = "../kopipe-platform" }
@@ -15,4 +16,5 @@ tempfile = "3"
 ulid.workspace = true
 
 [dev-dependencies]
+kopipe-app = { path = "../kopipe-app", features = ["test-support"] }
 gpui-kit = { workspace = true, features = ["test-support"] }

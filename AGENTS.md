@@ -8,5 +8,5 @@
   - `README.md` (feature list, shortcuts, testing status)
 
 ## Testing & Verification
-- Always run `cargo test --workspace` (or at minimum `cargo test -p kopipe-core -p kopipe-ui`) after code changes and keep headless GPUI UI tests in `crates/kopipe-ui/src/ui_tests.rs` passing with zero warnings.
+- Always run `cargo test --workspace` (or at minimum `cargo test -p kopipe-core -p kopipe-app -p kopipe-ui`) after code changes and keep headless GPUI UI tests in `crates/kopipe-ui/src/ui_tests.rs` passing with zero warnings.
 - Remember that `.github/workflows/ci.yml` runs on **Linux, macOS, and Windows** — keep changes cross-platform safe.
