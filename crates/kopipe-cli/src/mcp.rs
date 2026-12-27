@@ -334,7 +334,8 @@ impl McpOptions {
 }
 
 pub fn shell_query(query: &str, dir: Option<&str>) -> String {
-    match dir.map(str::trim).filter(|s| !s.is_empty()) {
+    let dir = dir.map(|dir| dir.replace(char::is_whitespace, ""));
+    match dir.filter(|s| !s.is_empty()) {
         Some(d) if query.trim().is_empty() => format!("dir:{d}"),
         Some(d) => format!("dir:{d} {}", query.trim()),
         None => query.to_string(),
@@ -814,6 +815,7 @@ impl<B: McpBackend> McpServer<B> {
 
     fn tool_snippet_list(&self, args: &Value) -> Result<Vec<Value>> {
         let query = args.get("query").and_then(|v| v.as_str()).unwrap_or("");
+        let privacy = self.history_config()?.privacy;
         let bundle = self.backend.list_snippets(query)?;
         let folders: HashMap<Ulid, &str> = bundle
             .folders
@@ -823,6 +825,7 @@ impl<B: McpBackend> McpServer<B> {
         let rows: Vec<Value> = bundle
             .snippets
             .iter()
+            .filter(|s| !contains_secret(&s.title, &privacy) && !contains_secret(&s.body, &privacy))
             .map(|s| {
                 let folder = s
                     .folder_id
@@ -986,6 +989,7 @@ impl<B: McpBackend> McpServer<B> {
             .map(|n| n.clamp(1, 200) as usize)
             .unwrap_or(30);
         let cfg = self.history_config()?;
+        anyhow::ensure!(cfg.features.shell_history, "shell history is turned off in kopipe settings");
         let entries = self.backend.search_shell_history(&query, limit, &cfg)?;
         let rows: Vec<Value> = entries
             .into_iter()
@@ -1438,6 +1442,11 @@ mod tests {
             .unwrap();
         let privacy = &mut server.backend.config.as_mut().unwrap().privacy;
         privacy.secret_patterns = vec!["private-app".into(), "omarchy".into()];
+        for body in ["curl private-app", "ordinary"] {
+            server.backend.save_snippet(None, "title".into(), body.into(), None).unwrap();
+        }
+        let snippets = server.tool_snippet_list(&json!({})).unwrap()[0]["text"].to_string();
+        assert!(snippets.contains("ordinary") && !snippets.contains("private-app"));
         for name in ["clipboard_search", "shell_history_search"] {
             let reply = server.handle_tool_call(json!(1), &json!({"name": name}));
             assert_eq!(reply["result"]["content"][0]["text"], "[]");
@@ -1459,6 +1468,9 @@ mod tests {
                 .unwrap()
                 .contains("abcdef123456789")
         );
+
+        server.backend.config.as_mut().unwrap().features.shell_history = false;
+        assert!(server.tool_shell_history_search(&json!({})).is_err());
 
         server.backend.config = None;
         for name in ["clipboard_search", "clipboard_get", "shell_history_search"] {

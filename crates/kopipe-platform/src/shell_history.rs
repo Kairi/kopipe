@@ -89,7 +89,8 @@ pub fn shell_init_script(shell: &str) -> anyhow::Result<String> {
         "zsh" => Ok(r#"# kopipe shell history hook (records command + working directory)
 _kopipe_preexec() {
   local cmd="$1"
-  [[ -z "$cmd" ]] && return
+  # zsh can keep commands typed after a space out of its own history.
+  [[ -z "$cmd" || "$cmd" == [[:space:]]* ]] && return
   (kopipe shell-record --shell zsh --cwd "$PWD" --cmd "$cmd" >/dev/null 2>&1 &)
 }
 autoload -Uz add-zsh-hook
@@ -723,6 +724,7 @@ mod tests {
 
     #[test]
     fn hooks_keep_hidden_commands_out_and_quote_arguments() {
+        assert!(shell_init_script("zsh").unwrap().contains(r#""$cmd" == [[:space:]]*"#));
         let fish = shell_init_script("fish").unwrap();
         assert!(fish.contains(r#"not string match -qr '^\s' -- "$argv[1]""#));
         let powershell = shell_init_script("powershell").unwrap();
