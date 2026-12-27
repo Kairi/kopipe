@@ -209,7 +209,6 @@ impl KopipeWindow {
             .child(t.recording_status(self.daemon_status))
     }
 
-    /// The search and, only when they matter, the app filter, saved-above peek, and recorder state.
     pub(super) fn simple_search_bar(&self, cx: &mut Context<Self>) -> AnyElement {
         let p = &self.palette;
         let t = self.l10n();

@@ -36,6 +36,7 @@ pub(crate) fn bind_keys(cx: &mut App) {
         KeyBinding::new("down", NextRow, Some("BundleQuery > Input")),
         KeyBinding::new("ctrl-n", NextRow, Some("BundleQuery > Input")),
         KeyBinding::new("enter", Choose, Some("BundleQuery > Input")),
+        KeyBinding::new("enter", Choose, Some("KopipeBundle")),
     ]);
 }
 
@@ -56,7 +57,12 @@ impl BundleView {
             .on_action(cx.listener(|this, _: &MoveDown, w, cx| this.reorder(1, w, cx)))
             .on_action(cx.listener(|this, _: &PreviousRow, _, cx| this.navigate(-1, cx)))
             .on_action(cx.listener(|this, _: &NextRow, _, cx| this.navigate(1, cx)))
-            .on_action(cx.listener(|this, _: &Choose, w, cx| this.submit_result(false, w, cx)))
+            .on_action(cx.listener(|this, _: &Choose, w, cx| match this.screen {
+                Screen::Library | Screen::Pick => this.submit_result(false, w, cx),
+                Screen::Shared(_) => this.copy_for_mcp(cx),
+                Screen::Edit if this.focus.is_focused(w) => this.cycle(1, w, cx),
+                _ => cx.propagate(),
+            }))
             .on_action(cx.listener(|this, _: &Revoke, w, cx| this.ask(Confirmation::Revoke, w, cx)))
             .on_action(cx.listener(|this, _: &Delete, w, cx| {
                 if matches!(this.screen, Screen::Confirm { .. }) {
@@ -90,11 +96,7 @@ impl BundleView {
             (Screen::Edit, "n") if key.modifiers.control => self.navigate(1, cx),
             (Screen::Edit, "p") if key.modifiers.control => self.navigate(-1, cx),
             (Screen::Edit, "delete" | "backspace") if !event.is_held => self.remove(window, cx),
-            (Screen::Edit, "enter") => self.cycle(1, window, cx),
             (Screen::Review(_) | Screen::Shared(_), "i") if !event.is_held => self.inspect_image(0, window, cx),
-            (Screen::Shared(_), "enter") if !event.is_held && !key.modifiers.control && !key.modifiers.shift => {
-                self.copy_for_mcp(cx);
-            }
             (Screen::Shared(_), "c") if key.modifiers.control || key.modifiers.platform => {
                 if key.modifiers.shift {
                     self.copy_for_mcp(cx);

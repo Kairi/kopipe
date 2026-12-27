@@ -8,7 +8,6 @@ pub(crate) enum ButtonTone {
     Danger,
 }
 
-/// Shared keycap badge used across footers, buttons, tabs, palette, and help overlays.
 pub(crate) fn kbd_chip(key: &str, on_primary: bool, palette: &ThemePalette) -> Div {
     let (bg, border, fg) = if on_primary {
         (

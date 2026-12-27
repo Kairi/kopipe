@@ -676,7 +676,7 @@ fn toggles_and_renders_keybind_help_overlay(cx: &mut TestAppContext) {
     cx.run_until_parked();
 }
 
-mod keybind_help;
+pub(crate) mod keybind_help;
 
 #[gpui_kit::test]
 fn opening_or_canceling_a_bundle_never_shares_the_selection(cx: &mut TestAppContext) {
@@ -3174,6 +3174,7 @@ mod drafts;
 mod forms;
 mod layout;
 mod trash;
+mod ux_polish;
 
 #[gpui_kit::test]
 fn bundle_immediate_enter_adds_the_new_match_once(cx: &mut TestAppContext) {

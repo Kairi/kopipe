@@ -307,6 +307,27 @@ impl KopipeWindow {
         }
     }
 
+    pub(crate) fn copy_reader_text(&mut self, cx: &mut Context<Self>) {
+        let Some(reader) = &self.reader_view else {
+            return;
+        };
+        let text = reader.text.clone();
+        let masked = reader.source == ReaderSource::MaskedSecret;
+        let target = self.app.target_window.clone();
+        let write = backend::paste_text(text, PasteStrategy::CopyOnly, target);
+        let msg = if masked {
+            self.l10n().pick(
+                "Copied masked preview",
+                "伏せ字のプレビューをコピーしました",
+                "已复制掩码预览",
+                "가려진 미리 보기를 복사했습니다",
+            )
+        } else {
+            self.l10n().copied_full_text()
+        };
+        self.show_copy_result(write, msg, cx);
+    }
+
     pub(crate) fn close_reader_view(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.reader_view.take().is_some() {
             window.focus(&self.search_input.focus_handle(cx), cx);
@@ -393,21 +414,7 @@ impl KopipeWindow {
                 reader.font_size_px = (reader.font_size_px - 1.0).max(11.0);
             }
             ("y", false, false) | ("enter", false, true) => {
-                let text = reader.text.clone();
-                let masked = reader.source == ReaderSource::MaskedSecret;
-                let target = self.app.target_window.clone();
-                let write = backend::paste_text(text, PasteStrategy::CopyOnly, target);
-                let msg = if masked {
-                    self.l10n().pick(
-                        "Copied masked preview",
-                        "伏せ字のプレビューをコピーしました",
-                        "已复制掩码预览",
-                        "가려진 미리 보기를 복사했습니다",
-                    )
-                } else {
-                    self.l10n().copied_full_text()
-                };
-                self.show_copy_result(write, msg, cx);
+                self.copy_reader_text(cx);
             }
             ("enter", false, false) => {
                 let text = reader.text.clone();
@@ -660,6 +667,7 @@ impl KopipeWindow {
                                         )
                                         .px_1p5()
                                         .py_0p5()
+                                        .test_support()
                                         .on_click(cx.listener(|this, _, _, cx| {
                                             if let Some(r) = &mut this.reader_view {
                                                 r.wrap = !r.wrap;
@@ -678,6 +686,7 @@ impl KopipeWindow {
                                         )
                                         .px_1p5()
                                         .py_0p5()
+                                        .test_support()
                                         .tooltip(crate::make_tooltip(t.pick("Line numbers (l)", "行番号 (l)", "行号 (l)", "줄 번호 (l)")))
                                         .on_click(cx.listener(|this, _, _, cx| {
                                             if let Some(r) = &mut this.reader_view {
@@ -721,6 +730,7 @@ impl KopipeWindow {
                                         )
                                         .px_1p5()
                                         .py_0p5()
+                                        .test_support()
                                         .on_click(cx.listener(|this, _, _, cx| {
                                             if let Some(r) = &mut this.reader_view {
                                                 r.font_size_px = (r.font_size_px + 1.0).min(22.0);
@@ -863,7 +873,6 @@ impl KopipeWindow {
                         .when(!wrap, |el| el.overflow_x_scroll())
                         .children(line_rows),
                 )
-                // Interactive + keyboard-discoverable footer strip
                 .child(
                     div()
                         .flex_shrink_0()
@@ -892,6 +901,7 @@ impl KopipeWindow {
                                         )
                                         .px_1p5()
                                         .py_0p5()
+                                        .test_support()
                                         .text_color(rgb(palette.accent))
                                         .on_click(cx.listener(|this, _, _, cx| {
                                             if let Some(r) = &mut this.reader_view {
@@ -951,17 +961,7 @@ impl KopipeWindow {
                                     .px_2()
                                     .py_0p5()
                                     .on_click(cx.listener(|this, _, _, cx| {
-                                        let Some(r) = &this.reader_view else { return };
-                                        let text = r.text.clone();
-                                        let masked = r.source == ReaderSource::MaskedSecret;
-                                        let target = this.app.target_window.clone();
-                                        let write = backend::paste_text(text, PasteStrategy::CopyOnly, target);
-                                        let msg = if masked {
-                                            this.l10n().pick("Copied masked preview", "伏せ字のプレビューをコピーしました", "已复制掩码预览", "가려진 미리 보기를 복사했습니다")
-                                        } else {
-                                            this.l10n().copied_full_text()
-                                        };
-                                        this.show_copy_result(write, msg, cx);
+                                        this.copy_reader_text(cx);
                                     })),
                                 )
                                 .when(!copies, |el| {

@@ -406,7 +406,7 @@ fn ctrl_help_esc_closes_pinned_help_before_the_search_or_form(cx: &mut TestAppCo
     });
 }
 
-pub(super) fn small_bmp() -> [u8; 102] {
+pub(crate) fn small_bmp() -> [u8; 102] {
     let mut bmp = [0u8; 102];
     bmp[..2].copy_from_slice(b"BM");
     for (offset, value) in [(2, 102u32), (10, 54), (14, 40), (18, 4), (22, 4)] {
@@ -479,7 +479,6 @@ fn ctrl_help_in_image_edit_matches_the_actual_tool_keys(cx: &mut TestAppContext)
             assert_eq!(editor.tool, tool);
             assert!(view.read(cx).app.query.is_empty());
         }
-        // Typing into the text annotation input works and does not trigger tool switches.
         w.input("OK12", cx);
         let label = view.read_with(cx, |state, cx| {
             let RightPaneMode::InlineImageEdit(editor) = &state.right_mode else {

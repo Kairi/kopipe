@@ -320,21 +320,27 @@ impl AppState {
         entries
     }
 
+    pub fn is_category_ready(&self) -> bool {
+        if self.category.is_active_history() {
+            return !self.history_pending();
+        }
+        match self.category {
+            CategoryTab::Snippets => self.history_loaded,
+            CategoryTab::Files => self.files_loaded,
+            CategoryTab::Shell => self.shell_loaded,
+            CategoryTab::Timeline => self.history_loaded && self.shell_loaded,
+            CategoryTab::Secrets => self.secrets_loaded,
+            CategoryTab::Trash => matches!(self.trash_load, Load::Ready),
+            _ => false,
+        }
+    }
+
     pub fn visible_secrets(&self) -> Vec<&SecretSummary> {
-        let plain: Vec<&str> = self
-            .query
-            .split_whitespace()
-            .filter(|tok| {
-                let lower = tok.to_ascii_lowercase();
-                ![
-                    "app:", "kind:", "after:", "before:", "len:", "uses:", "dir:", "cwd:",
-                ]
-                .iter()
-                .any(|prefix| lower.starts_with(prefix))
-            })
-            .collect();
-        let cleaned = plain.join(" ");
-        self.secrets.iter().filter(|s| s.matches(&cleaned)).collect()
+        let matcher = KopipeMatcher::with_romaji(&self.query, false);
+        self.secrets
+            .iter()
+            .filter(|s| matcher.matches_secret(s))
+            .collect()
     }
 
     pub fn visible_timeline(&self) -> Vec<TimelineEntry> {

@@ -134,6 +134,10 @@ gpui_kit::actions!(
         ImageUndo,
         ImageRedo,
         ImageTextReady,
+        SettingsStepPrev,
+        SettingsStepNext,
+        SettingsActivate,
+        SettingsFocusSearch,
     ]
 );
 
@@ -225,6 +229,10 @@ pub struct KopipeWindow {
     pub(crate) settings_open: bool,
     pub(crate) settings_section: settings_view::SettingsSection,
     pub(crate) settings_focus_idx: usize,
+    pub(crate) settings_focus: FocusHandle,
+    pub(crate) settings_search_input: Entity<InputState>,
+    pub(crate) settings_query: String,
+    pub(crate) settings_search_idx: usize,
     settings_scroll: ScrollHandle,
     pub(crate) settings_draft: KopipeConfig,
     pub(crate) settings_status: Option<String>,
@@ -316,6 +324,15 @@ impl KopipeWindow {
                 .placeholder(init_l10n.pick("Search…", "検索…", "搜索…", "검색…"))
                 .clean_on_escape()
         });
+        let settings_search_input = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder(init_l10n.pick(
+                    "Search settings… (/)",
+                    "設定を検索… (/)",
+                    "搜索设置… (/)",
+                    "설정 검색… (/)",
+                ))
+        });
         window.focus(&search_input.focus_handle(cx), cx);
 
         let activation_sub = cx.observe_window_activation(window, |this, window, cx| {
@@ -367,6 +384,20 @@ impl KopipeWindow {
         let sub = Subscription::join(
             sub,
             follow_composing(&search_input, window, cx, |this, w, cx| this.sync_search_input(w, cx)),
+        );
+        let settings_search_sub = Subscription::join(
+            cx.subscribe_in(
+                &settings_search_input,
+                window,
+                |this, _, event: &InputEvent, window, cx| {
+                    if matches!(event, InputEvent::Change) {
+                        this.sync_settings_search(window, cx);
+                    }
+                },
+            ),
+            follow_composing(&settings_search_input, window, cx, |this, w, cx| {
+                this.sync_settings_search(w, cx);
+            }),
         );
 
         cx.spawn(async move |this, cx| {
@@ -473,6 +504,10 @@ impl KopipeWindow {
             settings_open: false,
             settings_section: settings_view::SettingsSection::default(),
             settings_focus_idx: 0,
+            settings_focus: cx.focus_handle(),
+            settings_search_input,
+            settings_query: String::new(),
+            settings_search_idx: 0,
             settings_scroll: ScrollHandle::new(),
             settings_status: None,
             compact_mode,
@@ -501,7 +536,7 @@ impl KopipeWindow {
             command_palette: None,
             recent_palette_commands: Vec::new(),
             bundle_view: None,
-            _subscriptions: vec![sub, keystroke_sub, activation_sub, view_sub],
+            _subscriptions: vec![sub, settings_search_sub, keystroke_sub, activation_sub, view_sub],
         };
         window_state.fitted_size = window_state.view_size();
         window_state.scroll_list_to_selected();
@@ -741,12 +776,15 @@ impl KopipeWindow {
     ) {
         self.settings_open = false;
         self.settings_status = None;
+        self.settings_clear_search(window, cx);
         self.preview_opacity = self.app.config.theme.opacity.clamp(0.55, 1.0);
         self.preview_font_size = self.app.config.ui.clamped_font_size();
         self.preview_width = self.app.config.ui.clamped_width();
         self.preview_height = self.app.config.ui.clamped_height();
         apply_font_size_to_window(self.preview_font_size, window, cx);
         self.palette = popup_palette(&self.app.config.theme.preset, kopipe_platform::load_platform_theme(), cx);
+        let search_focus = self.search_input.focus_handle(cx);
+        window.focus(&search_focus, cx);
         cx.notify();
     }
 
@@ -757,7 +795,10 @@ impl KopipeWindow {
             self.settings_draft = self.app.config.clone();
             self.settings_open = true;
             self.settings_status = None;
+            self.settings_clear_search(window, cx);
             self.settings_select_section(self.settings_section, cx);
+            let focus = self.settings_focus.clone();
+            window.focus(&focus, cx);
         }
     }
 
@@ -1517,7 +1558,11 @@ impl KopipeWindow {
             return;
         }
         if self.settings_open {
-            self.settings_move_item(1, cx);
+            if !self.settings_query.trim().is_empty() {
+                self.settings_move_search(1, cx);
+            } else {
+                self.settings_move_item(1, cx);
+            }
             return;
         }
         if !self.is_browsing() {
@@ -1548,7 +1593,11 @@ impl KopipeWindow {
             return;
         }
         if self.settings_open {
-            self.settings_move_item(-1, cx);
+            if !self.settings_query.trim().is_empty() {
+                self.settings_move_search(-1, cx);
+            } else {
+                self.settings_move_item(-1, cx);
+            }
             return;
         }
         if !self.is_browsing() {
@@ -1564,7 +1613,10 @@ impl KopipeWindow {
 
     fn next_category(&mut self, _: &NextCategory, window: &mut Window, cx: &mut Context<Self>) {
         if self.settings_open {
+            self.settings_clear_search(window, cx);
             self.settings_move_section(1, cx);
+            let focus = self.settings_focus.clone();
+            window.focus(&focus, cx);
             return;
         }
         if !matches!(self.right_mode, RightPaneMode::Preview) {
@@ -1584,7 +1636,10 @@ impl KopipeWindow {
 
     fn prev_category(&mut self, _: &PrevCategory, window: &mut Window, cx: &mut Context<Self>) {
         if self.settings_open {
+            self.settings_clear_search(window, cx);
             self.settings_move_section(-1, cx);
+            let focus = self.settings_focus.clone();
+            window.focus(&focus, cx);
             return;
         }
         if !matches!(self.right_mode, RightPaneMode::Preview) {
@@ -1894,7 +1949,11 @@ impl KopipeWindow {
             return;
         }
         if self.settings_open {
-            self.settings_activate_focused_item(window, cx);
+            if !self.settings_query.trim().is_empty() {
+                self.settings_jump_selected_search(window, cx);
+            } else {
+                self.settings_activate_focused_item(window, cx);
+            }
             return;
         }
         if matches!(self.right_mode, RightPaneMode::Preview) {
@@ -1912,22 +1971,8 @@ impl KopipeWindow {
         if self.command_palette.is_some() {
             return;
         }
-        if let Some(reader) = &self.reader_view {
-            let text = reader.text.clone();
-            let is_masked = reader.source == reader_view::ReaderSource::MaskedSecret;
-            let target = self.app.target_window.clone();
-            let write = backend::paste_text(text, PasteStrategy::CopyOnly, target);
-            let msg = if is_masked {
-                self.l10n().pick(
-                    "Copied masked preview",
-                    "伏せ字プレビューをコピーしました",
-                    "已复制脱敏预览",
-                    "가려진 미리보기를 복사했습니다",
-                )
-            } else {
-                self.l10n().copied_full_text()
-            };
-            self.show_copy_result(write, msg, cx);
+        if self.reader_view.is_some() {
+            self.copy_reader_text(cx);
             return;
         }
         if self.is_browsing() {
@@ -1954,7 +1999,18 @@ impl KopipeWindow {
                 self.close_reader_view(window, cx);
             }
         } else if self.settings_open {
-            self.close_settings_discard_preview(window, cx);
+            if !self.settings_query.trim().is_empty() {
+                self.settings_clear_search(window, cx);
+                let focus = self.settings_focus.clone();
+                window.focus(&focus, cx);
+                cx.notify();
+            } else if self.settings_search_input.focus_handle(cx).is_focused(window) {
+                let focus = self.settings_focus.clone();
+                window.focus(&focus, cx);
+                cx.notify();
+            } else {
+                self.close_settings_discard_preview(window, cx);
+            }
         } else if self.search_help_open {
             self.search_help_open = false;
             cx.notify();
@@ -5059,35 +5115,6 @@ impl KopipeWindow {
                                         .child(
                                             quick_action(icons::SNIPPET, self.l10n().pick("Snippet", "スニペット", "片段", "스니펫"), None, "quick-to-snippet")
                                             .on_click(cx.listener(move |this, _, window, cx| {
-                                                if let Some(clip) = this
-                                                    .app
-                                                    .active_history_slice()
-                                                    .iter()
-                                                    .find(|i| i.id == item_id)
-                                                    .cloned()
-                                                    && clip.kind == ContentKind::Image
-                                                    && let Some(ref hash) = clip.blob_hash
-                                                {
-                                                    let ocr = clip.image_text().unwrap_or("");
-                                                    let snip_title: String = if !ocr.trim().is_empty() {
-                                                        ocr.lines().next().unwrap_or("Image").trim().chars().take(36).collect()
-                                                    } else {
-                                                        match (clip.image_width, clip.image_height) {
-                                                            (Some(w), Some(h)) => format!("Image {w}x{h}"),
-                                                            _ => "Image".to_string(),
-                                                        }
-                                                    };
-                                                    this.open_new_snippet_with_image(
-                                                        this.app.category,
-                                                        "",
-                                                        &snip_title,
-                                                        ocr,
-                                                        Some(hash.clone()),
-                                                        window,
-                                                        cx,
-                                                    );
-                                                    return;
-                                                }
                                                 let Some(text) = this.app.history_action_text(item_id) else { return };
                                                 let snip_body = text.into_owned();
                                                 let snip_title: String = snip_body.lines().next()
@@ -5241,14 +5268,14 @@ impl Render for KopipeWindow {
             let mark = |borders: Edges<Pixels>, radius: f32| {
                 is_selected.then(|| this.selection_bar.mark(borders, rems(radius)))
             };
-            let quick_num_badge = |idx: usize, selected: bool| {
+            let quick_num_badge = |idx: usize| {
                 (alt_held && idx < 9 && !selecting).then(|| {
                     let key = if cfg!(target_os = "macos") {
                         format!("⌥{}", idx + 1)
                     } else {
                         format!("Alt+{}", idx + 1)
                     };
-                    chrome::kbd_chip(&key, selected && false, palette)
+                    chrome::kbd_chip(&key, false, palette)
                         .id(("row-number", idx))
                         .test_support()
                 })
@@ -5329,7 +5356,7 @@ impl Render for KopipeWindow {
                                         .items_center()
                                         .gap_1()
                                         .children(this.folder_tag(snip))
-                                        .children(quick_num_badge(idx, is_selected)),
+                                        .children(quick_num_badge(idx)),
                                 ),
                         )
                         .child(
@@ -5444,7 +5471,7 @@ impl Render for KopipeWindow {
                                                 .text_color(rgb(palette.muted))
                                                 .child(ext_badge),
                                         )
-                                        .children(quick_num_badge(idx, is_selected)),
+                                        .children(quick_num_badge(idx)),
                                 ),
                         )
                         .child(div().truncate().text_xs().text_color(rgb(palette.muted)).child(meta))
@@ -5535,7 +5562,7 @@ impl Render for KopipeWindow {
                                                 .when(is_selected, |el| el.font_weight(FontWeight::SEMIBOLD))
                                                 .child(preview_el),
                                         )
-                                        .children(quick_num_badge(idx, is_selected)),
+                                        .children(quick_num_badge(idx)),
                                 )
                                 .child(div().truncate().text_xs().text_color(rgb(palette.muted)).child(meta)),
                         )
@@ -5551,12 +5578,10 @@ impl Render for KopipeWindow {
                         &sec.detector
                     };
                     let meta = format!("{detector} · {}", sec.masked_preview);
-                    // Secrets match literally without romaji per docs/design.md.
-                    let sec_label_el = highlight::match_text(
+                    let sec_label_el = highlight::match_literal(
                         sec.label.clone(),
                         &this.app.query,
                         palette,
-                        false,
                         is_selected,
                     );
                     div()
@@ -5607,7 +5632,7 @@ impl Render for KopipeWindow {
                                         .items_center()
                                         .gap_1()
                                         .when(sec.pinned, |el| el.child(pin_icon(rgb(palette.accent))))
-                                        .children(quick_num_badge(idx, is_selected)),
+                                        .children(quick_num_badge(idx)),
                                 ),
                         )
                         .child(div().truncate().text_xs().text_color(rgb(palette.muted)).child(meta))
@@ -5693,7 +5718,7 @@ impl Render for KopipeWindow {
                                                 .text_color(rgb(palette.muted))
                                                 .child(entry.shell.clone()),
                                         )
-                                        .children(quick_num_badge(idx, is_selected)),
+                                        .children(quick_num_badge(idx)),
                                 ),
                         )
                         .child(div().truncate().text_xs().text_color(rgb(palette.muted)).child(meta))
@@ -6427,20 +6452,10 @@ impl Render for KopipeWindow {
 
         let mut body_sections: Vec<AnyElement> = Vec::with_capacity(5);
         if self.settings_open {
-            let settings_panel = self.render_settings_view(cx);
-            if is_reversed {
-                body_sections.push(settings_panel);
-                if let Some(banner) = approval_banner {
-                    body_sections.push(banner);
-                }
-                body_sections.push(search_bar);
-            } else {
-                body_sections.push(search_bar);
-                if let Some(banner) = approval_banner {
-                    body_sections.push(banner);
-                }
-                body_sections.push(settings_panel);
+            if let Some(banner) = approval_banner {
+                body_sections.push(banner);
             }
+            body_sections.push(self.render_settings_view(cx));
         } else {
             let view_opacity = self.view_opacity(window, cx);
             let category_tabs = (!simple).then(|| div().opacity(view_opacity).child(self.category_tabs(width, alt_held, cx)).into_any_element());
@@ -7056,6 +7071,26 @@ impl Render for KopipeWindow {
                     cx.notify();
                 }
             }))
+            .on_action(cx.listener(|this, _: &SettingsStepPrev, window, cx| {
+                if this.settings_open && this.settings_query.trim().is_empty() {
+                    this.settings_step_focused_item(-1, window, cx);
+                }
+            }))
+            .on_action(cx.listener(|this, _: &SettingsStepNext, window, cx| {
+                if this.settings_open && this.settings_query.trim().is_empty() {
+                    this.settings_step_focused_item(1, window, cx);
+                }
+            }))
+            .on_action(cx.listener(|this, _: &SettingsActivate, window, cx| {
+                if this.settings_open && this.settings_query.trim().is_empty() {
+                    this.settings_activate_focused_item(window, cx);
+                }
+            }))
+            .on_action(cx.listener(|this, _: &SettingsFocusSearch, window, cx| {
+                if this.settings_open {
+                    this.settings_focus_search(window, cx);
+                }
+            }))
             .v_flex()
             .size_full()
             .font(Font {
@@ -7443,6 +7478,21 @@ fn bind_kopipe_keys(cx: &mut App) {
         KeyBinding::new("ctrl-shift-z", ImageRedo, Some("KopipeImageEdit")),
         KeyBinding::new("ctrl-y", ImageRedo, Some("KopipeImageEdit")),
         KeyBinding::new("enter", ImageTextReady, Some("KopipeImageText > Input")),
+        KeyBinding::new("left", SettingsStepPrev, Some("KopipeSettings")),
+        KeyBinding::new("right", SettingsStepNext, Some("KopipeSettings")),
+        KeyBinding::new("space", SettingsActivate, Some("KopipeSettings")),
+        KeyBinding::new("/", SettingsFocusSearch, Some("KopipeSettings")),
+        KeyBinding::new("ctrl-f", SettingsFocusSearch, Some("KopipeSettings")),
+        KeyBinding::new("down", SelectNext, Some("KopipeSettingsSearch > Input")),
+        KeyBinding::new("ctrl-n", SelectNext, Some("KopipeSettingsSearch > Input")),
+        KeyBinding::new("up", SelectPrev, Some("KopipeSettingsSearch > Input")),
+        KeyBinding::new("ctrl-p", SelectPrev, Some("KopipeSettingsSearch > Input")),
+        KeyBinding::new("enter", PasteSelected, Some("KopipeSettingsSearch > Input")),
+        KeyBinding::new("escape", Quit, Some("KopipeSettingsSearch > Input")),
+        KeyBinding::new("tab", NextCategory, Some("KopipeSettingsSearch > Input")),
+        KeyBinding::new("shift-tab", PrevCategory, Some("KopipeSettingsSearch > Input")),
+        KeyBinding::new("ctrl-s", TogglePin, Some("KopipeSettingsSearch > Input")),
+        KeyBinding::new("ctrl-,", OpenSettings, Some("KopipeSettingsSearch > Input")),
     ]);
 }
 
@@ -7764,13 +7814,18 @@ fn run_popup(
 pub const EMBEDDED_FONT_FAMILY: &str = "OpenMono Nerd";
 pub const EMBEDDED_CJK_FONT_FAMILY: &str = "Noto Sans Mono CJK JP";
 
+const EMBEDDED_FONT_BOLD: &[u8] = include_bytes!("../assets/fonts/OpenMonoNerd-Bold.ttf");
+const EMBEDDED_FONT_CJK: &[u8] = include_bytes!("../assets/fonts/NotoSansMonoCJKjp-VF.otf");
+
 pub(crate) const EMBEDDED_FONTS: &[&[u8]] = &[
     include_bytes!("../assets/fonts/OpenMonoNerd-Regular.ttf"),
     include_bytes!("../assets/fonts/OpenMonoNerd-Medium.ttf"),
     include_bytes!("../assets/fonts/OpenMonoNerd-SemiBold.ttf"),
-    include_bytes!("../assets/fonts/OpenMonoNerd-Bold.ttf"),
-    include_bytes!("../assets/fonts/NotoSansMonoCJKjp-VF.otf"),
+    EMBEDDED_FONT_BOLD,
+    EMBEDDED_FONT_CJK,
 ];
+
+pub(crate) const ANNOTATION_FONTS: &[&[u8]] = &[EMBEDDED_FONT_BOLD, EMBEDDED_FONT_CJK];
 
 fn popup_palette(preset: &str, platform: ThemePalette, cx: &mut App) -> ThemePalette {
     let palette = ThemePalette::resolve_with_preset(preset, platform);

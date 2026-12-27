@@ -83,19 +83,7 @@ impl KopipeWindow {
     }
 
     pub(super) fn show_empty_guide(&self) -> bool {
-        if self.app.category.is_active_history() {
-            return !self.app.history_pending();
-        }
-        // Keep loading and failed reads distinct from an empty tab or a completed search.
-        match self.app.category {
-            CategoryTab::Snippets => self.app.history_loaded,
-            CategoryTab::Files => self.app.files_loaded,
-            CategoryTab::Shell => self.app.shell_loaded,
-            CategoryTab::Timeline => self.app.history_loaded && self.app.shell_loaded,
-            CategoryTab::Secrets => self.app.secrets_loaded,
-            CategoryTab::Trash => matches!(self.app.trash_load, kopipe_app::Load::Ready),
-            _ => false,
-        }
+        self.app.is_category_ready()
     }
 
     pub(super) fn empty_results(&self, cx: &mut Context<Self>) -> AnyElement {

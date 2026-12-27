@@ -699,7 +699,6 @@ mod tests {
         )
         .expect("text annotation");
         let decoded = image::load_from_memory(&edited.png_bytes).unwrap().to_rgba8();
-        // Center pixel is blended toward the annotation pill color, while corner stays untouched.
         assert_ne!(*decoded.get_pixel(80, 40), Rgba([20, 240, 50, 255]));
         assert_eq!(*decoded.get_pixel(0, 0), Rgba([200, 100, 50, 255]));
     }

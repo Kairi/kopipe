@@ -42,14 +42,12 @@ fn the_popup_opens_small_and_space_switches_to_the_details_and_back(cx: &mut Tes
         assert_simple(w, cx, true);
         assert_eq!(view.read(cx).app.category, CategoryTab::All);
         assert_eq!(view.read(cx).app.selected_idx, 2);
-        // Tab in the simple window opens the detailed window on History, keeping the selection.
         w.press("tab", cx);
     });
     interact(cx, win, |w, cx| {
         assert_simple(w, cx, false);
         assert_eq!(view.read(cx).app.category, CategoryTab::All);
         assert_eq!(view.read(cx).app.selected_idx, 2);
-        // A second Tab switches tabs normally in the detailed window.
         w.press("tab", cx);
     });
     interact(cx, win, |w, cx| {

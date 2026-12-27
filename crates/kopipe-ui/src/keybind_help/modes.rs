@@ -58,6 +58,18 @@ impl KopipeWindow {
             return self.reader_help(reader, rows, window, cx);
         }
         if self.settings_open {
+            if !self.settings_query.trim().is_empty() {
+                return Help::new(
+                    icons::SEARCH,
+                    t.pick("Search settings", "設定を検索", "搜索设置", "설정 검색"),
+                    vec![
+                        ("↑ ↓ / Ctrl+P / Ctrl+N", t.pick("Select match", "候補を選ぶ", "选择匹配项", "항목 선택")),
+                        ("Enter", t.pick("Jump to setting", "設定項目へ移動", "跳转到设置项", "설정 항목으로 이동")),
+                        ("Esc", clear_search(t)),
+                        ("Ctrl+S", t.save_and_apply()),
+                    ],
+                );
+            }
             return Help::new(
                 icons::SETTINGS,
                 t.settings_title(),
@@ -68,7 +80,9 @@ impl KopipeWindow {
                     ),
                     ("Ctrl+1–6", t.pick("Jump to section", "カテゴリを指定", "跳到指定分区", "섹션으로 이동")),
                     ("↑ ↓ / Ctrl+P / Ctrl+N", t.pick("Select setting", "項目を選ぶ", "选择设置项", "설정 항목 선택")),
-                    ("Enter", t.pick("Change setting", "設定を変更", "更改设置", "설정 변경")),
+                    ("← →", t.pick("Step option / reorder tab", "選択肢を変更／タブ並べ替え", "切换选项 / 调整标签顺序", "옵션 변경 / 탭 순서 이동")),
+                    ("Enter", t.pick("Toggle or change setting", "設定を切替／変更", "切换或更改设置", "설정 전환 또는 변경")),
+                    ("/ / Ctrl+F", t.pick("Search all settings", "すべての設定を検索", "搜索所有设置", "모든 설정 검색")),
                     ("Ctrl+S", t.save_and_apply()),
                     (
                         "Esc / Ctrl+,",

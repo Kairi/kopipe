@@ -216,7 +216,7 @@ kopipe doctor</pre></div>
               alt="詳細画面。上に 2 段のタブ、左に履歴、右に選んだリンクのページ名、説明、画像が表示されている。" />
           </figure>
           <p>検索語を打っている間も <kbd>Tab</kbd> で詳細画面を開けます。<kbd>Space</kbd> は空白の入力になるため、切り替えたいときは <kbd>↓</kbd> で行に移ってから押します。日本語の変換に使う <kbd>Space</kbd> で画面が切り替わることはありません。</p>
-          <p>最新の行でさらに <kbd>↑</kbd> を押すと、その上に「後で貼る」と「お気に入り」が出ます。最新の行がいちばん下にあるときは <kbd>↓</kbd> です。検索語を打つかタブを替えると、元の一覧に戻ります。</p>
+          <p>最新の行でさらに <kbd>↑</kbd> を押すか、検索バーの「<strong>↑ 保存済み</strong>」をクリックすると、その上に「後で貼る」と「お気に入り」が出ます。最新の行がいちばん下にあるときは <kbd>↓</kbd> です。検索語を打つかタブを替えると、元の一覧に戻ります。</p>
           <p>選択中の背景は次の行へ滑り、画面を切り替えると中身がふわっと現れます。OS で動きを減らす設定にすると、どちらも動きません。</p>
           <p>最初から詳細画面で開きたいときは、<kbd>Super+Ctrl+Shift+V</kbd> を押します。Hyprland 以外では、<code>kopipe toggle --details</code> に<a href="#hotkey">好きなキーを割り当て</a>ます。シンプルな画面が開いているときに押すと、詳細画面に切り替わります。</p>
           <p>いつも別のタブから始めたいときは、最初に開くタブを変えます。たとえば <code>kopipe config set ui.default_tab pinned</code> を実行すると「お気に入り」で開きます。</p>
@@ -236,7 +236,7 @@ kopipe doctor</pre></div>
             </tbody>
           </table>
           <p>「お気に入り」にはピン留めした項目が、「AI」にはプロンプトと応答が並びます。「タイムライン」はコピーとコマンドを時系列で表示します。「パレット」には色、「シークレット」には機密情報が入ります。</p>
-          <p>「設定」の「タブ・レイアウト」で並べ替えや非表示にすると、数字は画面上の位置に合わせて変わります。<kbd>Ctrl+Shift+P</kbd> で日本語名、英語名、設定ファイルの名前からも探せます。</p>
+          <p>「設定」（<kbd>Ctrl+,</kbd>）では <kbd>/</kbd> で全カテゴリを横断検索でき、「タブ・レイアウト」では <kbd>←</kbd> / <kbd>→</kbd> やボタンで並べ替え・非表示にできます。数字は画面上の位置に合わせて変わります。<kbd>Ctrl+Shift+P</kbd> や <kbd>Ctrl+Space</kbd> でコマンドやタブを名前から探せます。</p>
           <h3>一覧の操作</h3>
           <table>
             <thead><tr><th>キー</th><th>できること</th></tr></thead>
@@ -308,7 +308,7 @@ kopipe doctor</pre></div>
           <h3 id="images">画像の文字を検索し、別のアプリに渡す</h3>
           <p>kopipe は、履歴に入った画像の文字を読み取ります。スクリーンショットの中に見えていた言葉で検索すると、その画像が見つかります。文字の読み取りはパソコンの中で行います。</p>
           <p>読み取りには <a href="https://tesseract-ocr.github.io/tessdoc/Installation.html" hreflang="en">Tesseract</a> と日本語のデータが必要です。<code>kopipe doctor</code> を実行すると、入っている言語と、足りないときの追加方法がわかります。日本語のデータを後から入れた場合は、以前の画像も自動で読み直します。</p>
-          <p>画像を別のアプリに渡すには、一覧の行かプレビューの画像を、チャットやメールの画面までドラッグします。複数選択した画像はまとめて渡せます。<kbd>Ctrl+E</kbd> で編集した画像は「ドラッグで渡す」をつかんでドラッグします。</p>
+          <p>画像を別のアプリに渡すには、一覧の行かプレビューの画像を、チャットやメールの画面までドラッグします。複数選択した画像はまとめて渡せます。<kbd>Ctrl+E</kbd> の画像エディターでは <kbd>1</kbd>〜<kbd>5</kbd>（切り抜き・ハイライト・モザイク・矢印・文字、5色、やり直し <kbd>Ctrl+Shift+Z</kbd>）で編集でき、編集後は「ドラッグで渡す」をつかんでドラッグします。</p>
           <figure class="wide">
             <img src="assets/image-editor-ja.webp" width="920" height="600" loading="lazy"
               alt="画像の編集画面。請求書の合計が枠で囲まれ、右上に「ドラッグで渡す」「Undo」「リセット」が並んでいる。" />
@@ -431,7 +431,7 @@ cargo build --release --locked --bin kopipe</pre></div>
               <table>
                 <thead><tr><th>キー</th><th>使う場面</th></tr></thead>
                 <tbody>
-                  <tr><td><kbd>Ctrl+Shift+C</kbd></td><td><a href="#connect">MCP でつないだエージェント</a>への依頼文</td></tr>
+                  <tr><td><kbd>Enter</kbd> / <kbd>Ctrl+Shift+C</kbd></td><td><a href="#connect">MCP でつないだエージェント</a>への依頼文</td></tr>
                   <tr><td><kbd>Ctrl+C</kbd></td><td>エージェントが実行できるコマンド。エージェントが <code>kopipe</code> を見つけられない場合は、その部分を実行ファイルのフルパスに置き換えます。</td></tr>
                 </tbody>
               </table>

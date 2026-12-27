@@ -240,7 +240,7 @@ cargo build --release --locked --bin kopipe</pre>
               </tr>
               <tr>
                 <td><code>Hold Ctrl</code> (500ms)</td>
-                <td>Show shortcuts for the active view. For example, in Recent Files, <code>Enter</code> pastes the file URI and <code>Shift+Enter</code> copies its path. Pressing another key cancels the hold.</td>
+                <td>Show shortcuts for the active view (and press any <code>Ctrl</code> shortcut directly without releasing). Click the keyboard button in the toolbar or footer to pin the guide open; click any tab entry inside it to jump directly.</td>
               </tr>
               <tr>
                 <td><code>↓</code> / <code>↑</code> or <code>Ctrl+N</code> / <code>Ctrl+P</code></td>
@@ -260,7 +260,7 @@ cargo build --release --locked --bin kopipe</pre>
               </tr>
               <tr>
                 <td><code>Shift+↓</code> / <code>Shift+↑</code></td>
-                <td>Extend or shrink the selection. <code>Enter</code> pastes the full text in numbered order with a newline between clips. In the detailed window, the preview lists the selected rows. Click one to remove it. Paste snippets with input fields one at a time. Time fields update when you paste.</td>
+                <td>Extend or shrink the selection. <code>Enter</code> pastes the full text in numbered order with a newline between clips. In the detailed window, the preview tray lists selected rows; use the up/down arrows to reorder or click a row to remove it. Paste snippets with input fields one at a time. Time fields update when you paste.</td>
               </tr>
               <tr>
                 <td><code>Tab</code> / <code>Shift+Tab</code></td>
@@ -292,7 +292,7 @@ cargo build --release --locked --bin kopipe</pre>
               </tr>
               <tr>
                 <td><code>Ctrl+E</code></td>
-                <td>Edit selected text or an available image. In the image editor, press <code>1</code> to crop, <code>2</code> to highlight, <code>3</code> for mosaic or <code>4</code> for an arrow. Drag on the image to apply the tool. <code>Ctrl+Z</code> undoes an edit. <code>Ctrl+Shift+S</code> saves in the selected format and <code>Esc</code> asks before discarding edits.</td>
+                <td>Edit selected text or an available image. In the image editor, press <code>1</code> to crop, <code>2</code> to highlight, <code>3</code> for mosaic, <code>4</code> for an arrow or <code>5</code> for text labels (with 5 color swatches; press <code>Enter</code> or <code>Esc</code> after typing to return to tool shortcuts). Drag or click on the image to apply the tool. <code>Ctrl+Z</code> undoes and <code>Ctrl+Shift+Z</code> redoes an edit. <code>Ctrl+Shift+S</code> saves in the selected format and <code>Esc</code> asks before discarding edits.</td>
               </tr>
               <tr>
                 <td><code>Ctrl+A</code></td>
@@ -352,7 +352,7 @@ cargo build --release --locked --bin kopipe</pre>
               </tr>
               <tr>
                 <td><code>Ctrl+,</code></td>
-                <td>Open Settings. Use <code>Tab</code> or <code>Ctrl+1</code> through <code>Ctrl+6</code> to change sections. Select an item with the arrows, press <code>Enter</code> to change it, then <code>Ctrl+S</code> to save.</td>
+                <td>Open Settings. Press <code>/</code> to search across all sections, <code>Tab</code> or <code>Ctrl+1</code> through <code>Ctrl+6</code> to switch sections, <code>↑</code>/<code>↓</code> to select an item, <code>←</code>/<code>→</code> to step options or reorder tabs, <code>Space</code>/<code>Enter</code> to toggle, and <code>Ctrl+S</code> to save.</td>
               </tr>
               <tr>
                 <td><code>Ctrl+D</code></td>
@@ -435,8 +435,8 @@ cargo build --release --locked --bin kopipe</pre>
               copy. If you see a sensitive-text warning, go back and remove the material.
               <kbd>Ctrl+Alt+Enter</kbd> explicitly overrides the warning. Check images yourself.
               Detection cannot tell you that everything is safe to share.</li>
-            <li><strong>Hand off.</strong> On the shared copy, <kbd>Ctrl+C</kbd> copies a CLI command
-              and <kbd>Ctrl+Shift+C</kbd> copies an MCP request. Paste one into the assistant you trust.
+            <li><strong>Hand off.</strong> On the shared copy, <kbd>Enter</kbd> or <kbd>Ctrl+Shift+C</kbd> copies an MCP request
+              and <kbd>Ctrl+C</kbd> copies a CLI command. Paste one into the assistant you trust.
               If the assistant cannot find <code>kopipe</code>, replace it
               in the CLI command with the full path to the executable.
               Editing your private copy leaves the reviewed version unchanged.
@@ -653,8 +653,10 @@ cargo build --release --locked --bin kopipe</pre>
           <h2>Settings</h2>
           <p>Browsing history shows the last used clip first. Pins stay in <strong>Favorites</strong>. To group them at the top, enable <strong>Show pinned clips first</strong> under <strong>Tabs &amp; Layout</strong> or run <code>kopipe config set ui.pins_first true</code>. Search ranking stays the same.</p>
           <p class="section-sub">
-            Press <code>Ctrl+,</code> and use <code>Tab</code> to switch sections. Choose a setting
-            with <code>↑/↓</code>, press <code>Enter</code> to change it and <code>Ctrl+S</code> to save.
+            Press <code>Ctrl+,</code> to open Settings. Press <code>/</code> to search across all sections,
+            <code>Tab</code> or <code>Ctrl+1</code>–<code>Ctrl+6</code> to switch sections, <code>↑/↓</code>
+            to select, <code>←/→</code> to step values or reorder tabs, <code>Space</code>/<code>Enter</code>
+            to toggle (or click any segmented option directly), and <code>Ctrl+S</code> to save.
             Run <code>kopipe config path</code> to locate the file or <code>kopipe config show</code>
             to see the effective settings.
           </p>

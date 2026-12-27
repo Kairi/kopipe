@@ -105,20 +105,9 @@ fn spawn_editor(path: &Path) -> anyhow::Result<Child> {
         }
         #[cfg(not(windows))]
         {
-            if let Ok(env_term) = std::env::var("TERMINAL")
-                && !env_term.trim().is_empty()
-                && let Ok(child) = Command::new(env_term.trim())
-                    .arg("-e")
-                    .arg(cmd.get_program())
-                    .args(cmd.get_args())
-                    .arg(path)
-                    .spawn()
-            {
-                return Ok(child);
-            }
             // A launcher which hands off to an existing terminal exits too early.
-            for (term, flags) in [
-                ("foot", &["-e"][..]),
+            let known_terminals: [(&str, &[&str]); 9] = [
+                ("foot", &["-e"]),
                 ("ghostty", &["--gtk-single-instance=false", "-e"]),
                 ("alacritty", &["-e"]),
                 ("kitty", &["-e"]),
@@ -127,7 +116,30 @@ fn spawn_editor(path: &Path) -> anyhow::Result<Child> {
                 ("konsole", &["--nofork", "-e"]),
                 ("xfce4-terminal", &["--disable-server", "-x"]),
                 ("xterm", &["-e"]),
-            ] {
+            ];
+            if let Ok(env_term) = std::env::var("TERMINAL") {
+                let term = env_term.trim();
+                if !term.is_empty() {
+                    let base = Path::new(term)
+                        .file_name()
+                        .and_then(|n| n.to_str())
+                        .unwrap_or(term);
+                    let flags = known_terminals
+                        .iter()
+                        .find_map(|&(name, flags)| (name == base).then_some(flags))
+                        .unwrap_or(&["-e"]);
+                    if let Ok(child) = Command::new(term)
+                        .args(flags)
+                        .arg(cmd.get_program())
+                        .args(cmd.get_args())
+                        .arg(path)
+                        .spawn()
+                    {
+                        return Ok(child);
+                    }
+                }
+            }
+            for (term, flags) in known_terminals {
                 if let Ok(child) = Command::new(term)
                     .args(flags)
                     .arg(cmd.get_program())

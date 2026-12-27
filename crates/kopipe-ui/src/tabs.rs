@@ -61,10 +61,13 @@ impl KopipeWindow {
 
     pub(super) fn jump_to_tab(&mut self, jump: &JumpTab, window: &mut Window, cx: &mut Context<Self>) {
         if self.settings_open {
-            if let JumpTab::Position(index) = *jump {
-                if let Some(&section) = settings_view::SettingsSection::ALL.get(index) {
-                    self.settings_select_section(section, cx);
-                }
+            if let JumpTab::Position(index) = *jump
+                && let Some(&section) = settings_view::SettingsSection::ALL.get(index)
+            {
+                self.settings_clear_search(window, cx);
+                self.settings_select_section(section, cx);
+                let focus = self.settings_focus.clone();
+                window.focus(&focus, cx);
             }
             return;
         }

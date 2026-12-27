@@ -18,8 +18,15 @@ pub(super) fn query_ranges(text: &str, query: &str, romaji: bool) -> Vec<Range<u
     KopipeMatcher::with_romaji(trimmed, romaji).find_match_ranges(text)
 }
 
-/// Render `text` with search query matches highlighted using `StyledText`.
-/// Works consistently on both unselected and selected rows while honoring `romaji`.
+pub fn match_literal(
+    text: String,
+    query: &str,
+    palette: &ThemePalette,
+    selected: bool,
+) -> AnyElement {
+    match_text(text, query, palette, false, selected)
+}
+
 pub fn match_text(
     text: String,
     query: &str,

@@ -101,8 +101,7 @@ impl ImageEditorState {
     }
 
     fn annotation_fonts() -> &'static [&'static [u8]] {
-        // Bold Latin + CJK fallback, both already embedded in kopipe-ui.
-        &crate::EMBEDDED_FONTS[3..5]
+        crate::ANNOTATION_FONTS
     }
 
     pub fn ensure_text_input(&mut self, window: &mut Window, cx: &mut App, placeholder: &str) -> Entity<InputState> {
@@ -323,14 +322,7 @@ mod tests {
 
     #[::core::prelude::v1::test]
     fn undo_restores_resize_percent_redo_reapplies_and_arrow_previews_horizontal_drag() {
-        // Minimal valid 1x1 24-bit BMP.
-        let bmp: Vec<u8> = vec![
-            0x42, 0x4D, 0x3A, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x36, 0x00, 0x00, 0x00,
-            0x28, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x00,
-            0x18, 0x00, 0x00, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00, 0x13, 0x0B, 0x00, 0x00,
-            0x13, 0x0B, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xFF, 0xFF,
-            0xFF, 0x00,
-        ];
+        let bmp = crate::ui_tests::keybind_help::small_bmp().to_vec();
         let mut st = ImageEditorState::from_bytes(bmp).unwrap();
         assert_eq!(st.resize_percent, 100);
         st.set_resize_percent(50);
@@ -346,7 +338,6 @@ mod tests {
         st.color_rgb = ANNOTATION_COLORS[2].1;
         st.drag_start = Some((0.1, 0.5));
         st.drag_current = Some((0.8, 0.5));
-        // Purely horizontal drag fails rect check yet produces a valid arrow line preview and commit.
         assert!(st.current_drag_rect().is_none());
         assert!(st.current_drag_line().is_some());
         st.commit_drag();

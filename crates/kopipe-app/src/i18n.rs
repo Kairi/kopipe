@@ -457,10 +457,10 @@ impl L10n {
 
     pub fn settings_kbd_hint(self) -> &'static str {
         self.pick(
-            "Tab / Ctrl+1–6 Sections · ↑/↓ Item · Enter Toggle · Ctrl+S Save",
-            "Tab / Ctrl+1–6 カテゴリ · ↑/↓ 項目 · Enter 切替 · Ctrl+S 保存",
-            "Tab / Ctrl+1–6 分区 · ↑/↓ 选项 · Enter 切换 · Ctrl+S 保存",
-            "Tab / Ctrl+1–6 섹션 · ↑/↓ 항목 · Enter 전환 · Ctrl+S 저장",
+            "Tab / Ctrl+1–6 Sections · ↑↓ Item · ←→ Step · Space/Enter Toggle · / Search · Ctrl+S Save",
+            "Tab / Ctrl+1–6 カテゴリ · ↑↓ 項目 · ←→ 変更 · Space/Enter 切替 · / 検索 · Ctrl+S 保存",
+            "Tab / Ctrl+1–6 分区 · ↑↓ 选项 · ←→ 调整 · Space/Enter 切换 · / 搜索 · Ctrl+S 保存",
+            "Tab / Ctrl+1–6 섹션 · ↑↓ 항목 · ←→ 변경 · Space/Enter 전환 · / 검색 · Ctrl+S 저장",
         )
     }
 

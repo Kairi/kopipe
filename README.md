@@ -89,13 +89,14 @@ You can also type the same keys with the input method off. `rjator` finds 검색
 
 ## What is new in v1.2.0
 
-- A simple window with a search field and your newest copies. `Tab` or `Space` opens the detailed window, and `kopipe toggle --details` starts there. From the newest copy, `↑` brings out Later and Favorites. The selection slides between rows, unless the system asks for reduced motion.
+- A simple window with a search field and your newest copies. `Tab` or `Space` opens the detailed window, and `kopipe toggle --details` starts there. From the newest copy, `↑` (or clicking **↑ Saved**) brings out Later and Favorites. The selection slides between rows, unless the system asks for reduced motion.
 - On Hyprland, hold `Super+Ctrl` and press `V` repeatedly to pick a recent copy. Release the keys to paste it.
 - The popup closes when you move to another window, unless you are editing something.
 - Search across the whole saved history, including the text inside images and the page titles of copied links.
 - A numbered selection of any rows. Paste, delete, pin or move them together.
 - Folders for text and image snippets, draggable into other apps.
-- Images that you can mark up (crop, highlight, mosaic, arrow, text labels) and drag into another app, also after an edit.
+- Images that you can mark up (`1`–`5` tools for crop, highlight, mosaic, arrow, and text labels, 5 annotation colors, `Ctrl+Z` / `Ctrl+Shift+Z` undo/redo) and drag into another app, also after an edit.
+- Searchable Settings (`Ctrl+,`, press `/` to search across all sections, `←` / `→` to step options or reorder tabs, and 1-click segmented pills).
 - Private work bundles and reviewed sharing by ID.
 
 The [changelog](CHANGELOG.md) has the full list.
@@ -149,7 +150,7 @@ If the popup would cross a screen edge at every corner of the caret or pointer, 
 
 With an empty search, history shows the last used clip first. Find pinned clips in **Favorites**. To keep them at the top of the list, turn on **Show pinned clips first** in **Tabs & Layout** or set `ui.pins_first = true` in the [configuration](docs/configuration.md). This leaves search ranking unchanged.
 
-Hold `Ctrl` for half a second to see shortcuts for the current tab and selection. Try it in URLs, then in Recent Files. The guide also follows the focused field, editor, reader, settings and bundle review. Release `Ctrl` to close it. To keep the guide open, click the keyboard icon and press `Esc` when done.
+Hold `Ctrl` for half a second to see shortcuts for the current tab and selection (and press any `Ctrl` shortcut directly without releasing). Try it in URLs, then in Recent Files. The guide also follows the focused field, editor, reader, settings, folder prompt and bundle review. Release `Ctrl` to close it. To keep the guide open, click the keyboard icon in the toolbar or footer and press `Esc` when done.
 
 | Action | Keys |
 | --- | --- |
@@ -181,7 +182,7 @@ Hold `Ctrl` for half a second to see shortcuts for the current tab and selection
 | Insert text into a reply or snippet body | `Ctrl+K`, search, move with `Ctrl+N` / `Ctrl+P`, then `Enter` or click. `Esc` cancels. |
 | Edit an existing text item | `Ctrl+E`, then `Ctrl+Alt+S` to save in place or `Ctrl+S` to save and paste (save and copy in copy-only mode) |
 | Open a clip or note in an external editor | `Ctrl+Shift+E`. File saves update the same item while the editor stays open. |
-| Open settings | `Ctrl+,` |
+| Open settings | `Ctrl+,` (`/` searches all sections, `←` / `→` steps options or reorders tabs, `Ctrl+S` saves) |
 
 In Snippets, save `Hello {{name}}, see you on {{day|Tuesday|Friday}}.` and press `Enter` on the newly selected template. Type a name, press `Tab`, choose Friday with `→` and press `Enter`. More [examples](https://kairi.github.io/kopipe/examples.html) cover the shell, OCR, screenshots, colors and themes.
 
@@ -214,7 +215,7 @@ An **Unsaved** indicator follows edits. When pasting unsaved changes to an exist
 
 Press `Ctrl+Enter` in the draft. Check the notes and ordered items, use `I` to inspect images, or press `Esc` to go back without sharing. Confirm with `Ctrl+Shift+Enter`. The shared version gets its own ID.
 
-- `Ctrl+C` copies a CLI command. `Ctrl+Shift+C` copies a request for an MCP client.
+- `Enter` or `Ctrl+Shift+C` copies a request for an MCP client. `Ctrl+C` copies a CLI command.
 - `kopipe bundle get <SHARE_ID> --json` or `clipboard_get_bundle` with `{"id":"<SHARE_ID>"}` reads that version in one call. Missing or revoked IDs fail.
 - Private edits leave the shared version unchanged. Sharing again replaces the ID. Open the shared version with `Ctrl+G`, press `Ctrl+R` and confirm with `Ctrl+Shift+Enter` to revoke. Recipients keep anything they already read or exported.
 

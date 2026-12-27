@@ -1258,6 +1258,17 @@ impl<'a> KopipeMatcher<'a> {
         }
     }
 
+    pub fn matches_secret(&self, secret: &crate::SecretSummary) -> bool {
+        let fields = [
+            secret.label.as_str(),
+            secret.detector.as_str(),
+            secret.source_app.as_deref().unwrap_or(secret.detector.as_str()),
+        ];
+        self.terms
+            .iter()
+            .all(|term| fields.iter().any(|field| term.is_match(field)))
+    }
+
     pub fn is_empty(&self) -> bool {
         self.terms.is_empty()
             && self.length_filters.is_empty()
