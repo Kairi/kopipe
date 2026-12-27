@@ -1,5 +1,4 @@
-use crate::i18n;
-use kopipe_core::{ContentKind, HistoryItem, KopipeConfig};
+use super::*;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CategoryTab {
@@ -168,5 +167,49 @@ impl SearchScope {
             }
             (Self::CurrentApp, true) => t.scope_app_short().to_string(),
         }
+    }
+}
+
+impl AppState {
+    pub fn show_tab(&mut self, tab: CategoryTab) {
+        self.category = tab;
+        self.show_first_row();
+    }
+
+    /// Goes to the next tab, or to the previous one, and around at the ends.
+    pub fn step_tab(&mut self, forward: bool) {
+        let tabs = self.visible_tabs();
+        self.show_tab(if forward { self.category.next_in(&tabs) } else { self.category.prev_in(&tabs) });
+    }
+
+    /// Goes to History and stays on the same copy if it is there too.
+    pub fn show_history(&mut self) {
+        if self.category == CategoryTab::All {
+            return;
+        }
+        let cursor = self.history_cursor();
+        self.category = CategoryTab::All;
+        self.reset_search_selection();
+        self.refresh_history_search();
+        self.selected_idx =
+            self.visible_history().iter().position(|item| Some(item.id) == cursor).unwrap_or_default();
+        self.row_chosen = true;
+    }
+
+    pub fn show_scope(&mut self, scope: SearchScope) {
+        self.scope = scope;
+        self.show_first_row();
+    }
+
+    pub fn show_prompt_role(&mut self, role: PromptRoleFilter) {
+        self.prompt_role_filter = role;
+        self.show_first_row();
+    }
+
+    /// Starts over at the first row of what the tab, the scope or a filter lists now.
+    pub(crate) fn show_first_row(&mut self) {
+        self.reset_search_selection();
+        self.refresh_history_search();
+        self.show_cursor();
     }
 }

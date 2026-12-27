@@ -1715,20 +1715,20 @@ fn excludes_prompts_from_text_and_timeline_and_supports_dir_and_search_help(
             // 4. Shell tab supports directory filtering & search filter guide bar
             view.app.category = CategoryTab::Shell;
             view.search_help_open = true;
-            view.set_shell_dir_filter(Some("/home/kairi/kopipe"), window, cx);
+            view.set_search_query_text(view.app.query_in_dir(Some("/home/kairi/kopipe")), window, cx);
             let filtered_shell = view.app.visible_shell_history();
             assert_eq!(filtered_shell.len(), 1);
             assert_eq!(filtered_shell[0].command, "cargo test --workspace");
 
             // 5. Insert date filter token from search guide
-            view.insert_search_filter_token("after:24h", window, cx);
+            view.set_search_query_text(view.app.query_with_filter("after:24h"), window, cx);
             assert!(view.app.query.contains("after:24h"));
             assert_eq!(view.app.visible_shell_history().len(), 1);
 
             // 6. Active filter chips & individual removal
             let pills = view.app.active_search_filter_tokens();
             assert!(pills.iter().any(|p| p == "after:24h"));
-            view.remove_search_filter_token("after:24h", window, cx);
+            view.set_search_query_text(view.app.query_without_filter("after:24h"), window, cx);
             assert!(!view.app.query.contains("after:24h"));
 
             // 7. Esc clears search query first before closing popup
@@ -2537,11 +2537,8 @@ fn a_late_ocr_update_keeps_batch_selection_and_changing_filters_disarms_paste(
             state.toggle_row(0, cx);
             state.toggle_row(1, cx);
             image.text_content = Some("match from OCR".into());
-            state.patch_history_item(
-                image.id,
-                |row| row.text_content = image.text_content.clone(),
-                cx,
-            );
+            state.app.patch_history_item(image.id, |row| row.text_content = image.text_content.clone());
+            state.run_work(cx);
             assert!(state.app.history_pending());
             assert_eq!(state.app.visible_history()[1].id, b.id);
             assert_eq!(picked_rows(state), [0, 1]);

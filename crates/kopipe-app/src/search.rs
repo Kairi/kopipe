@@ -308,3 +308,50 @@ impl AppState {
         self.show_cursor();
     }
 }
+
+impl AppState {
+    pub fn set_query(&mut self, query: String) {
+        self.query = query;
+        self.show_first_row();
+    }
+
+    pub fn query_with_filter(&self, token: &str) -> String {
+        let cur = self.query.trim();
+        if cur.is_empty() {
+            token.to_string()
+        } else if cur.split_whitespace().any(|t| t.eq_ignore_ascii_case(token)) {
+            cur.to_string()
+        } else {
+            format!("{cur} {token}")
+        }
+    }
+
+    pub fn query_without_filter(&self, token: &str) -> String {
+        self.query.split_whitespace().filter(|t| !t.eq_ignore_ascii_case(token)).collect::<Vec<_>>().join(" ")
+    }
+
+    /// The query limited to commands run in `dir`, or in any directory.
+    pub fn query_in_dir(&self, dir: Option<&str>) -> String {
+        let mut tokens: Vec<String> = self
+            .query
+            .split_whitespace()
+            .filter(|t| !t.starts_with("dir:") && !t.starts_with("cwd:"))
+            .map(ToString::to_string)
+            .collect();
+        if let Some(d) = dir.filter(|s| !s.trim().is_empty()) {
+            let short = shorten_display_dir(d);
+            let filter_val = if short.contains(char::is_whitespace) {
+                d.rsplit(['/', '\\'])
+                    .find(|seg| !seg.is_empty())
+                    .unwrap_or(d)
+                    .replace(char::is_whitespace, "")
+            } else {
+                short
+            };
+            if !filter_val.is_empty() {
+                tokens.insert(0, format!("dir:{filter_val}"));
+            }
+        }
+        tokens.join(" ")
+    }
+}

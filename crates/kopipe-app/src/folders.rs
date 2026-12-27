@@ -57,3 +57,36 @@ impl AppState {
         rows
     }
 }
+
+impl AppState {
+    /// Whether the arrow keys go through the folders. They move the text cursor once there is text.
+    pub fn can_step_folder(&self) -> bool {
+        self.category == CategoryTab::Snippets && self.query.is_empty()
+    }
+
+    pub fn step_folder(&mut self, step: isize) {
+        let filters = self.folder_filters();
+        let current = filters.iter().position(|filter| *filter == self.folder_filter()).unwrap_or_default();
+        let next = (current as isize + step).rem_euclid(filters.len() as isize) as usize;
+        self.show_folder(filters[next]);
+    }
+
+    pub fn show_folder(&mut self, filter: FolderFilter) {
+        self.folder_filter = filter;
+        self.show_first_row();
+    }
+
+    /// Returns false if the store refused the change.
+    pub fn edit_folders(&mut self, edit: FolderEdit) -> bool {
+        let Some(bundle) = backend::edit_folders(edit) else {
+            return false;
+        };
+        let cursor = self.visible_snippets().get(self.selected_idx).map(|snippet| snippet.id);
+        self.snippets = bundle;
+        if let Some(row) = self.visible_snippets().iter().position(|snippet| Some(snippet.id) == cursor) {
+            self.selected_idx = row;
+        }
+        self.clamp_after_removal();
+        true
+    }
+}

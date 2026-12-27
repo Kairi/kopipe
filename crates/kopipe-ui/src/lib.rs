@@ -27,10 +27,9 @@ mod ui_tests;
 use backend::{DaemonStatus, load_initial_data};
 pub use kopipe_app::CategoryTab;
 use kopipe_app::{
-    AppState, Enter, ListRows, OnMatch, Paste, Picked, PromptRoleFilter, SearchScope, TimelineEntry, TimelineSource, backend,
+    AppState, Destination, Draft, DraftKind, Enter, ListRows, Missing, OnMatch, Paste, Picked, PromptRoleFilter, SavedRow, SearchScope, TimelineEntry, TimelineSource, Undo, backend,
     display_text, excerpt, i18n, is_saved, row_title,
 };
-use drafts::Destination;
 use drag_out::PictureDrag;
 use gpui_kit::base::TestSupportExt as _;
 use gpui_kit::component::input::{
@@ -44,7 +43,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use image_editor::{ImageEditTool, ImageEditorState};
 use kopipe_core::{
-    ColorFormat, ContentKind, CustomPlaceholder, HistoryItem,
+    ColorFormat, ContentKind, HistoryItem,
     ImageExportFormat, KopipeConfig, KopipeMatcher, PasteStrategy, PlaceholderKind,
     PopupLayoutDirection, Snippet, ThemePalette, UiConfig, UiLanguage,
     WindowContext, WindowContextBackend, expand_template, extract_custom_placeholders,
@@ -153,29 +152,21 @@ impl Focusable for PlaceholderField {
 enum RightPaneMode {
     Preview,
     InlineTextEdit {
-        item_id: Ulid,
-        saved_hash: String,
         editor: Entity<TextareaState>,
-        initial: Rope,
     },
     InlineImageEdit(ImageEditorState),
     SnippetVariableForm {
-        snippet: Snippet,
-        placeholders: Vec<CustomPlaceholder>,
         fields: Vec<PlaceholderField>,
         fields_scroll: ScrollHandle,
-        strategy: PasteStrategy,
         _subs: Vec<Subscription>,
     },
     NewSnippetForm {
         folder_input: Entity<InputState>,
         title_input: Entity<InputState>,
         body_input: Entity<TextareaState>,
-        initial: [Rope; 3],
     },
     NewHistoryForm {
         body_input: Entity<TextareaState>,
-        initial: Rope,
     },
     NewSecretForm {
         label_input: Entity<InputState>,
@@ -192,13 +183,6 @@ pub struct SecretApprovalPrompt {
     pub requester: String,
     pub reason: Option<String>,
     pub close_after: bool,
-}
-
-/// What Ctrl+Z takes back while its notice shows.
-#[derive(Debug, Clone, PartialEq, Eq)]
-enum Undo {
-    Trash(Vec<Ulid>),
-    Folder(Ulid),
 }
 
 pub struct KopipeWindow {
@@ -718,35 +702,14 @@ impl KopipeWindow {
         self.preview_height = cfg.ui.clamped_height();
         apply_font_size_to_window(self.preview_font_size, window, cx);
         self.palette = popup_palette(&cfg.theme.preset, kopipe_platform::load_platform_theme(), cx);
-        if self.app.config.features.romaji_search != cfg.features.romaji_search {
-            self.app.reset_search_selection();
-        }
-        if self.app.config.features.shell_history != cfg.features.shell_history
-            || self.app.config.sources.shell_history_limit != cfg.sources.shell_history_limit
-            || !cfg.features.shell_history && !self.app.shell_history.is_empty()
-        {
-            self.app.shell_history.clear();
+        if self.app.apply_config(cfg.clone()) {
             self.shell_scan = Self::scan_commands(&cfg, cx);
-            self.app.shell_loaded = self.shell_scan.is_none();
-            if matches!(self.app.category, CategoryTab::Shell | CategoryTab::Timeline) {
-                self.app.reset_search_selection();
-            }
-        }
-        let reorder = self.app.config.ui.pins_first != cfg.ui.pins_first;
-        self.app.config = cfg.clone();
-        if reorder {
-            self.app.update_pin_order();
         }
         self.settings_draft = cfg;
         if let Some(bundle) = &self.bundle_view {
             bundle.update(cx, |bundle, cx| bundle.reload_config(self, cx));
         }
-        let visible = CategoryTab::visible_tabs_from_config(&self.app.config);
-        if !visible.contains(&self.app.category) {
-            self.app.category = visible[0];
-            self.app.reset_search_selection();
-            self.scroll_list_to_selected();
-        }
+        self.run_work(cx);
     }
 
     pub(crate) fn close_settings_discard_preview(
@@ -942,11 +905,8 @@ impl KopipeWindow {
     fn sync_search_input(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let text = search_text(&self.search_input, &self.app.query, window, cx);
         if self.app.query != text.as_ref() {
-            self.app.query = text.to_string();
-            self.app.reset_search_selection();
-            self.refresh_history_search(cx);
-            self.scroll_list_to_selected();
-            cx.notify();
+            self.app.set_query(text.to_string());
+            self.settle(cx);
         }
     }
 
@@ -956,76 +916,12 @@ impl KopipeWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.app.query = new_query.clone();
-        self.app.reset_search_selection();
-        self.refresh_history_search(cx);
+        self.app.set_query(new_query.clone());
         self.search_input.update(cx, |input, cx| {
             input.set_value(new_query, window, cx);
         });
         window.focus(&self.search_input.focus_handle(cx), cx);
-        self.scroll_list_to_selected();
-        cx.notify();
-    }
-
-    fn insert_search_filter_token(
-        &mut self,
-        token: &str,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let cur = self.app.query.trim();
-        let next = if cur.is_empty() {
-            token.to_string()
-        } else if cur.split_whitespace().any(|t| t.eq_ignore_ascii_case(token)) {
-            cur.to_string()
-        } else {
-            format!("{cur} {token}")
-        };
-        self.set_search_query_text(next, window, cx);
-    }
-
-    fn set_shell_dir_filter(
-        &mut self,
-        dir: Option<&str>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let mut tokens: Vec<String> = self
-            .app.query
-            .split_whitespace()
-            .filter(|t| !t.starts_with("dir:") && !t.starts_with("cwd:"))
-            .map(ToString::to_string)
-            .collect();
-        if let Some(d) = dir.filter(|s| !s.trim().is_empty()) {
-            let short = shorten_display_dir(d);
-            let filter_val = if short.contains(char::is_whitespace) {
-                d.rsplit(['/', '\\'])
-                    .find(|seg| !seg.is_empty())
-                    .unwrap_or(d)
-                    .replace(char::is_whitespace, "")
-            } else {
-                short
-            };
-            if !filter_val.is_empty() {
-                tokens.insert(0, format!("dir:{filter_val}"));
-            }
-        }
-        self.set_search_query_text(tokens.join(" "), window, cx);
-    }
-
-    fn remove_search_filter_token(
-        &mut self,
-        token: &str,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let next = self
-            .app.query
-            .split_whitespace()
-            .filter(|t| !t.eq_ignore_ascii_case(token))
-            .collect::<Vec<_>>()
-            .join(" ");
-        self.set_search_query_text(next, window, cx);
+        self.settle(cx);
     }
 
     fn ask_snippet_fields(
@@ -1080,15 +976,8 @@ impl KopipeWindow {
 
         window.focus(&fields[0].focus_handle(cx), cx);
 
-        self.right_mode = RightPaneMode::SnippetVariableForm {
-            snippet,
-            placeholders,
-            fields,
-            fields_scroll: ScrollHandle::new(),
-            strategy,
-            _subs: subs,
-        };
-        cx.notify();
+        let form = RightPaneMode::SnippetVariableForm { fields, fields_scroll: ScrollHandle::new(), _subs: subs };
+        self.open_form(self.app.category, DraftKind::Fields { snippet, placeholders, strategy }, form, cx);
     }
 
     fn step_snippet_choice(&mut self, idx: usize, delta: isize, cx: &mut Context<Self>) {
@@ -1101,33 +990,16 @@ impl KopipeWindow {
     }
 
     fn collect_snippet_form_values(&self, cx: &App) -> BTreeMap<String, String> {
-        let mut values = BTreeMap::new();
-        if let RightPaneMode::SnippetVariableForm {
-            placeholders,
-            fields,
-            ..
-        } = &self.right_mode
-        {
-            for (ph, field) in placeholders.iter().zip(fields.iter()) {
-                let val = match field {
-                    PlaceholderField::Text(ent) => ent.read(cx).value().to_string(),
-                    PlaceholderField::Choice { options, selected, .. } => {
-                        options.get(*selected).cloned().unwrap_or_default()
-                    }
-                };
-                values.insert(ph.name.clone(), val);
-            }
-        }
-        values
+        let Some(Draft { kind: DraftKind::Fields { placeholders, .. }, .. }) = &self.app.draft else {
+            return BTreeMap::new();
+        };
+        let texts = self.right_mode.texts(cx);
+        placeholders.iter().map(|field| field.name.clone()).zip(texts.iter().map(Rope::to_string)).collect()
     }
 
     fn submit_snippet_form(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let values = self.collect_snippet_form_values(cx);
-        if let RightPaneMode::SnippetVariableForm {
-            snippet, strategy, ..
-        } = &self.right_mode
-        {
-            let write = self.app.paste_snippet(snippet, &values, *strategy);
+        if let Some(Draft { kind: DraftKind::Fields { snippet, strategy, .. }, .. }) = &self.app.draft {
+            let write = self.app.paste_snippet(snippet, &self.collect_snippet_form_values(cx), *strategy);
             self.finish_paste(write, window, cx);
         }
     }
@@ -1152,7 +1024,7 @@ impl KopipeWindow {
                 && let Ok(bytes) = std::fs::read(&file.path)
                 && let Ok(state) = ImageEditorState::from_bytes(bytes)
             {
-                self.right_mode = RightPaneMode::InlineImageEdit(state);
+                self.open_form(self.app.category, DraftKind::Picture, RightPaneMode::InlineImageEdit(state), cx);
                 window.focus(&self.image_focus, cx);
                 cx.notify();
             }
@@ -1174,24 +1046,21 @@ impl KopipeWindow {
                 && let Ok(bytes) = std::fs::read(self.blob_path_for(hash))
                 && let Ok(state) = ImageEditorState::from_bytes(bytes)
             {
-                self.right_mode = RightPaneMode::InlineImageEdit(state);
+                self.open_form(self.app.category, DraftKind::Picture, RightPaneMode::InlineImageEdit(state), cx);
                 window.focus(&self.image_focus, cx);
                 cx.notify();
             }
             return;
         }
         let initial = item.text_content.clone().unwrap_or_default();
-        let item_id = item.id;
-        let saved_hash = item.content_hash.clone();
+        let kind = DraftKind::Clip { id: item.id, saved_hash: item.content_hash.clone() };
         let editor = cx.new(|cx| TextareaState::new(window, cx).default_value(initial));
         editor.update(cx, |state, cx| {
             let text = state.text();
             state.set_cursor_position(text.offset_to_position(text.len()), window, cx);
         });
         window.focus(&editor.focus_handle(cx), cx);
-        let initial = editor.read(cx).text().clone();
-        self.right_mode = RightPaneMode::InlineTextEdit { item_id, saved_hash, editor, initial };
-        cx.notify();
+        self.open_form(self.app.category, kind, RightPaneMode::InlineTextEdit { editor }, cx);
     }
 
     fn switch_to_tab(&mut self, tab: CategoryTab, window: &mut Window, cx: &mut Context<Self>) {
@@ -1201,18 +1070,12 @@ impl KopipeWindow {
         if self.ask_discard(Destination::Tab(tab), window, cx) {
             return;
         }
-        self.show_tab(tab, cx);
+        self.simple = false;
+        self.app.show_tab(tab);
+        self.settle(cx);
         if !matches!(self.right_mode, RightPaneMode::Preview) {
             self.exit_right_mode(window, cx);
         }
-    }
-
-    fn show_tab(&mut self, tab: CategoryTab, cx: &mut Context<Self>) {
-        self.simple = false;
-        self.app.category = tab;
-        self.app.reset_search_selection();
-        self.scroll_list_to_selected();
-        cx.notify();
     }
 
     fn save_current_to_file(&mut self, cx: &mut Context<Self>) {
@@ -1274,15 +1137,11 @@ impl KopipeWindow {
         Some(bytes.and_then(|bytes| kopipe_core::export_bytes_to_dir(dir, ext, &bytes)))
     }
 
-    fn prepare_add_form(&mut self, tab: CategoryTab) {
-        self.app.pending_paste = None;
-        self.app.one_hand_paste_armed = false;
-        self.compact_mode = false;
-        if self.app.category != tab {
-            self.app.category = tab;
-            self.app.selected_idx = 0;
-            self.scroll_list_to_selected();
-        }
+    fn open_form(&mut self, tab: CategoryTab, kind: DraftKind, form: RightPaneMode, cx: &mut Context<Self>) {
+        let initial = form.texts(cx).iter().map(Rope::to_string).collect();
+        self.app.open_draft(tab, Draft::new(kind, initial));
+        self.right_mode = form;
+        self.settle(cx);
     }
 
     fn open_new_snippet_form(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -1334,85 +1193,63 @@ impl KopipeWindow {
             }
         });
         window.focus(&title_input.focus_handle(cx), cx);
-        self.prepare_add_form(source_tab);
-        self.right_mode = RightPaneMode::NewSnippetForm {
-            initial: [
-                folder_input.read(cx).text().clone(),
-                title_input.read(cx).text().clone(),
-                body_input.read(cx).text().clone(),
-            ],
-            folder_input,
-            title_input,
-            body_input,
-        };
-        cx.notify();
+        self.compact_mode = false;
+        let form = RightPaneMode::NewSnippetForm { folder_input, title_input, body_input };
+        self.open_form(source_tab, DraftKind::Snippet, form, cx);
     }
 
     fn save_new_snippet_form(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let RightPaneMode::NewSnippetForm { folder_input, title_input, body_input, .. } =
-            &self.right_mode else { return };
-        let t = self.l10n();
-        let title = title_input.read(cx).value();
-        if title.trim().is_empty() {
-            window.focus(&title_input.focus_handle(cx), cx);
-            self.show_toast(t.pick(
-                "Enter a title", "タイトルを入力してください", "请输入标题", "제목을 입력하세요",
-            ), cx);
+        let RightPaneMode::NewSnippetForm { folder_input, title_input, body_input } = &self.right_mode else {
             return;
-        }
-        let body = body_input.read(cx).value();
-        if body.trim().is_empty() {
-            window.focus(&body_input.focus_handle(cx), cx);
-            self.show_toast(t.pick(
-                "Enter the snippet text", "本文を入力してください", "请输入片段正文", "스니펫 본문을 입력하세요",
-            ), cx);
-            return;
-        }
-        let folder = folder_input.read(cx).value();
-        let folder = (!folder.trim().is_empty()).then(|| folder.trim().to_string());
-        if let Some(saved) =
-            backend::upsert_snippet(folder, title.trim().to_string(), body.to_string())
-        {
-            self.app.category = CategoryTab::Snippets;
-            self.app.snippets = backend::reload_snippets();
-            // A new snippet can rank below the popup's visible rows by use count.
-            let id = saved.id;
-            self.app.snippets.snippets.retain(|snippet| snippet.id != id);
-            self.app.snippets.snippets.insert(0, saved);
-            let find = |this: &Self| this.app.visible_snippets().iter().position(|s| s.id == id);
-            let index = find(self).or_else(|| {
-                self.app.folder_filter = kopipe_app::FolderFilter::All;
-                find(self)
-            });
-            self.select_saved_row(index, window, cx);
-            self.show_toast(t.pick(
-                "Snippet saved", "スニペットを保存しました", "已保存片段", "스니펫을 저장했습니다",
-            ), cx);
-        } else {
-            self.show_toast(t.pick(
-                "Couldn’t confirm the save. Check Snippets.",
-                "保存を確認できません。スニペットを確認してください",
-                "无法确认保存。请检查片段列表", "저장 여부를 확인할 수 없습니다. 스니펫을 확인하세요",
-            ), cx);
+        };
+        let value = |input: &Entity<InputState>| input.read(cx).value();
+        let (folder, title, body) = (value(folder_input), value(title_input), body_input.read(cx).value());
+        match self.app.save_snippet(&folder, &title, &body) {
+            Err(missing) => {
+                let input = if missing == Missing::Title {
+                    title_input.focus_handle(cx)
+                } else {
+                    body_input.focus_handle(cx)
+                };
+                self.ask_missing(missing, input, window, cx);
+            }
+            Ok(saved) => {
+                let t = self.l10n();
+                self.close_saved(saved, window, cx);
+                self.show_toast(if saved.is_some() {
+                    t.pick("Snippet saved", "スニペットを保存しました", "已保存片段", "스니펫을 저장했습니다")
+                } else {
+                    t.pick(
+                        "Couldn’t confirm the save. Check Snippets.",
+                        "保存を確認できません。スニペットを確認してください",
+                        "无法确认保存。请检查片段列表", "저장 여부를 확인할 수 없습니다. 스니펫을 확인하세요",
+                    )
+                }, cx);
+            }
         }
     }
 
-    fn select_saved_row(
-        &mut self,
-        index: Option<usize>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.app.pending_paste = None;
-        self.app.one_hand_paste_armed = false;
-        self.app.history_selection_lost = false;
-        self.app.picked.clear();
-        if let Some(index) = index {
-            self.app.selected_idx = index;
-            self.app.anchor_history_cursor();
-            self.scroll_list_to_selected();
-        } else {
-            self.set_search_query_text(String::new(), window, cx);
+    fn ask_missing(&mut self, missing: Missing, input: FocusHandle, window: &mut Window, cx: &mut Context<Self>) {
+        window.focus(&input, cx);
+        let t = self.l10n();
+        self.show_toast(match missing {
+            Missing::Title => t.pick("Enter a title", "タイトルを入力してください", "请输入标题", "제목을 입력하세요"),
+            Missing::Body => t.pick(
+                "Enter the snippet text", "本文を入力してください", "请输入片段正文", "스니펫 본문을 입력하세요",
+            ),
+            Missing::Label => t.pick("Enter a label", "名前を入力してください", "请输入名称", "이름을 입력하세요"),
+            Missing::Value => t.pick(
+                "Enter a secret value", "シークレットの値を入力してください", "请输入密钥值", "시크릿 값을 입력하세요",
+            ),
+        }, cx);
+    }
+
+    /// Goes back to the list, on the row that was saved. The form stays if nothing was.
+    fn close_saved(&mut self, saved: Option<SavedRow>, window: &mut Window, cx: &mut Context<Self>) {
+        match saved {
+            None => return,
+            Some(None) => self.set_search_query_text(String::new(), window, cx),
+            Some(Some(_)) => self.run_work(cx),
         }
         self.exit_right_mode(window, cx);
     }
@@ -1440,45 +1277,19 @@ impl KopipeWindow {
             }
         });
         window.focus(&body_input.focus_handle(cx), cx);
-        self.prepare_add_form(self.app.category);
-        let initial = body_input.read(cx).text().clone();
-        self.right_mode = RightPaneMode::NewHistoryForm { body_input, initial };
-        cx.notify();
-    }
-
-    fn new_text_source(&self) -> &'static str {
-        if self.app.category == CategoryTab::Prompts { "agent:prompt" } else { "kopipe-ui" }
+        self.compact_mode = false;
+        self.open_form(self.app.category, DraftKind::Text, RightPaneMode::NewHistoryForm { body_input }, cx);
     }
 
     fn save_new_history_form(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let body = match &self.right_mode {
-            RightPaneMode::NewHistoryForm { body_input, .. } => body_input.read(cx).value().to_string(),
-            _ => return,
+        let RightPaneMode::NewHistoryForm { body_input } = &self.right_mode else {
+            return;
         };
-        let source_app = self.new_text_source();
-        let item = match backend::add_history_text(body, source_app) {
-            Ok((item, _)) => item,
+        let body = body_input.read(cx).value().to_string();
+        match self.app.save_text(body) {
+            Ok(row) => self.close_saved(Some(row), window, cx),
             Err(err) => return self.history_save_failed(err, cx),
-        };
-        let id = item.id;
-        if item.paste_later {
-            self.app.category = CategoryTab::Later;
         }
-        if self.app.category == CategoryTab::Prompts && !self.app.prompt_role_matches(&item) {
-            self.app.prompt_role_filter = PromptRoleFilter::All;
-        }
-        if self.app.history_app_filter().is_some_and(|app| !app.eq_ignore_ascii_case(source_app)) {
-            self.app.scope = SearchScope::Global;
-        }
-        self.app.items.retain(|i| i.id != id);
-        self.app.items.insert(0, item);
-        self.app.order_recent_history();
-        // Discard the previous result set before locating the new ID. A late
-        // full scan must follow this choice even if an older pin outranks it.
-        self.app.history_search = None;
-        self.refresh_history_search(cx);
-        let index = self.app.visible_history().iter().position(|row| row.id == id);
-        self.select_saved_row(index, window, cx);
         let t = self.l10n();
         let message = if self.app.category == CategoryTab::Later {
             t.pick("Saved for later", "「後で貼る」に保存しました", "已保存至稍后粘贴", "나중에 붙여넣기에 저장했습니다")
@@ -1489,26 +1300,21 @@ impl KopipeWindow {
     }
 
     fn save_inline_text_edit(&mut self, paste: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let RightPaneMode::InlineTextEdit { item_id, editor, initial, saved_hash } = &mut self.right_mode else {
+        let RightPaneMode::InlineTextEdit { editor } = &self.right_mode else {
             return;
         };
         let text = editor.read(cx).value().to_string();
-        let updated = match backend::update_history_text(*item_id, text.clone(), saved_hash) {
-            Ok(item) => item,
-            Err(err) => return self.history_save_failed(err, cx),
-        };
+        if let Err(err) = self.app.save_edit(text.clone()) {
+            return self.history_save_failed(err, cx);
+        }
+        self.settle(cx);
         if !paste {
-            self.patch_history_item(updated.id, |item| item.clone_from(&updated), cx);
             self.exit_right_mode(window, cx);
             self.show_toast(self.l10n().pick("Saved", "保存しました", "已保存", "저장했습니다"), cx);
             return;
         }
         let write = backend::paste_text(text, PasteStrategy::Auto, self.app.target_window.clone());
         if let Err(err) = write {
-            // The save already committed. Esc must not prompt to discard the saved edit.
-            *initial = editor.read(cx).text().clone();
-            saved_hash.clone_from(&updated.content_hash);
-            self.patch_history_item(updated.id, |item| item.clone_from(&updated), cx);
             let t = self.l10n();
             let saved = t.pick("Saved. ", "保存しました。", "已保存。", "저장했습니다. ");
             self.show_toast(format!("{saved}{}", t.clipboard_error(err)), cx);
@@ -1576,57 +1382,43 @@ impl KopipeWindow {
             ))
         });
         window.focus(&label_input.focus_handle(cx), cx);
-        self.prepare_add_form(CategoryTab::Secrets);
-        self.right_mode = RightPaneMode::NewSecretForm {
-            label_input,
-            value_input,
-        };
-        cx.notify();
+        self.compact_mode = false;
+        let form = RightPaneMode::NewSecretForm { label_input, value_input };
+        self.open_form(CategoryTab::Secrets, DraftKind::Secret, form, cx);
     }
 
     fn save_new_secret_form(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let RightPaneMode::NewSecretForm { label_input, value_input } = &self.right_mode else {
             return;
         };
-        let t = self.l10n();
-        let label = label_input.read(cx).value();
-        if label.trim().is_empty() {
-            window.focus(&label_input.focus_handle(cx), cx);
-            self.show_toast(t.pick(
-                "Enter a label", "名前を入力してください", "请输入名称", "이름을 입력하세요",
-            ), cx);
-            return;
-        }
-        let value = value_input.read(cx).value();
-        if value.trim().is_empty() {
-            window.focus(&value_input.focus_handle(cx), cx);
-            self.show_toast(t.pick(
-                "Enter a secret value", "シークレットの値を入力してください",
-                "请输入密钥值", "시크릿 값을 입력하세요",
-            ), cx);
-            return;
-        }
-        if let Some(sec) = backend::add_secret(label.trim().to_string(), value.to_string()) {
-            let id = sec.id;
-            self.app.secrets.retain(|s| s.id != id);
-            self.app.secrets.insert(0, sec);
-            self.revealed_secret = None;
-            let index = self.app.visible_secrets().iter().position(|s| s.id == id);
-            self.select_saved_row(index, window, cx);
-            self.show_toast(t.pick(
-                "Saved to Vault", "シークレットに保存しました", "已保存到保险库", "볼트에 저장했습니다",
-            ), cx);
-        } else {
-            self.show_toast(t.pick(
-                "Couldn’t confirm the save. Check the Vault.",
-                "保存を確認できません。シークレットを確認してください",
-                "无法确认保存。请检查保险库", "저장 여부를 확인할 수 없습니다. 볼트를 확인하세요",
-            ), cx);
+        let (label, value) = (label_input.read(cx).value(), value_input.read(cx).value());
+        match self.app.save_secret(&label, &value) {
+            Err(missing) => {
+                let input = if missing == Missing::Label { label_input } else { value_input }.focus_handle(cx);
+                self.ask_missing(missing, input, window, cx);
+            }
+            Ok(saved) => {
+                if saved.is_some() {
+                    self.revealed_secret = None;
+                }
+                self.close_saved(saved, window, cx);
+                let t = self.l10n();
+                self.show_toast(if saved.is_some() {
+                    t.pick("Saved to Vault", "シークレットに保存しました", "已保存到保险库", "볼트에 저장했습니다")
+                } else {
+                    t.pick(
+                        "Couldn’t confirm the save. Check the Vault.",
+                        "保存を確認できません。シークレットを確認してください",
+                        "无法确认保存。请检查保险库", "저장 여부를 확인할 수 없습니다. 볼트를 확인하세요",
+                    )
+                }, cx);
+            }
         }
     }
 
     fn exit_right_mode(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.insert_picker = None;
+        self.app.close_draft();
         self.right_mode = RightPaneMode::Preview;
         window.focus(&self.search_input.focus_handle(cx), cx);
         cx.notify();
@@ -1703,7 +1495,9 @@ impl KopipeWindow {
             return;
         }
         if !self.is_covered() {
-            self.show_tab(self.app.category.next_in(&self.app.visible_tabs()), cx);
+            self.simple = false;
+            self.app.step_tab(true);
+            self.settle(cx);
         }
     }
 
@@ -1717,7 +1511,9 @@ impl KopipeWindow {
             return;
         }
         if !self.is_covered() {
-            self.show_tab(self.app.category.prev_in(&self.app.visible_tabs()), cx);
+            self.simple = false;
+            self.app.step_tab(false);
+            self.settle(cx);
         }
     }
 
@@ -1728,10 +1524,8 @@ impl KopipeWindow {
         {
             return;
         }
-        self.app.scope = self.app.scope.next();
-        self.app.reset_search_selection();
-        self.scroll_list_to_selected();
-        cx.notify();
+        self.app.show_scope(self.app.scope.next());
+        self.settle(cx);
     }
 
     fn toggle_pin(&mut self, _: &TogglePin, window: &mut Window, cx: &mut Context<Self>) {
@@ -1774,35 +1568,12 @@ impl KopipeWindow {
             RightPaneMode::Preview => {}
         }
 
-        if self.app.category == CategoryTab::Secrets {
-            let visible = self.app.visible_secrets();
-            let Some(sec) = visible
-                .get(self.app.selected_idx.min(visible.len().saturating_sub(1)))
-                .copied()
-            else {
-                return;
-            };
-            let id = sec.id;
-            if let Some(pinned) = backend::toggle_secret_pin(id) {
-                if let Some(entry) = self.app.secrets.iter_mut().find(|s| s.id == id) {
-                    entry.pinned = pinned;
-                }
-                cx.notify();
-            }
-            return;
+        match self.app.category {
+            CategoryTab::Trash => return,
+            CategoryTab::Secrets => self.app.toggle_secret_pin(),
+            _ => self.app.toggle_pins(&self.targets()),
         }
-        if self.app.category == CategoryTab::Trash {
-            return;
-        }
-        let rows = self.targets();
-        let clips = || rows.iter().filter_map(Picked::clip);
-        let pin = clips().any(|item| !item.pinned);
-        for item in clips().filter(|item| item.pinned != pin) {
-            if let Some(pinned) = backend::toggle_pin(item.id) {
-                self.patch_history_item(item.id, |row| row.pinned = pinned, cx);
-            }
-        }
-        cx.notify();
+        self.settle(cx);
     }
 
     fn delete_selected(
@@ -1846,69 +1617,33 @@ impl KopipeWindow {
 
     fn move_to_trash(&mut self, rows: Vec<Picked>, cx: &mut Context<Self>) {
         let t = self.l10n();
-        let total = rows.len();
-        let mut gone: Vec<HistoryItem> = rows.iter().filter_map(Picked::clip).cloned().collect();
-        gone.retain(|item| backend::delete_history_item(item.id));
-        if gone.is_empty() {
+        let ids = self.app.move_to_trash(&rows);
+        if ids.is_empty() {
             self.show_toast(t.pick(
                 "Could not move to Bin", "ゴミ箱に移動できませんでした",
                 "无法移至回收站", "휴지통으로 이동하지 못했습니다",
             ), cx);
             return;
         }
-        let ids: Vec<Ulid> = gone.iter().map(|item| item.id).collect();
-        self.app.keep_cursor_without(&ids);
-        self.app.items.retain(|item| !ids.contains(&item.id));
-        if let Some(search) = self.app.history_search.as_mut() {
-            search.rows.retain(|item| !ids.contains(&item.id));
-        }
-        self.app.drop_picks(&ids);
-        self.app.one_hand_paste_armed = false;
-        self.app.cancel_trash_load();
-        let now = now_ms();
-        for mut item in gone {
-            item.deleted_at_ms = Some(now);
-            self.app.trashed_items.insert(0, item);
-        }
-        self.history_changed(cx);
         let done = t.pick("Moved to Bin", "ゴミ箱に移動しました", "已移至回收站", "휴지통으로 이동했습니다");
-        self.show_toast_with_undo(done_of(done, ids.len(), total), Some(Undo::Trash(ids)), cx);
-        self.app.clamp_after_removal();
+        self.show_toast_with_undo(done_of(done, ids.len(), rows.len()), Some(Undo::Trash(ids)), cx);
         self.settle(cx);
     }
 
-    fn restore_trashed(&mut self, mut ids: Vec<Ulid>, cx: &mut Context<Self>) {
+    fn restore_trashed(&mut self, ids: Vec<Ulid>, cx: &mut Context<Self>) {
         let t = self.l10n();
-        ids.retain(|id| self.app.trashed_items.iter().any(|item| item.id == *id));
-        let total = ids.len();
-        ids.retain(|&id| backend::restore_history_item(id));
-        if ids.is_empty() {
-            if total > 0 {
+        match self.app.restore_trashed(ids) {
+            (0, 0) => {}
+            (0, _) => {
                 let msg = t.pick("Could not restore", "復元できませんでした", "无法恢复", "복원하지 못했습니다");
                 self.show_toast_with_undo(msg.into(), self.undo.clone(), cx);
             }
-            return;
+            (restored, total) => {
+                let done = t.pick("Restored from Bin", "復元しました", "已从回收站恢复", "휴지통에서 복원했습니다");
+                self.show_toast(done_of(done, restored, total), cx);
+                self.settle(cx);
+            }
         }
-        self.app.cancel_trash_load();
-        // Undo can restore a visible row above a different selection.
-        let cursor = self.app.history_cursor();
-        if self.app.category == CategoryTab::Trash {
-            self.app.keep_cursor_without(&ids);
-        }
-        let now = now_ms();
-        for mut item in self.app.trashed_items.extract_if(.., |item| ids.contains(&item.id)) {
-            item.deleted_at_ms = None;
-            item.last_used_at_ms = now;
-            self.app.items.insert(0, item);
-        }
-        self.app.order_recent_history();
-        self.app.drop_picks(&ids);
-        self.history_changed(cx);
-        self.app.restore_history_cursor(cursor);
-        self.app.clamp_after_removal();
-        self.settle(cx);
-        let done = t.pick("Restored from Bin", "復元しました", "已从回收站恢复", "휴지통에서 복원했습니다");
-        self.show_toast(done_of(done, ids.len(), total), cx);
     }
 
     fn edit_selected(&mut self, _: &EditSelected, window: &mut Window, cx: &mut Context<Self>) {
@@ -2830,14 +2565,11 @@ impl KopipeWindow {
                     )
                     .into_any_element()
             }
-            RightPaneMode::SnippetVariableForm {
-                snippet,
-                placeholders,
-                fields,
-                fields_scroll,
-                strategy,
-                ..
-            } => {
+            RightPaneMode::SnippetVariableForm { fields, fields_scroll, .. } => {
+                let Some(Draft { kind: DraftKind::Fields { snippet, placeholders, strategy }, .. }) = &self.app.draft
+                else {
+                    return div().into_any_element();
+                };
                 let (icon, submit) = if *strategy == PasteStrategy::CopyOnly {
                     (icons::COPY, format!("{} (Enter)", t.copy_btn()))
                 } else {
@@ -3907,11 +3639,8 @@ impl KopipeWindow {
                                             .text_color(rgb(palette.accent))
                                             .cursor_pointer()
                                             .on_click(cx.listener(move |this, _, window, cx| {
-                                                this.set_shell_dir_filter(
-                                                    Some(&dir_for_click),
-                                                    window,
-                                                    cx,
-                                                );
+                                                let query = this.app.query_in_dir(Some(&dir_for_click));
+                                                this.set_search_query_text(query, window, cx);
                                             }))
                                             .child(icons::icon_glyph(
                                                 icons::FILTER,
@@ -4677,7 +4406,7 @@ impl Render for KopipeWindow {
         }
         if let Some(prompt) = &self.pending_discard {
             let root = self.render_discard(prompt, cx);
-            let help = self.keybind_overlay_open.then(|| self.discard_help(prompt));
+            let help = self.keybind_overlay_open.then(|| self.discard_help());
             return self.with_keybind_help(root, help, window, cx);
         }
         if let Some(picker) = &self.insert_picker {
@@ -5514,7 +5243,7 @@ impl Render for KopipeWindow {
                         .child(t.pick("New", "新規", "新建", "새로 만들기")),
                 )
             })
-            .when_else(self.right_mode.changed(cx), |el| el.child(
+            .when_else(self.draft_changed(cx), |el| el.child(
                 div()
                     .id("draft-unsaved")
                     .flex_shrink_0()
@@ -6085,7 +5814,7 @@ impl Render for KopipeWindow {
                             .text_xs()
                             .cursor_pointer()
                             .on_click(cx.listener(move |this, _, window, cx| {
-                                this.insert_search_filter_token(&tok_owned, window, cx);
+                                this.set_search_query_text(this.app.query_with_filter(&tok_owned), window, cx);
                             }))
                             .child(
                                 div()
@@ -6149,7 +5878,7 @@ impl Render for KopipeWindow {
                                     .text_xs()
                                     .cursor_pointer()
                                     .on_click(cx.listener(|this, _, window, cx| {
-                                        this.set_shell_dir_filter(None, window, cx);
+                                        this.set_search_query_text(this.app.query_in_dir(None), window, cx);
                                     }))
                                     .child(t.all_dirs_label()),
                             )
@@ -6178,9 +5907,9 @@ impl Render for KopipeWindow {
                                     .cursor_pointer()
                                     .on_click(cx.listener(move |this, _, window, cx| {
                                         if is_active {
-                                            this.set_shell_dir_filter(None, window, cx);
+                                            this.set_search_query_text(this.app.query_in_dir(None), window, cx);
                                         } else {
-                                            this.set_shell_dir_filter(Some(&dir_click), window, cx);
+                                            this.set_search_query_text(this.app.query_in_dir(Some(&dir_click)), window, cx);
                                         }
                                     }))
                                     .child(format!("{dir} ({cnt})"))
@@ -6218,7 +5947,7 @@ impl Render for KopipeWindow {
                             .text_color(rgb(palette.selection_fg))
                             .cursor_pointer()
                             .on_click(cx.listener(move |this, _, window, cx| {
-                                this.remove_search_filter_token(&tok_remove, window, cx);
+                                this.set_search_query_text(this.app.query_without_filter(&tok_remove), window, cx);
                             }))
                             .child(tok)
                             .child(icons::icon_glyph(icons::CLOSE, rgb(palette.accent)))
@@ -6267,10 +5996,8 @@ impl Render for KopipeWindow {
                                 .text_xs()
                                 .cursor_pointer()
                                 .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.app.prompt_role_filter = role;
-                                    this.app.reset_search_selection();
-                                    this.scroll_list_to_selected();
-                                    cx.notify();
+                                    this.app.show_prompt_role(role);
+                                    this.settle(cx);
                                 }))
                                 .child(label)
                         }))

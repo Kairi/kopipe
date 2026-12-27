@@ -256,3 +256,127 @@ fn steps_during_startup_are_remembered() {
     app.cycle_rows(1);
     assert_eq!((app.steps_before_load, app.one_hand_paste_armed), (2, true));
 }
+
+#[test]
+fn tabs_go_around_and_leave_nothing_waiting() {
+    let mut app = app(vec![clip("a", 2), clip("b", 1)]);
+    let tabs = app.visible_tabs();
+    app.move_cursor(1);
+    app.step_tab(false);
+    assert_eq!((app.category, app.selected_idx), (*tabs.last().unwrap(), 0));
+    app.step_tab(true);
+    assert_eq!(app.category, tabs[0]);
+}
+
+#[test]
+fn going_back_to_history_stays_on_the_same_copy() {
+    let link = clip("https://example.com", 1);
+    let mut app = app(vec![clip("newest", 2), link.clone()]);
+    app.show_tab(CategoryTab::Links);
+    app.show_history();
+    assert_eq!((app.category, app.history_cursor()), (CategoryTab::All, Some(link.id)));
+}
+
+#[test]
+fn new_settings_leave_a_tab_that_they_hide() {
+    let mut app = app(vec![clip("a", 1)]);
+    app.show_tab(CategoryTab::Colors);
+    let mut config = app.config.clone();
+    config.ui.tabs = vec!["pinned".into(), "all".into()];
+    app.apply_config(config);
+    assert_eq!(app.category, app.visible_tabs()[0]);
+    assert_ne!(app.category, CategoryTab::Colors);
+}
+
+#[test]
+fn filters_change_only_their_own_part_of_the_query() {
+    let mut app = app(Vec::new());
+    app.set_query("cargo dir:old".into());
+    app.set_query(app.query_in_dir(Some("/srv/my project")));
+    assert_eq!(app.query, "dir:myproject cargo");
+    app.set_query(app.query_with_filter("after:24h"));
+    assert_eq!(app.query_with_filter("AFTER:24h"), app.query, "a filter is added once");
+    assert_eq!(app.active_search_filter_tokens(), ["dir:myproject", "after:24h"]);
+    assert_eq!(app.query_without_filter("after:24h"), "dir:myproject cargo");
+}
+
+#[test]
+fn a_changed_form_asks_once_before_it_closes() {
+    let mut app = app(vec![clip("a", 1)]);
+    app.enter(PASTE, true);
+    app.open_draft(CategoryTab::All, Draft::new(DraftKind::Text, vec!["typed".into()]));
+    let changed = |app: &AppState, now: &str| app.draft.as_ref().unwrap().changed(&[now.to_string()]);
+    assert!(!changed(&app, "typed"));
+    assert!(!app.must_ask(Destination::Close, false));
+    assert!(changed(&app, "typed more"));
+    assert!(app.must_ask(Destination::Tab(CategoryTab::Links), true));
+    assert!(app.must_ask(Destination::Close, true));
+    assert_eq!(app.leaving, Some(Destination::Tab(CategoryTab::Links)), "the first question stays");
+    app.close_draft();
+    assert!(app.draft.is_none() && app.leaving.is_none());
+}
+
+#[test]
+fn saved_text_shows_even_if_the_scope_hid_it() {
+    let _env = testing::TempKopipeEnv::new("app-save-text");
+    let mut app = app(vec![clip("older", 1)]);
+    app.target_window = Some(WindowContext { address: None, app_class: "firefox".into(), title: String::new() });
+    app.show_scope(SearchScope::CurrentApp);
+    app.show_tab(CategoryTab::Prompts);
+    let row = app.save_text("Check the release".into()).ok().unwrap();
+    assert_eq!((row, app.scope), (Some(0), SearchScope::Global));
+    assert_eq!(texts(&app), ["Check the release"]);
+    assert!(matches!(app.save_text("  ".into()), Err(backend::HistorySaveError::Empty)));
+}
+
+#[test]
+fn an_edit_never_overwrites_a_newer_one() {
+    let _env = testing::TempKopipeEnv::new("app-save-edit");
+    let store = kopipe_store::Store::open_default().unwrap();
+    let item = store.record_manual_text("kopipe-ui", "first".into()).unwrap().0;
+    let mut app = app(vec![item.clone()]);
+    let kind = DraftKind::Clip { id: item.id, saved_hash: item.content_hash.clone() };
+    app.open_draft(CategoryTab::Later, Draft::new(kind, vec!["first".into()]));
+    assert!(app.save_edit("second".into()).is_ok());
+    assert!(!app.draft.as_ref().unwrap().changed(&["second".to_string()]), "the saved text needs no question");
+    assert_eq!(texts(&app), ["second"]);
+    store.update_history_text(item.id, "elsewhere".into()).unwrap();
+    assert!(matches!(app.save_edit("third".into()), Err(backend::HistorySaveError::Changed)));
+    assert_eq!(texts(&app), ["second"]);
+}
+
+#[test]
+fn a_snippet_needs_a_title_and_a_text_and_shows_after_the_save() {
+    let _env = testing::TempKopipeEnv::new("app-save-snippet");
+    let mut app = app(Vec::new());
+    assert_eq!(app.save_snippet("", " ", "text"), Err(Missing::Title));
+    assert_eq!(app.save_snippet("", "Greeting", "\n"), Err(Missing::Body));
+    assert_eq!(app.save_snippet("Work", "Greeting", "Hello"), Ok(Some(Some(0))));
+    let work = app.snippets.folders[0].id;
+    app.show_folder(FolderFilter::Folder(work));
+    assert_eq!(app.save_snippet("", "Unfiled", "Bye"), Ok(Some(Some(0))));
+    assert_eq!((app.folder_filter, app.visible_len()), (FolderFilter::All, 2), "a hidden folder would hide it");
+    app.step_folder(1);
+    assert_eq!(app.folder_filter(), FolderFilter::Folder(work));
+    assert!(app.edit_folders(FolderEdit::Delete { id: work }));
+    assert_eq!((app.folder_filter(), app.visible_len()), (FolderFilter::All, 2), "the snippets stay");
+}
+
+#[test]
+fn undo_brings_back_a_deleted_copy_and_keeps_the_cursor() {
+    let _env = testing::TempKopipeEnv::new("app-trash");
+    let store = kopipe_store::Store::open_default().unwrap();
+    let items: Vec<_> =
+        ["a", "b", "c"].map(|text| store.record_manual_text("agent:prompt", text.into()).unwrap().0).into();
+    let mut app = app(items);
+    app.show_tab(CategoryTab::Prompts);
+    assert_eq!(app.visible_len(), 3);
+    app.move_cursor(2);
+    let cursor = app.history_cursor();
+    let first = Picked::Clip(app.visible_history()[0].clone());
+    let ids = app.move_to_trash(&[first]);
+    assert_eq!((ids.len(), app.visible_len(), app.selected_idx, app.history_cursor()), (1, 2, 1, cursor));
+    assert_eq!(app.restore_trashed(ids.clone()), (1, 1));
+    assert_eq!((app.visible_len(), app.history_cursor()), (3, cursor));
+    assert_eq!(app.restore_trashed(ids), (0, 0), "a second undo has nothing left");
+}

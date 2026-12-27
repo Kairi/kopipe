@@ -146,13 +146,18 @@ impl KopipeWindow {
 
     pub(super) fn open_in_external_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let (mut edit, text, tab) = match &self.right_mode {
-            RightPaneMode::InlineTextEdit { item_id, saved_hash, editor, initial } => (
-                Edit { target: Target::Clip(*item_id, saved_hash.clone()), saved: initial.to_string() },
+            RightPaneMode::InlineTextEdit { editor } => (
+                match &self.app.draft {
+                    Some(Draft { kind: DraftKind::Clip { id, saved_hash }, initial }) => {
+                        Edit { target: Target::Clip(*id, saved_hash.clone()), saved: initial.concat() }
+                    }
+                    _ => return,
+                },
                 editor.read(cx).value().to_string(),
                 self.app.category,
             ),
             RightPaneMode::NewHistoryForm { body_input, .. } => (
-                Edit { target: Target::New(self.new_text_source()), saved: String::new() },
+                Edit { target: Target::New(self.app.new_text_source()), saved: String::new() },
                 body_input.read(cx).value().to_string(),
                 if self.app.category == CategoryTab::Prompts { CategoryTab::Prompts } else { CategoryTab::Later },
             ),

@@ -115,8 +115,8 @@ impl KopipeWindow {
         let request = Arc::downgrade(&token);
         picker.pending = Some(token);
         let romaji = self.app.config.features.romaji_search;
-        let editing = match self.right_mode {
-            RightPaneMode::InlineTextEdit { item_id, .. } => Some(item_id),
+        let editing = match &self.app.draft {
+            Some(Draft { kind: DraftKind::Clip { id, .. }, .. }) => Some(*id),
             _ => None,
         };
         cx.spawn_in(window, async move |this, cx| {

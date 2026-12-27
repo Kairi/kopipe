@@ -56,19 +56,9 @@ impl KopipeWindow {
         self.run_work(cx);
     }
 
-    pub(super) fn history_changed(&mut self, cx: &mut Context<Self>) {
-        self.app.history_changed();
-        self.run_work(cx);
-    }
-
     pub(super) fn update_details(&mut self, fresh: &HistoryItem, cx: &mut Context<Self>) {
         self.app.update_details(fresh);
         cx.notify();
-    }
-
-    pub(super) fn patch_history_item(&mut self, id: Ulid, patch: impl Fn(&mut HistoryItem), cx: &mut Context<Self>) {
-        self.app.patch_history_item(id, patch);
-        self.run_work(cx);
     }
 
     pub(super) fn sync_virtual_list(&self, idx: usize, len: usize) {

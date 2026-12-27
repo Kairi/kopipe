@@ -49,6 +49,10 @@ pub struct AppState {
     /// Steps taken before there were rows to step through.
     pub steps_before_load: isize,
 
+    /// The form that is open, and where it goes if its text may be lost.
+    pub draft: Option<Draft>,
+    pub leaving: Option<Destination>,
+
     pub work: Vec<Work>,
     /// A row that the list must bring into view, because the cursor or the rows moved.
     pub scroll: Option<usize>,
@@ -106,6 +110,8 @@ impl AppState {
             pending_paste: None,
             one_hand_paste_armed: false,
             steps_before_load: 0,
+            draft: None,
+            leaving: None,
             work: Vec::new(),
             scroll: None,
             config,
@@ -162,5 +168,31 @@ impl AppState {
         if self.category == CategoryTab::Secrets {
             self.show_cursor();
         }
+    }
+
+    /// Takes new settings. Returns whether the command history must be read again.
+    pub fn apply_config(&mut self, config: KopipeConfig) -> bool {
+        let old = std::mem::replace(&mut self.config, config);
+        if old.features.romaji_search != self.config.features.romaji_search {
+            self.reset_search_selection();
+        }
+        let read_commands = old.features.shell_history != self.config.features.shell_history
+            || old.sources.shell_history_limit != self.config.sources.shell_history_limit
+            || !self.config.features.shell_history && !self.shell_history.is_empty();
+        if read_commands {
+            self.shell_history.clear();
+            self.shell_loaded = !self.config.features.shell_history;
+            if matches!(self.category, CategoryTab::Shell | CategoryTab::Timeline) {
+                self.reset_search_selection();
+            }
+        }
+        if old.ui.pins_first != self.config.ui.pins_first {
+            self.update_pin_order();
+        }
+        let visible = CategoryTab::visible_tabs_from_config(&self.config);
+        if !visible.contains(&self.category) {
+            self.show_tab(visible[0]);
+        }
+        read_commands
     }
 }

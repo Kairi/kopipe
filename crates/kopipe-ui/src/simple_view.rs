@@ -94,16 +94,10 @@ impl KopipeWindow {
             self.search_help_open = false;
             self.expanded_preview = false;
         }
-        if self.simple && self.app.category != CategoryTab::All {
-            let cursor = self.app.history_cursor();
-            self.app.category = CategoryTab::All;
-            self.app.reset_search_selection();
-            self.refresh_history_search(cx);
-            self.app.selected_idx =
-                self.app.visible_history().iter().position(|item| Some(item.id) == cursor).unwrap_or_default();
-            self.app.row_chosen = true;
+        if self.simple {
+            self.app.show_history();
         }
-        cx.notify();
+        self.settle(cx);
     }
 
     pub(super) fn search_box(&self) -> Div {
@@ -159,10 +153,8 @@ impl KopipeWindow {
             .cursor_pointer()
             .tooltip(make_tooltip(t.tip_scope()))
             .on_click(cx.listener(|this, _, _, cx| {
-                this.app.scope = this.app.scope.next();
-                this.app.reset_search_selection();
-                this.scroll_list_to_selected();
-                cx.notify();
+                this.app.show_scope(this.app.scope.next());
+                this.settle(cx);
             }))
             .child(icons::icon_glyph(icon, color))
             .when(!icon_only, |el| el.child(label))

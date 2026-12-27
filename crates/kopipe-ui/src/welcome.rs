@@ -163,11 +163,9 @@ impl KopipeWindow {
                                     )
                                     .on_click(cx.listener(move |this, _, window, cx| {
                                         this.app.pending_paste = None;
-                                        this.app.scope = SearchScope::Global;
-                                        if this.app.category == CategoryTab::All {
-                                            this.app.reset_search_selection();
-                                            cx.notify();
-                                        } else {
+                                        this.app.show_scope(SearchScope::Global);
+                                        this.settle(cx);
+                                        if this.app.category != CategoryTab::All {
                                             this.switch_to_tab(CategoryTab::All, window, cx);
                                         }
                                         window.focus(&this.search_input.focus_handle(cx), cx);

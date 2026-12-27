@@ -51,29 +51,25 @@ fn delete_label(t: i18n::L10n) -> &'static str {
 
 impl KopipeWindow {
     pub(super) fn show_folder(&mut self, filter: FolderFilter, cx: &mut Context<Self>) {
-        self.app.folder_filter = filter;
-        self.app.reset_search_selection();
-        self.scroll_list_to_selected();
-        if let Some(chip) = self.app.folder_filters().iter().position(|known| *known == filter) {
+        self.app.show_folder(filter);
+        self.show_folder_chip(cx);
+    }
+
+    fn show_folder_chip(&mut self, cx: &mut Context<Self>) {
+        let shown = self.app.folder_filter();
+        if let Some(chip) = self.app.folder_filters().iter().position(|known| *known == shown) {
             self.folder_scroll.scroll_to_item(chip);
         }
-        cx.notify();
+        self.settle(cx);
     }
 
     pub(super) fn step_folder(&mut self, step: isize, window: &mut Window, cx: &mut Context<Self>) {
         self.sync_search_input(window, cx);
-        // The arrows move the text cursor once there is text.
-        if self.app.category != CategoryTab::Snippets
-            || !self.is_browsing()
-            || !self.app.query.is_empty()
-            || self.search_input.read(cx).is_composing()
-        {
+        if !self.app.can_step_folder() || !self.is_browsing() || self.search_input.read(cx).is_composing() {
             return cx.propagate();
         }
-        let filters = self.app.folder_filters();
-        let current = filters.iter().position(|filter| *filter == self.app.folder_filter()).unwrap_or_default();
-        let next = (current as isize + step).rem_euclid(filters.len() as isize) as usize;
-        self.show_folder(filters[next], cx);
+        self.app.step_folder(step);
+        self.show_folder_chip(cx);
     }
 
     pub(super) fn move_to_folder(&mut self, _: &MoveToFolder, window: &mut Window, cx: &mut Context<Self>) {
@@ -246,7 +242,10 @@ impl KopipeWindow {
     }
 
     fn edit_folders(&mut self, edit: FolderEdit, cx: &mut Context<Self>) -> bool {
-        let Some(bundle) = backend::edit_folders(edit) else {
+        let done = self.app.edit_folders(edit);
+        if done {
+            self.settle(cx);
+        } else {
             self.show_toast(
                 self.l10n().pick(
                     "Could not change the folder",
@@ -256,16 +255,8 @@ impl KopipeWindow {
                 ),
                 cx,
             );
-            return false;
-        };
-        let cursor = self.app.visible_snippets().get(self.app.selected_idx).map(|snippet| snippet.id);
-        self.app.snippets = bundle;
-        if let Some(row) = self.app.visible_snippets().iter().position(|snippet| Some(snippet.id) == cursor) {
-            self.app.selected_idx = row;
         }
-        self.app.clamp_after_removal();
-        self.settle(cx);
-        true
+        done
     }
 
     /// The color of a folder that the prompt lists.

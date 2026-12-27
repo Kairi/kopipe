@@ -400,7 +400,7 @@ impl AppState {
         self.config.effective_paste_strategy(app) == PasteStrategy::CopyOnly
     }
 
-    fn copies(&self, strategy: PasteStrategy) -> bool {
+    pub fn copies(&self, strategy: PasteStrategy) -> bool {
         strategy == PasteStrategy::CopyOnly || (strategy == PasteStrategy::Auto && self.default_copies())
     }
 
@@ -510,5 +510,29 @@ impl AppState {
         } else {
             backend::paste_steps(self.selection_steps(), strategy, target)
         })
+    }
+
+    /// Pins all clips among `rows`, or unpins them if all are pinned.
+    pub fn toggle_pins(&mut self, rows: &[Picked]) {
+        let clips = || rows.iter().filter_map(Picked::clip);
+        let pin = clips().any(|item| !item.pinned);
+        for item in clips().filter(|item| item.pinned != pin) {
+            if let Some(pinned) = backend::toggle_pin(item.id) {
+                self.patch_history_item(item.id, |row| row.pinned = pinned);
+            }
+        }
+    }
+
+    pub fn toggle_secret_pin(&mut self) {
+        let visible = self.visible_secrets();
+        let Some(id) = visible.get(self.selected_idx.min(visible.len().saturating_sub(1))).map(|secret| secret.id)
+        else {
+            return;
+        };
+        if let Some(pinned) = backend::toggle_secret_pin(id)
+            && let Some(entry) = self.secrets.iter_mut().find(|secret| secret.id == id)
+        {
+            entry.pinned = pinned;
+        }
     }
 }

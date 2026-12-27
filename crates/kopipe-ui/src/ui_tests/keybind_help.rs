@@ -53,7 +53,7 @@ fn ctrl_help_reaches_isolated_dialogs_without_activating_them(cx: &mut TestAppCo
         let state = view.read(cx);
         assert!(state.pending_discard.is_some());
         assert_eq!(state.last_help_title, Some(state.l10n().unsaved_changes()));
-        check_keys(&state.discard_help(state.pending_discard.as_ref().unwrap()), &["Esc", "Ctrl+Shift+D"], &["Ctrl+D", "Enter"]);
+        check_keys(&state.discard_help(), &["Esc", "Ctrl+Shift+D"], &["Ctrl+D", "Enter"]);
         w.press("ctrl-shift-d", cx);
         w.press("ctrl-shift-b", cx);
         assert!(view.read(cx).bundle_view.is_some());
@@ -402,7 +402,7 @@ fn ctrl_help_esc_closes_pinned_help_before_the_search_or_form(cx: &mut TestAppCo
         let state = view.read(cx);
         assert!(!state.keybind_overlay_open);
         assert!(state.pending_discard.is_none());
-        assert!(state.right_mode.changed(cx));
+        assert!(state.draft_changed(cx));
     });
 }
 

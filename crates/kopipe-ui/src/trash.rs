@@ -170,13 +170,9 @@ impl KopipeWindow {
         let t = self.l10n();
         let (message, done, total) = match target {
             PurgeTarget::Secret { id, .. } => {
-                let done = backend::delete_secret(id);
-                if done {
-                    self.app.secrets.retain(|item| item.id != id);
-                }
                 let message =
                     t.pick("Secret deleted", "シークレットを削除しました", "已删除密钥", "시크릿을 삭제했습니다");
-                (message, done.into(), 1)
+                (message, self.app.purge_secret(id), 1)
             }
             PurgeTarget::Rows(rows) => {
                 let message = if matches!(rows[0], Picked::Snippet(_)) {
@@ -184,17 +180,7 @@ impl KopipeWindow {
                 } else {
                     t.pick("Permanently deleted from Bin", "完全削除しました", "已永久删除", "영구 삭제했습니다")
                 };
-                let purge = |row: &Picked| match row {
-                    Picked::Clip(item) => backend::purge_history_item(item.id).then_some(item.id),
-                    Picked::Snippet(snippet) => backend::delete_snippet(snippet.id).then_some(snippet.id),
-                    _ => None,
-                };
-                let gone: Vec<Ulid> = rows.iter().filter_map(purge).collect();
-                self.app.keep_cursor_without(&gone);
-                self.app.trashed_items.retain(|item| !gone.contains(&item.id));
-                self.app.snippets.snippets.retain(|item| !gone.contains(&item.id));
-                self.app.drop_picks(&gone);
-                (message, gone.len(), rows.len())
+                (message, self.app.purge_rows(&rows), rows.len())
             }
         };
         if done == 0 {
@@ -209,8 +195,6 @@ impl KopipeWindow {
             );
             return;
         }
-        self.app.one_hand_paste_armed = false;
-        self.app.clamp_after_removal();
         self.settle(cx);
         self.show_toast(done_of(message, done, total), cx);
     }

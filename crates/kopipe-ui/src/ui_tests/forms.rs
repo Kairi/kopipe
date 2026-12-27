@@ -316,7 +316,7 @@ fn enter_after_saving_opens_the_new_snippet_even_under_a_filter(cx: &mut TestApp
         });
         interact(cx, handle, |window, cx| {
             window.press("enter", cx);
-            let RightPaneMode::SnippetVariableForm { snippet, .. } = &view.read(cx).right_mode
+            let Some(kopipe_app::Draft { kind: kopipe_app::DraftKind::Fields { snippet, .. }, .. }) = &view.read(cx).app.draft
             else {
                 panic!("Enter did not open the saved snippet");
             };

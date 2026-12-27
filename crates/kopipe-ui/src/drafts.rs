@@ -1,25 +1,9 @@
 use super::*;
 
-pub(super) enum Destination {
-    Preview,
-    Tab(CategoryTab),
-    History,
-    Snippet,
-    Secret,
-    PasteOnce,
-    Close,
-}
-
+/// The question about unsaved text. Where it leads is in `AppState::leaving`.
 pub(super) struct DiscardPrompt {
     focus: FocusHandle,
     restore: FocusHandle,
-    destination: Destination,
-}
-
-impl DiscardPrompt {
-    pub(super) fn paste_once(&self) -> bool {
-        matches!(self.destination, Destination::PasteOnce)
-    }
 }
 
 impl RightPaneMode {
@@ -58,55 +42,47 @@ impl RightPaneMode {
         window.focus(&fields[next], cx);
     }
 
-    // Compare with the normalized input as opened. Rope snapshots share unchanged
-    // text, and an undo back to the initial value needs no confirmation.
-    pub(super) fn changed(&self, cx: &App) -> bool {
+    /// The text of each input, in the order of the form.
+    pub(super) fn texts(&self, cx: &App) -> Vec<Rope> {
+        let input = |input: &Entity<InputState>| input.read(cx).text().clone();
+        let area = |input: &Entity<TextareaState>| input.read(cx).text().clone();
         match self {
-            Self::Preview => false,
-            Self::InlineImageEdit(state) => !state.ops.is_empty(),
-            Self::NewHistoryForm {
-                body_input,
-                initial,
-            } => body_input.read(cx).text() != initial,
-            Self::InlineTextEdit {
-                editor, initial, ..
-            } => editor.read(cx).text() != initial,
-            Self::NewSecretForm {
-                label_input,
-                value_input,
-            } => label_input.read(cx).text() != "" || value_input.read(cx).text() != "",
-            Self::NewSnippetForm {
-                folder_input,
-                title_input,
-                body_input,
-                initial,
-            } => {
-                folder_input.read(cx).text() != &initial[0]
-                    || title_input.read(cx).text() != &initial[1]
-                    || body_input.read(cx).text() != &initial[2]
+            Self::Preview | Self::InlineImageEdit(_) => Vec::new(),
+            Self::NewHistoryForm { body_input } => vec![area(body_input)],
+            Self::InlineTextEdit { editor } => vec![area(editor)],
+            Self::NewSecretForm { label_input, value_input } => vec![input(label_input), input(value_input)],
+            Self::NewSnippetForm { folder_input, title_input, body_input } => {
+                vec![input(folder_input), input(title_input), area(body_input)]
             }
-            Self::SnippetVariableForm {
-                placeholders,
-                fields,
-                ..
-            } => fields
+            Self::SnippetVariableForm { fields, .. } => fields
                 .iter()
-                .zip(placeholders)
-                .any(|(field, ph)| match (field, &ph.kind) {
-                    (PlaceholderField::Text(input), PlaceholderKind::Text { default_value }) => {
-                        input.read(cx).text() != default_value.as_str()
+                .map(|field| match field {
+                    PlaceholderField::Text(text) => input(text),
+                    PlaceholderField::Choice { options, selected, .. } => {
+                        options.get(*selected).map(|option| option.as_str().into()).unwrap_or_default()
                     }
-                    (PlaceholderField::Choice { selected, .. }, _) => *selected != 0,
-                    _ => false,
-                }),
+                })
+                .collect(),
         }
     }
 }
 
 impl KopipeWindow {
+    pub(super) fn draft_changed(&self, cx: &App) -> bool {
+        match (&self.right_mode, &self.app.draft) {
+            (RightPaneMode::InlineImageEdit(state), _) => !state.ops.is_empty(),
+            (form, Some(draft)) => draft.changed(&form.texts(cx)),
+            _ => false,
+        }
+    }
+
+    pub(super) fn pastes_once(&self) -> bool {
+        self.app.leaving == Some(Destination::PasteOnce)
+    }
+
     // Never replay a paste or launch another application on a discard click.
     pub(super) fn block_list_action(&mut self, cx: &mut Context<Self>) -> bool {
-        if !self.right_mode.changed(cx) {
+        if !self.draft_changed(cx) {
             return false;
         }
         self.show_toast(
@@ -130,12 +106,10 @@ impl KopipeWindow {
         if self.pending_discard.is_some() {
             return true;
         }
-        if !self.right_mode.changed(cx) {
+        if !self.app.must_ask(destination, self.draft_changed(cx)) {
             return false;
         }
         self.cancel_ctrl_hold(cx);
-        self.app.one_hand_paste_armed = false;
-        self.app.pending_paste = None;
         let restore = window
             .focused(cx)
             .unwrap_or_else(|| self.search_input.focus_handle(cx));
@@ -144,7 +118,6 @@ impl KopipeWindow {
         self.pending_discard = Some(DiscardPrompt {
             focus,
             restore,
-            destination,
         });
         cx.notify();
         true
@@ -158,19 +131,20 @@ impl KopipeWindow {
 
     fn resume_form(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(prompt) = self.pending_discard.take() {
+            self.app.leaving = None;
             window.focus(&prompt.restore, cx);
             cx.notify();
         }
     }
 
     fn discard_form(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(prompt) = self.pending_discard.take() else {
+        let (Some(prompt), Some(destination)) = (self.pending_discard.take(), self.app.leaving.take()) else {
             return;
         };
-        if !prompt.paste_once() {
+        if destination != Destination::PasteOnce {
             self.exit_right_mode(window, cx);
         }
-        match prompt.destination {
+        match destination {
             Destination::PasteOnce => {
                 window.focus(&prompt.restore, cx);
                 self.paste_edited(window, cx);
@@ -193,7 +167,7 @@ impl KopipeWindow {
             "继续编辑 (Esc)",
             "계속 편집 (Esc)",
         );
-        let (context, question, shortcut, label, id) = if prompt.paste_once() {
+        let (context, question, shortcut, label, id) = if self.pastes_once() {
             let question = if self.app.default_copies() {
                 t.pick("Copy without saving changes?", "変更を保存せずにコピーしますか？", "不保存修改直接复制？", "변경 사항을 저장하지 않고 복사할까요?")
             } else {
