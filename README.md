@@ -54,7 +54,7 @@ If the binary is missing, click the bar widget to install it. Once installed, le
 | Linux | Use a Wayland compositor with clipboard data control, such as Hyprland or Sway. Install `wl-clipboard`. Automatic paste depends on the compositor and available input tools. kopipe recognizes installed terminals by their desktop files. |
 | Sway | Install `wtype`. kopipe uses `SWAYSOCK` for app filters, exclusions and automatic terminal paste. Run the daemon in your Sway session. |
 | Hyprland | Try `Super+Ctrl+V`. kopipe targets the original window with either the Lua or legacy shortcut dispatcher. If the popup doesn’t open, follow the [binding instructions](https://kairi.github.io/kopipe/manual.html#hotkey). |
-| macOS | Assign a shortcut to `~/.local/bin/kopipe toggle` and grant Accessibility access for automatic paste. Clipboard capture currently covers text only. |
+| macOS | Assign a shortcut to `~/.local/bin/kopipe toggle` and grant Accessibility access for automatic paste. Captures text and images (PNG, TIFF, JPEG). |
 | Windows | Assign a shortcut to `%LOCALAPPDATA%\kopipe\bin\kopipe.exe` with the argument `toggle`. |
 
 Run `kopipe doctor` and `kopipe status`. If your shell cannot find the command on Linux or macOS, use `~/.local/bin/kopipe`. If the service is offline, start `kopipe daemon` in a terminal and leave it running. Use `kopipe resume` if recording is paused. Bind `kopipe toggle` using its full path on desktops without a shortcut.
@@ -89,13 +89,13 @@ You can also type the same keys with the input method off. `rjator` finds 검색
 
 ## What is new in v1.2.0
 
-- A simple window with a search field and your newest copies. `Space` opens the detailed window, and `kopipe toggle --details` starts there. From the newest copy, `↑` brings out Later and Favorites. The selection slides between rows, unless the system asks for reduced motion.
+- A simple window with a search field and your newest copies. `Tab` or `Space` opens the detailed window, and `kopipe toggle --details` starts there. From the newest copy, `↑` brings out Later and Favorites. The selection slides between rows, unless the system asks for reduced motion.
 - On Hyprland, hold `Super+Ctrl` and press `V` repeatedly to pick a recent copy. Release the keys to paste it.
 - The popup closes when you move to another window, unless you are editing something.
 - Search across the whole saved history, including the text inside images and the page titles of copied links.
 - A numbered selection of any rows. Paste, delete, pin or move them together.
-- Folders for snippets.
-- Images that you can drag into another app, also after an edit.
+- Folders for text and image snippets, draggable into other apps.
+- Images that you can mark up (crop, highlight, mosaic, arrow, text labels) and drag into another app, also after an edit.
 - Private work bundles and reviewed sharing by ID.
 
 The [changelog](CHANGELOG.md) has the full list.
@@ -127,7 +127,7 @@ On Hyprland, `kopipe setup` checks for conflicting shortcuts, uses the executabl
 
 ### Keyboard shortcuts
 
-kopipe opens the simple window, which shows a search field and your newest copies. Press `Space` for the detailed window with tabs, previews and buttons. Press it again to go back. While you type a search, `Space` adds a space to it. To switch at that point, press `↓` first. A tab shortcut opens the detailed window at that tab.
+kopipe opens the simple window, which shows a search field and your newest copies. Press `Tab` (even while typing a search) or `Space` for the detailed window with tabs, previews and buttons. Press `Space` again to go back. While you type a search, `Space` adds a space to it; press `Tab`, or `↓` then `Space`, to switch. A tab shortcut opens the detailed window at that tab.
 
 When History is empty, choose **Try a sample** to open an editable meeting reminder. Esc closes the untouched draft. Press `Ctrl+Enter` to save it in Later and `Shift+Enter` to copy. Each history row keeps the last-used time at the right. On larger windows, `Ctrl+L` expands the preview to show usage, size, MIME type and hash prefix.
 
@@ -157,7 +157,7 @@ Hold `Ctrl` for half a second to see shortcuts for the current tab and selection
 | Return to the list after a search misses | Choose **Clear search** or press `Esc`. In Snippets, use `Ctrl+Shift+A` to create one even while searching. |
 | Move, paste, copy only, go back | `↑` / `↓`, `Enter`, `Shift+Enter`, `Esc` |
 | Move 10 rows | `PageUp` / `PageDown` |
-| Switch between the simple and the detailed window | `Space` with an empty search, or after `↑` / `↓` |
+| Switch between the simple and the detailed window | `Tab` from the simple window, or `Space` with an empty search or after `↑` / `↓` |
 | Pick a recent copy and paste it with one hand (Hyprland) | Hold `Super+Ctrl` and press `V` twice or more. Release the keys to paste, or press `Esc` to cancel. `Shift` steps back. |
 | Open the detailed window at once (Hyprland, after `kopipe setup`) | `Super+Ctrl+Shift+V` |
 | Select rows, also from different searches | `Ctrl+X` selects a row and moves to the next one. Press it on a selected row to remove that row. `Ctrl+click`, `Shift+click` and `Shift+↑` / `Shift+↓` also select. `Esc` clears the search first and then the selection. |
