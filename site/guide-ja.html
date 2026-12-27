@@ -6,7 +6,7 @@
     <title>kopipe 使い方ガイド: 最初の貼り付けから、困ったときまで</title>
     <meta
       name="description"
-      content="kopipe で最初の貼り付けを成功させる手順、記録できない・貼れないときの直し方、よく使うキー、データの扱い、開発版のバンドルを説明します。"
+      content="kopipe で最初の貼り付けを成功させる手順、記録できない・貼れないときの直し方、よく使うキー、データの扱い、バンドルを説明します。"
     />
     <link rel="alternate" hreflang="en" href="manual.html" />
     <link rel="stylesheet" href="styles.css" />
@@ -44,16 +44,16 @@
           <a href="#images">画像</a>
           <a href="#folders">定型文</a>
           <a href="#privacy">データの扱い</a>
-          <a href="#build-source">開発版を試す</a>
+          <a href="#build-source">ソースからビルド</a>
           <a href="#bundles">バンドル</a>
           <a href="#connect">MCP 連携</a>
         </nav>
 
         <section id="install">
           <h2>最初の貼り付け</h2>
-          <p>開発版では <code>kopipe setup</code> が記録状態を確認し、Linux のアプリ一覧、macOS のホーム内の Applications、Windows のスタートメニューに Kopipe を追加します。</p>
+          <p><code>kopipe setup</code> が記録状態を確認し、Linux のアプリ一覧、macOS のホーム内の Applications、Windows のスタートメニューに Kopipe を追加します。</p>
           <p>履歴が空なら「例文で試す」を選び、会議の時刻を変えてみましょう。<kbd>Ctrl+Enter</kbd> で「後で貼る」に保存し、<kbd>Shift+Enter</kbd> でコピーして、メモ帳などに貼り付けます。編集前に <kbd>Esc</kbd> で閉じると履歴には残りません。</p>
-          <p>開発版では、有効なタブがすべて見えます。<a href="#tabs">番号か英字で切り替える</a>と、入力した検索語を引き継ぎます。履歴の右端には最後に使った時刻が表示されます。ウィンドウが十分に広く高いときは <kbd>Ctrl+L</kbd> でプレビューを広げると、サイズ、使用回数、形式、ハッシュの先頭部分を確認できます。もう一度押すと一覧に戻ります。</p>
+          <p>詳細画面では、有効なタブがすべて見えます。<a href="#tabs">番号か英字で切り替える</a>と、入力した検索語を引き継ぎます。履歴の右端には最後に使った時刻が表示されます。ウィンドウが十分に広く高いときは <kbd>Ctrl+L</kbd> でプレビューを広げると、サイズ、使用回数、形式、ハッシュの先頭部分を確認できます。もう一度押すと一覧に戻ります。</p>
           <p>まだ入れていない場合は、先に<a href="ja.html#install">お使いのパソコンに合わせてインストール</a>してください。macOS、Windows、Hyprland 以外の Linux では、続けて<a href="#hotkey">開くキーを決めます</a>。</p>
           <ol>
             <li>
@@ -66,7 +66,7 @@
               kopipe を開きます。Hyprland と Omarchy では <kbd>Super</kbd> <kbd>Ctrl</kbd> <kbd>V</kbd> を試します。開かなければ、下の手順で<a href="#hotkey">キーを設定します</a>。
             </li>
             <li>
-              <code>kaigi</code> と入力します。ローマ字のままで「会議」が見つかります。開発版では、ひらがなの <code>かいぎ</code> でも見つかります。漢字への変換は不要で、1 文字打つたびに一覧が絞り込まれます。
+              <code>kaigi</code> と入力します。ローマ字のままで「会議」が見つかります。ひらがなの <code>かいぎ</code> でも見つかります。漢字への変換は不要で、1 文字打つたびに一覧が絞り込まれます。
             </li>
             <li><kbd>Enter</kbd> を押します。後から URL をコピーしていても、会議の日時が貼り付けられます。</li>
           </ol>
@@ -74,21 +74,21 @@
           <figure>
             <img src="assets/home-search-ja.webp" width="640" height="512" loading="lazy"
               alt="seikyuu と入力した kopipe の画面。請求書の画像、請求書について書いた文、請求書テンプレートのリンクが並んでいる。" />
-            <figcaption>検索中の画面(開発版、架空のデータ)。<code>seikyuu</code> で「請求書」が見つかります。</figcaption>
+            <figcaption>検索中の画面(架空のデータ)。<code>seikyuu</code> で「請求書」が見つかります。</figcaption>
           </figure>
 
           <h3 id="chat">AI の入力欄にログとコードを貼る</h3>
-          <p><a href="ja.html#handoff">送料のデモ</a>と同じように、配布版 v1.1.0 でも二つの文をまとめて貼れます。</p>
+          <p><a href="ja.html#handoff">送料のデモ</a>と同じように、二つの文をまとめて貼れます。</p>
           <ol>
             <li>「合計に送料 300 円が入らないのはなぜ？」と下書きし、次の行を空けます。</li>
             <li><code>const total = subtotal;</code>、<code>FAIL  total: expected 1500, got 1200</code> の順にコピーします。</li>
             <li>下書きの空行で kopipe を開きます。FAIL の行が選ばれ、その下にコードがあれば <kbd>Shift+↓</kbd> を 1 回押します。選択中の行をクリックするとすぐに貼り付けられるので、移動には矢印キーを使います。</li>
             <li>2 件を確認して kopipe で <kbd>Enter</kbd> を押します。送信前に下書きを確認しましょう。何も入らなければ下書きに戻り、いつもの貼り付けキーを押します。</li>
           </ol>
-          <p>別のエージェントにメモも一緒に渡す方法は、開発版の<a href="#bundles">バンドルの使い方</a>をご覧ください。</p>
+          <p>別のエージェントにメモも一緒に渡す方法は、<a href="#bundles">バンドルの使い方</a>をご覧ください。</p>
 
           <h3 id="keep-keys">Hyprland のキー設定を残す</h3>
-          <p><code>~/.config/hypr</code> があると、v1.1.0 は <kbd>Super+Ctrl+V</kbd> の割り当てを変更し、<kbd>Super+Alt+C</kbd> を追加することがあります。キー設定を変更せずにインストールするには、通常のコマンドの代わりに次の 1 行を実行します。</p>
+          <p>セットアップは、すでに使っているキーの割り当てを変更しません。Omarchy では、<kbd>Super+Ctrl+V</kbd> に初期設定で割り当てられたクリップボードのキーを置き換えます。キー設定のファイルを変更せずにインストールするには、通常のコマンドの代わりに次の 1 行を実行します。</p>
           <div class="code-box"><pre>curl -fsSL https://raw.githubusercontent.com/Kairi/kopipe/main/install.sh | bash -s -- --no-bindings</pre></div>
           <p>次に、下の手順で好きなキーを割り当てます。<a href="ja.html#omarchy">Omarchy のプラグインを追加</a>すれば、バーから左クリックでも開けます。</p>
 
@@ -103,16 +103,16 @@
           </table>
           <p>アプリによっては <code>~</code> や <code>%LOCALAPPDATA%</code> を使えません。その場合は、<code>/Users/…</code> や <code>C:\Users\…</code> から始まる場所に書き換えます。</p>
 
-          <p><strong>Hyprland</strong>　標準の <code>~/.config/hypr/hyprland.lua</code> を使っていて、キーを押しても開かない場合は、同じ組み合わせが未使用か確認します。開発版の <code>kopipe setup</code> では登録時に競合や読み込み結果を確認します。手動で設定するなら、次の行を一度だけ追加し、設定を読み込み直します。</p>
+          <p><strong>Hyprland</strong>　標準の <code>~/.config/hypr/hyprland.lua</code> を使っていて、キーを押しても開かない場合は、同じ組み合わせが未使用か確認します。<code>kopipe setup</code> は、登録時に競合や読み込み結果を確認します。手動で設定するなら、次の行を一度だけ追加し、設定を読み込み直します。</p>
           <div class="code-box"><pre>hl.bind("SUPER + CTRL + V", hl.dsp.exec_cmd("~/.local/bin/kopipe toggle"))</pre></div>
-          <p>開発版では、<code>kopipe toggle --details</code> でシンプルな画面を飛ばして詳細画面を開けます。Hyprland では、<code>kopipe setup</code> が空いていれば <kbd>Super+Ctrl+Shift+V</kbd> に割り当てます。手動で設定するなら、次の行を追加します。</p>
+          <p><code>kopipe toggle --details</code> でシンプルな画面を飛ばして詳細画面を開けます。Hyprland では、<code>kopipe setup</code> が空いていれば <kbd>Super+Ctrl+Shift+V</kbd> に割り当てます。手動で設定するなら、次の行を追加します。</p>
           <div class="code-box"><pre>hl.bind("SUPER + CTRL + SHIFT + V", hl.dsp.exec_cmd("~/.local/bin/kopipe toggle --details"))</pre></div>
           <p><strong>macOS</strong>　「ショートカット」で新規作成し、「シェルスクリプトを実行」に表の macOS 用コマンドを入れます。「詳細」から<a href="https://support.apple.com/guide/shortcuts-mac/run-a-shortcut-from-another-app-apd163eb9f95/mac">キーボードショートカットを追加</a>します。</p>
           <p><strong>Windows</strong>　<a href="https://learn.microsoft.com/en-us/windows/powertoys/keyboard-manager">PowerToys の Keyboard Manager</a> を使う場合は、未使用のキーの組み合わせにアプリの起動を割り当てます。プログラムは <code>kopipe.exe</code>、引数は <code>toggle</code> です。起動済みでも別のプロセスを開始する設定にし、PowerToys は起動したままにします。</p>
 
           <aside class="notice">
-            <strong>v1.1.0 では、Ctrl+B を押さないでください</strong>
-            v1.1.0 の <kbd>Ctrl</kbd> <kbd>B</kbd> は古い機能です。確認画面を出さずに、選んだ内容をまとめてコピーし、接続中の AI ツールからも読めるようにします。内容を確認してから共有する機能は、<a href="#build-source">開発版</a>にあります。
+            <strong>v1.1.0 から更新する場合</strong>
+            先に古い kopipe を終了します。画面を閉じただけでは、裏で動き続けることがあります。新しい版が初めてデータを開くと、「シークレット」の値は暗号化され、古い版では読めなくなります。<code>config.toml</code> と同じ場所にある <code>vault.key</code> は、データベースとは別に控えを取ってください。以前のバンドルは、自分だけの下書きになります。初期設定では、<kbd>Ctrl+5</kbd>〜<kbd>Ctrl+7</kbd> で「後で貼る」「タイムライン」「ゴミ箱」が開きます。
           </aside>
         </section>
 
@@ -124,14 +124,14 @@ kopipe doctor</pre></div>
           <p>Linux と macOS で「kopipe が見つからない」と表示されたら、<code>kopipe</code> の代わりに <code>~/.local/bin/kopipe</code> と入力します。Windows では、PowerShell を開き直してください。</p>
 
           <h3>Linux でインストール時に GLIBC のエラーが出る</h3>
-          <p>x86_64 向けの v1.1.0 を使うには glibc 2.43 以降が必要です。<code>getconf GNU_LIBC_VERSION</code> で確認し、Ubuntu 24.04 などで古い場合は<a href="#build-source">ソースからビルド</a>してください。現在のインストーラーは、取得したファイルが起動できなければ以前の版を残します。</p>
+          <p>配布版を使うには glibc 2.39 以降が必要です。Ubuntu 24.04 は対応しています。<code>getconf GNU_LIBC_VERSION</code> で確認し、古い場合は<a href="#build-source">ソースからビルド</a>してください。インストーラーは、取得したファイルが起動できなければ以前の版を残します。</p>
           <h3>コピーした文が一覧に出ない</h3>
           <table>
             <thead><tr><th>status の表示</th><th>直し方</th></tr></thead>
             <tbody>
               <tr><td><code>PAUSED</code></td><td>記録が止まっています。<code>kopipe resume</code> で再開し、もう一度コピーします。</td></tr>
               <tr><td><code>OFFLINE</code></td><td><code>kopipe daemon</code> を実行し、そのターミナルを開いたままにします。直ったら、<code>kopipe setup</code> でログイン時の自動起動を設定できます。</td></tr>
-              <tr><td><code>RECORDING FAILED</code></td><td>開発版で「記録エラー」が出たら <code>kopipe doctor</code> を確認します。data control が使えない場合は、対応する Wayland 環境で常駐プログラムを起動し直します。一時停止の解除だけでは直りません。</td></tr>
+              <tr><td><code>RECORDING FAILED</code></td><td>記録に失敗しています。画面には「記録エラー」と出ます。<code>kopipe doctor</code> を確認します。data control が使えない場合は、対応する Wayland 環境で常駐プログラムを起動し直します。一時停止の解除だけでは直りません。</td></tr>
               <tr><td><code>RUNNING</code></td><td>常駐プログラムは起動しています。普通の文をコピーし直しても一覧に出ない場合は、デスクトップが履歴の記録に対応しているか確認します。</td></tr>
             </tbody>
           </table>
@@ -145,9 +145,9 @@ kopipe doctor</pre></div>
           <h3>Enter を押しても貼り付けられない</h3>
           <p>選んだ文は、多くの場合クリップボードに入っています。貼りたい場所をクリックして、<kbd>Ctrl</kbd> <kbd>V</kbd>(macOS では <kbd>⌘</kbd> <kbd>V</kbd>)を押してください。先に貼り付け先を見て、二重に貼らないようにします。</p>
           <ul>
-            <li><strong>ターミナル</strong>　何も出ないときや、手で貼ると前に <code>^[[200~</code>、後ろに <code>~</code> が付くときは、kopipe がターミナルと判別できず <kbd>Ctrl</kbd> <kbd>V</kbd> を送っています。<kbd>Ctrl</kbd> <kbd>C</kbd> で行を消し、<kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>V</kbd> で貼ります。次からは <code>kopipe config edit</code> で <code>terminal_apps</code> にウィンドウのクラス名を足すと、自動で貼れます。Linux の開発版は、インストール済みのターミナルを自動で判別します。</li>
+            <li><strong>ターミナル</strong>　何も出ないときや、手で貼ると前に <code>^[[200~</code>、後ろに <code>~</code> が付くときは、kopipe がターミナルと判別できず <kbd>Ctrl</kbd> <kbd>V</kbd> を送っています。<kbd>Ctrl</kbd> <kbd>C</kbd> で行を消し、<kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>V</kbd> で貼ります。次からは <code>kopipe config edit</code> で <code>terminal_apps</code> にウィンドウのクラス名を足すと、自動で貼れます。Linux では、インストール済みのターミナルを自動で判別します。</li>
             <li><strong>macOS</strong>　自動で貼るには許可が必要です。「システム設定」→「プライバシーとセキュリティ」→「アクセシビリティ」を確認します。</li>
-            <li><strong>Sway</strong>　v1.1.0 ではアプリ名を判別できません。端末では <kbd>Shift</kbd> <kbd>Enter</kbd> でコピーし、foot などで <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>V</kbd> で貼ります。開発版は Sway の画面内から <code>kopipe daemon</code> を起動し、<code>SWAYSOCK</code> を使えると、アプリの除外や端末への自動貼り付けが働きます。アプリ名が分からない場合は機密をコピーする前に記録を一時停止してください。</li>
+            <li><strong>Sway</strong>　Sway の画面内から <code>kopipe daemon</code> を起動し、<code>SWAYSOCK</code> を使えると、アプリの除外や端末への自動貼り付けが働きます。アプリ名が分からない場合は機密をコピーする前に記録を一時停止してください。</li>
             <li><strong>Hyprland 以外の Linux</strong>　自動で貼るには <code>wtype</code> も必要です。環境によっては使えないため、そのときは上の手動の貼り付けを使います。</li>
           </ul>
 
@@ -159,7 +159,7 @@ kopipe doctor</pre></div>
         </section>
 
         <section id="paste-later">
-          <h2>履歴からリンクを挿入して、返信を「後で貼る」に保存する <span class="tag">開発版</span></h2>
+          <h2>履歴からリンクを挿入して、返信を「後で貼る」に保存する</h2>
           <p>会議のリンクを先にコピーしておきます。その後に別の文をコピーしていても、クリップボードの中身を変えずに案内を作れます。</p>
           <ol>
             <li>「履歴」で <kbd>Ctrl+Shift+A</kbd> を押します。「金曜のデザイン定例はこちらです。」と入力して改行します。</li>
@@ -194,11 +194,11 @@ kopipe doctor</pre></div>
 
         <section id="shortcuts">
           <h2>よく使うキー</h2>
-          <p>開発版では、カーソルやマウスの近くにポップアップ全体を表示できないときは、作業領域の中央に開きます。画面が小さいときは表示できる大きさに縮めます。</p>
+          <p>カーソルやマウスの近くにポップアップ全体を表示できないときは、作業領域の中央に開きます。画面が小さいときは表示できる大きさに縮めます。</p>
           <p>最初は <kbd>↓</kbd> と <kbd>Enter</kbd> だけで十分です。ほかの操作を知りたいときは、<kbd>Ctrl</kbd> を約 0.5 秒押し続けてください。離すと案内が閉じます。表示したままにするには、「…」から「キーボードガイドを開く」を選びます。<kbd>Alt</kbd> を押している間は、タブの英字と行の番号が出ます。<kbd>Esc</kbd> で元の画面に戻れます。</p>
-          <p>開発版では、14 種類のタブに加え、選んだ項目や入力欄、バンドルの共有確認などに合わせて案内が変わります。たとえば「URL」でリンクを選ぶと、ブラウザで開くキーがわかります。下の表は開発版のものです。</p>
+          <p>14 種類のタブに加え、選んだ項目や入力欄、バンドルの共有確認などに合わせて案内が変わります。たとえば「URL」でリンクを選ぶと、ブラウザで開くキーがわかります。</p>
           <h3 id="window">シンプルな画面と詳細画面を切り替える</h3>
-          <p>開発版で kopipe を開くと、検索欄と最近コピーしたものだけのシンプルな画面が出ます。文字を打てば履歴全体から探せます。</p>
+          <p>kopipe を開くと、検索欄と最近コピーしたものだけのシンプルな画面が出ます。文字を打てば履歴全体から探せます。</p>
           <figure>
             <img src="assets/home-simple-ja.webp" width="640" height="512" loading="lazy"
               alt="シンプルな画面。最近コピーしたものが 1 行ずつ並び、下に Enter、Ctrl+X、Ctrl+O、Space の説明がある。" />
@@ -217,7 +217,7 @@ kopipe doctor</pre></div>
           <p>最初から詳細画面で開きたいときは、<kbd>Super+Ctrl+Shift+V</kbd> を押します。Hyprland 以外では、<code>kopipe toggle --details</code> に<a href="#hotkey">好きなキーを割り当て</a>ます。シンプルな画面が開いているときに押すと、詳細画面に切り替わります。</p>
           <p>いつも別のタブから始めたいときは、最初に開くタブを変えます。たとえば <code>kopipe config set ui.default_tab pinned</code> を実行すると「お気に入り」で開きます。</p>
           <h3 id="tabs">番号か英字でタブを開く</h3>
-          <p>開発版の初期設定では、詳細画面にタブが7列×2段で並びます。上段は <kbd>Ctrl+1</kbd>〜<kbd>Ctrl+7</kbd>、下段は <kbd>Ctrl+Shift+1</kbd>〜<kbd>Ctrl+Shift+7</kbd> で開きます。たとえば5列目は上が「後で貼る」、下が「コマンド」です。</p>
+          <p>初期設定では、詳細画面にタブが7列×2段で並びます。上段は <kbd>Ctrl+1</kbd>〜<kbd>Ctrl+7</kbd>、下段は <kbd>Ctrl+Shift+1</kbd>〜<kbd>Ctrl+Shift+7</kbd> で開きます。たとえば5列目は上が「後で貼る」、下が「コマンド」です。</p>
           <p>一覧では <kbd>Alt</kbd> と英語名の頭文字を押すと、表示言語や並び順に関係なく同じタブに移れます。文字だけ打つと検索できます。「後で貼る」は従来の <kbd>Ctrl+Shift+L</kbd> でも開けます。</p>
           <table class="tab-shortcuts" aria-labelledby="tabs">
             <thead><tr><th scope="col" aria-label="列">#</th><th scope="col">上段 · Ctrl</th><th scope="col">下段 · Ctrl+Shift</th></tr></thead>
@@ -257,7 +257,7 @@ kopipe doctor</pre></div>
             </tbody>
           </table>
 
-          <h3 id="paste-in-order">日時とリンクをまとめて貼る <span class="tag">開発版</span></h3>
+          <h3 id="paste-in-order">日時とリンクをまとめて貼る</h3>
           <p>「1 月 8 日 14 時」「別件のメモ」「meet.example.com/design-review」の順にコピーしたら、間のメモを飛ばして会議の案内を作れます。</p>
           <ol>
             <li><code>14</code> を検索し、日時の行で <kbd>Ctrl+X</kbd> を押します。日時に番号 1 が付きます。</li>
@@ -271,10 +271,10 @@ kopipe doctor</pre></div>
           </figure>
           <p>選んだ行でもう一度 <kbd>Ctrl+X</kbd> を押すと、その行だけ外れます。検索欄が空のときに <kbd>Esc</kbd> を押すと、選択をすべて解除します。マウスなら <kbd>Ctrl</kbd> を押しながらクリックします。1 件でも選んでいる間は、クリックだけで追加と解除ができます。</p>
           <p>選んだ行を表示できないタブに移ると、選択は一時的に隠れ、元のタブに戻ると再び表示されます。移った先で新しく選び始めると、前の選択は消えます。</p>
-          <p>日時とリンクが隣同士なら、リンクの下にある日時に <kbd>↓</kbd> で移り、<kbd>Shift+↑</kbd> でリンクも選べます。v1.1.0 は一覧の上から順に貼るため、リンクが先になります。</p>
+          <p>日時とリンクが隣同士なら、リンクの下にある日時に <kbd>↓</kbd> で移り、<kbd>Shift+↑</kbd> でリンクも選べます。</p>
           <p>長い文は先頭だけを表示し、貼るときは全文を使います。入力欄のある定型文は 1 件ずつ貼ります。</p>
 
-          <h3 id="batch">選んだものをまとめて操作する <span class="tag">開発版</span></h3>
+          <h3 id="batch">選んだものをまとめて操作する</h3>
           <p>文だけでなく、画像、ファイル、定型文、コマンドも同じ方法で選べます。文、画像、ファイルを混ぜて選ぶと、<kbd>Enter</kbd> で 1 つずつ順番に貼ります。</p>
           <table>
             <thead><tr><th>キー</th><th>選んだものすべてに対する操作</th></tr></thead>
@@ -290,7 +290,7 @@ kopipe doctor</pre></div>
           </table>
           <p>閲覧モードを開いている間と画像を拡大している間は、選んだものではなく、表示中のものを操作します。</p>
 
-          <h3 id="links">リンクをページ名で探す <span class="tag">開発版</span></h3>
+          <h3 id="links">リンクをページ名で探す</h3>
           <p>リンクをコピーすると、kopipe がページ名、説明、画像を取得します。アドレスを覚えていなくても、ページ名の一部で検索できます。見つけたリンクは <kbd>Ctrl+O</kbd> でブラウザに開きます。</p>
           <p>取得するときは、お使いのパソコンからそのサイトに接続します。次のリンクは自動では開きません。</p>
           <ul>
@@ -300,7 +300,7 @@ kopipe doctor</pre></div>
           </ul>
           <p>これらのページ名も見たいときは、リンクを選んで <kbd>Ctrl+I</kbd> を押します。自動の取得をやめるには、<kbd>Ctrl+,</kbd> で設定を開き、「機能」の「リンク先の情報を自動で取得」をオフにして <kbd>Ctrl+S</kbd> で保存します。取得には <code>curl</code> を使います。</p>
 
-          <h3 id="images">画像の文字を検索し、別のアプリに渡す <span class="tag">開発版</span></h3>
+          <h3 id="images">画像の文字を検索し、別のアプリに渡す</h3>
           <p>kopipe は、履歴に入った画像の文字を読み取ります。スクリーンショットの中に見えていた言葉で検索すると、その画像が見つかります。文字の読み取りはパソコンの中で行います。</p>
           <p>読み取りには <a href="https://tesseract-ocr.github.io/tessdoc/Installation.html" hreflang="en">Tesseract</a> と日本語のデータが必要です。<code>kopipe doctor</code> を実行すると、入っている言語と、足りないときの追加方法がわかります。日本語のデータを後から入れた場合は、以前の画像も自動で読み直します。</p>
           <p>画像を別のアプリに渡すには、一覧の行かプレビューの画像を、チャットやメールの画面までドラッグします。複数選択した画像はまとめて渡せます。<kbd>Ctrl+E</kbd> で編集した画像は「ドラッグで渡す」をつかんでドラッグします。</p>
@@ -310,14 +310,14 @@ kopipe doctor</pre></div>
           </figure>
           <p>ドラッグは Wayland と macOS で使えます。Windows と X11 では <kbd>Ctrl+Shift+S</kbd> で画像をファイルに保存して、そのファイルを使ってください。</p>
 
-          <h3>最近使った履歴とピン留め <span class="tag">開発版</span></h3>
+          <h3>最近使った履歴とピン留め</h3>
           <p>検索欄が空のときは、最後に使ったものが先頭です。固定した項目は「お気に入り」タブで探せます。先頭にまとめたい場合は <kbd>Ctrl+,</kbd> で設定を開き、「タブ・レイアウト」の「ピン留めを先頭に表示」をオンにして <kbd>Ctrl+S</kbd> で保存します。検索結果の順位は変わりません。</p>
 
-          <h3>定型文とシークレットを登録する <span class="tag">開発版</span></h3>
+          <h3>定型文とシークレットを登録する</h3>
           <p>「一致する項目がありません」と出たら、「検索をクリア」か <kbd>Esc</kbd> で一覧に戻れます。検索語を変えるときは <kbd>Ctrl+A</kbd> で選んでから入力します。</p>
           <p>「スニペット」または「シークレット」で <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>A</kbd> を押し、<kbd>Tab</kbd> で欄を移り、<kbd>Ctrl</kbd> <kbd>Enter</kbd> で保存します。シークレットの値は入力中も隠れますが、ラベルは一覧に表示されます。</p>
           <p>登録した値と完全に同じ文を保管中にもう一度コピーしても、通常の履歴には入りません。その値を含む長い文は記録されることがあります。登録前の履歴も残ります。</p>
-          <p>端末から登録する場合、値を直接書くとシェルの履歴やプロセス一覧に残ることがあります。開発版ではファイルや別のプログラムから UTF-8 の値を渡せます。たとえば bash では <code>kopipe secret add --label work --stdin &lt; private.txt</code> と実行します。末尾の改行を 1 つだけ除き、途中の改行と空白を保ちます。</p>
+          <p>端末から登録する場合、値を直接書くとシェルの履歴やプロセス一覧に残ることがあります。ファイルや別のプログラムから UTF-8 の値を渡せます。たとえば bash では <code>kopipe secret add --label work --stdin &lt; private.txt</code> と実行します。末尾の改行を 1 つだけ除き、途中の改行と空白を保ちます。</p>
           <p>定型文の本文に <code>{{曜日|火曜|金曜}}</code> と書くと、使うたびに矢印キーで曜日を選べます。</p>
           <figure class="wide">
             <img src="assets/snippet-choice-ja.webp" width="920" height="600" loading="lazy"
@@ -326,7 +326,7 @@ kopipe doctor</pre></div>
           <p>「後で貼る」の文、定型文、シークレットを追加すると、保存した項目が選ばれます。たとえばリンクを探している途中で文章を追加すると、その文章が見えるタブに移り、すぐに貼り付けられます。</p>
           <p>定型文とシークレットは <kbd>Ctrl</kbd> <kbd>D</kbd> で削除の確認が開きます。<kbd>Esc</kbd> で戻れます。<kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>D</kbd> で確定するとゴミ箱を経由せずに削除されます。</p>
 
-          <h3 id="folders">定型文をフォルダーに分ける <span class="tag">開発版</span></h3>
+          <h3 id="folders">定型文をフォルダーに分ける</h3>
           <p>「スニペット」では、一覧の上にフォルダーが並びます。クリックするか、検索欄が空のときに <kbd>←</kbd> <kbd>→</kbd> を押すと、そのフォルダーの定型文だけを表示します。</p>
           <ol>
             <li>移したい定型文を <kbd>Ctrl+X</kbd> で選びます。</li>
@@ -339,11 +339,11 @@ kopipe doctor</pre></div>
           </figure>
           <p>フォルダーを削除しても、中の定型文は「未分類」に残ります。<kbd>Ctrl+Z</kbd> でフォルダーを元に戻せます。</p>
 
-          <h3 id="standalone">記録を止めたまま、保存済みの文を貼る <span class="tag">開発版</span></h3>
+          <h3 id="standalone">記録を止めたまま、保存済みの文を貼る</h3>
           <p><code>kopipe ui --one-shot</code> に<a href="#hotkey">キーを割り当てます</a>。メールなどの入力欄でそのキーを押し、履歴から文を選んで <kbd>Enter</kbd> を押すと、画面が閉じてから元の欄に貼り付けます。自動で貼れない環境では <kbd>Shift</kbd> <kbd>Enter</kbd> でコピーし、元のアプリで貼り付けてください。</p>
 
-          <h3>ゴミ箱の文を使う <span class="tag">開発版</span></h3>
-          <p>開発版の一覧で <kbd>Alt+B</kbd> を押すと「ゴミ箱」が開きます。初期設定では <kbd>Ctrl+7</kbd> でも開けます。</p>
+          <h3>ゴミ箱の文を使う</h3>
+          <p>一覧で <kbd>Alt+B</kbd> を押すと「ゴミ箱」が開きます。初期設定では <kbd>Ctrl+7</kbd> でも開けます。</p>
           <table>
             <thead><tr><th>キー</th><th>結果</th></tr></thead>
             <tbody>
@@ -357,13 +357,12 @@ kopipe doctor</pre></div>
 
         <section id="privacy">
           <h2>データの扱い</h2>
-          <p>履歴の保存と検索は、お使いのパソコンの中で行います。開発版は、コピーしたリンクのページ名を取得するために<a href="#links">そのサイトに接続します</a>。設定でオフにできます。AI ツールをつなぐと、AI が読み取った内容は、その提供元に送られることがあります。</p>
+          <p>履歴の保存と検索は、お使いのパソコンの中で行います。kopipe は、コピーしたリンクのページ名を取得するために<a href="#links">そのサイトに接続します</a>。設定でオフにできます。AI ツールをつなぐと、AI が読み取った内容は、その提供元に送られることがあります。</p>
           <ul>
             <li><strong>残したくないものをコピーする前</strong>　<code>kopipe pause</code> で記録を止め、終わったら <code>kopipe resume</code> で再開します。画面右上の「記録中」を押しても切り替えられます。</li>
-            <li><strong>macOS と Windows の v1.1.0</strong>　再開したときに、クリップボードに残っている内容が記録されることがあります。再開する前に、残っても困らない文をコピーしてください。開発版では直っています。</li>
             <li><strong>保存期間</strong>　初期設定では最大 1,000 件、最後に使ってから 30 日間です。ピン留めした項目を除き、超えた分はゴミ箱に移り、自分で完全に削除するまで残ります。</li>
             <li><strong>完全に削除しても残るもの</strong>　保存済みの<a href="#bundles">バンドル</a>は、別のコピーを持っています。バックアップや、ほかのアプリに貼った文も消えません。</li>
-            <li><strong>シークレット</strong>　見分けたキーやトークンを、通常の履歴とは別に保管します。v1.1.0 は平文で保存します。旧版を終了してから開発版を起動すると、既存の値も AES-256-GCM で自動的に暗号化されます。旧版では読めなくなります。<code>config.toml</code> と同じ場所の <code>vault.key</code> は DB と別に安全に保管してください。鍵を失うと復元できず、両方を読める人は復号できます。ラベル、伏せ字のプレビュー、ハッシュ、通常履歴、以前のバックアップは対象外です。ピン留めしていない項目は初期設定で 24 時間後に期限切れになります。すべての機密を見分けられるわけではないので、パスワード管理アプリの代わりには使わないでください。</li>
+            <li><strong>シークレット</strong>　見分けたキーやトークンを、通常の履歴とは別に保管します。値は AES-256-GCM で暗号化します。<code>config.toml</code> と同じ場所の <code>vault.key</code> は DB と別に安全に保管してください。鍵を失うと復元できず、両方を読める人は復号できます。ラベル、伏せ字のプレビュー、ハッシュ、通常履歴、以前のバックアップは対象外です。ピン留めしていない項目は初期設定で 24 時間後に期限切れになります。すべての機密を見分けられるわけではないので、パスワード管理アプリの代わりには使わないでください。</li>
           </ul>
           <h3>保存場所</h3>
           <table>
@@ -377,28 +376,16 @@ kopipe doctor</pre></div>
         </section>
 
         <section id="build-source">
-          <h2>開発版を試す <span class="tag">上級者向け</span></h2>
-          <p>ふだんのコピーと貼り付けだけなら、v1.1.0 で十分です。次の機能が必要なときに、ソースからビルドします。</p>
-          <table>
-            <thead><tr><th>機能</th><th>v1.1.0</th><th>開発版</th></tr></thead>
-            <tbody>
-              <tr><td>開いたときの画面</td><td>タブとプレビューのある画面</td><td><a href="#window">最近コピーしたものだけのシンプルな画面</a></td></tr>
-              <tr><td>検索の範囲</td><td>新しいものから最大 500 件</td><td>保存した履歴すべて。画像の中の文字とリンク先のページ名も含む</td></tr>
-              <tr><td>複数選択</td><td>続いた行だけ</td><td><a href="#paste-in-order">離れた行も選んで、まとめて操作</a></td></tr>
-              <tr><td><kbd>Ctrl</kbd> <kbd>B</kbd></td><td>確認なしで、AI からも読める</td><td>自分だけの下書きを作る</td></tr>
-              <tr><td>AI への共有</td><td>最新のまとめが対象</td><td>確認した版だけ。共有 ID が必要</td></tr>
-            </tbody>
-          </table>
+          <h2>ソースからビルドする <span class="tag">上級者向け</span></h2>
+          <p>ふだんはインストーラーで十分です。最新のコードを使いたいときや、配布版がお使いの環境で動かないときに、自分でビルドします。</p>
           <ol>
             <li>Rust の安定版と、お使いの OS 用のビルドツールを入れます。必要なものは<a href="manual.html#build-source" hreflang="en">マニュアル(英語)</a>にあります。</li>
-            <li>古い版の記録用と画面表示用のプロセスを両方終了します。ポップアップを閉じても裏で動き続けることがあります。<a href="#privacy">保存場所</a>のフォルダーをコピーして控えを取ります。開発版は、起動時に古いデータの形式を変え、削除済みの記録を片づけます。</li>
+            <li>古い版の記録用と画面表示用のプロセスを両方終了します。ポップアップを閉じても裏で動き続けることがあります。<a href="#privacy">保存場所</a>のフォルダーをコピーして控えを取ります。新しい版で開いたデータは、古い版で読めないことがあります。</li>
             <li>
               ターミナルでソースを取得し、ビルドします。
               <div class="code-box"><pre>git clone https://github.com/Kairi/kopipe.git
 cd kopipe
-cargo build --release --locked --bin kopipe
-./target/release/kopipe bundle get --help</pre></div>
-              最後の行の結果に <code>SHARE_ID</code> があれば、開発版です。版の番号だけでは見分けられません。
+cargo build --release --locked --bin kopipe</pre></div>
             </li>
             <li>
               記録を始めます。このターミナルは開いたままにします。
@@ -410,16 +397,12 @@ cargo build --release --locked --bin kopipe
 ./target/release/kopipe toggle</pre></div>
             </li>
           </ol>
-          <p>Windows では、<code>./target/release/kopipe</code> を <code>.\target\release\kopipe.exe</code> に読み替えます。ふだん開くキーも、このファイルに割り当て直してください。古い版と混ぜて使うと、正しく動かないことがあります。</p>
-          <aside class="notice" id="check-popup">
-            <strong>Ctrl+B を使う前に、開いている画面を確認します。</strong>
-            履歴の一覧で <kbd>Ctrl+Shift+B</kbd> を押し、「保存したバンドル」が開いたら <kbd>Esc</kbd> で戻ります。開かない場合は、起動中の本体とキーの割り当てを確認してください。v1.1.0 で <kbd>Ctrl+B</kbd> を押すと、確認なしで共有されます。
-          </aside>
+          <p>Windows では、<code>./target/release/kopipe</code> を <code>.\target\release\kopipe.exe</code> に読み替えます。ふだん開くキーも、このファイルに割り当て直してください。<a href="#connect">MCP の設定コマンド</a>では、<code>kopipe</code> をこのファイルのフルパスに置き換えます。古い版と混ぜて使うと、正しく動かないことがあります。</p>
         </section>
 
         <section id="bundles">
-          <h2>バンドルで、続きを残す <span class="tag">開発版</span></h2>
-          <p>バンドルは、文やリンクにメモを添えて、1 つにまとめたものです。<a href="#check-popup">開発版であることを確認</a>してから始めましょう。開発版では、保存しただけで共有されることはありません。</p>
+          <h2>バンドルで、続きを残す</h2>
+          <p>バンドルは、文やリンクにメモを添えて、1 つにまとめたものです。保存しただけで共有されることはありません。</p>
 
           <h3>自分用に保存する</h3>
           <ol>
@@ -444,7 +427,7 @@ cargo build --release --locked --bin kopipe
                 <thead><tr><th>キー</th><th>使う場面</th></tr></thead>
                 <tbody>
                   <tr><td><kbd>Ctrl+Shift+C</kbd></td><td><a href="#connect">MCP でつないだエージェント</a>への依頼文</td></tr>
-                  <tr><td><kbd>Ctrl+C</kbd></td><td>エージェントが実行できるコマンド。<code>kopipe</code> で開発版が起動しない場合は、その部分を開発版の実行ファイルのフルパスに置き換えます。</td></tr>
+                  <tr><td><kbd>Ctrl+C</kbd></td><td>エージェントが実行できるコマンド。エージェントが <code>kopipe</code> を見つけられない場合は、その部分を実行ファイルのフルパスに置き換えます。</td></tr>
                 </tbody>
               </table>
             </li>
@@ -457,33 +440,33 @@ cargo build --release --locked --bin kopipe
         </section>
 
         <section id="connect">
-          <h2>MCP でエージェントにつなぐ <span class="tag">開発版</span></h2>
+          <h2>MCP でエージェントにつなぐ</h2>
           <p>チャットに直接貼るだけなら、この設定は不要です。ここでは、共有 ID を指定した資料だけをエージェントが読めるようにします。</p>
-          <p><a href="#build-source">開発版をビルド</a>したフォルダーで、まず設定内容を確認します。Windows では実行ファイルを <code>.\target\release\kopipe.exe</code> に読み替えます。</p>
-          <div class="code-box"><pre>./target/release/kopipe mcp --bundle-only print-config</pre></div>
+          <p>ターミナルで、まず設定内容を確認します。</p>
+          <div class="code-box"><pre>kopipe mcp --bundle-only print-config</pre></div>
           <h3>使うエージェントを 1 つ選ぶ</h3>
           <p>該当する 1 行を実行すると、そのエージェントの設定ファイルに kopipe が追加または更新されます。</p>
           <ul class="client-commands">
             <li id="mcp-codex">
               <strong>Codex</strong>
-              <code>./target/release/kopipe mcp --bundle-only install --target codex</code>
+              <code>kopipe mcp --bundle-only install --target codex</code>
             </li>
             <li id="mcp-claude">
               <strong>Claude Code</strong>
-              <code>./target/release/kopipe mcp --bundle-only install --target claude</code>
+              <code>kopipe mcp --bundle-only install --target claude</code>
             </li>
             <li id="mcp-cursor">
               <strong>Cursor</strong>
-              <code>./target/release/kopipe mcp --bundle-only install --target cursor</code>
+              <code>kopipe mcp --bundle-only install --target cursor</code>
             </li>
             <li id="mcp-antigravity">
               <strong>Antigravity</strong>
-              <code>./target/release/kopipe mcp --bundle-only install --target antigravity</code>
+              <code>kopipe mcp --bundle-only install --target antigravity</code>
             </li>
           </ul>
           <a class="all-clients" href="#connect">ほかのエージェントの設定も見る</a>
           <p>エージェントを再起動し、kopipe のツールが <code>clipboard_get_bundle</code> だけになったことを確認します。<a href="#bundles">資料を確認して共有</a>したら、<kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>C</kbd> で依頼文をコピーします。チャットに貼り、頼みたいことを書き添えてください。</p>
-          <p>制限はこの接続だけに適用されます。シェルやファイルへのアクセス権は別です。<code>--read-only</code> や v1.1.0 のセットアップが勧める <code>kopipe mcp install --target all</code> は、履歴の検索も許可します。</p>
+          <p>制限はこの接続だけに適用されます。シェルやファイルへのアクセス権は別です。<code>--read-only</code> の接続や、制限を付けない <code>kopipe mcp install</code> の接続は、履歴の検索も許可します。</p>
           <p><a href="ja.html#agents">トップの引き継ぎ例に戻る</a></p>
         </section>
       </main>

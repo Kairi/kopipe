@@ -52,7 +52,7 @@
         <section id="chat">
           <h2>Ask about a failing test</h2>
           <p>Try the <a href="index.html#handoff">shipping fee demo</a> or use the same example on your computer.
-            Pasting text works on v1.1.0 without MCP or any connection between the two apps.</p>
+            Pasting text works without MCP or any connection between the two apps.</p>
           <ol>
             <li>Write “Why is the 300 yen shipping fee missing?” in your draft and leave a blank line below it.</li>
             <li>Copy <code>const total = subtotal;</code> and then <code>FAIL  total: expected 1500, got 1200</code>.</li>
@@ -63,7 +63,7 @@
               If nothing appears, return to the draft and use your usual paste shortcut.
               Review the draft before sending.</li>
           </ol>
-          <p>To hand a task to a <a href="#context-bundles">new session</a>, the source preview lets you
+          <p>To hand a task to a <a href="#context-bundles">new session</a>, you can
             include notes and give a connected agent a reviewed copy <a href="manual.html#connect">via MCP</a>.</p>
         </section>
 
@@ -79,13 +79,13 @@
               Press <kbd>Enter</kbd> and keep writing. If you need to paste manually,
               <kbd>Shift+Enter</kbd> puts the selected text on your clipboard.</li>
           </ol>
-          <p>On the source preview, <code>kopipe setup</code> checks the Hyprland shortcut in an active session.
+          <p><code>kopipe setup</code> checks the Hyprland shortcut in an active session.
             If new copies don’t appear, check the popup and run <code>kopipe doctor</code>.
             A recording failure needs a <a href="manual.html#install">working clipboard watcher</a>.</p>
-          <p>Need a saved address while the recorder is offline? In the source preview, use a shortcut
+          <p>Need a saved address while the recorder is offline? Use a shortcut
             for <a href="manual.html#standalone"><code>kopipe ui --one-shot</code></a> in your draft.
             Choose the address and press <kbd>Enter</kbd>. Keep typing in the same draft.</p>
-          <h3 id="paste-in-order">Paste both in one go <span class="tag">Source preview</span></h3>
+          <h3 id="paste-in-order">Paste both in one go</h3>
           <p>If you copied a note between the time and the link, skip it with two searches.</p>
           <ol>
             <li>Search for <code>fri</code>. Press <kbd>Ctrl+X</kbd> to select the time. It gets the number 1.</li>
@@ -99,15 +99,15 @@
           </figure>
           <p>To remove a row, press <kbd>Ctrl+X</kbd> on it again. <kbd>Ctrl</kbd> + click also selects a row, and after that a plain click adds or removes one. <kbd>Esc</kbd> clears the selection when the search is empty.</p>
           <p>If the two clips are adjacent with the link on top, press <kbd>↓</kbd> for the time, then
-            <kbd>Shift+↑</kbd> to include the link. In v1.1.0, clips paste from the top down.</p>
-          <h3 id="batch">Do more with a selection <span class="tag">Source preview</span></h3>
+            <kbd>Shift+↑</kbd> to include the link.</p>
+          <h3 id="batch">Do more with a selection</h3>
           <p>The same selection works for text, images, files, snippets and commands. kopipe pastes text, images and files one after another.
             Press <kbd>Ctrl+D</kbd> to delete the selected rows, <kbd>Ctrl+S</kbd> to pin them, <kbd>Ctrl+O</kbd> to open the selected links or <kbd>Ctrl+B</kbd> to start a <a href="#context-bundles">bundle</a>.
             After a deletion from History, one <kbd>Ctrl+Z</kbd> brings all of them back.</p>
         </section>
 
         <section id="window">
-          <h2>See your newest copies, then the details <span class="tag">Source preview</span></h2>
+          <h2>See your newest copies, then the details</h2>
           <p>kopipe opens the simple window, which shows a search field and your newest copies.
             Move with <kbd>↑</kbd> and <kbd>↓</kbd> and press <kbd>Enter</kbd> to paste.</p>
           <figure>
@@ -128,7 +128,7 @@
         </section>
 
         <section id="paste-later">
-          <h2>Write a reply with a link you copied earlier <span class="tag">Source preview</span></h2>
+          <h2>Write a reply with a link you copied earlier</h2>
           <p>Copy the meeting link. You can leave another item on the clipboard while you write.</p>
           <ol>
             <li>In History, press <kbd>Ctrl+Shift+A</kbd>. Type “Join the Friday design review here” or <a href="manual.html#dictation">dictate it with Superwhisper on Hyprland</a>. Start a new line.</li>
@@ -148,14 +148,14 @@
 
         <section id="romaji-search">
           <h2>Find a clip with the keyboard you’re using</h2>
-          <p>In the source preview, open Kopipe from your desktop’s app menu. With an empty history, choose <strong>Try a sample</strong>. Edit the meeting time, press <kbd>Ctrl+Enter</kbd> to save to Later and <kbd>Shift+Enter</kbd> to copy. Press <kbd>Esc</kbd> before editing to leave without saving.</p>
+          <p>Open Kopipe from your desktop’s app menu. With an empty history, choose <strong>Try a sample</strong>. Edit the meeting time, press <kbd>Ctrl+Enter</kbd> to save to Later and <kbd>Shift+Enter</kbd> to copy. Press <kbd>Esc</kbd> before editing to leave without saving.</p>
           <p>Search for the meeting time. The last-used time stays on the right of each row. On larger windows, press <kbd>Ctrl+L</kbd> to see the file type, size, usage count and hash prefix. Press it again to return to the list.</p>
           <h3 id="cjk">Search in Japanese, Chinese and Korean</h3>
           <p>Try <code>kensaku</code> for <span lang="ja">検索</span>, <code>zhongwen</code> for
             <span lang="zh">中文</span> or <code>annyeong</code> for <span lang="ko">안녕하세요</span>.
             If a Japanese input method turns “hello” into <code lang="ja">へっぉ</code>,
             kopipe can still find “hello”. These matches use local rules.</p>
-          <p>With an input method on, the source preview changes the list with each key, before you confirm the word.
+          <p>With an input method on, kopipe changes the list with each key, before you confirm the word.
             It also finds these spellings.</p>
           <table>
             <thead><tr><th>Language</th><th>Type</th><th>To find</th></tr></thead>
@@ -172,7 +172,7 @@
           <p>You can also type the same keys with the input method off.
             <code>rjator</code> finds <span lang="ko">검색</span> and <code>5j/ jp6</code> finds <span lang="zh-TW">中文</span>.</p>
           <h3 id="tabs">Keep your search while switching tabs</h3>
-          <p>The source preview shows all 14 tabs in two rows. With the default order, try the third column.</p>
+          <p>The detailed window shows all 14 tabs in two rows. With the default order, try the third column.</p>
           <ol>
             <li>Type <code>meet</code> in History. Press <kbd>Ctrl+3</kbd> to find matching Snippets.</li>
             <li>Add Shift and press <kbd>Ctrl+Shift+3</kbd> to see meeting URLs in the same column.</li>
@@ -181,24 +181,23 @@
           <p>Use <kbd>Alt+U</kbd> for URLs even if you move that tab. The <a href="manual.html#tabs">English initials</a> work in every display language.</p>
           <p>Have several similar links? Try <code>app:firefox after:24h</code> when the source app
             is available. Compare the path and the end of each URL.</p>
-          <p>In the source preview, search a long log for <code>failed</code> and press <kbd>Ctrl+R</kbd>.
+          <p>Search a long log for <code>failed</code> and press <kbd>Ctrl+R</kbd>.
             The reader opens at the first matching line. Use <kbd>n</kbd> and <kbd>N</kbd> to move between matches.
             Press <kbd>Esc</kbd> to return to the same search.</p>
           <p>Clear the search to see the most recently used clips first. Find your pins in <strong>Favorites</strong>
             or turn on <strong>Show pinned clips first</strong> in <a href="manual.html#config">Tabs &amp; Layout</a>.</p>
-          <p>In the <a href="manual.html#build-source">source preview</a>, search includes saved history
-            beyond the first page. Even in a long list of snippets or commands, use the arrow keys
-            to reach the last loaded row. On v1.1.0 the popup searches up to 500 recent clips.</p>
-          <p>To add a sentence while looking at links in the source preview, press <kbd>Ctrl+Shift+A</kbd>,
+          <p>Search covers your whole saved history. Even in a long list of snippets or commands, use the arrow keys
+            to reach the last loaded row.</p>
+          <p>To add a sentence while looking at links, press <kbd>Ctrl+Shift+A</kbd>,
             replace the search text with your sentence and save with <kbd>Ctrl+Enter</kbd>.
             Later opens with the new sentence selected. Press <kbd>Enter</kbd> to paste it.</p>
-          <p>On Omarchy, the source preview opens without a title bar. With the default shortcut, press <kbd>Super+Ctrl+V</kbd> to open the popup and press it again to close it.</p>
-          <p>On Sway, the source preview can recognize a focused Firefox window and paste into a terminal
-            such as foot. If you use v1.1.0, <a href="manual.html#install">copy the result and paste it manually</a>.</p>
+          <p>On Omarchy, kopipe opens without a title bar. With the default shortcut, press <kbd>Super+Ctrl+V</kbd> to open the popup and press it again to close it.</p>
+          <p>On Sway, kopipe can recognize a focused Firefox window and paste into a terminal
+            such as foot.</p>
         </section>
 
         <section id="links">
-          <h2>Find a link by its page title <span class="tag">Source preview</span></h2>
+          <h2>Find a link by its page title</h2>
           <p>After you copy a link, kopipe reads the title, description and picture of the page. Search for a word
             from the title to find the link again. Press <kbd>Ctrl+O</kbd> to open it in your browser.
             If you select several links with <kbd>Ctrl+X</kbd>, <kbd>Ctrl+O</kbd> opens all of them.</p>
@@ -215,8 +214,8 @@
 
         <section id="snippets">
           <h2>Fill in a message you send often</h2>
-          <p>In the source preview, if a search finds no snippets, choose <strong>Clear search</strong> or press <kbd>Esc</kbd> to see the list again. <kbd>Ctrl+A</kbd> selects the query so you can replace it.</p>
-          <p>In the source preview, open Snippets, press <kbd>Ctrl+Shift+A</kbd> and give the
+          <p>If a search finds no snippets, choose <strong>Clear search</strong> or press <kbd>Esc</kbd> to see the list again. <kbd>Ctrl+A</kbd> selects the query so you can replace it.</p>
+          <p>Open Snippets, press <kbd>Ctrl+Shift+A</kbd> and give the
             snippet a title. Press <kbd>Tab</kbd> and type this in the body.</p>
           <div class="code-box"><pre>Hello {{name}}, see you on {{day|Tuesday|Friday}}.</pre></div>
           <p>Save with <kbd>Ctrl+Enter</kbd>. Press <kbd>Enter</kbd> on the newly selected snippet.
@@ -227,7 +226,7 @@
               alt="Friday is selected. The preview reads Hello Mina, see you on Friday." />
             <figcaption>Use <kbd>Shift+Tab</kbd> to go back and change a field.</figcaption>
           </figure>
-          <h3 id="folders">Sort snippets into folders <span class="tag">Source preview</span></h3>
+          <h3 id="folders">Sort snippets into folders</h3>
           <p>In Snippets, the folders are above the list. Click a folder to see only its snippets,
             or press <kbd>←</kbd> and <kbd>→</kbd> while the search is empty. A new snippet goes into the open folder.</p>
           <ol>
@@ -246,12 +245,6 @@
           <h2>Save a task for tomorrow</h2>
           <p>A bundle keeps a working set of clips with a name, what you tried and what to do next.
             You can find it again after closing the app.</p>
-          <aside class="notice">
-            <strong>Check your build before using Ctrl+B.</strong>
-            <a href="manual.html#check-popup">Verify that the popup is running the source preview</a>.
-            On v1.1.0, Ctrl+B immediately copies a combined bundle and makes it available to connected
-            AI tools without a review.
-          </aside>
           <ol>
             <li>Select the two clips from the <a href="#chat">shipping example</a> with <kbd>Shift+↓</kbd>.
               Press <kbd>Ctrl+B</kbd> to start a draft named “Shipping fee”.</li>
@@ -277,7 +270,7 @@
         <section id="agent-mcp">
           <h2>Give an assistant the version you checked</h2>
           <ol>
-            <li>In a source preview draft press <kbd>Ctrl+Enter</kbd>. Read both notes and each
+            <li>In a bundle draft, press <kbd>Ctrl+Enter</kbd>. Read both notes and each
               item in order. Use <kbd>I</kbd> to inspect images and <kbd>Space</kbd> to zoom.
               Back out of review with <kbd>Esc</kbd> to change your selection without sharing.</li>
             <li>When ready, press <kbd>Ctrl+Shift+Enter</kbd>. If a warning appears, return
@@ -288,7 +281,7 @@
           </ol>
           <div class="code-box">
             <div class="code-box-head">Preview an MCP configuration that offers only clipboard_get_bundle</div>
-            <pre>./target/release/kopipe mcp --bundle-only print-config</pre>
+            <pre>kopipe mcp --bundle-only print-config</pre>
           </div>
           <p>To enable the <a href="manual.html#connect">bundle-only connection</a>, run the install command for your agent.
             This connection can retrieve a reviewed
@@ -302,10 +295,10 @@
 
         <section id="timeline-guide">
           <h2>Find the command next to a log</h2>
-          <p>With shell history enabled, press <kbd>Alt+E</kbd> in the source preview to see commands and clips together in Events. Use <kbd>Alt+C</kbd> for Commands alone.
+          <p>With shell history enabled, press <kbd>Alt+E</kbd> to see commands and clips together in Events. Use <kbd>Alt+C</kbd> for Commands alone.
             Check the time and source, then use <kbd>Shift+Enter</kbd> to copy the command for inspection
             before running it.</p>
-          <p>In the source preview, hold <kbd>Ctrl</kbd> for half a second to check what you can do with the command.
+          <p>Hold <kbd>Ctrl</kbd> for half a second to check what you can do with the command.
             Release it, press <kbd>Alt+U</kbd> and select a URL. Hold <kbd>Ctrl</kbd> again to see
             <kbd>Ctrl+O</kbd> for <a href="#links">opening the link in your browser</a>.</p>
           <p>You can change the order of tabs in Settings. Use <kbd>Ctrl+Shift+P</kbd> to find a tab by name.</p>
@@ -313,10 +306,10 @@
 
         <section id="image-ocr-guard">
           <h2>Check a screenshot before pasting</h2>
-          <p>On a desktop with image capture, open Images (<kbd>Alt+I</kbd> in the source preview) and press <kbd>Ctrl+R</kbd> to inspect
+          <p>On a desktop with image capture, open Images (<kbd>Alt+I</kbd>) and press <kbd>Ctrl+R</kbd> to inspect
             a screenshot. Return with <kbd>Esc</kbd> and press <kbd>Ctrl+E</kbd> to crop or mark it up.
-            In the source preview, <kbd>Ctrl+Enter</kbd> asks before you paste unsaved changes. Press it again to paste once, or <kbd>Esc</kbd> to keep editing.</p>
-          <h3 id="drag-out">Drag it into another app <span class="tag">Source preview</span></h3>
+            <kbd>Ctrl+Enter</kbd> asks before you paste unsaved changes. Press it again to paste once, or <kbd>Esc</kbd> to keep editing.</p>
+          <h3 id="drag-out">Drag it into another app</h3>
           <p>Drag an image from the list or the preview into a chat or an email. If the row is part of a selection,
             all selected images go along. After an edit, drag <strong>Drag to an app</strong> to hand over the edited image in the format you chose.</p>
           <figure class="wide">
@@ -325,7 +318,7 @@
           </figure>
           <p>This works on Wayland and macOS. On Windows and X11, press <kbd>Ctrl+Shift+S</kbd> to save the image to a file and use that file.</p>
           <h3 id="image-text">Find the text in an image</h3>
-          <p>In the source preview, kopipe reads the text in each saved image. Search for a word that you see
+          <p>kopipe reads the text in each saved image. Search for a word that you see
             in a screenshot to find it. This needs <a href="https://tesseract-ocr.github.io/tessdoc/Installation.html">Tesseract</a>.
             Run <code>kopipe doctor</code> to check the installed languages. Depending on your display language, it shows the command that adds Japanese, Chinese or Korean. For Chinese, install <code>chi_sim</code> and <code>chi_tra</code> to read simplified and traditional text.
             After you add one, kopipe reads your older images again.</p>
@@ -336,19 +329,19 @@
 
         <section id="jit-vault">
           <h2>Check what was saved as a secret</h2>
-          <p>Recognized keys and tokens can go to the Secret Vault. v1.1.0 stores values in plain text. The source preview encrypts Vault values on disk using a local key file. Open Keyring with <kbd>Alt+K</kbd> in the source preview. The list shows labels, so keep private values out of them.
+          <p>Recognized keys and tokens can go to the Secret Vault. kopipe encrypts Vault values on disk using a local key file. Open Keyring with <kbd>Alt+K</kbd>. The list shows labels, so keep private values out of them.
             The default expiry for an unpinned entry is 24 hours.</p>
-          <p>In the source preview, a new copy of the exact value you saved manually stays out of history
+          <p>A new copy of the exact value you saved manually stays out of history
             while the Vault entry is active. Older copies remain. For command-line input, use
             <a href="manual.html#cli"><code>kopipe secret add --stdin</code></a> with a label and a file or pipe.</p>
-          <p>Detection can miss a password. Pause recording before a sensitive copy and replace it
-            with harmless text before resuming. See the <a href="manual.html#privacy">storage and access guide</a>
+          <p>Detection can miss a password. Pause recording before a sensitive copy
+            and resume it afterward. See the <a href="manual.html#privacy">storage and access guide</a>
             for the effects of hooks, backups and agent access.</p>
         </section>
 
         <section id="trash">
           <h2>Use a deleted clip once</h2>
-          <p>In the source preview, <kbd>Ctrl+D</kbd> moves a clip to Bin. Use <kbd>Ctrl+Z</kbd>
+          <p><kbd>Ctrl+D</kbd> moves a clip to Bin. Use <kbd>Ctrl+Z</kbd>
             to undo. In Bin (<kbd>Alt+B</kbd>), <kbd>Enter</kbd> pastes a clip without restoring it.
             <kbd>Ctrl+Enter</kbd> restores only the selected clip and leaves the clipboard untouched.</p>
           <p>To delete, restore or pin several clips at once, <a href="#batch">select them</a> with <kbd>Ctrl+X</kbd> first.</p>
