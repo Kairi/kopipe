@@ -51,7 +51,7 @@
             Enable romaji search in Settings if these readings give no matches.</p>
           <p>For Chinese, copy <code lang="zh">中文</code> and type <code>zhongwen</code>.
             For Korean, copy <code lang="ko">검색</code> and type <code>geomsaek</code>.
-            In the source preview you can also type <code lang="zh-TW">ㄓㄨㄥ</code> or <code lang="ko">ㄱㅅ</code>.</p>
+            You can also type <code lang="zh-TW">ㄓㄨㄥ</code> or <code lang="ko">ㄱㅅ</code>.</p>
           <figure class="walkthrough">
             <video controls muted playsinline preload="none" width="1280" height="800"
               aria-label="Illustration of Latin-letter searches in Japanese, Chinese and Korean." poster="assets/kopipe-cjk-search-poster.webp">
@@ -67,13 +67,13 @@ kopipe search "app:firefox after:24h" -n 5</pre></div>
 
         <section id="snippets-shell">
           <h2>Reuse a command with a different argument</h2>
-          <p>Find a command in the Shell tab, called Commands (<kbd>Alt+C</kbd>) in the source preview. Save a template for the part that changes.
+          <p>Find a command in the Commands tab (<kbd>Alt+C</kbd>). Save a template for the part that changes.
             These commands search your available shell history and add a snippet to the Shell folder.</p>
           <div class="code-box"><pre>kopipe shell-history "cargo test" -n 5
 kopipe snippet add --folder Shell --title "Test one crate" --body "cargo test -p {{crate|kopipe-core|kopipe-ui}}"</pre></div>
-          <p>In the source preview, the Shell folder appears <a href="functions.html#folders">above the list of snippets</a>.</p>
-          <p>Open Snippets, choose “Test one crate” and press <kbd>Enter</kbd>. In the
-            <a href="manual.html#build-source">source preview</a>, press <kbd>→</kbd> to select
+          <p>The Shell folder appears <a href="functions.html#folders">above the list of snippets</a>.</p>
+          <p>Open Snippets, choose “Test one crate” and press <kbd>Enter</kbd>.
+            Press <kbd>→</kbd> to select
             <code>kopipe-ui</code>. Read the result and use <kbd>Enter</kbd> to paste it
             into your draft. The same shortcut works for a
             <a href="functions.html#snippets">message with a name and a day</a>.</p>
@@ -100,7 +100,7 @@ kopipe snippet add --folder Shell --title "Test one crate" --body "cargo test -p
             </video>
             <figcaption>A text edit, a screenshot and the available image tools.</figcaption>
           </figure>
-          <p>In the source preview, <a href="functions.html#image-text">search for a word in a screenshot</a> to find it,
+          <p><a href="functions.html#image-text">Search for a word in a screenshot</a> to find it,
             and <a href="functions.html#drag-out">drag the edited image</a> into another app.</p>
           <p>For a local image file, install Tesseract and try the following command.
             It can put recognized text on the clipboard. Check the output before using it.</p>
@@ -110,7 +110,7 @@ kopipe snippet add --folder Shell --title "Test one crate" --body "cargo test -p
         <section id="colors-batch">
           <h2>Bring a color back to a stylesheet</h2>
           <p>With the color picker enabled, press <kbd>Ctrl+K</kbd> from history to sample
-            a color on a supported desktop. In Colors, called Palette (<kbd>Alt+P</kbd>) in the source preview, choose a representation for your stylesheet.
+            a color on a supported desktop. In Palette (<kbd>Alt+P</kbd>), choose a representation for your stylesheet.
             From the CLI, try <code>kopipe pick-color --format oklch</code>.</p>
           <figure class="walkthrough">
             <video controls muted playsinline preload="none" width="1710" height="1140"
@@ -121,7 +121,7 @@ kopipe snippet add --folder Shell --title "Test one crate" --body "cargo test -p
             <figcaption>A color preview and its alternative CSS representations.</figcaption>
           </figure>
           <p>For several rows, try the <a href="functions.html#paste-in-order">numbered selection</a>
-            in the source preview to control paste order.</p>
+            to control paste order.</p>
         </section>
 
         <section id="themes-glass">
@@ -140,9 +140,8 @@ kopipe snippet add --folder Shell --title "Test one crate" --body "cargo test -p
 
         <section id="agent-mcp">
           <h2>Hand off an investigation with a single ID</h2>
-          <p>First <a href="functions.html#context-bundles">save a task with the source preview</a>
-            and <a href="functions.html#agent-mcp">review the version to share</a>. Avoid the old
-            Ctrl+B action on v1.1.0, which makes the latest bundle available without review.</p>
+          <p>First <a href="functions.html#context-bundles">save a task</a>
+            and <a href="functions.html#agent-mcp">review the version to share</a>.</p>
           <div class="code-box">
             <div class="code-box-head">Read the reviewed version in a terminal</div>
             <pre>kopipe bundle get &lt;SHARE_ID&gt; --json</pre>
@@ -165,12 +164,12 @@ If the share is unavailable, stop and ask me for the ID.</pre>
           <h2>Check access to a saved key</h2>
           <p>Use <code>kopipe secret list --json</code> to see the labels and masked entries.
             <code>kopipe secret audit</code> shows recorded access decisions.
-            Keep values out of labels. v1.1.0 saves unencrypted values. The source preview encrypts Vault values with a local key file.</p>
+            Keep values out of labels. kopipe encrypts Vault values with a local key file.</p>
           <p>When a trusted tool needs a value, <code>kopipe secret exec</code> can pass it in the
             child process environment. That process can still read, print or transmit it.
             Review the configured policy and who is asking before approving a request.</p>
           <p>To share a reviewed bundle without offering any Secret Vault tools to that MCP connection,
-            use <code>kopipe mcp --bundle-only</code> in the source preview.
+            use <code>kopipe mcp --bundle-only</code>.
             Read-only mode still exposes secret requests.</p>
         </section>
         <div class="cta-row">
