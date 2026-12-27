@@ -56,7 +56,7 @@ pub(super) fn is_supported(cx: &App) -> bool {
 }
 
 impl KopipeWindow {
-    fn row_picture(&self, row: &Row) -> Option<PathBuf> {
+    pub(super) fn row_picture(&self, row: &Row) -> Option<PathBuf> {
         match row {
             Row::Clip(item) => self.image_preview_path(item),
             Row::File(file) => (file.is_image && file.path.is_file()).then(|| file.path.clone()),
@@ -79,6 +79,34 @@ impl KopipeWindow {
             None => PictureDrag::Row(row.into()),
         };
         self.drag_picture(el, drag, picture, cx)
+    }
+
+    /// A picture in the preview. A click fills the window with it.
+    pub(super) fn zoom_picture(
+        &self,
+        el: Stateful<Div>,
+        drag: PictureDrag,
+        picture: PathBuf,
+        cx: &Context<Self>,
+    ) -> Stateful<Div> {
+        let t = self.l10n();
+        let tip = if is_supported(cx) {
+            t.pick(
+                "Click to zoom, drag to another app",
+                "クリックで拡大、ドラッグでほかのアプリへ",
+                "点击放大，拖到其他应用",
+                "클릭하면 확대, 끌면 다른 앱으로",
+            )
+        } else {
+            t.pick("Click to zoom", "クリックで拡大", "点击放大", "클릭하면 확대")
+        };
+        self.drag_picture(el, drag, picture.clone(), cx)
+            .cursor_pointer()
+            .tooltip(make_tooltip(tip))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.image_lightbox = Some(picture.clone());
+                cx.notify();
+            }))
     }
 
     pub(super) fn drag_picture(

@@ -4055,8 +4055,9 @@ impl KopipeWindow {
                                     .id("file-preview")
                                     .map(|el| {
                                         let drag = PictureDrag::Row(selection::Picked::File(file.clone()));
-                                        self.drag_picture(el, drag, file.path.clone(), cx)
+                                        self.zoom_picture(el, drag, file.path.clone(), cx)
                                     })
+                                    .test_support()
                                     .flex_1()
                                     .min_h_0()
                                     .flex()
@@ -4877,7 +4878,6 @@ impl KopipeWindow {
                     }))
                     .children(img_path.map(|path| {
                         let ocr_path = path.clone();
-                        let lightbox_path = path.clone();
                         let img_item_id = item.id;
                         let existing_ocr = item.image_text().map(str::to_string);
                         let sensitive_findings = existing_ocr
@@ -4950,7 +4950,7 @@ impl KopipeWindow {
                                     .id("img-preview-zoom")
                                     .map(|el| {
                                         let drag = PictureDrag::Row(selection::Picked::Clip(item.clone()));
-                                        self.drag_picture(el, drag, path.clone(), cx)
+                                        self.zoom_picture(el, drag, path.clone(), cx)
                                     })
                                     .test_support()
                                     .flex_1()
@@ -4961,21 +4961,6 @@ impl KopipeWindow {
                                     .p_2()
                                     .rounded_md()
                                     .bg(rgb(palette.background))
-                                    .cursor_pointer()
-                                    .tooltip(make_tooltip(if drag_out::is_supported(cx) {
-                                        t.pick(
-                                            "Click to zoom, drag to another app",
-                                            "クリックで拡大、ドラッグでほかのアプリへ",
-                                            "点击放大，拖到其他应用",
-                                            "클릭하면 확대, 끌면 다른 앱으로",
-                                        )
-                                    } else {
-                                        t.pick("Click to zoom", "クリックで拡大", "点击放大", "클릭하면 확대")
-                                    }))
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.image_lightbox = Some(lightbox_path.clone());
-                                        cx.notify();
-                                    }))
                                     .child(img(path).max_w_full().max_h_full().object_fit(ObjectFit::Contain)),
                             )
                             .when_some(existing_ocr, |el, ocr| {
@@ -7007,30 +6992,7 @@ impl Render for KopipeWindow {
             .on_action(cx.listener(Self::toggle_settings))
             .on_action(cx.listener(Self::toggle_compact_mode))
             .on_action(cx.listener(Self::toggle_expand_preview))
-            .on_action(cx.listener(|this, _: &OpenReaderView, window, cx| {
-                if matches!(this.right_mode, RightPaneMode::Preview)
-                    && !matches!(
-                        this.category,
-                        CategoryTab::Snippets
-                            | CategoryTab::Files
-                            | CategoryTab::Shell
-                            | CategoryTab::Secrets
-                            | CategoryTab::Timeline
-                    )
-                {
-                    let visible = this.visible_history();
-                    if let Some(item) = visible
-                        .get(this.selected_idx.min(visible.len().saturating_sub(1)))
-                        .copied()
-                        && let Some(path) = this.image_preview_path(item)
-                    {
-                        this.image_lightbox = Some(path);
-                        cx.notify();
-                        return;
-                    }
-                }
-                this.open_reader_view(window, cx);
-            }))
+            .on_action(cx.listener(|this, _: &OpenReaderView, window, cx| this.view_selected(window, cx)))
             .on_action(cx.listener(|this, _: &OpenCommandPalette, window, cx| {
                 this.open_command_palette(window, cx);
             }))

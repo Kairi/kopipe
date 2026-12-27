@@ -197,6 +197,20 @@ impl KopipeWindow {
         }
     }
 
+    /// Fills the window with the selected picture, or opens the text in the reader.
+    pub(crate) fn view_selected(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if matches!(self.right_mode, crate::RightPaneMode::Preview) && self.reader_view.is_none() {
+            let rows = self.visible_rows();
+            let idx = self.selected_idx.min(self.visible_len().saturating_sub(1));
+            if let Some(path) = self.row(&rows, idx).and_then(|row| self.row_picture(&row)) {
+                self.image_lightbox = Some(path);
+                cx.notify();
+                return;
+            }
+        }
+        self.open_reader_view(window, cx);
+    }
+
     pub(crate) fn open_reader_view(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.reader_view.is_some() {
             self.close_reader_view(window, cx);
