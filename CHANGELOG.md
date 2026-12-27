@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- `kinyou` finds 金曜. Romaji without the doubled n now matches readings such as きんよう and ほんやく.
+- Opening the details, or going back, keeps a few rows above the chosen one on the screen.
+- An empty Favorites or AI tab says how to fill it.
+- `PageUp` and `PageDown` move 10 rows.
+- Labels in the command palette, reader, Events and bundles follow the chosen language.
+
 ## [1.2.0]
 
 ### Before you upgrade
