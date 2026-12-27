@@ -775,7 +775,7 @@ impl L10n {
     }
 
     pub fn reader_btn(self) -> &'static str {
-        self.pick("Read (Ctrl+R)", "長文閲覧 (Ctrl+R)", "阅读视图 (Ctrl+R)", "읽기 모드 (Ctrl+R)")
+        self.pick("Read (Ctrl+R)", "閲覧モード (Ctrl+R)", "阅读视图 (Ctrl+R)", "읽기 모드 (Ctrl+R)")
     }
 
     pub fn reader_search_placeholder(self) -> &'static str {
