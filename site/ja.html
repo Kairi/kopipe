@@ -116,7 +116,7 @@ const total = subtotal;</pre></noscript>
             <div>
               <p class="build"><span class="badge-preview">開発版</span> MCP と CLI に対応</p>
               <h2 id="agent-title">渡したい資料だけを、AI に引き継ぐ</h2>
-              <p class="lead">履歴はふだん手元の PC に閉じています。必要な資料とメモをまとめて、専用の ID だけを AI に渡せます。</p>
+              <p class="lead">ふだんのコピー履歴は手元の PC にだけ残ります。必要な資料とメモをまとめて、専用の ID だけを AI に渡せます。</p>
             </div>
             <img class="agents-mascot" src="assets/mascot-agents.webp" width="720" height="498" loading="lazy" alt="チェック印の付いたメモの束を、小さなロボットに手渡す kopipe のマスコット。" />
           </div>
@@ -151,8 +151,8 @@ const total = subtotal;</pre></noscript>
               <h3>新しいセッションでも、続きから</h3>
               <p class="lead">試したことを一から説明し直さずに、続きを頼めます。</p>
               <ol class="steps">
-                <li><strong>メモを添えて保存する</strong> ログとコードに「店頭受取では正しい」と添えて自分用に保存します。</li>
-                <li><strong>確認して ID を作る</strong> 文・画像・メモを確認して共有すると、その版に専用 ID が付きます。</li>
+                <li><strong>メモを添えて保存する</strong> ログとコードに「店頭受取では正しい」とメモを添えて、自分用に保存します。</li>
+                <li><strong>確認して ID を作る</strong> 文・画像・メモを確認して共有すると、その時点の内容に専用の ID が付きます。</li>
                 <li><strong>エージェントに頼む</strong> 同じ PC で連携したエージェントに ID 入りの依頼文を貼ります。</li>
               </ol>
               <a class="text-link" href="guide-ja.html#bundles">保存から共有までの手順 <span aria-hidden="true">→</span></a>
@@ -201,7 +201,7 @@ const total = subtotal;</pre></noscript>
                 <div><kbd>Space</kbd> / <kbd>Super+Ctrl+Shift+V</kbd></div>
               </div>
               <h3>2 つの画面 <span class="badge-preview">開発版</span></h3>
-              <p>ふだんは「シンプルな画面」で開きます。<kbd>Space</kbd> や Hyprland の <kbd>Super+Ctrl+Shift+V</kbd> で「詳細画面」に切り替えられます。</p>
+              <p>ふだんは「シンプルな画面」で開きます。<kbd>Space</kbd> で「詳細画面」に切り替えられ、Hyprland では <kbd>Super+Ctrl+Shift+V</kbd> で最初から開けます。</p>
               <a class="card-link" href="guide-ja.html#window">2 つの画面を見る <span aria-hidden="true">→</span></a>
             </li>
             <li class="feature-card">
@@ -249,7 +249,7 @@ const total = subtotal;</pre></noscript>
                 <div><kbd>Ctrl+K</kbd> で挿入 · 「<strong>後で貼る</strong>」に保存</div>
               </div>
               <h3>下書きを残せる「後で貼る」 <span class="badge-preview">開発版</span></h3>
-              <p>返信を書いて保存し、<kbd>Ctrl+K</kbd> で履歴からリンクを差し込めます。Hyprland では Superwhisper の音声入力にも対応します。</p>
+              <p>返信を書きながら <kbd>Ctrl+K</kbd> で履歴からリンクを差し込み、そのまま保存できます。Hyprland では Superwhisper の音声入力にも対応します。</p>
               <a class="card-link" href="guide-ja.html#paste-later">後で貼るを見る <span aria-hidden="true">→</span></a>
             </li>
             <li class="feature-card">
@@ -266,7 +266,7 @@ const total = subtotal;</pre></noscript>
                 </div>
               </div>
               <h3>色・シークレット・キー案内</h3>
-              <p>画面の色を HEX・RGB・HSL・OKLCH で貼れ、API キーは「シークレット」へ分けます。<kbd>Ctrl</kbd> 長押しでキー案内が出ます。</p>
+              <p>画面の色を HEX・RGB・HSL・OKLCH で貼れます。API キーは「シークレット」へ分けて保管し、<kbd>Ctrl</kbd> 長押しでキー案内が出ます。</p>
               <a class="card-link" href="guide-ja.html#shortcuts">キーボード操作を見る <span aria-hidden="true">→</span></a>
             </li>
           </ul>
@@ -304,20 +304,20 @@ const total = subtotal;</pre></noscript>
             <div>
               <p class="eyebrow">入力を止めずに検索</p>
               <h2>ローマ字のままでも、日本語が見つかる</h2>
-              <p class="lead">日本語・中国語・韓国語をローマ字・ピンイン・ロマ字でも探せます。1 キー打つたびに候補が絞り込まれます <span class="badge-preview">開発版</span>。</p>
+              <p class="lead">日本語・中国語・韓国語をローマ字やピンインでも探せます。1 キー打つたびに候補が絞り込まれます <span class="badge-preview">開発版</span>。</p>
             </div>
             <img class="section-mascot" src="assets/mascot-search.webp" width="720" height="537" loading="lazy" alt="虫眼鏡で画像付きのメモをのぞき込む kopipe のマスコット。" />
           </div>
           <div class="split">
             <div>
-              <p class="note" style="margin-top: 0">v1.1.0 は最近の 500 件を検索します。<a href="guide-ja.html#build-source">開発版</a>は画像内の文字とリンクのページ名も含めて履歴全体を検索します。長いログは <kbd>Ctrl+R</kbd> で一致行へ移動します。</p>
+              <p class="note" style="margin-top: 0">v1.1.0 は最近の 500 件が対象ですが、<a href="guide-ja.html#build-source">開発版</a>では画像内の文字やリンクのページ名も含めて履歴全体を探せます。長いログは <kbd>Ctrl+R</kbd> で一致した行へすぐ移れます。</p>
               <dl class="finds">
                 <div><dt><code>mitsumori</code></dt><dd>「見積」をローマ字で探す</dd></div>
                 <div><dt><code>seikyuu</code></dt><dd>画像の中の「請求」も探す（開発版）</dd></div>
                 <div><dt><code>ほぞん</code> / <code>すまほ</code></dt><dd>「保存」「スマホ」を読みで探す（開発版）</dd></div>
                 <div><dt><code>へっぉ</code></dt><dd>日本語入力のまま打った hello を探す</dd></div>
                 <div><dt><code>zhongwen</code></dt><dd>中国語の「中文」をピンインで探す</dd></div>
-                <div><dt><code>annyeong</code> / <code>ㄱㅅ</code></dt><dd>韓国語をロマ字や初声で探す（開発版）</dd></div>
+                <div><dt><code>annyeong</code> / <code>ㄱㅅ</code></dt><dd>韓国語をローマ字や初声で探す（開発版）</dd></div>
                 <div><dt><code>app:firefox</code> / <code>after:24h</code></dt><dd>コピー元のアプリや時間で絞る</dd></div>
               </dl>
             </div>
@@ -393,7 +393,7 @@ const total = subtotal;</pre></noscript>
 
             <div class="platform" id="linux" data-name="Linux">
               <h3>Linux</h3>
-              <p>Hyprland や Sway など data control 対応の Wayland 環境と <code>wl-clipboard</code> を使います（Sway の自動貼り付けには <code>wtype</code> も必要）。v1.1.0 は x86_64 で glibc 2.43 以降が必要です。古い環境では<a href="guide-ja.html#build-source">ソースからビルド</a>できます。Hyprland の今のキーを残すには<a href="guide-ja.html#keep-keys">こちら</a>。</p>
+              <p>Hyprland や Sway など data control 対応の Wayland 環境と <code>wl-clipboard</code> を使います（Sway で自動貼り付けをするには <code>wtype</code> も必要です）。v1.1.0 は x86_64 で glibc 2.43 以降が必要です。古い環境では<a href="guide-ja.html#build-source">ソースからビルド</a>できます。Hyprland の今のキー設定を残すには、<a href="guide-ja.html#keep-keys">設定を残す方法</a>があります。</p>
               <ol class="steps">
                 <li>
                   <strong>「ターミナル」で次の 1 行を実行する</strong>
@@ -499,7 +499,7 @@ const total = subtotal;</pre></noscript>
             </details>
             <details>
               <summary>コピーした内容が外部に送られることはありますか？</summary>
-              <p>履歴の保存と検索はパソコンの中で行います。開発版はコピーした Web リンクのページ名と画像を取得します（ログイン用や社内アドレスは除外、<a href="guide-ja.html#links">設定でオフ可能</a>）。連携した AI ツールは読み取った内容を提供元へ送る場合があります。</p>
+              <p>履歴の保存と検索はパソコンの中で行います。開発版はコピーした Web リンクのページ名と画像を取得しますが、ログイン用や社内アドレスは対象外で、<a href="guide-ja.html#links">設定でオフにできます</a>。連携した AI ツールは読み取った内容を提供元へ送る場合があります。</p>
             </details>
             <details>
               <summary>コピーした内容は、いつまで残りますか？</summary>
@@ -507,11 +507,11 @@ const total = subtotal;</pre></noscript>
             </details>
             <details>
               <summary>パスワードをコピーしたら、どうなりますか？</summary>
-              <p>除外リストのアプリやパスワード管理アプリの非記録マークを飛ばし、検出したトークンは「シークレット」に分けます（開発版では端末内の鍵ファイルで暗号化、v1.1.0 は平文）。確実に残したくないときは <code>kopipe pause</code> と <code>kopipe resume</code> を使ってください。</p>
+              <p>除外リストのアプリからのコピーや、パスワード管理アプリが付けた「記録しない」マークのあるコピーは記録しません。検出したトークンは「シークレット」へ分けて保管します（開発版では端末内の鍵ファイルで暗号化し、v1.1.0 では平文で保存します）。確実に残したくないときは <code>kopipe pause</code> と <code>kopipe resume</code> を使ってください。</p>
             </details>
             <details>
               <summary>名前の由来は？</summary>
-              <p>「コピペ」をローマ字で書くと <strong>KOPIPE</strong>。<strong>KO pipe</strong> と区切ると <strong lang="en">Knowledge Output PIPE</strong> という意味も込めています。</p>
+              <p>「コピペ」をローマ字で書くと <strong>KOPIPE</strong> になります。<strong>KO pipe</strong> と区切った <strong lang="en">Knowledge Output PIPE</strong> という意味も込めています。</p>
             </details>
             <div class="actions" style="margin-top: 28px">
               <a class="btn primary" href="#install">インストールする</a>
