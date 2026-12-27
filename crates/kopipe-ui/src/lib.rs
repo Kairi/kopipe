@@ -4765,7 +4765,7 @@ impl Render for KopipeWindow {
                                                 .child(icons::icon_glyph(badge_icon, badge_color))
                                                 .child(badge),
                                         )
-                                        .child(div().flex_1().overflow_hidden().child(preview_el)),
+                                        .child(div().flex_1().min_w_0().truncate().child(preview_el)),
                                 )
                                 .child(div().text_xs().text_color(rgb(palette.muted)).child(meta)),
                         )
