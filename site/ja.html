@@ -3,10 +3,10 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Kopipe: いつものコピペを、AI エージェントと一緒に。</title>
-    <meta name="description" content="コピーしたログやコードを履歴から選んで、いつもの AI エージェントにまとめて貼り付け。開発版では資料とメモを確認してから MCP や CLI で渡せます。Linux、macOS、Windows 対応。" />
-    <meta property="og:title" content="Kopipe: いつものコピペを、AI エージェントと一緒に。" />
-    <meta property="og:description" content="コピーしたログやコードを履歴から選んで、いつもの AI エージェントにまとめて貼り付け。開発版では資料とメモを確認してから MCP や CLI で渡せます。Linux、macOS、Windows 対応。" />
+    <title>Kopipe: AIと一緒に使うクリップボードマネージャー</title>
+    <meta name="description" content="コピーしたログやコードを履歴から選んで、いつもの AI にまとめて貼り付け。開発版では資料とメモを確認してから MCP や CLI で渡せます。Linux、macOS、Windows 対応。" />
+    <meta property="og:title" content="Kopipe: AIと一緒に使うクリップボードマネージャー" />
+    <meta property="og:description" content="コピーしたログやコードを履歴から選んで、いつもの AI にまとめて貼り付け。開発版では資料とメモを確認してから MCP や CLI で渡せます。Linux、macOS、Windows 対応。" />
     <meta property="og:url" content="https://kairi.github.io/kopipe/ja.html" />
     <link rel="canonical" href="https://kairi.github.io/kopipe/ja.html" />
     <link rel="icon" href="assets/kopipe.svg" type="image/svg+xml" />
@@ -53,7 +53,7 @@
               <span class="identity"><span class="reading" lang="ja">コピペ</span> = <span class="roman">KO<span>PIPE</span></span></span>
               <span class="expansion" lang="en"><b>K</b>nowledge <b>O</b>utput <strong>PIPE</strong></span>
             </p>
-            <h1>AI エージェントと一緒に使う<span>クリップボード管理。</span></h1>
+            <h1>AIと一緒に使う<span>クリップボードマネージャー</span></h1>
             <p class="sub">作業中にコピーしたログやコードをまとめて貼れます。Claude Code、Codex、Cursor、Antigravity には、選んだ内容だけを MCP や CLI で渡せます。<a href="#agents">AI への引き継ぎを見る（開発版）</a></p>
             <div class="actions">
               <a class="btn primary desktop-get" href="#install"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg>無料で始める</a>
@@ -115,7 +115,7 @@ const total = subtotal;</pre></noscript>
           <div class="agents-head">
             <div>
               <p class="build"><span class="badge-preview">開発版</span> MCP と CLI に対応</p>
-              <h2 id="agent-title">渡したい資料だけを、AI に引き継ぐ</h2>
+              <h2 id="agent-title">渡したい内容だけを AI に共有する</h2>
               <p class="lead">ふだんのコピー履歴は手元の PC にだけ残ります。必要な資料とメモをまとめて、専用の ID だけを AI に渡せます。</p>
             </div>
             <img class="agents-mascot" src="assets/mascot-agents.webp" width="720" height="498" loading="lazy" alt="チェック印の付いたメモの束を、小さなロボットに手渡す kopipe のマスコット。" />
@@ -148,7 +148,7 @@ const total = subtotal;</pre></noscript>
 
           <div class="handover" id="preview">
             <div class="how">
-              <h3>新しいセッションでも、続きから</h3>
+              <h3>新しいセッションでも続きから</h3>
               <p class="lead">試したことを一から説明し直さずに、続きを頼めます。</p>
               <ol class="steps">
                 <li><strong>メモを添えて保存する</strong> ログとコードに「店頭受取では正しい」とメモを添えて、自分用に保存します。</li>
@@ -180,8 +180,8 @@ const total = subtotal;</pre></noscript>
         </section>
 
         <section id="features">
-          <p class="eyebrow">できること一覧</p>
-          <h2>文字だけじゃない、毎日のコピペに</h2>
+          <p class="eyebrow">機能</p>
+          <h2>テキスト以外もまとめて扱える</h2>
           <p class="lead">最初はふつうの履歴検索だけで十分です。必要なときに広げて使えます。</p>
           <ul class="feature-grid">
             <li class="feature-card">
@@ -275,8 +275,8 @@ const total = subtotal;</pre></noscript>
         <section id="window">
           <div class="split split-card">
             <div>
-              <p class="eyebrow">すぐ開いて、すぐ貼る</p>
-              <h2>開いた画面に、最近のコピーだけが並ぶ</h2>
+              <p class="eyebrow">呼び出し</p>
+              <h2>最近のコピーをすぐ開いて貼る</h2>
               <p class="lead">Hyprland では <kbd>Super+Ctrl</kbd> を押したまま <kbd>V</kbd> を何度も押すと最近のコピーを順にたどり、離すと貼り付けます <span class="badge-preview">開発版</span>。</p>
               <div class="cycle-demo" role="img" aria-label="アニメーション図: Super+Ctrl を押したまま V を押すと 3 件のコピー候補を順に下へ進み、離すと貼り付けます。">
                 <div class="cycle-head">
@@ -302,9 +302,9 @@ const total = subtotal;</pre></noscript>
         <section id="search">
           <div class="section-head-mascot">
             <div>
-              <p class="eyebrow">入力を止めずに検索</p>
-              <h2>ローマ字のままでも、日本語が見つかる</h2>
-              <p class="lead">日本語・中国語・韓国語をローマ字やピンインでも探せます。1 キー打つたびに候補が絞り込まれます <span class="badge-preview">開発版</span>。</p>
+              <p class="eyebrow">検索</p>
+              <h2>ローマ字のまま様々な言語を探せる</h2>
+              <p class="lead">日本語・中国語・韓国語をローマ字やピンインのまま探せます。1 キー打つたびに候補が絞り込まれます <span class="badge-preview">開発版</span>。</p>
             </div>
             <img class="section-mascot" src="assets/mascot-search.webp" width="720" height="537" loading="lazy" alt="虫眼鏡で画像付きのメモをのぞき込む kopipe のマスコット。" />
           </div>
@@ -332,7 +332,7 @@ const total = subtotal;</pre></noscript>
         <section id="try">
           <div class="section-head-mascot">
             <div>
-              <p class="eyebrow">AI の設定なしで使えるコピペ</p>
+              <p class="eyebrow">ふだんのコピペ</p>
               <h2>会議の案内を書いてみる</h2>
               <p class="lead">日時とリンクを順にコピーして、カレンダーに戻らずメールへ貼ってみましょう。</p>
             </div>
@@ -381,8 +381,8 @@ const total = subtotal;</pre></noscript>
         </section>
 
         <section id="install">
-          <p class="eyebrow">はじめに</p>
-          <h2>インストールして、最初の貼り付けまで</h2>
+          <p class="eyebrow">導入</p>
+          <h2>インストールと最初の使い方</h2>
           <p class="lead">
             インストーラーは最新のリリース版を取得し、ログイン時の自動起動を設定します。
             <a href="guide-ja.html#privacy">履歴の保存先を確認する</a>
@@ -486,8 +486,8 @@ const total = subtotal;</pre></noscript>
           <div class="questions-wrap">
             <div class="section-head-mascot">
               <div>
-                <p class="eyebrow">プライバシーとよくある質問</p>
-                <h2>安心して使うための確認事項</h2>
+                <p class="eyebrow">プライバシー</p>
+                <h2>よくある質問</h2>
                 <p class="lead">履歴はお使いのパソコンの中のデータベースに保存されます。アカウント登録やクラウド同期はありません。</p>
               </div>
               <img class="section-mascot" src="assets/mascot-privacy.webp" width="576" height="603" loading="lazy" alt="ミント色の南京錠を抱えて穏やかにくつろぐ kopipe のマスコット。" />
