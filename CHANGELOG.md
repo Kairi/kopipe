@@ -1,14 +1,6 @@
 # Changelog
 
-## Unreleased
-
-- `kinyou` finds 金曜. Romaji without the doubled n now matches readings such as きんよう and ほんやく.
-- Opening the details, or going back, keeps a few rows above the chosen one on the screen.
-- An empty Favorites or AI tab says how to fill it.
-- `PageUp` and `PageDown` move 10 rows.
-- Labels in the command palette, reader, Events and bundles follow the chosen language.
-
-## [1.2.0]
+## [1.2.0] - 2026-12-27
 
 ### Before you upgrade
 
@@ -34,7 +26,10 @@
 
 - The detailed window shows one line per clip with larger text, both rows of tabs and the main keys. Hold `Ctrl` to see all keys.
 - The popup closes when you move to another window, unless you are editing something.
-- Settings, the image editor and Reader View are fully translated into Japanese, Chinese and Korean.
+- `PageUp` and `PageDown` move 10 rows.
+- Romaji without the doubled n finds kanji too, such as `kinyou` for 金曜.
+- An empty Favorites or AI tab says how to fill it.
+- Settings, the image editor, Reader View and the command palette are fully translated into Japanese, Chinese and Korean.
 - Vault values are encrypted. Deleted text and secrets no longer stay in unused parts of the database.
 - Edits in an external editor update the clip on each save. Drafts ask before they are closed.
 - `kopipe status` and `kopipe doctor` tell you when recording has stopped, and why.
