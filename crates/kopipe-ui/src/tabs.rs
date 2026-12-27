@@ -31,31 +31,6 @@ pub(super) enum JumpTab {
     Shifted(&'static str),
 }
 
-impl CategoryTab {
-    pub(super) fn english_label(self) -> &'static str {
-        i18n::L10n(kopipe_core::UiLanguage::En).tab_label(self.as_str())
-    }
-
-    pub(super) fn mnemonic(self) -> (&'static str, &'static str) {
-        match self {
-            Self::All => ("alt-h", "Alt+H"),
-            Self::Pinned => ("alt-f", "Alt+F"),
-            Self::Snippets => ("alt-s", "Alt+S"),
-            Self::Prompts => ("alt-a", "Alt+A"),
-            Self::Later => ("alt-l", "Alt+L"),
-            Self::Timeline => ("alt-e", "Alt+E"),
-            Self::Trash => ("alt-b", "Alt+B"),
-            Self::Text => ("alt-t", "Alt+T"),
-            Self::Images => ("alt-i", "Alt+I"),
-            Self::Links => ("alt-u", "Alt+U"),
-            Self::Files => ("alt-r", "Alt+R"),
-            Self::Shell => ("alt-c", "Alt+C"),
-            Self::Colors => ("alt-p", "Alt+P"),
-            Self::Secrets => ("alt-k", "Alt+K"),
-        }
-    }
-}
-
 pub(super) fn bind_keys(cx: &mut App) {
     let popup = Some("KopipePopup");
     cx.bind_keys(

@@ -8,6 +8,7 @@ members = [
     "crates/kopipe-platform-linux",
     "crates/kopipe-platform-macos",
     "crates/kopipe-platform-windows",
+    "crates/kopipe-app",
     "crates/kopipe-ui",
     "crates/kopipe-cli",
 ]

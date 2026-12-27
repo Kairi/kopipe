@@ -1,4 +1,3 @@
-mod backend;
 mod bundles;
 mod command_palette;
 mod drafts;
@@ -8,7 +7,6 @@ mod folders;
 mod highlight;
 mod history;
 mod history_preview;
-mod i18n;
 mod icons;
 mod image_editor;
 mod insert_history;
@@ -26,6 +24,8 @@ mod welcome;
 mod ui_tests;
 
 use backend::{DaemonStatus, load_initial_data};
+pub use kopipe_app::CategoryTab;
+use kopipe_app::{SearchScope, backend, i18n};
 use drafts::Destination;
 use drag_out::PictureDrag;
 use gpui_kit::base::TestSupportExt as _;
@@ -126,135 +126,6 @@ gpui_kit::actions!(
         ImageUndo,
     ]
 );
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum CategoryTab {
-    All,
-    Pinned,
-    Snippets,
-    Prompts,
-    Later,
-    Timeline,
-    Text,
-    Images,
-    Links,
-    Files,
-    Shell,
-    Colors,
-    Secrets,
-    Trash,
-}
-
-impl CategoryTab {
-    pub const ALL: [CategoryTab; 14] = [
-        Self::All,
-        Self::Pinned,
-        Self::Snippets,
-        Self::Prompts,
-        Self::Later,
-        Self::Timeline,
-        Self::Trash,
-        Self::Text,
-        Self::Images,
-        Self::Links,
-        Self::Files,
-        Self::Shell,
-        Self::Colors,
-        Self::Secrets,
-    ];
-
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::All => "all",
-            Self::Pinned => "pinned",
-            Self::Snippets => "snippets",
-            Self::Prompts => "prompts",
-            Self::Later => "later",
-            Self::Timeline => "timeline",
-            Self::Text => "text",
-            Self::Images => "images",
-            Self::Links => "links",
-            Self::Files => "files",
-            Self::Shell => "shell",
-            Self::Colors => "colors",
-            Self::Secrets => "secrets",
-            Self::Trash => "trash",
-        }
-    }
-
-    pub fn from_str_name(s: &str) -> Self {
-        Self::ALL.into_iter()
-            .find(|tab| tab.as_str().eq_ignore_ascii_case(s))
-            .unwrap_or(Self::All)
-    }
-
-    pub fn visible_tabs_from_config(config: &KopipeConfig) -> Vec<Self> {
-        config.normalized_tabs().iter().map(|id| Self::from_str_name(id)).collect()
-    }
-
-    pub fn next_in(self, tabs: &[Self]) -> Self {
-        if tabs.is_empty() {
-            return self;
-        }
-        let idx = tabs.iter().position(|&c| c == self).unwrap_or(0);
-        tabs[(idx + 1) % tabs.len()]
-    }
-
-    pub fn prev_in(self, tabs: &[Self]) -> Self {
-        if tabs.is_empty() {
-            return self;
-        }
-        let idx = tabs.iter().position(|&c| c == self).unwrap_or(0);
-        tabs[(idx + tabs.len() - 1) % tabs.len()]
-    }
-
-    pub fn matches_history(self, item: &HistoryItem) -> bool {
-        if item.paste_later && !matches!(self, Self::Later | Self::Pinned | Self::All | Self::Trash) {
-            return false;
-        }
-        match self {
-            Self::All => true,
-            Self::Later => item.paste_later,
-            Self::Pinned => item.pinned,
-            Self::Snippets | Self::Files | Self::Shell | Self::Secrets | Self::Timeline => false,
-            Self::Prompts => kopipe_core::is_agent_prompt_or_response(item.source_app.as_deref()),
-            Self::Text => {
-                matches!(item.kind, ContentKind::Text | ContentKind::Code)
-                    && !kopipe_core::is_agent_prompt_or_response(item.source_app.as_deref())
-            }
-            Self::Images => item.kind == ContentKind::Image,
-            Self::Links => item.kind == ContentKind::Url,
-            Self::Colors => item.kind == ContentKind::Color,
-            Self::Trash => true,
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SearchScope {
-    Global,
-    CurrentApp,
-}
-
-impl SearchScope {
-    pub fn next(self) -> Self {
-        match self {
-            Self::Global => Self::CurrentApp,
-            Self::CurrentApp => Self::Global,
-        }
-    }
-
-    pub fn label_l10n(self, app_class: Option<&str>, t: i18n::L10n, short: bool) -> String {
-        match (self, short) {
-            (Self::Global, false) => t.scope_global().to_string(),
-            (Self::Global, true) => t.scope_global_short().to_string(),
-            (Self::CurrentApp, false) => {
-                format!("{} ({})", t.scope_app_prefix(), app_class.unwrap_or("any"))
-            }
-            (Self::CurrentApp, true) => t.scope_app_short().to_string(),
-        }
-    }
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 enum PromptRoleFilter {

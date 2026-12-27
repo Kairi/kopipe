@@ -147,12 +147,6 @@ pub(super) struct BatchAction {
     run: fn(&mut KopipeWindow, &mut Window, &mut Context<KopipeWindow>),
 }
 
-impl CategoryTab {
-    pub(super) fn can_bundle(self) -> bool {
-        self.is_active_history() || matches!(self, Self::Shell | Self::Timeline)
-    }
-}
-
 impl KopipeWindow {
     // Fast Ctrl+X, Enter must not paste the earlier picks before the
     // requested row has arrived. The same cancellation rules apply to both.

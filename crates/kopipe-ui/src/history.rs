@@ -289,22 +289,6 @@ impl KopipeWindow {
     }
 }
 
-impl CategoryTab {
-    pub(super) fn is_active_history(self) -> bool {
-        matches!(
-            self,
-            Self::All
-                | Self::Later
-                | Self::Pinned
-                | Self::Prompts
-                | Self::Text
-                | Self::Images
-                | Self::Links
-                | Self::Colors
-        )
-    }
-}
-
 pub(super) const STATIC_ROWS: usize = 24;
 
 impl KopipeWindow {
