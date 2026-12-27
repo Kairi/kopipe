@@ -42,7 +42,9 @@ pub(crate) use server::{
     fit_popup_size_to_display, open_kopipe_window, popup_palette,
 };
 #[cfg(test)]
-pub(crate) use server::{EMBEDDED_FONTS, configure_system_fonts, linux_popup_kind};
+pub(crate) use server::{EMBEDDED_FONTS, configure_system_fonts};
+#[cfg(all(test, target_os = "linux"))]
+pub(crate) use server::linux_popup_kind;
 #[cfg(test)]
 use image_editor::ImageEditTool;
 #[cfg(test)]
