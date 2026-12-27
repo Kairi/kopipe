@@ -166,7 +166,7 @@ impl L10n {
     pub fn tip_scope(self) -> &'static str {
         self.pick(
             "Toggle Scope: Global / Active App (Ctrl+F)",
-            "検索範囲を切替: すべて / 現在のアプリ (Ctrl+F)",
+            "検索範囲を切り替え: すべて / 現在のアプリ (Ctrl+F)",
             "切换搜索范围：全局 / 当前应用 (Ctrl+F)",
             "검색 범위 전환: 전체 / 현재 앱 (Ctrl+F)",
         )
@@ -175,7 +175,7 @@ impl L10n {
     pub fn tip_expand(self) -> &'static str {
         self.pick(
             "Toggle Expanded Preview (Ctrl+L)",
-            "拡大プレビューを切替 (Ctrl+L)",
+            "拡大プレビューを切り替え (Ctrl+L)",
             "切换全屏预览 (Ctrl+L)",
             "확대 미리보기 전환 (Ctrl+L)",
         )
@@ -184,7 +184,7 @@ impl L10n {
     pub fn tip_compact(self) -> &'static str {
         self.pick(
             "Toggle Compact / 2-Pane Mode (Ctrl+/)",
-            "コンパクト / 2ペイン表示を切替 (Ctrl+/)",
+            "1ペイン / 2ペイン表示を切り替え (Ctrl+/)",
             "切换紧凑 / 双栏模式 (Ctrl+/)",
             "컴팩트 / 2분할 모드 전환 (Ctrl+/)",
         )
@@ -224,7 +224,7 @@ impl L10n {
     pub fn tip_daemon_status(self) -> &'static str {
         self.pick(
             "Click to toggle Incognito pause/resume",
-            "クリックで一時停止（インコグニート）/ 再開を切替",
+            "クリックで記録の一時停止 / 再開を切り替え",
             "点击切换隐私模式暂停 / 恢复记录",
             "클릭하여 시크릿 모드 일시 중지 / 재개",
         )
@@ -390,7 +390,7 @@ impl L10n {
     }
 
     pub fn paste_ocr_btn(self) -> &'static str {
-        self.pick("Paste OCR", "OCR 貼付", "粘贴 OCR", "OCR 붙여넣기")
+        self.pick("Paste OCR", "OCR 貼り付け", "粘贴 OCR", "OCR 붙여넣기")
     }
 
     pub fn inline_edit_title(self) -> &'static str {
@@ -398,7 +398,7 @@ impl L10n {
     }
 
     pub fn paste_edited_btn(self) -> &'static str {
-        self.pick("Paste once", "今回だけ貼付", "仅粘贴一次", "한 번만 붙여넣기")
+        self.pick("Paste once", "今回だけ貼り付け", "仅粘贴一次", "한 번만 붙여넣기")
     }
 
     pub fn save_only(self) -> &'static str {
@@ -406,7 +406,7 @@ impl L10n {
     }
 
     pub fn save_and_paste_btn(self) -> &'static str {
-        self.pick("Save & Paste", "保存して貼付", "保存并粘贴", "저장 및 붙여넣기")
+        self.pick("Save & Paste", "保存して貼り付け", "保存并粘贴", "저장 및 붙여넣기")
     }
 
     pub fn cancel_btn(self) -> &'static str {
@@ -439,7 +439,7 @@ impl L10n {
     }
 
     pub fn paste_enter_btn(self) -> &'static str {
-        self.pick("Paste (Enter)", "貼付 (Enter)", "粘贴 (Enter)", "붙여넣기 (Enter)")
+        self.pick("Paste (Enter)", "貼り付け (Enter)", "粘贴 (Enter)", "붙여넣기 (Enter)")
     }
 
     // Settings common labels & subtitles
@@ -468,7 +468,7 @@ impl L10n {
         match idx {
             0 => self.pick(
                 "Choose language, font size, UI window size, background translucency, and color theme.",
-                "表示言語・フォントサイズ・ウィンドウの大きさ・透過度・カラーテーマをライブプレビュー付きで設定します。",
+                "表示言語・文字サイズ・ウィンドウの大きさ・透過度・テーマをプレビューを見ながら設定します。",
                 "实时预览并调整界面语言、字体大小、窗口尺寸、背景透明度与配色主题。",
                 "언어, 글꼴 크기, 창 크기, 투명도 및 색상 테마를 실시간 미리보기로 설정합니다.",
             ),
@@ -480,13 +480,13 @@ impl L10n {
             ),
             2 => self.pick(
                 "Turn individual kopipe capabilities on or off.",
-                "ローマ字検索・自動ペースト・シェル履歴などの機能ごとに有効/無効を切り替えます。",
+                "ローマ字検索・自動貼り付け・シェル履歴などの機能ごとに有効/無効を切り替えます。",
                 "按需开启或关闭拼音搜索、自动粘贴、终端历史等各项功能。",
                 "로마자 검색, 자동 붙여넣기, 셸 기록 등 개별 기능을 켜거나 끕니다.",
             ),
             3 => self.pick(
                 "Control how API keys, tokens, and password managers are handled.",
-                "API キーやトークンの自動隔離、パスワードマネージャの扱いを制御します。",
+                "API キーやトークンの自動隔離や、パスワード管理アプリの扱いを設定します。",
                 "控制 API 密钥、令牌自动隔离及密码管理器的处理策略。",
                 "API 키, 토큰 자동 격리 및 비밀번호 관리자 처리 방식을 제어합니다.",
             ),
@@ -581,13 +581,13 @@ impl L10n {
             ),
             "secrets" => self.pick(
                 "Isolated API keys and tokens (masked by default)",
-                "通常履歴から隔離された API キー・トークン（既定マスク）",
+                "通常履歴から分けた API キー・トークン（初期設定は伏せ字）",
                 "隔离存储的 API 密钥与令牌（默认掩码）",
                 "격리된 API 키 및 토큰 (기본 마스킹)",
             ),
             "trash" => self.pick(
                 "Soft-deleted history items (excluded from normal search)",
-                "一時削除された履歴（通常検索から除外・復元可能）",
+                "削除した履歴（通常検索には出ず、復元できます）",
                 "已软删除的历史记录（不参与常规搜索，可恢复）",
                 "임시 삭제된 항목 (일반 검색 제외·복원 가능)",
             ),
@@ -598,7 +598,7 @@ impl L10n {
     pub fn release_alt_to_paste(self) -> &'static str {
         self.pick(
             "Release Alt to paste",
-            "Alt を離して貼付",
+            "Alt を離して貼り付け",
             "松开 Alt 粘贴",
             "Alt 키를 떼어 붙여넣기",
         )
@@ -631,7 +631,7 @@ impl L10n {
     pub fn language_desc(self) -> &'static str {
         self.pick(
             "Choose UI language (Auto follows OS locale: English, Japanese, Chinese, Korean).",
-            "UI の表示言語を選択します（Auto は OS のロケールに自動追従します）。",
+            "表示言語を選びます（Auto は OS の言語に合わせます）。",
             "选择界面显示语言（Auto 将自动跟随系统语言：英文 / 日文 / 中文 / 韩文）。",
             "UI 표시 언어를 선택합니다 (Auto는 OS 로캘을 자동으로 따릅니다).",
         )
@@ -644,7 +644,7 @@ impl L10n {
     pub fn font_size_desc(self) -> &'static str {
         self.pick(
             "Scale all UI text and icons from 12px to 22px (live preview updates immediately).",
-            "UI 全体の文字とアイコンの大きさを 12px〜22px で調整します（ライブ反映）。",
+            "画面全体の文字とアイコンの大きさを 12px〜22px で調整します（すぐ反映されます）。",
             "在 12px 至 22px 之间调整界面文字与图标大小（实时预览）。",
             "전체 UI 텍스트와 아이콘 크기를 12px~22px 범위에서 조절합니다 (실시간 미리보기).",
         )
@@ -678,7 +678,7 @@ impl L10n {
             2 => self.pick("Features", "機能", "功能", "기능"),
             3 => self.pick("Privacy & Secrets", "プライバシー・機密", "隐私与密钥", "개인정보 및 시크릿"),
             4 => self.pick("Agent & MCP", "Agent・MCP", "Agent 与 MCP", "Agent 및 MCP"),
-            _ => self.pick("History & Paste", "履歴・ペースト", "历史与粘贴", "기록 및 붙여넣기"),
+            _ => self.pick("History & Paste", "履歴・貼り付け", "历史与粘贴", "기록 및 붙여넣기"),
         }
     }
 
@@ -807,14 +807,14 @@ impl L10n {
     pub fn cmd_reader_view(self) -> &'static str {
         self.pick(
             "Open Reader View (Keyboard-only long text)",
-            "長文リーダー (Viewモード) を開く",
+            "閲覧モードで開く",
             "打开阅读模式（纯键盘阅读长文本）",
             "읽기 모드 열기 (키보드 전용 긴 텍스트)",
         )
     }
 
     pub fn cmd_paste_selected(self) -> &'static str {
-        self.pick("Paste Selected Item", "選択アイテムをペースト", "粘贴所选项目", "선택 항목 붙여넣기")
+        self.pick("Paste Selected Item", "選択項目を貼り付け", "粘贴所选项目", "선택 항목 붙여넣기")
     }
 
     pub fn cmd_select_row(self) -> &'static str {
@@ -827,19 +827,19 @@ impl L10n {
     }
 
     pub fn cmd_copy_only(self) -> &'static str {
-        self.pick("Copy Selected Item (No Paste)", "選択アイテムをコピーのみ", "仅复制所选项目", "선택 항목 복사만 하기")
+        self.pick("Copy Selected Item (No Paste)", "選択項目をコピーのみ", "仅复制所选项目", "선택 항목 복사만 하기")
     }
 
     pub fn cmd_edit_inline(self) -> &'static str {
-        self.pick("Edit Selected Inline", "選択アイテムをインライン編集", "行内编辑所选项目", "선택 항목 인라인 편집")
+        self.pick("Edit Selected Inline", "選択項目をインライン編集", "行内编辑所选项目", "선택 항목 인라인 편집")
     }
 
     pub fn cmd_external_editor(self) -> &'static str {
-        self.pick("Open in External $EDITOR", "外部エディタ ($EDITOR) で開く", "在外部编辑器中打开", "외부 편집기($EDITOR)로 열기")
+        self.pick("Open in External $EDITOR", "外部エディター ($EDITOR) で開く", "在外部编辑器中打开", "외부 편집기($EDITOR)로 열기")
     }
 
     pub fn cmd_save_file(self) -> &'static str {
-        self.pick("Save Selected to File", "選択アイテムをファイル保存", "保存所选项目到文件", "선택 항목 파일로 저장")
+        self.pick("Save Selected to File", "選択項目をファイル保存", "保存所选项目到文件", "선택 항목 파일로 저장")
     }
 
     pub fn cmd_toggle_pin(self) -> &'static str {
@@ -847,7 +847,7 @@ impl L10n {
     }
 
     pub fn cmd_delete_item(self) -> &'static str {
-        self.pick("Move Selected to Bin", "選択アイテムをゴミ箱へ", "移至回收站", "선택 항목 휴지통으로 이동")
+        self.pick("Move Selected to Bin", "選択項目をゴミ箱へ", "移至回收站", "선택 항목 휴지통으로 이동")
     }
 
     pub fn review_deletion(self) -> &'static str {
@@ -867,7 +867,7 @@ impl L10n {
     }
 
     pub fn cmd_new_secret(self) -> &'static str {
-        self.pick("Add New Secret to Vault", "シークレットを Vault に追加", "添加新密钥到保险库", "볼트에 새 시크릿 추가")
+        self.pick("Add New Secret to Vault", "シークレットを追加", "添加新密钥到保险库", "볼트에 새 시크릿 추가")
     }
 
     pub fn cmd_agent_bundle(self) -> &'static str {
@@ -903,7 +903,7 @@ impl L10n {
     }
 
     pub fn cmd_pause_recording(self) -> &'static str {
-        self.pick("Pause Recording (Incognito)", "記録を一時停止（シークレットモード）", "暂停记录（隐私模式）", "기록 일시 중지 (시크릿 모드)")
+        self.pick("Pause Recording (Incognito)", "記録を一時停止", "暂停记录（隐私模式）", "기록 일시 중지 (시크릿 모드)")
     }
 
     pub fn cmd_resume_recording(self) -> &'static str {

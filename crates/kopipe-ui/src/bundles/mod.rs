@@ -96,7 +96,7 @@ impl Fields {
         let tried = cx.new(|cx| TextareaState::new(window, cx).default_value(draft.tried.clone())
             .placeholder(t.pick("What worked? What didn't?", "試したことや分かったこと", "做了什么？结果如何？", "시도한 일과 그 결과")));
         let next = cx.new(|cx| TextareaState::new(window, cx).default_value(draft.next.clone())
-            .placeholder(t.pick("Where will you start next time?", "次はどこから始める？", "下次从哪里开始？", "다음에 어디서 시작할까요?")));
+            .placeholder(t.pick("Where will you start next time?", "どこから再開するか", "下次从哪里开始？", "다음에 어디서 시작할까요?")));
         let subscriptions = vec![
             cx.subscribe(&name, |this, _, event: &InputEvent, cx| this.field_changed(event, cx)),
             cx.subscribe(&tried, |this, _, event: &InputEvent, cx| this.field_changed(event, cx)),
@@ -230,7 +230,7 @@ impl BundleView {
         self.pending_choice = None;
         self.notice = Some(self.t.pick(
             "A vault request was denied while this bundle was open.",
-            "バンドルを開いているため、保管庫へのアクセス要求を拒否しました",
+            "バンドルを開いているため、シークレットへのアクセス要求を拒否しました",
             "此上下文包打开期间，已拒绝一次保密库访问请求。",
             "번들을 열어 둔 동안 보관함 접근 요청을 거부했습니다.",
         ));

@@ -2188,12 +2188,12 @@ impl KopipeWindow {
             let index = self.visible_secrets().iter().position(|s| s.id == id);
             self.select_saved_row(index, window, cx);
             self.show_toast(t.pick(
-                "Saved to Vault", "Vault に保存しました", "已保存到保险库", "볼트에 저장했습니다",
+                "Saved to Vault", "シークレットに保存しました", "已保存到保险库", "볼트에 저장했습니다",
             ), cx);
         } else {
             self.show_toast(t.pick(
                 "Couldn’t confirm the save. Check the Vault.",
-                "保存を確認できません。Vault を確認してください",
+                "保存を確認できません。シークレットを確認してください",
                 "无法确认保存。请检查保险库", "저장 여부를 확인할 수 없습니다. 볼트를 확인하세요",
             ), cx);
         }
@@ -3965,7 +3965,7 @@ impl KopipeWindow {
                                     div()
                                         .text_xs()
                                         .text_color(rgb(palette.muted))
-                                        .child(t.pick("Expanded preview", "展開プレビュー", "展开预览", "확장 미리보기")),
+                                        .child(t.pick("Expanded preview", "拡大プレビュー", "展开预览", "확장 미리보기")),
                                 )
                                 .child(
                                     div()
@@ -4534,7 +4534,7 @@ impl KopipeWindow {
                                                 icons::FILTER,
                                                 rgb(palette.accent),
                                             ))
-                                            .child(t.pick("Filter dir", "このフォルダで絞り込む", "按此目录筛选", "이 폴더로 필터링")),
+                                            .child(t.pick("Filter dir", "このフォルダーで絞り込む", "按此目录筛选", "이 폴더로 필터링")),
                                     ),
                             )
                         })
