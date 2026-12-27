@@ -8,6 +8,7 @@ on:
 
 env:
   CARGO_TERM_COLOR: always
+  CARGO_PROFILE_TEST_DEBUG: "0"
 
 jobs:
   test-linux:
@@ -34,6 +35,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Lint shell scripts
         run: shellcheck install.sh omarchy/install-local.sh omarchy/PKGBUILD .github/scripts/test-install.sh
+      - name: Check the local test runner
+        run: python3 .github/scripts/test-fast-runner.py
       - name: Check installer preserves a working binary on startup failure
         run: bash .github/scripts/test-install.sh
       - name: Run workspace tests (Linux)

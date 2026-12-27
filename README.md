@@ -244,9 +244,13 @@ Run `cargo test --workspace --locked`, including [headless GPUI tests](crates/ko
 
 For repeated local builds, use `cargo build --profile fast --locked --bin kopipe`. The `fast` profile keeps incremental compilation and debug assertions but omits debug symbols. It caches builds in `target/fast`. Use the default profile when you need source lines in a debugger.
 
-Run `python3 scripts/test-fast.py` with Python 3.9 or later to test the workspace with the same profile. The [script](scripts/test-fast.py) splits UI tests across up to 12 processes because they share environment variables within each process. The same Cargo invocation includes documentation tests. If you pass a filter or other arguments, the script forwards them to Cargo without splitting the tests.
+Use `python3 scripts/test-fast.py` with Python 3.9 or later for repeated local tests. The [script](scripts/test-fast.py) uses the same `fast` profile and runs the test binaries and documentation tests in parallel. It splits the UI tests across up to 12 processes. Each process runs one UI test at a time because they share environment variables.
 
-v1.2.0 passed all 509 Linux workspace tests locally, including 225 tests in the UI crate. The [history workflow tests](crates/kopipe-ui/src/ui_tests/history_workflows.rs) cover selecting across searches, rapid input, mixed image and text selections, reader navigation, 500 pinned clips and clearing a snippet search. On an isolated Wayland desktop, selected text and images reached another app in numbered order, without the note between them. Images dragged from the list, the preview, Recent Files and the image editor reached a GTK app.
+After a workspace run, `python3 scripts/test-fast.py --lib ui_tests::keybind_help::` reuses the library test binaries to run just the keyboard guide tests. Add `-p kopipe-ui` to build only that package and its dependencies. Cargo can rebuild dependencies when the package selection changes. Name filters still run matching UI tests in parallel. Options such as `-- --list` and `-- --nocapture` go directly to the test harness.
+
+The default and fast profiles optimize GPUI, search dependencies and SQLite while keeping workspace crates incremental. Linux CI also runs ShellCheck on the installers, the installer test, the Arch package and the Bash history hook.
+
+On Linux, Cargo and the fast runner passed the same 517 tests, including 229 in the UI crate. The [history workflow tests](crates/kopipe-ui/src/ui_tests/history_workflows.rs) cover selecting across searches, rapid input, mixed image and text selections, reader navigation, 500 pinned clips and clearing a snippet search. On an isolated Wayland desktop, selected text and images reached another app in numbered order, without the note between them. Images dragged from the list, the preview, Recent Files and the image editor reached a GTK app.
 
 The [tab tests](crates/kopipe-ui/src/ui_tests/layout.rs) check both rows, custom order, all four languages and search text across switches. On isolated Hyprland and X11 desktops, all 14 numeric shortcuts, 14 letters and the existing `Ctrl+Shift+L` worked with US and Japanese keyboard layouts.
 
