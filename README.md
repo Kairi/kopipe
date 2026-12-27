@@ -35,6 +35,8 @@ On Hyprland, the installer binds free shortcuts and leaves yours alone. To add n
 curl -fsSL https://raw.githubusercontent.com/Kairi/kopipe/main/install.sh | bash
 ```
 
+In Bash, run `source <(kopipe completion bash)` to load completions for this session. Press `Tab` after `kopipe export --output Pro` to complete a folder such as `Project Notes/`. Choose a new filename to avoid overwriting an existing file.
+
 **Windows PowerShell**
 
 ```powershell
@@ -248,7 +250,7 @@ Use `python3 scripts/test-fast.py` with Python 3.9 or later for repeated local t
 
 After a workspace run, `python3 scripts/test-fast.py --lib ui_tests::keybind_help::` reuses the library test binaries to run just the keyboard guide tests. Add `-p kopipe-ui` to build only that package and its dependencies. Cargo can rebuild dependencies when the package selection changes. Name filters still run matching UI tests in parallel. Options such as `-- --list` and `-- --nocapture` go directly to the test harness.
 
-The default and fast profiles optimize GPUI, search dependencies and SQLite while keeping workspace crates incremental. Linux CI also runs ShellCheck on the installers, the installer test, the Arch package and the Bash history hook.
+The default and fast profiles optimize GPUI, search dependencies and SQLite while keeping workspace crates incremental. Linux CI runs ShellCheck on the shell installers, the installer test, the Arch package and the generated Bash history hook and completions.
 
 On Linux, Cargo and the fast runner passed the same 517 tests, including 229 in the UI crate. The [history workflow tests](crates/kopipe-ui/src/ui_tests/history_workflows.rs) cover selecting across searches, rapid input, mixed image and text selections, reader navigation, 500 pinned clips and clearing a snippet search. On an isolated Wayland desktop, selected text and images reached another app in numbered order, without the note between them. Images dragged from the list, the preview, Recent Files and the image editor reached a GTK app.
 

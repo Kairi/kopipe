@@ -43,9 +43,11 @@ jobs:
         run: cargo test --workspace
       - name: Build release binary (Linux)
         run: cargo build --release --bin kopipe
-      - name: Lint the Bash history hook
+      - name: Lint generated Bash scripts
         shell: bash
-        run: ./target/release/kopipe shell-init bash | shellcheck -s bash -
+        run: |
+          ./target/release/kopipe shell-init bash | shellcheck -s bash -
+          ./target/release/kopipe completion bash | shellcheck -s bash -
       - name: UI smoke test & screenshot (Linux)
         run: |
           set -euo pipefail

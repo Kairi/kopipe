@@ -579,8 +579,13 @@ cargo build --release --locked --bin kopipe</pre>
                 <td>Read full text or image blob path of latest or specific item</td>
               </tr>
               <tr>
-                <td><code>kopipe export [ULID] [output] [--json]</code></td>
-                <td>Export a text or image clipboard item directly to a file</td>
+                <td><code>kopipe export [ID] [--output PATH] [--json]</code></td>
+                <td>Save a text or image clip to a file. An explicit output path overwrites an existing file.</td>
+              </tr>
+              <tr id="bash-completion">
+                <td><code>kopipe completion bash</code></td>
+                <td>Run <code>source &lt;(kopipe completion bash)</code> in Bash to enable completion for this session.
+                  Press <kbd>Tab</kbd> after part of a path. Names with spaces or literal <code>*</code> characters stay in one suggestion.</td>
               </tr>
               <tr>
                 <td><code>kopipe write &lt;text&gt; [--no-record] [--json]</code></td>
