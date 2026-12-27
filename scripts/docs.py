@@ -1,0 +1,152 @@
+"""Refresh documented keys from Rust and check local links without compiling GPUI."""
+
+import argparse
+import html
+import re
+from html.parser import HTMLParser
+from pathlib import Path
+from urllib.parse import unquote, urlsplit
+
+ROOT = Path(__file__).resolve().parents[1]
+TABLES = {"README.md", "docs/configuration.md", "site/manual.html", "site/guide-ja.html"}
+
+
+def key_label(chord):
+    names = {"up": "↑", "down": "↓", "left": "←", "right": "→",
+             "pageup": "PageUp", "pagedown": "PageDown", "escape": "Esc"}
+    return "+".join(names.get(part, part.capitalize()) for part in chord.split("-"))
+
+
+def bindings():
+    # shortcut: read literal bindings for docs-only CI. Export from Rust if they're computed at runtime.
+    def source(path):
+        return (ROOT / "crates" / path).read_text(encoding="utf-8")
+
+    app = source("kopipe-app/src/tabs.rs")
+    ids = dict(re.findall(r'Self::(\w+)\s*=>\s*"(\w+)"', app))
+    labels = source("kopipe-app/src/i18n.rs").split("pub fn tab_label(")[1].split("\n    }")[0]
+    titles = {key: (en or shared, ja or shared) for key, en, ja, shared in re.findall(
+        r'"(\w+)"\s*=>\s*(?:self\.pick\(\s*"([^"]+)",\s*"([^"]+)"|"([^"]+)")', labels)}
+    keys = {}
+    for tab, chord, display in re.findall(r'Self::(\w+)\s*=>\s*\("([^"]+)",\s*"([^"]+)"\)', app):
+        if key_label(chord) != display:
+            raise ValueError(f"Check {tab} in CategoryTab::mnemonic")
+        keys["tab." + ids[tab]] = display
+
+    order = source("kopipe-core/src/config.rs").split("pub const ALL_TAB_IDS:")[1].split("];")[0]
+    tabs = [(key, *titles[key], keys["tab." + key]) for key in re.findall(r'"(\w+)"', order)]
+    ui_tabs = source("kopipe-ui/src/tabs.rs")
+    positions = ui_tabs.split("const POSITIONS:")[1].split("];")[0]
+    chords = re.findall(r'\("([^"]+)",\s*"([^"]+)"\)', positions)
+    columns = len(tabs) // 2
+    expected = [f"{prefix}-{n}" for prefix in ("ctrl", "ctrl-shift") for n in range(1, columns + 1)]
+    if not columns or len(chords) != len(tabs) or chords != [(c, key_label(c)) for c in expected]:
+        raise ValueError("Check tab positions and the two-row shortcut table headers")
+
+    for (name, *_), (_, label) in zip(tabs, chords):
+        keys["position." + name] = label
+    for chord, tab in re.findall(r'KeyBinding::new\(\s*"([^"]+)",\s*JumpTab::Named\(CategoryTab::(\w+)\)', ui_tabs):
+        keys["jump." + ids[tab]] = key_label(chord)
+
+    popup = source("kopipe-ui/src/lib.rs") + source("kopipe-ui/src/insert_history.rs")
+    pattern = r'KeyBinding::new\(\s*"([^"]+)",\s*(\w+),\s*Some\("([^"]+)"\)'
+    for chord, action, context in re.findall(pattern, popup):
+        if (context == "KopipePopup" or action in {"SaveOnly", "SelectQuery", "ConfirmPurge", "InsertFromHistory"}
+                or (context == "KopipeDiscard" and action == "ConfirmDiscard")):
+            key = key_label(chord)
+            if action in keys and keys[action] != key:
+                action += ".2"
+            if action in keys and keys[action] != key:
+                raise ValueError(f"Check the alternate keys for {action}")
+            keys[action] = key
+    return keys, tabs
+
+
+def tab_table(path, text, tabs):
+    middle = len(tabs) // 2
+    rows = []
+    for i, pair in enumerate(zip(tabs[:middle], tabs[middle:]), 1):
+        if path == "README.md":
+            cells = " | ".join(f"{en} · `{key}`" for _, en, _, key in pair)
+        elif path == "docs/configuration.md":
+            cells = " | ".join(f"{en} (`{key}`) | `{name}`" for name, en, _, key in pair)
+        else:
+            cells = "".join(f"<td>{html.escape(ja if path.endswith('guide-ja.html') else en)} "
+                            f"<kbd>{key}</kbd></td>" for _, en, ja, key in pair)
+            rows.append(f'              <tr><th scope="row">{i}</th>{cells}</tr>')
+            continue
+        rows.append(f"| {i} | {cells} |")
+    pattern = (r'(^\| Column \|.*\n\| --- .*\n)(?:\| .*\n)+' if path.endswith(".md") else
+               r'(<table class="tab-shortcuts".*\n.*\n\s*<tbody>\n)(?: +<tr>.*\n)+')
+    result, count = re.subn(pattern, lambda m: m[1] + "\n".join(rows) + "\n", text, flags=re.M)
+    if count != 1:
+        raise ValueError(f"Expected one tab shortcut table in {path}")
+    return result
+
+
+def sync(path, text, keys, tabs):
+    if path in TABLES:
+        text = tab_table(path, text, tabs)
+    text = re.sub(r'(<!--key:([\w.]+)-->`)[^`]*`', lambda m: m[1] + keys[m[2]] + "`", text)
+    return re.sub(r'(data-key="([\w.]+)">)[^<]*', lambda m: m[1] + html.escape(keys[m[2]]), text)
+
+
+class Page(HTMLParser):
+    def __init__(self, text):
+        super().__init__()
+        self.ids, self.links = set(), []
+        self.feed(text)
+        self.close()
+
+    def handle_starttag(self, tag, attrs):
+        for name, value in attrs:
+            if name == "id":
+                self.ids.add(value)
+            elif name in ("href", "src", "poster") and value:
+                self.links.append((self.getpos()[0], value))
+
+
+def broken_links(pages):
+    for page, parsed in pages.items():
+        for line, link in parsed.links:
+            url = urlsplit(link)
+            if url.scheme or url.netloc:
+                continue
+            target = (page.parent / unquote(url.path)).resolve() if url.path else page
+            if target.is_dir():
+                target /= "index.html"
+            if not target.is_file() or (url.fragment and target in pages
+                                        and unquote(url.fragment) not in pages[target].ids):
+                yield f"{page.name}:{line} broken link {link}"
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--write", action="store_true", help="update the shortcut references")
+    args = parser.parse_args()
+    keys, tabs = bindings()
+    pages, changes = {}, {}
+    for path in [ROOT / "README.md", ROOT / "docs/configuration.md", *sorted((ROOT / "site").glob("*.html"))]:
+        text = path.read_text(encoding="utf-8")
+        try:
+            updated = sync(path.relative_to(ROOT).as_posix(), text, keys, tabs)
+        except KeyError as err:
+            raise SystemExit(f"{path.name} references an unknown shortcut {err}") from None
+        if updated != text:
+            changes[path] = updated
+        if path.suffix == ".html":
+            pages[path] = Page(updated)
+    problems = list(broken_links(pages))
+    for path, updated in changes.items():
+        if args.write:
+            path.write_text(updated, encoding="utf-8")
+            print(f"Updated {path.name}")
+        else:
+            problems.append(f"{path.name} has outdated shortcuts. Run 'just sync'.")
+    if problems:
+        raise SystemExit("\n".join(problems))
+    print(f"Checked {len(tabs)} tabs, shortcut references and links on {len(pages)} pages.")
+
+
+if __name__ == "__main__":
+    main()

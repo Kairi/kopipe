@@ -61,7 +61,7 @@
             <li>Write “Why is the 300 yen shipping fee missing?” in your draft and leave a blank line below it.</li>
             <li>Copy <code>const total = subtotal;</code> and then <code>FAIL  total: expected 1500, got 1200</code>.</li>
             <li>Return to the blank line and <a href="manual.html#hotkey">open kopipe</a>.
-              With FAIL highlighted and the code directly below it, press <kbd>Shift+↓</kbd> once.
+              With FAIL highlighted and the code directly below it, press <kbd data-key="ExtendSelectNext">Shift+↓</kbd> once.
               Navigate with the arrow keys. Clicking the highlighted row pastes immediately.</li>
             <li>Check both rows and press <kbd>Enter</kbd> in kopipe to paste.
               If nothing appears, return to the draft and use your usual paste shortcut.
@@ -92,8 +92,8 @@
           <h3 id="paste-in-order">Paste both in one go</h3>
           <p>If you copied a note between the time and the link, skip it with two searches.</p>
           <ol>
-            <li>Search for <code>fri</code>. Press <kbd>Ctrl+X</kbd> to select the time. It gets the number 1.</li>
-            <li>Press <kbd>Ctrl+A</kbd>, type <code>design</code> and press <kbd>Ctrl+X</kbd> to select the link. The time stays selected even though the list shows only the link.</li>
+            <li>Search for <code>fri</code>. Press <kbd data-key="SelectRow">Ctrl+X</kbd> to select the time. It gets the number 1.</li>
+            <li>Press <kbd>Ctrl+A</kbd>, type <code>design</code> and press <kbd data-key="SelectRow">Ctrl+X</kbd> to select the link. The time stays selected even though the list shows only the link.</li>
             <li>Press <kbd>Esc</kbd> to clear the search and check the numbers. Press <kbd>Enter</kbd> to paste both or <kbd>Shift+Enter</kbd> to copy both.</li>
           </ol>
           <figure>
@@ -101,13 +101,13 @@
               alt="The time has the number 1 and the link the number 2. The email between them is not selected. The bar at the bottom offers Paste in order, Copy, Pin, Save File, Bundle, Delete and Clear." />
             <figcaption>The bar at the bottom shows what you can do with the selection.</figcaption>
           </figure>
-          <p>To remove a row, press <kbd>Ctrl+X</kbd> on it again. <kbd>Ctrl</kbd> + click also selects a row, and after that a plain click adds or removes one. <kbd>Esc</kbd> clears the selection when the search is empty.</p>
+          <p>To remove a row, press <kbd data-key="SelectRow">Ctrl+X</kbd> on it again. <kbd>Ctrl</kbd> + click also selects a row, and after that a plain click adds or removes one. <kbd>Esc</kbd> clears the selection when the search is empty.</p>
           <p>If the two clips are adjacent with the link on top, press <kbd>↓</kbd> for the time, then
-            <kbd>Shift+↑</kbd> to include the link.</p>
+            <kbd data-key="ExtendSelectPrev">Shift+↑</kbd> to include the link.</p>
           <h3 id="batch">Do more with a selection</h3>
           <p>The same selection works for text, images, files, snippets and commands. kopipe pastes text, images and files one after another.
-            Press <kbd>Ctrl+D</kbd> to delete the selected rows, <kbd>Ctrl+S</kbd> to pin them, <kbd>Ctrl+O</kbd> to open the selected links or <kbd>Ctrl+B</kbd> to start a <a href="#context-bundles">bundle</a>.
-            After a deletion from History, one <kbd>Ctrl+Z</kbd> brings all of them back.</p>
+            Press <kbd data-key="DeleteSelected">Ctrl+D</kbd> to delete the selected rows, <kbd>Ctrl+S</kbd> to pin them, <kbd data-key="OpenSelectedUrl">Ctrl+O</kbd> to open the selected links or <kbd data-key="CreateBundle">Ctrl+B</kbd> to start a <a href="#context-bundles">bundle</a>.
+            After a deletion from History, one <kbd data-key="UndoDelete">Ctrl+Z</kbd> brings all of them back.</p>
         </section>
 
         <section id="window">
@@ -127,7 +127,7 @@
               alt="The detailed window. Two rows of tabs are at the top, the history is on the left and a card with the title, description and picture of the selected link is on the right." />
           </figure>
           <p>While you type a search, <kbd>Tab</kbd> still opens the detailed window, while <kbd>Space</kbd> adds a space to your search (press <kbd>↓</kbd> first to switch with <kbd>Space</kbd>).
-            A <a href="#tabs">tab shortcut</a> such as <kbd>Alt+S</kbd> also opens the detailed window.</p>
+            A <a href="#tabs">tab shortcut</a> such as <kbd data-key="tab.snippets">Alt+S</kbd> also opens the detailed window.</p>
           <p>To start in the detailed window, choose another <a href="manual.html#config">start tab</a>.</p>
         </section>
 
@@ -135,11 +135,11 @@
           <h2>Write a reply with a link you copied earlier</h2>
           <p>Copy the meeting link. You can leave another item on the clipboard while you write.</p>
           <ol>
-            <li>In History, press <kbd>Ctrl+Shift+A</kbd>. Type “Join the Friday design review here” or <a href="manual.html#dictation">dictate it with Superwhisper on Hyprland</a>. Start a new line.</li>
-            <li>Press <kbd>Ctrl+K</kbd> and search for <code>meet.</code>. Check the link on the right.
+            <li>In History, press <kbd data-key="NewSnippet.2">Ctrl+Shift+A</kbd>. Type “Join the Friday design review here” or <a href="manual.html#dictation">dictate it with Superwhisper on Hyprland</a>. Start a new line.</li>
+            <li>Press <kbd data-key="InsertFromHistory">Ctrl+K</kbd> and search for <code>meet.</code>. Check the link on the right.
               Move with <kbd>Ctrl+N</kbd> or <kbd>Ctrl+P</kbd> and press <kbd>Enter</kbd> to insert it at the cursor.</li>
             <li>Press <kbd>Ctrl+S</kbd> to save the reply in <strong>Later</strong>.
-              When you’re ready, open that tab with <kbd>Alt+L</kbd> and press <kbd>Enter</kbd> on the reply.</li>
+              When you’re ready, open that tab with <kbd data-key="tab.later">Alt+L</kbd> and press <kbd>Enter</kbd> on the reply.</li>
           </ol>
           <figure>
             <img src="assets/paste-later-en.png" width="900" height="524" loading="lazy"
@@ -153,7 +153,7 @@
         <section id="romaji-search">
           <h2>Find a clip with the keyboard you’re using</h2>
           <p>Open Kopipe from your desktop’s app menu. With an empty history, choose <strong>Try a sample</strong>. Edit the meeting time, press <kbd>Ctrl+Enter</kbd> to save to Later and <kbd>Shift+Enter</kbd> to copy. Press <kbd>Esc</kbd> before editing to leave without saving.</p>
-          <p>Search for the meeting time. The last-used time stays on the right of each row. On larger windows, press <kbd>Ctrl+L</kbd> to see the file type, size, usage count and hash prefix. Press it again to return to the list.</p>
+          <p>Search for the meeting time. The last-used time stays on the right of each row. On larger windows, press <kbd data-key="ToggleExpandPreview">Ctrl+L</kbd> to see the file type, size, usage count and hash prefix. Press it again to return to the list.</p>
           <h3 id="cjk">Search in Japanese, Chinese and Korean</h3>
           <p>Try <code>kensaku</code> for <span lang="ja">検索</span>, <code>zhongwen</code> for
             <span lang="zh">中文</span> or <code>annyeong</code> for <span lang="ko">안녕하세요</span>.
@@ -178,21 +178,21 @@
           <h3 id="tabs">Keep your search while switching tabs</h3>
           <p>The detailed window shows all 14 tabs in two rows. With the default order, try the third column.</p>
           <ol>
-            <li>Type <code>meet</code> in History. Press <kbd>Ctrl+3</kbd> to find matching Snippets.</li>
-            <li>Add Shift and press <kbd>Ctrl+Shift+3</kbd> to see meeting URLs in the same column.</li>
-            <li>Use <kbd>Alt+H</kbd> to return to History. The search still says <code>meet</code>.</li>
+            <li>Type <code>meet</code> in History. Press <kbd data-key="position.snippets">Ctrl+3</kbd> to find matching Snippets.</li>
+            <li>Add Shift and press <kbd data-key="position.links">Ctrl+Shift+3</kbd> to see meeting URLs in the same column.</li>
+            <li>Use <kbd data-key="tab.all">Alt+H</kbd> to return to History. The search still says <code>meet</code>.</li>
           </ol>
-          <p>Use <kbd>Alt+U</kbd> for URLs even if you move that tab. The <a href="manual.html#tabs">English initials</a> work in every display language.</p>
+          <p>Use <kbd data-key="tab.links">Alt+U</kbd> for URLs even if you move that tab. The <a href="manual.html#tabs">English initials</a> work in every display language.</p>
           <p>Have several similar links? Try <code>app:firefox after:24h</code> when the source app
             is available. Compare the path and the end of each URL.</p>
-          <p>Search a long log for <code>failed</code> and press <kbd>Ctrl+R</kbd>.
+          <p>Search a long log for <code>failed</code> and press <kbd data-key="OpenReaderView">Ctrl+R</kbd>.
             The reader opens at the first matching line. Use <kbd>n</kbd> and <kbd>N</kbd> to move between matches.
             Press <kbd>Esc</kbd> to return to the same search.</p>
           <p>Clear the search to see the most recently used clips first. Find your pins in <strong>Favorites</strong>
             or turn on <strong>Show pinned clips first</strong> in <a href="manual.html#config">Tabs &amp; Layout</a>.</p>
           <p>Search covers your whole saved history. Even in a long list of snippets or commands, use the arrow keys
             to reach the last loaded row.</p>
-          <p>To add a sentence while looking at links, press <kbd>Ctrl+Shift+A</kbd>,
+          <p>To add a sentence while looking at links, press <kbd data-key="NewSnippet.2">Ctrl+Shift+A</kbd>,
             replace the search text with your sentence and save with <kbd>Ctrl+Enter</kbd>.
             Later opens with the new sentence selected. Press <kbd>Enter</kbd> to paste it.</p>
           <p>On Omarchy, kopipe opens without a title bar. With the default shortcut, press <kbd>Super+Ctrl+V</kbd> to open the popup and press it again to close it.</p>
@@ -203,23 +203,23 @@
         <section id="links">
           <h2>Find a link by its page title</h2>
           <p>After you copy a link, kopipe reads the title, description and picture of the page. Search for a word
-            from the title to find the link again. Press <kbd>Ctrl+O</kbd> to open it in your browser.
-            If you select several links with <kbd>Ctrl+X</kbd>, <kbd>Ctrl+O</kbd> opens all of them.</p>
+            from the title to find the link again. Press <kbd data-key="OpenSelectedUrl">Ctrl+O</kbd> to open it in your browser.
+            If you select several links with <kbd data-key="SelectRow">Ctrl+X</kbd>, <kbd data-key="OpenSelectedUrl">Ctrl+O</kbd> opens all of them.</p>
           <p>Your computer contacts the site to read the page. kopipe leaves these links alone.</p>
           <ul>
             <li>Links that look like a sign-in, password reset, confirmation or unsubscribe link, because opening one can use it up or act on it</li>
             <li>Local names and private addresses</li>
             <li>Links in text that an AI tool wrote</li>
           </ul>
-          <p>To look up one of them anyway, select it and press <kbd>Ctrl+I</kbd>.
-            To turn the lookup off, press <kbd>Ctrl+,</kbd>, open <strong>Features</strong>, switch off <strong>Look Up Copied Links</strong> and press <kbd>Ctrl+S</kbd>.
+          <p>To look up one of them anyway, select it and press <kbd data-key="PreviewLink">Ctrl+I</kbd>.
+            To turn the lookup off, press <kbd data-key="OpenSettings">Ctrl+,</kbd>, open <strong>Features</strong>, switch off <strong>Look Up Copied Links</strong> and press <kbd>Ctrl+S</kbd>.
             The lookup needs <code>curl</code>.</p>
         </section>
 
         <section id="snippets">
           <h2>Fill in a message you send often</h2>
           <p>If a search finds no snippets, choose <strong>Clear search</strong> or press <kbd>Esc</kbd> to see the list again. <kbd>Ctrl+A</kbd> selects the query so you can replace it.</p>
-          <p>Open Snippets, press <kbd>Ctrl+Shift+A</kbd> and give the
+          <p>Open Snippets, press <kbd data-key="NewSnippet.2">Ctrl+Shift+A</kbd> and give the
             snippet a title. Press <kbd>Tab</kbd> and type this in the body.</p>
           <div class="code-box"><pre>Hello {{name}}, see you on {{day|Tuesday|Friday}}.</pre></div>
           <p>Save with <kbd>Ctrl+Enter</kbd>. Press <kbd>Enter</kbd> on the newly selected snippet.
@@ -234,15 +234,15 @@
           <p>In Snippets, the folders are above the list. Click a folder to see only its snippets,
             or press <kbd>←</kbd> and <kbd>→</kbd> while the search is empty. A new snippet goes into the open folder.</p>
           <ol>
-            <li>Press <kbd>Ctrl+X</kbd> on each snippet that you want to move.</li>
-            <li>Press <kbd>Ctrl+M</kbd> and choose a folder. To create one, type a new name.</li>
+            <li>Press <kbd data-key="SelectRow">Ctrl+X</kbd> on each snippet that you want to move.</li>
+            <li>Press <kbd data-key="MoveToFolder">Ctrl+M</kbd> and choose a folder. To create one, type a new name.</li>
           </ol>
           <figure class="wide">
             <img src="assets/snippet-folders-en.webp" width="920" height="600" loading="lazy"
               alt="The Email folder is open and shows three snippets. The other folders are Support, Shell and Unfiled." />
             <figcaption>The buttons at the end of the folder row rename or delete the open folder and add a new one.</figcaption>
           </figure>
-          <p>If you delete a folder, its snippets stay and move to <strong>Unfiled</strong>. Press <kbd>Ctrl+Z</kbd> to bring the folder back.</p>
+          <p>If you delete a folder, its snippets stay and move to <strong>Unfiled</strong>. Press <kbd data-key="UndoDelete">Ctrl+Z</kbd> to bring the folder back.</p>
         </section>
 
         <section id="context-bundles">
@@ -299,7 +299,7 @@
 
         <section id="timeline-guide">
           <h2>Find the command next to a log</h2>
-          <p>With shell history enabled, press <kbd>Alt+E</kbd> to see commands and clips together in Events. Use <kbd>Alt+C</kbd> for Commands alone.
+          <p>With shell history enabled, press <kbd data-key="tab.timeline">Alt+E</kbd> to see commands and clips together in Events. Use <kbd data-key="tab.shell">Alt+C</kbd> for Commands alone.
             Check the time and source, then use <kbd>Shift+Enter</kbd> to copy the command for inspection
             before running it.</p>
           <p>To save the latest clip in a folder named <code>Project Notes</code>, enable
@@ -307,15 +307,15 @@
             and press <kbd>Tab</kbd> to complete the folder name. Add a new filename such as
             <code>build.txt</code> before pressing <kbd>Enter</kbd>.</p>
           <p>Hold <kbd>Ctrl</kbd> for half a second to check what you can do with the command.
-            Release it, press <kbd>Alt+U</kbd> and select a URL. Hold <kbd>Ctrl</kbd> again to see
-            <kbd>Ctrl+O</kbd> for <a href="#links">opening the link in your browser</a>.</p>
-          <p>You can change the order of tabs in Settings. Use <kbd>Ctrl+Shift+P</kbd> to find a tab by name.</p>
+            Release it, press <kbd data-key="tab.links">Alt+U</kbd> and select a URL. Hold <kbd>Ctrl</kbd> again to see
+            <kbd data-key="OpenSelectedUrl">Ctrl+O</kbd> for <a href="#links">opening the link in your browser</a>.</p>
+          <p>You can change the order of tabs in Settings. Use <kbd data-key="OpenCommandPalette">Ctrl+Shift+P</kbd> to find a tab by name.</p>
         </section>
 
         <section id="image-ocr-guard">
           <h2>Check a screenshot before pasting</h2>
-          <p>On a desktop with image capture, open Images (<kbd>Alt+I</kbd>) and press <kbd>Ctrl+R</kbd> to inspect
-            a screenshot. Return with <kbd>Esc</kbd> and press <kbd>Ctrl+E</kbd> to crop or mark it up.
+          <p>On a desktop with image capture, open Images (<kbd data-key="tab.images">Alt+I</kbd>) and press <kbd data-key="OpenReaderView">Ctrl+R</kbd> to inspect
+            a screenshot. Return with <kbd>Esc</kbd> and press <kbd data-key="EditSelected">Ctrl+E</kbd> to crop or mark it up.
             <kbd>Ctrl+Enter</kbd> asks before you paste unsaved changes. Press it again to paste once, or <kbd>Esc</kbd> to keep editing.</p>
           <h3 id="drag-out">Drag it into another app</h3>
           <p>Drag an image from the list or the preview into a chat or an email. If the row is part of a selection,
@@ -324,7 +324,7 @@
             <img src="assets/image-editor-en.webp" width="920" height="600" loading="lazy"
               alt="The image editor with a highlighted total on an invoice. Drag to an app is at the top right, next to Undo and Reset." />
           </figure>
-          <p>This works on Wayland and macOS. On Windows and X11, press <kbd>Ctrl+Shift+S</kbd> to save the image to a file and use that file.</p>
+          <p>This works on Wayland and macOS. On Windows and X11, press <kbd data-key="SaveToFile">Ctrl+Shift+S</kbd> to save the image to a file and use that file.</p>
           <h3 id="image-text">Find the text in an image</h3>
           <p>kopipe reads the text in each saved image. Search for a word that you see
             in a screenshot to find it. This needs <a href="https://tesseract-ocr.github.io/tessdoc/Installation.html">Tesseract</a>.
@@ -337,7 +337,7 @@
 
         <section id="jit-vault">
           <h2>Check what was saved as a secret</h2>
-          <p>Recognized keys and tokens can go to the Secret Vault. kopipe encrypts Vault values on disk using a local key file. Open Keyring with <kbd>Alt+K</kbd>. The list shows labels, so keep private values out of them.
+          <p>Recognized keys and tokens can go to the Secret Vault. kopipe encrypts Vault values on disk using a local key file. Open Keyring with <kbd data-key="tab.secrets">Alt+K</kbd>. The list shows labels, so keep private values out of them.
             The default expiry for an unpinned entry is 24 hours.</p>
           <p>A new copy of the exact value you saved manually stays out of history
             while the Vault entry is active. Older copies remain. For command-line input, use
@@ -349,12 +349,12 @@
 
         <section id="trash">
           <h2>Use a deleted clip once</h2>
-          <p><kbd>Ctrl+D</kbd> moves a clip to Bin. Use <kbd>Ctrl+Z</kbd>
-            to undo. In Bin (<kbd>Alt+B</kbd>), <kbd>Enter</kbd> pastes a clip without restoring it.
+          <p><kbd data-key="DeleteSelected">Ctrl+D</kbd> moves a clip to Bin. Use <kbd data-key="UndoDelete">Ctrl+Z</kbd>
+            to undo. In Bin (<kbd data-key="tab.trash">Alt+B</kbd>), <kbd>Enter</kbd> pastes a clip without restoring it.
             <kbd>Ctrl+Enter</kbd> restores only the selected clip and leaves the clipboard untouched.</p>
-          <p>To delete, restore or pin several clips at once, <a href="#batch">select them</a> with <kbd>Ctrl+X</kbd> first.</p>
-          <p>In Bin, Snippets or Keyring, <kbd>Ctrl+D</kbd> opens a permanent deletion prompt.
-            Confirm with <kbd>Ctrl+Shift+D</kbd> or cancel with <kbd>Esc</kbd>.
+          <p>To delete, restore or pin several clips at once, <a href="#batch">select them</a> with <kbd data-key="SelectRow">Ctrl+X</kbd> first.</p>
+          <p>In Bin, Snippets or Keyring, <kbd data-key="DeleteSelected">Ctrl+D</kbd> opens a permanent deletion prompt.
+            Confirm with <kbd data-key="ConfirmPurge">Ctrl+Shift+D</kbd> or cancel with <kbd>Esc</kbd>.
             Snippets and secrets skip the Bin. A separate copy saved in a bundle remains there.</p>
         </section>
         <div class="cta-row">

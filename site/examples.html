@@ -71,7 +71,7 @@ kopipe search "app:firefox after:24h" -n 5</pre></div>
 
         <section id="snippets-shell">
           <h2>Reuse a command with a different argument</h2>
-          <p>Find a command in the Commands tab (<kbd>Alt+C</kbd>). Save a template for the part that changes.
+          <p>Find a command in the Commands tab (<kbd data-key="tab.shell">Alt+C</kbd>). Save a template for the part that changes.
             These commands search your available shell history and add a snippet to the Shell folder.</p>
           <div class="code-box"><pre>kopipe shell-history "cargo test" -n 5
 kopipe snippet add --folder Shell --title "Test one crate" --body "cargo test -p {{crate|kopipe-core|kopipe-ui}}"</pre></div>
@@ -93,8 +93,8 @@ kopipe snippet add --folder Shell --title "Test one crate" --body "cargo test -p
 
         <section id="edit-ocr">
           <h2>Quote one line or part of a screenshot</h2>
-          <p>Select a long clip, press <kbd>Ctrl+R</kbd> and use <kbd>/</kbd> to find a word.
-            Press <kbd>Esc</kbd> to return. <kbd>Ctrl+E</kbd> opens the editor.
+          <p>Select a long clip, press <kbd data-key="OpenReaderView">Ctrl+R</kbd> and use <kbd>/</kbd> to find a word.
+            Press <kbd>Esc</kbd> to return. <kbd data-key="EditSelected">Ctrl+E</kbd> opens the editor.
             Use <kbd>Ctrl+Enter</kbd> to paste your edit.</p>
           <figure class="walkthrough">
             <video controls muted playsinline preload="none" width="1710" height="1140"
@@ -113,8 +113,8 @@ kopipe snippet add --folder Shell --title "Test one crate" --body "cargo test -p
 
         <section id="colors-batch">
           <h2>Bring a color back to a stylesheet</h2>
-          <p>With the color picker enabled, press <kbd>Ctrl+K</kbd> from history to sample
-            a color on a supported desktop. In Palette (<kbd>Alt+P</kbd>), choose a representation for your stylesheet.
+          <p>With the color picker enabled, press <kbd data-key="PickColor">Ctrl+K</kbd> from history to sample
+            a color on a supported desktop. In Palette (<kbd data-key="tab.colors">Alt+P</kbd>), choose a representation for your stylesheet.
             From the CLI, try <code>kopipe pick-color --format oklch</code>.</p>
           <figure class="walkthrough">
             <video controls muted playsinline preload="none" width="1710" height="1140"
@@ -130,7 +130,7 @@ kopipe snippet add --folder Shell --title "Test one crate" --body "cargo test -p
 
         <section id="themes-glass">
           <h2>Make the popup easier to read</h2>
-          <p>Press <kbd>Ctrl+,</kbd> and open Appearance. Try a larger font and a solid background
+          <p>Press <kbd data-key="OpenSettings">Ctrl+,</kbd> and open Appearance. Try a larger font and a solid background
             if the app behind kopipe shows through. Save with <kbd>Ctrl+S</kbd>.</p>
           <figure class="walkthrough">
             <video controls muted playsinline preload="none" width="1710" height="1140"

@@ -108,7 +108,7 @@ The [changelog](CHANGELOG.md) has the full list.
 2. Install v1.2.0 and start it. It encrypts the values in the Vault, turns older bundles into private drafts and removes what you deleted for good. Older versions cannot read the Vault after that.
 3. Back up `vault.key` beside `config.toml`, separately from the database. Without it the Vault cannot be read.
 
-History, pins, snippets, folders and settings stay. `Ctrl+5`, `Ctrl+6` and `Ctrl+7` now open Later, Events and Bin.
+History, pins, snippets, folders and settings stay. <!--key:position.later-->`Ctrl+5`, <!--key:position.timeline-->`Ctrl+6` and <!--key:position.trash-->`Ctrl+7` now open Later, Events and Bin.
 
 ### Build from source
 
@@ -131,9 +131,9 @@ On Hyprland, `kopipe setup` checks for conflicting shortcuts, uses the executabl
 
 kopipe opens the simple window, which shows a search field and your newest copies. Press `Tab` (even while typing a search) or `Space` for the detailed window with tabs, previews and buttons. Press `Space` again to go back. While you type a search, `Space` adds a space to it; press `Tab`, or `↓` then `Space`, to switch. A tab shortcut opens the detailed window at that tab.
 
-When History is empty, choose **Try a sample** to open an editable meeting reminder. Esc closes the untouched draft. Press `Ctrl+Enter` to save it in Later and `Shift+Enter` to copy. Each history row keeps the last-used time at the right. On larger windows, `Ctrl+L` expands the preview to show usage, size, MIME type and hash prefix.
+When History is empty, choose **Try a sample** to open an editable meeting reminder. Esc closes the untouched draft. Press `Ctrl+Enter` to save it in Later and `Shift+Enter` to copy. Each history row keeps the last-used time at the right. On larger windows, <!--key:ToggleExpandPreview-->`Ctrl+L` expands the preview to show usage, size, MIME type and hash prefix.
 
-The detailed window shows all enabled tabs, with seven columns by default. Use the column number or press `Alt` with the first letter of the English tab name. For example, `Ctrl+5` opens Later, `Ctrl+Shift+5` opens Commands and `Alt+L` opens Later in every language.
+The detailed window shows all enabled tabs, with seven columns by default. Use the column number or press `Alt` with the first letter of the English tab name. For example, <!--key:position.later-->`Ctrl+5` opens Later, <!--key:position.shell-->`Ctrl+Shift+5` opens Commands and <!--key:tab.later-->`Alt+L` opens Later in every language.
 
 | Column | Top row · `Ctrl` + number | Bottom row · `Ctrl+Shift` + number |
 | --- | --- | --- |
@@ -155,39 +155,39 @@ Hold `Ctrl` for half a second to see shortcuts for the current tab and selection
 
 | Action | Keys |
 | --- | --- |
-| Replace a history or bundle search | `Ctrl+A` selects the current query. Type the new one. |
-| Return to the list after a search misses | Choose **Clear search** or press `Esc`. In Snippets, use `Ctrl+Shift+A` to create one even while searching. |
-| Move, paste, copy only, go back | `↑` / `↓`, `Enter`, `Shift+Enter`, `Esc` |
-| Move 10 rows | `PageUp` / `PageDown` |
-| Switch between the simple and the detailed window | `Tab` from the simple window, or `Space` with an empty search or after `↑` / `↓` |
+| Replace a history or bundle search | <!--key:SelectQuery-->`Ctrl+A` selects the current query. Type the new one. |
+| Return to the list after a search misses | Choose **Clear search** or press `Esc`. In Snippets, use <!--key:NewSnippet.2-->`Ctrl+Shift+A` to create one even while searching. |
+| Move, paste, copy only, go back | <!--key:SelectPrev.2-->`↑` / <!--key:SelectNext.2-->`↓`, <!--key:PasteSelected-->`Enter`, <!--key:CopyOnlySelected-->`Shift+Enter`, <!--key:Quit-->`Esc` |
+| Move 10 rows | <!--key:PageUp-->`PageUp` / <!--key:PageDown-->`PageDown` |
+| Switch between the simple and the detailed window | <!--key:NextCategory-->`Tab` from the simple window, or <!--key:ToggleDetail-->`Space` with an empty search or after <!--key:SelectPrev.2-->`↑` / <!--key:SelectNext.2-->`↓` |
 | Pick a recent copy and paste it with one hand (Hyprland) | Hold `Super+Ctrl` and press `V` twice or more. Release the keys to paste, or press `Esc` to cancel. `Shift` steps back. |
 | Open the detailed window at once (Hyprland, after `kopipe setup`) | `Super+Ctrl+Shift+V` |
-| Select rows, also from different searches | `Ctrl+X` selects a row and moves to the next one. Press it on a selected row to remove that row. `Ctrl+click`, `Shift+click` and `Shift+↑` / `Shift+↓` also select. `Esc` clears the search first and then the selection. |
+| Select rows, also from different searches | <!--key:SelectRow-->`Ctrl+X` selects a row and moves to the next one. Press it on a selected row to remove that row. `Ctrl+click`, `Shift+click` and <!--key:ExtendSelectPrev-->`Shift+↑` / <!--key:ExtendSelectNext-->`Shift+↓` also select. `Esc` clears the search first and then the selection. |
 | Paste the selection in numbered order | `Enter` pastes [text, images and files one after another](https://kairi.github.io/kopipe/functions.html#paste-in-order). `Shift+Enter` copies a selection of only texts or only files. |
-| Act on the whole selection | The bar below the list shows the keys. `Ctrl+D` deletes, `Ctrl+S` pins, `Ctrl+O` opens links, `Ctrl+Shift+S` saves each row to a file, `Ctrl+B` starts a private bundle and `Ctrl+M` moves snippets to a folder. |
-| Switch tabs or fields | `Tab` or `Shift+Tab`. Use arrows for a snippet choice. |
-| Paste a numbered row directly | `Alt+1` through `Alt+9` when nothing is selected |
-| Open a selected URL in the browser | `Ctrl+O` |
-| Look up the page behind a URL now | `Ctrl+I`. kopipe [looks up new links by itself](#find-images-and-links). Use this key for a link that it left alone. |
-| Drag an image into another app | Drag a row, the preview or **Drag to an app** in the image editor (Wayland and macOS). On Windows and X11, save the image to a file with `Ctrl+Shift+S`. |
-| Switch snippet folders, move snippets | `←` / `→` with an empty search, `Ctrl+M` |
+| Act on the whole selection | The bar below the list shows the keys. <!--key:DeleteSelected-->`Ctrl+D` deletes, <!--key:TogglePin-->`Ctrl+S` pins, <!--key:OpenSelectedUrl-->`Ctrl+O` opens links, <!--key:SaveToFile-->`Ctrl+Shift+S` saves each row to a file, <!--key:CreateBundle-->`Ctrl+B` starts a private bundle and <!--key:MoveToFolder-->`Ctrl+M` moves snippets to a folder. |
+| Switch tabs or fields | <!--key:NextCategory-->`Tab` or <!--key:PrevCategory-->`Shift+Tab`. Use arrows for a snippet choice. |
+| Paste a numbered row directly | <!--key:QuickPaste1-->`Alt+1` through <!--key:QuickPaste9-->`Alt+9` when nothing is selected |
+| Open a selected URL in the browser | <!--key:OpenSelectedUrl-->`Ctrl+O` |
+| Look up the page behind a URL now | <!--key:PreviewLink-->`Ctrl+I`. kopipe [looks up new links by itself](#find-images-and-links). Use this key for a link that it left alone. |
+| Drag an image into another app | Drag a row, the preview or **Drag to an app** in the image editor (Wayland and macOS). On Windows and X11, save the image to a file with <!--key:SaveToFile-->`Ctrl+Shift+S`. |
+| Switch snippet folders, move snippets | `←` / `→` with an empty search, <!--key:MoveToFolder-->`Ctrl+M` |
 | Paste a file URI or copy its path in Recent Files | `Enter` or `Shift+Enter` |
-| Find a command or tab by name | `Ctrl+Shift+P` or `Ctrl+Space` |
-| Pin a clip, move it to Bin, undo | `Ctrl+S`, `Ctrl+D`, `Ctrl+Z` |
+| Find a command or tab by name | <!--key:OpenCommandPalette-->`Ctrl+Shift+P` or <!--key:OpenCommandPalette.2-->`Ctrl+Space` |
+| Pin a clip, move it to Bin, undo | <!--key:TogglePin-->`Ctrl+S`, <!--key:DeleteSelected-->`Ctrl+D`, <!--key:UndoDelete-->`Ctrl+Z` |
 | Paste from Bin or restore without pasting | `Enter` or `Ctrl+Enter` |
-| Delete permanently in Bin, Snippets or Keyring | `Ctrl+D` to review, `Ctrl+Shift+D` to confirm, `Esc` to cancel |
-| Read a long clip at the first matching line | `Ctrl+R`, then `n` / `N` for the next / previous match. `/` searches inside the reader. `Esc` returns to the history search. |
-| Edit, toggle compact view | `Ctrl+E`, `Ctrl+/` |
-| Write a note for later | In History, `Ctrl+Shift+A`, then `Ctrl+S` or `Ctrl+Enter` to save. In Snippets, AI and Keyring, the same keys create an item in that tab. |
-| Open Later | `Alt+L` or `Ctrl+Shift+L`, or run `kopipe ui --tab later` |
-| Insert text into a reply or snippet body | `Ctrl+K`, search, move with `Ctrl+N` / `Ctrl+P`, then `Enter` or click. `Esc` cancels. |
-| Edit an existing text item | `Ctrl+E`, then `Ctrl+Alt+S` to save in place or `Ctrl+S` to save and paste (save and copy in copy-only mode) |
-| Open a clip or note in an external editor | `Ctrl+Shift+E`. File saves update the same item while the editor stays open. |
-| Open settings | `Ctrl+,` |
+| Delete permanently in Bin, Snippets or Keyring | <!--key:DeleteSelected-->`Ctrl+D` to review, <!--key:ConfirmPurge-->`Ctrl+Shift+D` to confirm, `Esc` to cancel |
+| Read a long clip at the first matching line | <!--key:OpenReaderView-->`Ctrl+R`, then `n` / `N` for the next / previous match. `/` searches inside the reader. `Esc` returns to the history search. |
+| Edit, toggle compact view | <!--key:EditSelected-->`Ctrl+E`, <!--key:ToggleCompactMode-->`Ctrl+/` |
+| Write a note for later | In History, <!--key:NewSnippet.2-->`Ctrl+Shift+A`, then `Ctrl+S` or `Ctrl+Enter` to save. In Snippets, AI and Keyring, the same keys create an item in that tab. |
+| Open Later | <!--key:tab.later-->`Alt+L` or <!--key:jump.later-->`Ctrl+Shift+L`, or run `kopipe ui --tab later` |
+| Insert text into a reply or snippet body | <!--key:InsertFromHistory-->`Ctrl+K`, search, move with <!--key:SelectNext-->`Ctrl+N` / <!--key:SelectPrev-->`Ctrl+P`, then `Enter` or click. `Esc` cancels. |
+| Edit an existing text item | <!--key:EditSelected-->`Ctrl+E`, then <!--key:SaveOnly-->`Ctrl+Alt+S` to save in place or `Ctrl+S` to save and paste (save and copy in copy-only mode) |
+| Open a clip or note in an external editor | <!--key:OpenExternalEditor-->`Ctrl+Shift+E`. File saves update the same item while the editor stays open. |
+| Open settings | <!--key:OpenSettings-->`Ctrl+,` |
 
 In Snippets, save `Hello {{name}}, see you on {{day|Tuesday|Friday}}.` and press `Enter` on the newly selected template. Type a name, press `Tab`, choose Friday with `→` and press `Enter`. More [examples](https://kairi.github.io/kopipe/examples.html) cover the shell, OCR, screenshots, colors and themes.
 
-The folders are above the list of snippets. `Ctrl+M` moves the selected snippets to a folder. Type a new name to create one. If you delete a folder, its snippets stay. `Ctrl+Z` brings the folder back.
+The folders are above the list of snippets. <!--key:MoveToFolder-->`Ctrl+M` moves the selected snippets to a folder. Type a new name to create one. If you delete a folder, its snippets stay. `Ctrl+Z` brings the folder back.
 
 ### Find images and links
 
@@ -197,17 +197,17 @@ The daemon also looks up the page title, description and picture of each link th
 
 ### Write a reply from earlier clips
 
-Press `Ctrl+Shift+A` in History and start a message. Press `Ctrl+K`, find a meeting link and press `Enter`. This inserts the full result at the cursor or replaces your selection. The search includes older clips and saved notes. Press `Ctrl+S` to save the message to Later. Your clipboard stays unchanged. Press `Alt+L` to find it again.
+Press <!--key:NewSnippet.2-->`Ctrl+Shift+A` in History and start a message. Press <!--key:InsertFromHistory-->`Ctrl+K`, find a meeting link and press `Enter`. This inserts the full result at the cursor or replaces your selection. The search includes older clips and saved notes. Press `Ctrl+S` to save the message to Later. Your clipboard stays unchanged. Press `Alt+L` to find it again.
 
 To dictate with Superwhisper, put the cursor in the message body before recording. On Hyprland with Lua window rules, kopipe opens a focused floating window so Superwhisper can target kopipe. The original app remains the destination when you press `Enter` on a saved note. Linux and Windows accept `Ctrl+V`, `Ctrl+Shift+V` and `Shift+Insert` in the editor. On macOS use `⌘V`.
 
 To edit outside kopipe, set `$VISUAL` or `$EDITOR` to a command that waits, such as `code --wait` or `emacsclient -t -a ''`. [Recovery instructions](https://kairi.github.io/kopipe/manual.html#external-editor) cover conflicts and failed saves.
 
-An **Unsaved** indicator follows edits. When pasting unsaved changes to an existing text clip or image, press `Ctrl+Enter` again to confirm a one-time paste. At a discard prompt, `Esc` keeps editing and `Ctrl+Shift+D` discards.
+An **Unsaved** indicator follows edits. When pasting unsaved changes to an existing text clip or image, press `Ctrl+Enter` again to confirm a one-time paste. At a discard prompt, `Esc` keeps editing and <!--key:ConfirmDiscard-->`Ctrl+Shift+D` discards.
 
 ### Save work for later
 
-1. Select a log and press `Ctrl+B`. Enter a task name, what you tried and the next step.
+1. Select a log and press <!--key:CreateBundle-->`Ctrl+B`. Enter a task name, what you tried and the next step.
 2. Use `Ctrl+K` to find more material. Suggestions explain a shared path, source or time. Only items you choose enter the draft.
 3. In the item list, use `Alt+↑` / `Alt+↓` to reorder and `Delete` to remove a row. Original clips stay in history.
 4. Save privately with `Ctrl+S`. After a restart, press `Ctrl+Shift+B` and find the bundle by name, notes or text. Move through matches with `Ctrl+N` and `Ctrl+P`.
