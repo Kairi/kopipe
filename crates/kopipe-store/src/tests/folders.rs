@@ -1,4 +1,5 @@
 use super::*;
+use kopipe_core::SnippetBundle;
 use kopipe_core::FolderEdit;
 
 fn names(bundle: &SnippetBundle) -> Vec<&str> {

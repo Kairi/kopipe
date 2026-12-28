@@ -1,0 +1,342 @@
+use super::*;
+use kopipe_core::{NewHistoryEntry, SyncConfig};
+
+#[test]
+fn offline_sync_roundtrip_excludes_secrets_and_syncs_history_snippets_bundles() -> Result<()> {
+    let omarchy = Store::open_in_memory()?;
+    let omatop = Store::open_in_memory()?;
+    let sync_cfg = SyncConfig {
+        enabled: true,
+        ..Default::default()
+    };
+    let privacy = PrivacyConfig::default();
+
+    // Omarchy records a normal clip, a snippet, a notes-only shared bundle, and a secret.
+    let clip = omarchy.record_history(NewHistoryEntry::text(
+        "foot",
+        "terminal",
+        "hello from omarchy".to_string(),
+    ))?;
+    let snippet = omarchy.upsert_snippet(
+        None,
+        Some("Work"),
+        "Greeting".into(),
+        "Hi there!".into(),
+        Some("hi".into()),
+    )?;
+    let mut draft = BundleDraft::new("Sync test bundle".into());
+    draft.tried = "Checked tailscale".into();
+    draft.next = "Verify omatop".into();
+    let published = omarchy.publish_bundle(&draft, 0)?;
+
+    // Secrets must NEVER appear in sync_events.
+    let _secret = omarchy.record_secret(
+        "GitHub Token".into(),
+        "github_pat".into(),
+        "ghp_1234567890abcdefghijklmnopqrstuvwxyz".into(),
+        Some("foot".into()),
+        24,
+    )?;
+
+    let hub_seqs = omatop.sync_host_seqs()?;
+    let to_push = omarchy.sync_events_to_push(&hub_seqs, &sync_cfg, &privacy, 100)?;
+    assert!(to_push.len() >= 3);
+    // Ensure zero secret content in pushed events.
+    for ev in &to_push {
+        let serialized = serde_json::to_string(ev)?;
+        assert!(!serialized.contains("ghp_1234567890abcdefghijklmnopqrstuvwxyz"));
+    }
+
+    // Ingest on omatop (and verify idempotency on second call).
+    let first = omatop.ingest_remote_events(&to_push, &sync_cfg, &privacy)?;
+    assert_eq!(first.accepted, to_push.len());
+    assert_eq!(
+        first.newest_remote_history.as_ref().map(|h| h.id),
+        Some(clip.id)
+    );
+    let second = omatop.ingest_remote_events(&to_push, &sync_cfg, &privacy)?;
+    assert_eq!(second.accepted, 0);
+    assert_eq!(second.skipped, to_push.len());
+
+    // Verify materialized data on omatop.
+    let synced_clip = omatop.get_history_item(clip.id)?.expect("synced clip");
+    assert_eq!(synced_clip.text_content.as_deref(), Some("hello from omarchy"));
+
+    let synced_snippets = omatop.list_snippets("")?;
+    assert!(synced_snippets.snippets.iter().any(|s| s.id == snippet.id));
+
+    let share_id = published.share_id.expect("share id");
+    let synced_bundle = omatop.get_shared_bundle(share_id)?.expect("synced shared bundle");
+    assert_eq!(synced_bundle.name, "Sync test bundle");
+    assert!(synced_bundle.entries.is_empty());
+
+    // Verify omatop has ZERO secrets.
+    assert!(omatop.list_secrets("")?.is_empty());
+
+    // Verify shell command sync event works and rejects secrets.
+    assert!(omarchy.record_shell_sync_event(
+        "cargo test".into(),
+        "zsh".into(),
+        Some("/home/kairi/kopipe".into()),
+        12345,
+        &privacy,
+    )?);
+    assert!(!omarchy.record_shell_sync_event(
+        "export GH_TOKEN=ghp_1234567890abcdefghijklmnopqrstuvwxyz".into(),
+        "zsh".into(),
+        None,
+        12346,
+        &privacy,
+    )?);
+    let seqs_after = omatop.sync_host_seqs()?;
+    let shell_events = omarchy.sync_events_to_push(&seqs_after, &sync_cfg, &privacy, 100)?;
+    let shell_ingest = omatop.ingest_remote_events(&shell_events, &sync_cfg, &privacy)?;
+    assert_eq!(shell_ingest.remote_shell_commands.len(), 1);
+    assert_eq!(shell_ingest.remote_shell_commands[0].command, "cargo test");
+    Ok(())
+}
+
+#[test]
+fn purge_history_sync_events_preserves_monotonic_seq_and_ignores_text_mentions() -> Result<()> {
+    let host_a = Store::open_in_memory()?;
+    let host_b = Store::open_in_memory()?;
+    let sync_cfg = SyncConfig {
+        enabled: true,
+        ..Default::default()
+    };
+    let privacy = PrivacyConfig::default();
+
+    // Record clip A, then clip B whose text mentions clip A's quoted ULID.
+    let clip_a = host_a.record_history(NewHistoryEntry::text(
+        "foot",
+        "term",
+        "sensitive-to-purge".into(),
+    ))?;
+    let clip_b = host_a.record_history(NewHistoryEntry::text(
+        "foot",
+        "term",
+        format!("reference log mentioning \"{}\"", clip_a.id),
+    ))?;
+
+    // Sync both to host_b first so host_b knows clip_a's seq.
+    let initial_events =
+        host_a.sync_events_to_push(&host_b.sync_host_seqs()?, &sync_cfg, &privacy, 100)?;
+    let initial_ids: Vec<_> = initial_events.iter().map(|e| e.id).collect();
+    host_b.ingest_remote_events(&initial_events, &sync_cfg, &privacy)?;
+    host_a.mark_sync_events_pushed(&initial_ids)?;
+
+    // Record clip C as the highest-seq local event, sync it, then soft-delete and purge it.
+    let clip_c = host_a.record_history(NewHistoryEntry::text(
+        "foot",
+        "term",
+        "latest-clip-to-purge".into(),
+    ))?;
+    let c_events =
+        host_a.sync_events_to_push(&host_b.sync_host_seqs()?, &sync_cfg, &privacy, 100)?;
+    let c_ids: Vec<_> = c_events.iter().map(|e| e.id).collect();
+    host_b.ingest_remote_events(&c_events, &sync_cfg, &privacy)?;
+    host_a.mark_sync_events_pushed(&c_ids)?;
+    let seq_before_purge = host_a.sync_host_seqs()?[host_a.host_id()];
+
+    // Soft-delete and permanently purge clip A and clip C on host_a.
+    assert!(host_a.soft_delete(clip_a.id)?);
+    assert!(host_a.purge_history_item(clip_a.id)?);
+    assert!(host_a.soft_delete(clip_c.id)?);
+    assert!(host_a.purge_history_item(clip_c.id)?);
+
+    // Sequence number must strictly increase even after deleting the highest-seq event.
+    let seq_after_purge = host_a.sync_host_seqs()?[host_a.host_id()];
+    assert!(seq_after_purge > seq_before_purge);
+
+    // Clip B's HistoryUpsert must remain intact in sync_events despite containing clip A's ULID in text.
+    let remaining_payloads: Vec<String> = {
+        let mut stmt = host_a.conn.prepare("SELECT payload FROM sync_events")?;
+        stmt.query_map([], |r| r.get(0))?
+            .collect::<rusqlite::Result<Vec<_>>>()?
+    };
+    assert!(
+        remaining_payloads
+            .iter()
+            .all(|p| !p.contains("sensitive-to-purge") && !p.contains("latest-clip-to-purge"))
+    );
+    assert!(
+        remaining_payloads
+            .iter()
+            .any(|p| p.contains(&format!("reference log mentioning \\\"{}\\\"", clip_a.id)))
+    );
+
+    // Pushing the purge tombstones to host_b propagates deletion cleanly.
+    let purge_events =
+        host_a.sync_events_to_push(&host_b.sync_host_seqs()?, &sync_cfg, &privacy, 100)?;
+    assert!(!purge_events.is_empty());
+    host_b.ingest_remote_events(&purge_events, &sync_cfg, &privacy)?;
+    assert!(host_b.get_history_item(clip_a.id)?.is_none());
+    assert!(host_b.get_history_item(clip_c.id)?.is_none());
+    assert!(host_b.get_history_item(clip_b.id)?.is_some());
+
+    // Purging a remote-origin clip on host_b must not regress host_a's watermark on host_b.
+    let remote_seq_before = host_b.sync_host_seqs()?[host_a.host_id()];
+    assert!(host_b.soft_delete(clip_b.id)?);
+    assert!(host_b.purge_history_item(clip_b.id)?);
+    let remote_seq_after = host_b.sync_host_seqs()?[host_a.host_id()];
+    assert_eq!(remote_seq_after, remote_seq_before);
+    Ok(())
+}
+
+#[test]
+fn compact_sync_events_prunes_old_synced_rows_protects_unsynced_and_preserves_watermarks()
+-> Result<()> {
+    let client = Store::open_in_memory()?;
+    let remote = Store::open_in_memory()?;
+    let sync_cfg = SyncConfig {
+        enabled: true,
+        ..Default::default()
+    };
+    let privacy = PrivacyConfig::default();
+
+    // Create 5 local events on client, mark first 4 synced, leave 5th unsynced (offline).
+    for i in 0..5 {
+        client.record_history(NewHistoryEntry::text(
+            "ghostty",
+            "term",
+            format!("local-clip-{i}"),
+        ))?;
+    }
+    let all_local =
+        client.sync_events_to_push(&BTreeMap::new(), &sync_cfg, &privacy, 100)?;
+    assert_eq!(all_local.len(), 5);
+    let synced_ids: Vec<_> = all_local[..4].iter().map(|e| e.id).collect();
+    client.mark_sync_events_pushed(&synced_ids)?;
+
+    // Backdate the first 2 synced events to 45 days ago.
+    let now = now_ms();
+    let old_ts = now - 45 * 86_400_000;
+    for id in &synced_ids[..2] {
+        client.conn.execute(
+            "UPDATE sync_events SET timestamp_ms = ?1 WHERE id = ?2",
+            params![old_ts, id.to_string()],
+        )?;
+    }
+
+    // Also ingest 3 remote events from another machine.
+    for i in 0..3 {
+        remote.record_history(NewHistoryEntry::text(
+            "foot",
+            "hub",
+            format!("remote-clip-{i}"),
+        ))?;
+    }
+    let remote_events =
+        remote.sync_events_to_push(&BTreeMap::new(), &sync_cfg, &privacy, 100)?;
+    client.ingest_remote_events(&remote_events, &sync_cfg, &privacy)?;
+
+    let seqs_before = client.sync_host_seqs()?;
+    assert_eq!(client.sync_pending_count()?, 1);
+    assert_eq!(client.sync_total_count()?, 8);
+
+    // Client compaction: retention 30 days, max 2 synced events, protect unsynced local.
+    let pruned = client.compact_sync_events_at(2, 30, false, now)?;
+    // 2 old synced removed by age, then 5 remaining synced trimmed to 2 -> 3 more removed = 5 total.
+    assert_eq!(pruned, 5);
+    // 2 synced + 1 protected unsynced local = 3 total rows remaining.
+    assert_eq!(client.sync_total_count()?, 3);
+    assert_eq!(client.sync_pending_count()?, 1);
+
+    // Watermarks must NOT regress after compaction!
+    assert_eq!(client.sync_host_seqs()?, seqs_before);
+
+    // New local event gets strictly monotonic seq > previous max.
+    client.record_history(NewHistoryEntry::text("ghostty", "term", "after-compact".into()))?;
+    let local_seq_after = client.sync_host_seqs()?[client.host_id()];
+    assert_eq!(local_seq_after, seqs_before[client.host_id()] + 1);
+
+    // Re-ingesting already-compacted remote events must be skipped (idempotent).
+    let reingest = client.ingest_remote_events(&remote_events, &sync_cfg, &privacy)?;
+    assert_eq!(reingest.accepted, 0);
+    assert_eq!(reingest.skipped, remote_events.len());
+
+    // Hub mode (`include_unsynced_local = true`) can also cap local rows while keeping watermarks.
+    let hub_seqs_before = client.sync_host_seqs()?;
+    let hub_pruned = client.compact_sync_events_at(1, 0, true, now)?;
+    assert!(hub_pruned >= 1);
+    assert_eq!(client.sync_total_count()?, 1);
+    assert_eq!(client.sync_host_seqs()?, hub_seqs_before);
+    Ok(())
+}
+
+#[test]
+fn sync_peers_tracks_remote_syncs_backfills_and_survives_compaction() -> Result<()> {
+    let client = Store::open_in_memory()?;
+    let hub = Store::open_in_memory()?;
+    let sync_cfg = SyncConfig {
+        enabled: true,
+        ..Default::default()
+    };
+    let privacy = PrivacyConfig::default();
+
+    hub.record_history(NewHistoryEntry::text(
+        "foot",
+        "hub",
+        "from-hub-1".into(),
+    ))?;
+    hub.record_history(NewHistoryEntry::text(
+        "foot",
+        "hub",
+        "from-hub-2".into(),
+    ))?;
+    let hub_events = hub.sync_events_to_push(&BTreeMap::new(), &sync_cfg, &privacy, 100)?;
+    assert_eq!(hub_events.len(), 2);
+
+    // Ingesting remote events records the remote peer automatically and ignores self.
+    client.ingest_remote_events(&hub_events, &sync_cfg, &privacy)?;
+    let peers = client.list_sync_peers()?;
+    assert_eq!(peers.len(), 1);
+    assert_eq!(peers[0].host_id, hub.host_id());
+    assert_eq!(peers[0].total_events, 2);
+
+    // Recording self host_id is a no-op; recording hub role + 0-event heartbeat preserves total_events and advances timestamp.
+    let later_ts = peers[0].last_synced_at_ms + 15_000;
+    client.record_sync_peer(&SyncPeerUpdate {
+        host_id: client.host_id(),
+        hostname: client.hostname(),
+        role: "client",
+        synced_at_ms: later_ts,
+        last_pushed_events: 5,
+        last_pulled_events: 5,
+        total_events_delta: 10,
+    })?;
+    client.record_sync_peer(&SyncPeerUpdate {
+        host_id: hub.host_id(),
+        hostname: "omarchy-hub",
+        role: "hub",
+        synced_at_ms: later_ts,
+        last_pushed_events: 0,
+        last_pulled_events: 0,
+        total_events_delta: 0,
+    })?;
+    let updated = client.list_sync_peers()?;
+    assert_eq!(updated.len(), 1);
+    assert_eq!(updated[0].hostname, "omarchy-hub");
+    assert_eq!(updated[0].role, "hub");
+    assert_eq!(updated[0].last_synced_at_ms, later_ts);
+    assert_eq!(updated[0].total_events, 2);
+
+    // Re-running migration backfills remote peers from sync_events when sync_peers is empty.
+    client.conn.execute("DELETE FROM sync_peers", [])?;
+    assert!(client.list_sync_peers()?.is_empty());
+    client.migrate_sync()?;
+    let backfilled = client.list_sync_peers()?;
+    assert_eq!(backfilled.len(), 1);
+    assert_eq!(backfilled[0].host_id, hub.host_id());
+    assert_eq!(backfilled[0].total_events, 2);
+
+    // Compaction removes old rows from sync_events without losing sync_peers history.
+    let future = now_ms() + 60 * 86_400_000;
+    let pruned = client.compact_sync_events_at(100, 30, true, future)?;
+    assert_eq!(pruned, 2);
+    assert_eq!(client.sync_total_count()?, 0);
+    let after_compact = client.list_sync_peers()?;
+    assert_eq!(after_compact.len(), 1);
+    assert_eq!(after_compact[0].host_id, hub.host_id());
+    Ok(())
+}
