@@ -36,16 +36,44 @@ impl KopipeWindow {
     }
 
     /// Gives the window the size of the view it shows.
+    /// When the compositor applies the resize asynchronously (Wayland/Hyprland/X11),
+    /// record `pending_resize` so intermediate frames at the old geometry stay concealed
+    /// instead of flashing a crushed layout.
     pub(super) fn fit_window(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let size = self.view_size();
         if self.fitted_size == size {
             return;
         }
         self.fitted_size = size;
-        self.resize_popup(size.0, size.1, window, cx);
-        // The rows of the two views differ in height.
-        self.virtual_list.reset(0);
-        self.scroll_list_to_selected();
+        let target = self.resize_popup(size.0, size.1, window, cx);
+        let bounds = window.bounds().size;
+        let current = (f32::from(bounds.width), f32::from(bounds.height));
+        let now = cx.background_executor().now();
+        let pending = motion::PendingResize {
+            target,
+            requested_at: now,
+        };
+        if pending.is_settled(current) {
+            self.pending_resize = None;
+            // The rows of the two views differ in height.
+            self.virtual_list.reset(0);
+            self.scroll_list_to_selected();
+        } else {
+            self.pending_resize = Some(pending);
+            self.view_switched_at = None;
+            cx.spawn(async move |this, cx| {
+                cx.background_executor()
+                    .timer(motion::RESIZE_SETTLE_TIMEOUT)
+                    .await;
+                let _ = this.update(cx, |this, cx| {
+                    if this.pending_resize.is_some() {
+                        cx.notify();
+                    }
+                });
+            })
+            .detach();
+            cx.notify();
+        }
     }
 
     pub(super) fn toggle_detail(&mut self, _: &ToggleDetail, window: &mut Window, cx: &mut Context<Self>) {

@@ -18,6 +18,8 @@ impl Render for KopipeWindow {
         if (f32::from(window.rem_size()) - self.preview_font_size).abs() > 0.05 {
             apply_font_size_to_window(self.preview_font_size, window, cx);
         }
+        let waiting_for_resize = self.settle_pending_resize(window, cx);
+        let view_opacity = self.view_opacity(window, cx);
         if let Some(picker) = &self.insert_picker {
             let root = self.render_insert(picker, window, cx);
             let help = self.keybind_overlay_open.then(|| self.insert_help());
@@ -27,12 +29,18 @@ impl Render for KopipeWindow {
             let help = self.keybind_overlay_open.then(|| bundles.read(cx).keyboard_help(window, cx));
             let root = div()
                 .size_full()
+                .bg(self.bg_alpha())
                 .font(Font {
                     family: self.ui_font.clone(),
                     fallbacks: Some(self.ui_font_fallbacks()),
                     ..Font::default()
                 })
-                .child(bundles.clone());
+                .child(
+                    div()
+                        .size_full()
+                        .opacity(if waiting_for_resize { 0.0 } else { view_opacity })
+                        .child(bundles.clone()),
+                );
             return self.with_keybind_help(root, help, window, cx);
         }
         self.refresh_history_search(cx);
@@ -45,11 +53,16 @@ impl Render for KopipeWindow {
 
         let t = self.l10n();
         let viewport = window.viewport_size();
-        let width = f32::from(viewport.width);
+        // While waiting for an asynchronous compositor resize, compute responsive breakpoints
+        // from the target size so intermediate frames never thrash into narrow-mode layout.
+        let (width, height) = self.pending_resize.map_or(
+            (f32::from(viewport.width), f32::from(viewport.height)),
+            |pending| pending.target,
+        );
         let width_rem = width / self.preview_font_size;
         let compact_toolbar = width_rem < 58.;
         let tight_toolbar = width_rem < 50.;
-        let compact_preview = tight_toolbar || f32::from(viewport.height) < self.preview_font_size * 30.;
+        let compact_preview = tight_toolbar || height < self.preview_font_size * 30.;
         let hover_btn_bg = hex_alpha(palette.selection_bg, 0.60);
         let simple = self.is_simple();
         let alt_held = window.modifiers().alt;
@@ -98,8 +111,7 @@ impl Render for KopipeWindow {
             }
             body_sections.push(self.render_settings_view(cx));
         } else {
-            let view_opacity = self.view_opacity(window, cx);
-            let category_tabs = (!simple).then(|| div().opacity(view_opacity).child(self.category_tabs(width, alt_held, cx)).into_any_element());
+            let category_tabs = (!simple).then(|| self.category_tabs(width, alt_held, cx).into_any_element());
 
             let key_bar = if selecting {
                 Some(self.selection_bar(cx))
@@ -122,7 +134,6 @@ impl Render for KopipeWindow {
                 && self.show_empty_guide()
                 && matches!(self.right_mode, RightPaneMode::Preview);
             let main_panes: AnyElement = div()
-                .opacity(view_opacity)
                 .h_flex()
                 .flex_1()
                 .min_h_0()
@@ -475,7 +486,18 @@ impl Render for KopipeWindow {
             .p_3()
             .gap_2p5()
             .when(compact_preview, |el| el.p_2().gap_1p5())
-            .children(body_sections)
+            .child(
+                div()
+                    .id("popup-body-surface")
+                    .v_flex()
+                    .flex_1()
+                    .min_h_0()
+                    .w_full()
+                    .gap_2p5()
+                    .when(compact_preview, |el| el.gap_1p5())
+                    .opacity(if waiting_for_resize { 0.0 } else { view_opacity })
+                    .children(body_sections),
+            )
             .when_some(self.render_reader_overlay(window, cx), |el, overlay| {
                 el.child(overlay)
             })

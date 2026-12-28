@@ -4,7 +4,29 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 const SLIDE: Duration = Duration::from_millis(110);
-const FADE: Duration = Duration::from_millis(140);
+const FADE: Duration = Duration::from_millis(110);
+/// Maximum wait for an asynchronous compositor resize (Wayland/Hyprland/X11)
+/// before revealing content anyway (e.g. tiling WM locking window size).
+pub(super) const RESIZE_SETTLE_TIMEOUT: Duration = Duration::from_millis(120);
+/// Tolerance in logical pixels for considering a compositor resize settled.
+pub(super) const RESIZE_SETTLE_TOLERANCE: f32 = 6.0;
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct PendingResize {
+    pub(crate) target: (f32, f32),
+    pub(crate) requested_at: Instant,
+}
+
+impl PendingResize {
+    pub(crate) fn is_settled(self, viewport: (f32, f32)) -> bool {
+        (viewport.0 - self.target.0).abs() <= RESIZE_SETTLE_TOLERANCE
+            && (viewport.1 - self.target.1).abs() <= RESIZE_SETTLE_TOLERANCE
+    }
+
+    pub(crate) fn is_timed_out(self, now: Instant) -> bool {
+        now.saturating_duration_since(self.requested_at) >= RESIZE_SETTLE_TIMEOUT
+    }
+}
 
 /// 0 at the start and 1 once `length` has passed. Fast first, then settling.
 fn progress(started: Instant, now: Instant, length: Duration) -> f32 {
@@ -115,8 +137,32 @@ pub(super) fn fade_opacity(started: Option<Instant>, window: &Window, cx: &App) 
 }
 
 impl KopipeWindow {
-    /// How visible the contents are just after switching between the two windows.
+    /// Settles any pending compositor resize once the viewport arrives (or times out),
+    /// starting the fade-in on the settled geometry rather than on a crushed interim frame.
+    pub(super) fn settle_pending_resize(&mut self, window: &Window, cx: &App) -> bool {
+        let Some(pending) = self.pending_resize else {
+            return false;
+        };
+        let bounds = window.bounds().size;
+        let current = (f32::from(bounds.width), f32::from(bounds.height));
+        let now = cx.background_executor().now();
+        if pending.is_settled(current) || pending.is_timed_out(now) {
+            self.pending_resize = None;
+            self.virtual_list.reset(0);
+            self.scroll_list_to_selected();
+            self.view_switched_at = (!cx.reduce_motion()).then_some(now);
+            false
+        } else {
+            window.request_animation_frame();
+            true
+        }
+    }
+
+    /// How visible the contents are during and just after switching between views.
     pub(super) fn view_opacity(&self, window: &Window, cx: &App) -> f32 {
+        if self.pending_resize.is_some() {
+            return 0.0;
+        }
         fade_opacity(self.view_switched_at, window, cx)
     }
 }
@@ -145,5 +191,19 @@ mod tests {
         assert_eq!(y(bar.place(list(""), 2, row(15.), at(180), false)), 15., "scrolling moves it with its row");
         assert_eq!(y(bar.place(list("a"), 0, row(0.), at(190), false)), 0., "another list");
         assert_eq!(y(bar.place(list("a"), 3, row(60.), at(200), true)), 60., "reduced motion");
+    }
+
+    #[test]
+    fn pending_resize_settles_within_tolerance_or_after_timeout() {
+        let start = Instant::now();
+        let pending = PendingResize {
+            target: (1060., 680.),
+            requested_at: start,
+        };
+        assert!(!pending.is_settled((640., 512.)));
+        assert!(pending.is_settled((1060., 680.)));
+        assert!(pending.is_settled((1056., 684.)));
+        assert!(!pending.is_timed_out(start + Duration::from_millis(50)));
+        assert!(pending.is_timed_out(start + RESIZE_SETTLE_TIMEOUT));
     }
 }

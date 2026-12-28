@@ -91,7 +91,13 @@ impl KopipeWindow {
         cx.notify();
     }
 
-    pub(crate) fn resize_popup(&self, width: f32, height: f32, window: &mut Window, cx: &App) {
+    pub(crate) fn resize_popup(
+        &self,
+        width: f32,
+        height: f32,
+        window: &mut Window,
+        cx: &App,
+    ) -> (f32, f32) {
         let (w, h) = if let Some(pos) = self.placement {
             let target = pos.resized(width, height);
             if kopipe_platform::move_popup(target) {
@@ -105,6 +111,7 @@ impl KopipeWindow {
             fit_popup_size_to_display(width, height, display)
         };
         window.resize(size(px(w), px(h)));
+        (w, h)
     }
 
     pub(crate) fn set_preview_window_size(&mut self, width: f32, height: f32, cx: &mut Context<Self>) {

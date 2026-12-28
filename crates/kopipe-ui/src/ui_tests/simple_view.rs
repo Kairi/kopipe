@@ -1,6 +1,6 @@
 use super::*;
 use crate::simple_view::centered_start;
-use gpui_kit::{Bounds, ElementInputHandler, Rgba, rgb, test::TestInput};
+use gpui_kit::{Bounds, ElementInputHandler, Focusable, Rgba, rgb, test::TestInput};
 
 fn open_popup(cx: &mut TestAppContext) -> (WindowHandle<Root>, Entity<KopipeWindow>) {
     let (window, view) = open_first_view(cx, CategoryTab::All, 640., 512.);
@@ -613,5 +613,76 @@ fn simple_window_shows_clickable_edit_hint_that_fits_in_all_languages(cx: &mut T
         w.render_frame(cx);
         assert!(matches!(view.read(cx).right_mode, RightPaneMode::InlineTextEdit { .. }));
         assert!(view.read(cx).focused_editor_field(w, cx).is_some());
+    });
+}
+
+#[gpui_kit::test]
+fn async_resize_conceals_interim_layout_until_geometry_settles_or_times_out(
+    cx: &mut TestAppContext,
+) {
+    let _env = TempKopipeEnv::new("async-resize-settle");
+    record_test_clip(&Store::open_default().unwrap(), "transition sample");
+    let (win, view) = open_popup(cx);
+
+    // 1. Simulate a compositor (Wayland/Hyprland) where viewport is still 640x512 after switching to details.
+    interact(cx, win, |w, cx| {
+        let now = cx.background_executor().now();
+        view.update(cx, |state, cx| {
+            state.simple = false;
+            state.fitted_size = (1060., 680.);
+            state.pending_resize = Some(crate::motion::PendingResize {
+                target: (1060., 680.),
+                requested_at: now,
+            });
+            state.view_switched_at = None;
+            cx.notify();
+        });
+        w.render_frame(cx);
+        let state = view.read(cx);
+        assert!(state.pending_resize.is_some(), "must stay pending while viewport is still small");
+        assert_eq!(state.view_opacity(w, cx), 0.0, "interim small viewport frame must be concealed");
+        assert!(
+            state.search_input.focus_handle(cx).is_focused(w),
+            "search input focus must survive concealed resize frames"
+        );
+
+        // 2. Once compositor delivers the resized geometry, pending_resize clears and fade-in starts.
+        w.resize(size(px(1060.), px(680.)));
+    });
+    interact(cx, win, |w, cx| {
+        w.render_frame(cx);
+        assert!(view.read(cx).pending_resize.is_none());
+    });
+    cx.executor().advance_clock(std::time::Duration::from_millis(120));
+    cx.run_until_parked();
+    interact(cx, win, |w, cx| {
+        w.render_frame(cx);
+        assert_eq!(view.read(cx).view_opacity(w, cx), 1.0);
+    });
+
+    // 3. If a tiling WM refuses to resize, timeout reveals content cleanly instead of staying hidden.
+    interact(cx, win, |w, cx| {
+        let now = cx.background_executor().now();
+        view.update(cx, |state, cx| {
+            state.pending_resize = Some(crate::motion::PendingResize {
+                target: (640., 512.),
+                requested_at: now,
+            });
+            cx.notify();
+        });
+        w.render_frame(cx);
+        assert_eq!(view.read(cx).view_opacity(w, cx), 0.0);
+    });
+    cx.executor().advance_clock(std::time::Duration::from_millis(130));
+    cx.run_until_parked();
+    interact(cx, win, |w, cx| {
+        w.render_frame(cx);
+        assert!(view.read(cx).pending_resize.is_none(), "timeout must clear pending_resize");
+    });
+    cx.executor().advance_clock(std::time::Duration::from_millis(120));
+    cx.run_until_parked();
+    interact(cx, win, |w, cx| {
+        w.render_frame(cx);
+        assert_eq!(view.read(cx).view_opacity(w, cx), 1.0);
     });
 }
