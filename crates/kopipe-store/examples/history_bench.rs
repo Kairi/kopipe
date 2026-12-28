@@ -17,11 +17,21 @@ fn measure(rows: usize, label: &str, mut run: impl FnMut() -> anyhow::Result<usi
     Ok(())
 }
 
+fn measure_once(rows: usize, label: &str, run: impl FnOnce() -> anyhow::Result<usize>) -> anyhow::Result<()> {
+    let start = Instant::now();
+    let count = run()?;
+    let ms = start.elapsed().as_secs_f64() * 1000.;
+    println!("{rows:>6} {label:<16} {count:>6} rows  {:>8.3} ms", ms);
+    Ok(())
+}
+
 fn main() -> anyhow::Result<()> {
+    // Initialize static romaji/pinyin tables once so 1,000-row cold-reload measures DB load, not one-time init.
+    let _ = kopipe_core::KopipeMatcher::with_romaji("warmup", true);
     let dir = tempfile::tempdir()?;
     let store = Store::open_in_dir(dir.path())?;
     let mut previous = 0;
-    for rows in [1_000, 10_000, 50_000] {
+    for rows in [1_000, 5_000, 10_000, 50_000] {
         let start = Instant::now();
         for i in previous..rows {
             let text = match i % 10 {
@@ -36,6 +46,9 @@ fn main() -> anyhow::Result<()> {
         previous = rows;
         measure(rows, "retention", || store.enforce_retention(rows, 30))?;
         measure(rows, "popup", || Ok(store.popup_history(500)?.len()))?;
+        measure_once(rows, "cold-reload", || {
+            Ok(search_active_history(dir.path(), "no-such-result", true, || false)?.len())
+        })?;
         for query in ["no-such-result", "499", "メモ", "run"] {
             measure(rows, query, || Ok(search_active_history(dir.path(), query, true, || false)?.len()))?;
         }

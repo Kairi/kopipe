@@ -91,6 +91,13 @@ impl<'a> TermQuery<'a> {
         if !romaji {
             return query;
         }
+        // Pure digits/symbols (e.g. "499", "2026-12-28") have no CJK readings or IME spellings.
+        let has_letter_or_non_ascii = term
+            .chars()
+            .any(|ch| !ch.is_ascii() || ch.is_ascii_alphabetic());
+        if !has_letter_or_non_ascii {
+            return query;
+        }
         query.zhuyin = chinese::Zhuyin::new(term);
         // The direct search is enough for Japanese, Chinese and Korean letters, and it is much faster.
         query.matcher = term.contains(|ch| ch < '\u{2E80}').then(|| Self::build_matcher(term));
@@ -158,6 +165,15 @@ impl<'a> TermQuery<'a> {
     }
 
     pub(crate) fn is_match(&self, haystack: &str) -> bool {
+        if haystack.is_ascii() {
+            if self.raw_lower.is_ascii() {
+                return find_ascii_ci_slice(haystack.as_bytes(), self.raw_lower.as_bytes()).is_some()
+                    || find_ascii_ci_any(haystack, &self.reverse_romaji).is_some();
+            }
+            if self.matcher.is_none() {
+                return find_ascii_ci_any(haystack, &self.reverse_romaji).is_some();
+            }
+        }
         self.find_range_inner(haystack, false).or_else(|| self.pinyin.as_ref()?.find(haystack, haystack.len())).is_some()
     }
 
@@ -166,6 +182,15 @@ impl<'a> TermQuery<'a> {
     }
 
     fn find_range(&self, haystack: &str) -> Option<std::ops::Range<usize>> {
+        if haystack.is_ascii() {
+            if self.raw_lower.is_ascii() {
+                return find_ascii_ci_slice(haystack.as_bytes(), self.raw_lower.as_bytes())
+                    .or_else(|| find_ascii_ci_any(haystack, &self.reverse_romaji));
+            }
+            if self.matcher.is_none() {
+                return find_ascii_ci_any(haystack, &self.reverse_romaji);
+            }
+        }
         let found = self.find_range_inner(haystack, true);
         let end = found.as_ref().map_or(haystack.len(), |range| range.start);
         self.pinyin.as_ref().and_then(|pinyin| pinyin.find(haystack, end)).or(found)
@@ -276,6 +301,56 @@ impl<'a> TermQuery<'a> {
     }
 }
 
+/// Zero-allocation ASCII case-insensitive substring search (needle must be ASCII lowercase).
+fn find_ascii_ci_slice(haystack: &[u8], needle_lower: &[u8]) -> Option<std::ops::Range<usize>> {
+    let n = needle_lower.len();
+    if n == 0 {
+        return Some(0..0);
+    }
+    if n > haystack.len() {
+        return None;
+    }
+    let first_lo = needle_lower[0];
+    let first_hi = first_lo.to_ascii_uppercase();
+    let limit = haystack.len() - n;
+    if first_lo == first_hi {
+        let mut i = 0;
+        while i <= limit {
+            if haystack[i] == first_lo
+                && haystack[i + 1..i + n].eq_ignore_ascii_case(&needle_lower[1..])
+            {
+                return Some(i..i + n);
+            }
+            i += 1;
+        }
+    } else {
+        let mut i = 0;
+        while i <= limit {
+            let b = haystack[i];
+            if (b == first_lo || b == first_hi)
+                && haystack[i + 1..i + n].eq_ignore_ascii_case(&needle_lower[1..])
+            {
+                return Some(i..i + n);
+            }
+            i += 1;
+        }
+    }
+    None
+}
+
+fn find_ascii_ci_any(text: &str, needles: &[String]) -> Option<std::ops::Range<usize>> {
+    if needles.is_empty() || text.is_empty() {
+        return None;
+    }
+    let bytes = text.as_bytes();
+    needles.iter().find_map(|needle| {
+        if !needle.is_ascii() {
+            return None;
+        }
+        find_ascii_ci_slice(bytes, needle.as_bytes())
+    })
+}
+
 /// ASCII text has no readings, so only the term itself is compared with it.
 fn find_spelling(spelling: &IbMatcher<'_>, haystack: &str) -> Option<std::ops::Range<usize>> {
     (!haystack.is_ascii()).then(|| spelling.find(haystack))?.map(|m| m.start()..m.end())
@@ -290,35 +365,22 @@ fn find_case_insensitive_range(
     if needles.is_empty() || text.is_empty() {
         return None;
     }
+    if text.is_ascii() {
+        return find_ascii_ci_any(text, needles);
+    }
     let mut remap = false;
-    let lower = if text.is_ascii() {
-        // Scan short fields (app, host, kind) without allocating. Bound the
-        // window search so repeated prefixes in long logs still use str::find.
-        if text.len() <= 64 {
-            return needles.iter().find_map(|needle| {
-                let start = text
-                    .as_bytes()
-                    .windows(needle.len())
-                    .position(|part| part.eq_ignore_ascii_case(needle.as_bytes()))?;
-                Some(start..start + needle.len())
-            });
+    // Keep per-character lowercase (unlike str::to_lowercase for final Greek sigma).
+    let mut lower = String::with_capacity(text.len());
+    for (start, ch) in text.char_indices() {
+        if ch.is_ascii() {
+            lower.push(ch.to_ascii_lowercase());
+        } else if simplify && is_han(ch) {
+            lower.push(chinese::simplified(ch));
+        } else {
+            lower.extend(normalize_kana_char(ch).to_lowercase());
+            remap |= lower.len() != start + ch.len_utf8();
         }
-        text.to_ascii_lowercase()
-    } else {
-        // Keep per-character lowercase (unlike str::to_lowercase for final Greek sigma).
-        let mut lower = String::with_capacity(text.len());
-        for (start, ch) in text.char_indices() {
-            if ch.is_ascii() {
-                lower.push(ch.to_ascii_lowercase());
-            } else if simplify && is_han(ch) {
-                lower.push(chinese::simplified(ch));
-            } else {
-                lower.extend(normalize_kana_char(ch).to_lowercase());
-                remap |= lower.len() != start + ch.len_utf8();
-            }
-        }
-        lower
-    };
+    }
     needles.iter().find_map(|needle| {
         let start = lower.find(needle)?;
         let end = start + needle.len();
@@ -1272,6 +1334,18 @@ impl<'a> KopipeMatcher<'a> {
         self.terms
             .iter()
             .all(|term| fields.iter().any(|field| term.is_match(field)))
+    }
+
+    pub fn sql_kind_filters(&self) -> &[crate::model::ContentKind] {
+        &self.kind_filters
+    }
+
+    pub fn sql_after_ms(&self) -> Option<i64> {
+        self.after_ms_filters.iter().copied().max()
+    }
+
+    pub fn sql_before_ms(&self) -> Option<i64> {
+        self.before_ms_filters.iter().copied().min()
     }
 
     pub fn is_empty(&self) -> bool {

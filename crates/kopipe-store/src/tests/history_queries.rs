@@ -201,3 +201,83 @@ fn only_empty_search_can_skip_bad_rows_past_the_limit() -> Result<()> {
     assert_eq!(store.search_history(&query)?.len(), 1);
     Ok(())
 }
+
+#[test]
+fn snapshot_cache_invalidates_across_all_mutations_and_db_recreation() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let store = Store::open_in_dir(dir.path())?;
+    let first = store.record_history(make_text_entry("alpha unique token", "editor"))?;
+
+    // Warm snapshot cache via popup search.
+    let hits = search_active_history(dir.path(), "alpha", true, || false)?;
+    assert_eq!(hits.len(), 1);
+    assert_eq!(hits[0].id, first.id);
+
+    // Insert must invalidate snapshot.
+    let second = store.record_history(make_text_entry("alpha beta token", "editor"))?;
+    let hits = search_active_history(dir.path(), "alpha", true, || false)?;
+    assert_eq!(hits.len(), 2);
+
+    // Update text must invalidate snapshot.
+    store.update_history_text(first.id, "gamma replaced".into())?;
+    assert_eq!(search_active_history(dir.path(), "alpha", true, || false)?.len(), 1);
+    assert_eq!(search_active_history(dir.path(), "gamma", true, || false)?.len(), 1);
+
+    // Pin toggle must invalidate snapshot and promote pinned row.
+    store.toggle_pin(second.id)?;
+    let pinned = search_active_history(dir.path(), "token", true, || false)?;
+    assert_eq!(pinned.len(), 1);
+    assert!(pinned[0].pinned);
+
+    // Soft-delete & restore must invalidate snapshot.
+    store.soft_delete(second.id)?;
+    assert!(search_active_history(dir.path(), "beta", true, || false)?.is_empty());
+    store.restore_history_item(second.id)?;
+    assert_eq!(search_active_history(dir.path(), "beta", true, || false)?.len(), 1);
+
+    // Direct SQL mutation (e.g., sync/maintenance) must trigger invalidation.
+    store.conn.execute(
+        "UPDATE history_items SET text_content = 'delta sql direct' WHERE id = ?1",
+        [second.id.to_string()],
+    )?;
+    assert_eq!(search_active_history(dir.path(), "delta", true, || false)?.len(), 1);
+    assert!(search_active_history(dir.path(), "beta", true, || false)?.is_empty());
+
+    // Cancellation mid-search returns empty cleanly.
+    assert!(search_active_history(dir.path(), "delta", true, || true)?.is_empty());
+
+    // Recreating the database at the same path must not serve stale snapshot rows.
+    drop(store);
+    for suffix in ["kopipe.db", "kopipe.db-wal", "kopipe.db-shm"] {
+        let p = dir.path().join(suffix);
+        if p.exists() {
+            std::fs::remove_file(p)?;
+        }
+    }
+    let recreated = Store::open_in_dir(dir.path())?;
+    recreated.record_history(make_text_entry("epsilon fresh db", "editor"))?;
+    assert!(search_active_history(dir.path(), "delta", true, || false)?.is_empty());
+    assert_eq!(search_active_history(dir.path(), "epsilon", true, || false)?.len(), 1);
+    Ok(())
+}
+
+#[test]
+fn search_falls_back_cleanly_without_history_meta_table() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let store = Store::open_in_dir(dir.path())?;
+    store.record_history(make_text_entry("legacy database item", "editor"))?;
+    store.conn.execute_batch(
+        "DROP TRIGGER IF EXISTS trg_history_items_rev_ins;
+         DROP TRIGGER IF EXISTS trg_history_items_rev_upd;
+         DROP TRIGGER IF EXISTS trg_history_items_rev_del;
+         DROP TABLE IF EXISTS history_meta;",
+    )?;
+    let hits = search_active_history(dir.path(), "legacy", true, || false)?;
+    assert_eq!(hits.len(), 1);
+    let cli = store.search_history(&HistoryQuery {
+        query: "legacy".into(),
+        ..Default::default()
+    })?;
+    assert_eq!(cli.len(), 1);
+    Ok(())
+}

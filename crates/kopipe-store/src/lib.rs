@@ -40,6 +40,8 @@ const HISTORY_COLUMNS: &str = "id, host_id, hostname, source_app, source_title, 
 pub struct Store {
     vault_key: std::sync::OnceLock<vault::VaultKey>,
     key_path: PathBuf,
+    db_path: Option<PathBuf>,
+    mem_search_cache: std::sync::Mutex<Option<std::sync::Arc<history_search::SearchSnapshot>>>,
     conn: Connection,
     blobs: BlobStore,
     host_id: String,
@@ -91,6 +93,8 @@ impl Store {
             hostname,
             vault_key: Default::default(),
             key_path,
+            db_path: Some(db_path),
+            mem_search_cache: std::sync::Mutex::new(None),
             ephemeral_blobs_dir: None,
         };
         store.migrate()?;
@@ -108,6 +112,8 @@ impl Store {
             hostname: detect_hostname(),
             vault_key: vault::VaultKey::ephemeral()?.into(),
             key_path: PathBuf::new(),
+            db_path: None,
+            mem_search_cache: std::sync::Mutex::new(None),
             ephemeral_blobs_dir: Some(tmp_blobs),
         };
         store.migrate()?;
@@ -427,18 +433,58 @@ impl Store {
         let matcher = KopipeMatcher::with_romaji(&query.query, romaji_search);
         let limit = if query.limit == 0 { 200 } else { query.limit };
 
-        let mut sql = format!(
-            r#"
-            SELECT {HISTORY_COLUMNS}
-            FROM history_items
-            WHERE deleted_at_ms IS NULL
-            "#,
+        if matcher.is_empty() {
+            let mut sql = format!(
+                "SELECT {HISTORY_COLUMNS} FROM history_items WHERE deleted_at_ms IS NULL"
+            );
+            let mut bind_values: Vec<rusqlite::types::Value> = Vec::new();
+            if !query.pinned_only {
+                sql.push_str(" AND paste_later = 0");
+            }
+            if query.pinned_only {
+                sql.push_str(" AND pinned = 1");
+            }
+            if let Some(kind) = query.kind {
+                sql.push_str(" AND kind = ?");
+                bind_values.push(kind.as_str().to_string().into());
+            }
+            if let Some(app) = &query.source_app {
+                sql.push_str(" AND LOWER(source_app) = LOWER(?)");
+                bind_values.push(app.clone().into());
+            }
+            if let Some(host_id) = &query.host_id {
+                sql.push_str(" AND host_id = ?");
+                bind_values.push(host_id.clone().into());
+            }
+            sql.push_str(" ORDER BY pinned DESC, last_used_at_ms DESC LIMIT ?");
+            bind_values.push(i64::try_from(limit).unwrap_or(i64::MAX).into());
+            let mut stmt = self.conn.prepare(&sql)?;
+            let rows = stmt.query(rusqlite::params_from_iter(bind_values))?;
+            return Ok(rows.mapped(row_to_history_item).collect::<rusqlite::Result<_>>()?);
+        }
+
+        if !query.pinned_only
+            && query.kind.is_none()
+            && query.source_app.is_none()
+            && query.host_id.is_none()
+        {
+            let snapshot = match &self.db_path {
+                Some(path) => history_search::get_or_load_file_snapshot(path, &self.conn, &|| false)?,
+                None => history_search::get_or_load_memory_snapshot(&self.mem_search_cache, &self.conn)?,
+            };
+            if let Some(snapshot) = snapshot {
+                return Ok(history_search::search_snapshot_limited(&snapshot, &matcher, limit));
+            }
+        }
+
+        // Phase 1: scan only the columns needed for integrity, matching & scoring (no SQL sort, no full row decode).
+        let mut sql = String::from(
+            "SELECT rowid, id, text_content, link_title, link_description, source_app, source_title,
+                    hostname, kind, use_count, last_used_at_ms, pinned
+             FROM history_items
+             WHERE deleted_at_ms IS NULL",
         );
         let mut bind_values: Vec<rusqlite::types::Value> = Vec::new();
-
-        if matcher.is_empty() && !query.pinned_only {
-            sql.push_str(" AND paste_later = 0");
-        }
         if query.pinned_only {
             sql.push_str(" AND pinned = 1");
         }
@@ -454,29 +500,38 @@ impl Store {
             sql.push_str(" AND host_id = ?");
             bind_values.push(host_id.clone().into());
         }
-        sql.push_str(" ORDER BY pinned DESC, last_used_at_ms DESC");
-        if matcher.is_empty() {
-            sql.push_str(" LIMIT ?");
-            bind_values.push(i64::try_from(limit).unwrap_or(i64::MAX).into());
-        }
+        history_search::append_matcher_sql_filters(&mut sql, &mut bind_values, &matcher);
 
         let mut stmt = self.conn.prepare(&sql)?;
         let mut rows = stmt.query(rusqlite::params_from_iter(bind_values))?;
-        if matcher.is_empty() {
-            return Ok(rows.mapped(row_to_history_item).collect::<rusqlite::Result<_>>()?);
-        }
 
-        // Keep the best matches in rank order, using SQL order to break score ties.
-        let mut best = BTreeMap::new();
-        let mut position = 0usize;
+        // Keep only the top `limit` matching rowids in rank order.
+        type RowRank = (Reverse<i64>, Reverse<bool>, Reverse<i64>, Reverse<i64>);
+        let mut best: BTreeMap<RowRank, i64> = BTreeMap::new();
         while let Some(row) = rows.next()? {
-            let id = ulid_at(row, 0)?;
-            let fields = history_fields(row)?;
+            let _ = ulid_at(row, 1)?;
+            let fields = HistoryFields {
+                text_content: row.get_ref(2)?.as_str_or_null()?,
+                link_title: row.get_ref(3)?.as_str_or_null()?,
+                link_description: row.get_ref(4)?.as_str_or_null()?,
+                source_app: row.get_ref(5)?.as_str_or_null()?,
+                source_title: row.get_ref(6)?.as_str_or_null()?,
+                hostname: row.get_ref(7)?.as_str()?,
+                kind: ContentKind::parse(row.get_ref(8)?.as_str()?),
+                use_count: row.get::<_, i64>(9)?.max(0) as u64,
+                last_used_at_ms: row.get(10)?,
+                pinned: row.get::<_, i64>(11)? != 0,
+            };
             if !matcher.matches_fields(fields) {
                 continue;
             }
-            position += 1;
-            let rank = (Reverse(matcher.score_fields(fields)), position);
+            let rowid: i64 = row.get(0)?;
+            let rank = (
+                Reverse(matcher.score_fields(fields)),
+                Reverse(fields.pinned),
+                Reverse(fields.last_used_at_ms),
+                Reverse(rowid),
+            );
             if best.len() == limit
                 && let Some(worst) = best.last_entry()
             {
@@ -485,9 +540,22 @@ impl Store {
                 }
                 worst.remove();
             }
-            best.insert(rank, read_history_item(row, id, fields)?);
+            best.insert(rank, rowid);
         }
-        Ok(best.into_values().collect())
+        drop(rows);
+        drop(stmt);
+
+        // Phase 2: fetch full row payloads only for the winning `<= limit` rows.
+        let mut fetch = self.conn.prepare(&format!(
+            "SELECT {HISTORY_COLUMNS} FROM history_items WHERE rowid = ?1"
+        ))?;
+        let mut results = Vec::with_capacity(best.len());
+        for rowid in best.into_values() {
+            if let Some(item) = fetch.query_row([rowid], row_to_history_item).optional()? {
+                results.push(item);
+            }
+        }
+        Ok(results)
     }
 
     pub fn toggle_pin(&self, id: Ulid) -> Result<Option<bool>> {
@@ -1211,6 +1279,16 @@ fn row_to_history_item(row: &rusqlite::Row<'_>) -> rusqlite::Result<HistoryItem>
     read_history_item(row, ulid_at(row, 0)?, history_fields(row)?)
 }
 
+fn parse_mime_types(mime_json: &str) -> Vec<String> {
+    match mime_json {
+        "[\"text/plain;charset=utf-8\"]" => vec!["text/plain;charset=utf-8".to_string()],
+        "[\"text/plain\"]" => vec!["text/plain".to_string()],
+        "[\"image/png\"]" => vec!["image/png".to_string()],
+        "[]" => Vec::new(),
+        other => serde_json::from_str(other).unwrap_or_default(),
+    }
+}
+
 fn read_history_item(
     row: &rusqlite::Row<'_>,
     id: Ulid,
@@ -1225,7 +1303,7 @@ fn read_history_item(
         source_app: fields.source_app.map(str::to_owned),
         source_title: fields.source_title.map(str::to_owned),
         kind: fields.kind,
-        mime_types: serde_json::from_str(mime_json).unwrap_or_default(),
+        mime_types: parse_mime_types(mime_json),
         text_content: fields.text_content.map(str::to_owned),
         blob_hash: row.get(8)?,
         byte_size: row.get::<_, i64>(9)? as u64,
