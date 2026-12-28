@@ -1,5 +1,6 @@
 mod doctor;
 pub use doctor::{recorder_hint, run_doctor};
+#[cfg(target_os = "linux")]
 use doctor::{check_linux_clipboard, has_cmd};
 
 use anyhow::{Context, Result};
