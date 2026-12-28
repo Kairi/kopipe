@@ -39,6 +39,13 @@ kopipe config set mcp.secret_access_policy ask
 # Set secret auto-expiration TTL in hours (0 = never expire)
 kopipe config set privacy.secret_ttl_hours 12
 
+# Choose Vault encryption key storage ("auto" | "keyring" | "file")
+kopipe config set privacy.vault_key_storage auto
+kopipe secret key-status
+
+# Enable zero-knowledge relay-only Hub mode (stores encrypted v2 sync envelopes without holding Sync Key)
+kopipe config set sync.relay_only true
+
 # Cap retained Tailscale sync events and retention window
 kopipe config set sync.max_sync_events 10000
 kopipe config set sync.event_retention_days 30
@@ -121,6 +128,9 @@ secret_detection = true
 secret_patterns = []
 # Auto-expire non-pinned secrets after N hours (0 = never expire)
 secret_ttl_hours = 24
+# Vault encryption key storage: "auto" (OS Keyring + legacy auto-migration + 0600 file fallback),
+# "keyring" (OS Keyring only, fail-closed), or "file" (0600 file only)
+vault_key_storage = "auto"
 
 [paste]
 # "paste" (copy + auto-paste) | "copy_only"
@@ -148,10 +158,13 @@ tailscale_read_only = false
 tailscale_bundle_only = false
 
 [sync]
-# Offline-first Tailscale sync (Atuin-inspired append-only event log; Secrets are never synced)
+# Offline-first Tailscale Sync Protocol v2 (E2EE: AES-256-GCM + HKDF-SHA256; Secrets are never synced)
+# The shared Sync Key (`kopipe-sk1:...`) lives in OS Keyring or 0600 sync.key, never in config.toml.
 enabled = false
 # "hub" (central server, e.g. Omarchy) | "client" (e.g. omatop)
 role = "client"
+# Zero-knowledge relay-only Hub mode: relays opaque encrypted events & blobs without holding the Sync Key
+relay_only = false
 # Hub Tailscale hostname, MagicDNS name, or host:port (when role = "client")
 hub = ""
 port = 7384

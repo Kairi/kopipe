@@ -61,7 +61,7 @@ kopipe snippet delete <ULID> --json
 ```
 
 ### Secret access
-Recognized secrets can be stored separately in a local Vault table (encrypted values with a local key file). Only use a specific secret when explicitly requested. Prefer passing approved values to a trusted child process. Confirm that its output will not reveal them. Do not repeat secret values in your response.
+Recognized secrets can be stored separately in a local Vault table (AES-256-GCM encrypted; key stored in OS Keyring with `0600` file fallback via `privacy.vault_key_storage`). Only use a specific secret when explicitly requested. Prefer passing approved values to a trusted child process. Confirm that its output will not reveal them. Do not repeat secret values in your response. Never invoke `export-key` or print key material unless the user explicitly asks to back up their key.
 
 ```bash
 # 1. List quarantined secrets (masked previews & metadata ONLY — never raw values)
@@ -74,17 +74,27 @@ kopipe secret exec \
   --reason "Run integration test suite" \
   -- pytest tests/integration
 
-# View secret access audit log
+# View secret access audit log or check Vault key storage status
 kopipe secret audit -n 20 --json
+kopipe secret key-status --json
 ```
 
-### Tailscale Sync (offline-first, Secrets never synced)
+### Tailscale Sync v2 (offline-first E2EE, Secrets never synced)
 ```bash
-# Initialize this machine as the central Tailscale sync hub or as a client
+# Initialize this machine as an E2EE Hub (generates kopipe-sk1:... Sync Key) or Zero-Knowledge Relay Hub
 kopipe sync init --hub
-kopipe sync init --client <HUB_HOST>
+kopipe sync init --hub --relay-only
 
-# Inspect Tailscale sync role, pending local events, and tailnet peers
+# Connect as a Client and import the shared Sync Key via stdin (never stored in config.toml)
+printf '%s' '<SYNC_KEY>' | kopipe sync init --client <HUB_HOST> --key-stdin
+
+# Manage the shared E2EE Sync Key (stored in OS Keyring / 0600 file)
+kopipe sync key status --json
+kopipe sync key export
+kopipe sync key import --stdin
+kopipe sync key generate
+
+# Inspect Tailscale sync role, E2EE key status, pending local events, and tailnet peers
 kopipe sync status --json
 kopipe sync peers --json
 
@@ -92,7 +102,7 @@ kopipe sync peers --json
 kopipe sync now --json
 kopipe sync now --backfill --json
 
-# Run the Tailscale sync hub server in the foreground
+# Run the Tailscale sync hub server in the foreground (add --relay-only for zero-knowledge mode)
 kopipe sync serve --bind tailscale --port 7384
 ```
 

@@ -117,7 +117,7 @@
 
           <aside class="notice">
             <strong>v1.1.0 から更新する場合</strong>
-            先に古い kopipe を終了します。画面を閉じただけでは、裏で動き続けることがあります。新しい版が初めてデータを開くと、「シークレット」の値は暗号化され、古い版では読めなくなります。<code>config.toml</code> と同じ場所にある <code>vault.key</code> は、データベースとは別に控えを取ってください。以前のバンドルは、自分だけの下書きになります。初期設定では、<kbd data-key="position.later">Ctrl+5</kbd>〜<kbd data-key="position.trash">Ctrl+7</kbd> で「後で貼る」「タイムライン」「ゴミ箱」が開きます。
+            先に古い kopipe を終了します。画面を閉じただけでは、裏で動き続けることがあります。新しい版が初めてデータを開くと、「シークレット」の値は暗号化され、古い版では読めなくなります。暗号鍵は既定で OS キーリングへ安全に移行されます。<code>kopipe secret export-key</code>（または <code>config.toml</code> と同じ場所の <code>vault.key</code>）でデータベースとは別に控えを取ってください。以前のバンドルは、自分だけの下書きになります。初期設定では、<kbd data-key="position.later">Ctrl+5</kbd>〜<kbd data-key="position.trash">Ctrl+7</kbd> で「後で貼る」「タイムライン」「ゴミ箱」が開きます。
           </aside>
         </section>
 
@@ -370,7 +370,7 @@ kopipe doctor</pre></div>
             <li><strong>残したくないものをコピーする前</strong>　<code>kopipe pause</code> で記録を止め、終わったら <code>kopipe resume</code> で再開します。画面右上の「記録中」を押しても切り替えられます。</li>
             <li><strong>保存期間</strong>　初期設定では最大 10,000 件（設定画面では 5,000〜50,000 件のプリセットを選択可能）、最後に使ってから 30 日間です。ピン留めした項目を除き、超えた分はゴミ箱に移り、自分で完全に削除するまで残ります。</li>
             <li><strong>完全に削除しても残るもの</strong>　保存済みの<a href="#bundles">バンドル</a>は、別のコピーを持っています。バックアップや、ほかのアプリに貼った文も消えません。</li>
-            <li><strong>シークレット</strong>　見分けたキーやトークンを、通常の履歴とは別に保管します。値は AES-256-GCM で暗号化します。<code>config.toml</code> と同じ場所の <code>vault.key</code> は DB と別に安全に保管してください。鍵を失うと復元できず、両方を読める人は復号できます。ラベル、伏せ字のプレビュー、ハッシュ、通常履歴、以前のバックアップは対象外です。ピン留めしていない項目は初期設定で 24 時間後に期限切れになります。すべての機密を見分けられるわけではないので、パスワード管理アプリの代わりには使わないでください。</li>
+            <li><strong>シークレット</strong>　見分けたキーやトークンを、通常の履歴とは別に保管します。値は AES-256-GCM で暗号化し、暗号鍵は既定（<code>privacy.vault_key_storage = "auto"</code>）で OS キーリング（macOS Keychain / Windows 資格情報マネージャー / Linux Secret Service）に保管します。従来の <code>vault.key</code> は読み戻し検証後に自動で移行し、キーリングが無い環境では <code>0600</code> ファイルへフォールバックします（設定画面 <kbd>Ctrl+,</kbd> →「プライバシー」<kbd>Ctrl+3</kbd> や <code>kopipe secret key-status</code> / <code>export-key</code> / <code>import-key</code> / <code>migrate-key</code> で確認・管理できます）。鍵を失うと復元できないため、DB とは別に安全にバックアップしてください。ラベル、伏せ字のプレビュー、ハッシュ、通常履歴、以前のバックアップは対象外です。ピン留めしていない項目は初期設定で 24 時間後に期限切れになります。すべての機密を見分けられるわけではないので、パスワード管理アプリの代わりには使わないでください。</li>
           </ul>
           <h3>保存場所</h3>
           <table>
@@ -488,20 +488,24 @@ kopipe mcp serve --port 7385</pre></div>
 
         <section id="tailscale-sync">
           <h2>Tailscale で複数のパソコンを同期する</h2>
-          <p>Tailscale を使って、自分のパソコン間でクリップボード履歴・スニペット・バンドル・シェル履歴を同期できます。すべての操作はまず手元の SQLite に保存されるオフライン優先設計のため、ネットワークがない環境でも普段通り使えます。<strong>シークレットは同期の対象外です。</strong></p>
-          <div class="code-box"><pre># 中心となるハブ側（例: Omarchy）
+          <p>Tailscale を使って、自分のパソコン間でクリップボード履歴・スニペット・バンドル・シェル履歴を同期できます。すべての操作はまず手元の SQLite に保存されるオフライン優先設計で、通信内容と画像データは共有の Sync Key（<code>kopipe-sk1:...</code>、OS キーリングまたは <code>0600</code> ファイルに保管し <code>config.toml</code> には書きません）でエンドツーエンド暗号化されます（<strong>Sync Protocol v2</strong>）。<strong>シークレットは同期の対象外です。</strong></p>
+          <div class="code-box"><pre># 中心となるハブ側（例: Omarchy）— 共有用の Sync Key を生成して表示します
 kopipe sync init --hub
 kopipe sync now --backfill
 
-# 同期したい別マシン側（例: omatop）
-kopipe sync init --client omarchy
+# 鍵を持たないゼロ知識リレー専用ハブとして動かす場合:
+kopipe sync init --hub --relay-only
+
+# 同期したい別マシン側（例: omatop）— ハブの Sync Key を標準入力でインポート
+printf '%s' '&lt;SYNC_KEY&gt;' | kopipe sync init --client omarchy --key-stdin
 kopipe sync now --backfill
+kopipe sync key status
 kopipe sync peers
 kopipe sync status</pre></div>
           <ul>
-            <li><strong>設定画面での状態確認と即時反映</strong>　<kbd data-key="OpenSettings">Ctrl+,</kbd> の「同期」（<kbd>Ctrl+7</kbd>）先頭に同期ステータスが表示され、自分が Client か Hub か、どのマシンといつ同期できたか、Tailscale 上でどのマシンが見えているかを一覧で確認できます。「今すぐ同期」「再読込」ボタンや各種設定もここから操作でき、保存すると常駐デーモンのワーカーが自動で再起動します。</li>
+            <li><strong>設定画面での状態確認と即時反映</strong>　<kbd data-key="OpenSettings">Ctrl+,</kbd> の「同期」（<kbd>Ctrl+7</kbd>）先頭に同期ステータスが表示され、自分が Client か Hub（またはリレー専用）か、E2EE 鍵の状態、どのマシンといつ同期できたか、Tailscale 上でどのマシンが見えているかを一覧で確認できます。「今すぐ同期」「再読込」ボタンや「ゼロ知識リレー専用 Hub モード」などの設定もここから操作でき、保存すると常駐デーモンのワーカーが自動で再起動します。</li>
             <li><strong>他マシンの項目を探す</strong>　他マシン由来の履歴には控えめな <code>@ホスト名</code> が表示され、検索欄で <code>host:laptop</code> のように絞り込めます。コマンドパレット（<kbd data-key="OpenCommandPalette">Ctrl+Shift+P</kbd>）から「今すぐ同期」を実行することもできます。</li>
-            <li><strong>ログの肥大化防止と診断</strong>　同期済みイベントログは <code>sync.max_sync_events</code>（既定 10,000 件）と <code>sync.event_retention_days</code>（既定 30 日）に従って自動整理され、クライアント側の未送信イベントは保護されます。Tailscale の接続状態や同期・リモート MCP の設定ミスは <code>kopipe doctor</code> で確認できます。</li>
+            <li><strong>ログの肥大化防止と診断</strong>　同期済みイベントログは <code>sync.max_sync_events</code>（既定 10,000 件）と <code>sync.event_retention_days</code>（既定 30 日）に従って自動整理され、クライアント側の未送信イベントは保護されます。Vault 鍵の保管場所、Tailscale の接続状態、Sync v2 の E2EE 鍵やリモート MCP の設定は <code>kopipe doctor</code> で確認できます。</li>
           </ul>
         </section>
       </main>

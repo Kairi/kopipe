@@ -339,7 +339,7 @@
 
         <section id="jit-vault">
           <h2>Check what was saved as a secret</h2>
-          <p>Recognized keys and tokens can go to the Secret Vault. kopipe encrypts Vault values on disk using a local key file. Open Keyring with <kbd data-key="tab.secrets">Alt+K</kbd>. The list shows labels, so keep private values out of them.
+          <p>Recognized keys and tokens can go to the Secret Vault. kopipe encrypts Vault values on disk with AES-256-GCM using a key stored in your OS Keyring (with automatic migration from legacy <code>vault.key</code> and <code>0600</code> file fallback on headless systems). Open Keyring with <kbd data-key="tab.secrets">Alt+K</kbd>. The list shows labels, so keep private values out of them.
             The default expiry for an unpinned entry is 24 hours.</p>
           <p>A new copy of the exact value you saved manually stays out of history
             while the Vault entry is active. Older copies remain. For command-line input, use

@@ -494,7 +494,7 @@ const total = subtotal;</pre></noscript>
 
             <details>
               <summary>複数のパソコンで履歴を同期できますか？</summary>
-              <p>はい。設定画面（<kbd>Ctrl+,</kbd> →「同期」。Client / Hub の役割、同期済みマシンと最終同期時刻、Tailscale で見えている端末一覧も確認できます）または <code>kopipe sync init</code> で <a href="guide-ja.html#tailscale-sync">Tailscale 同期</a>を有効にできます。オフライン時も手元の SQLite でそのまま動き、他マシン由来の項目には <code>@ホスト名</code> が表示されて <code>host:&lt;名前&gt;</code> で絞り込めます。シークレットは同期やリモート MCP 公開の対象外です。</p>
+              <p>はい。設定画面（<kbd>Ctrl+,</kbd> →「同期」。Client / Hub・リレー専用の役割、E2EE 鍵の状態、同期済みマシンと最終同期時刻、Tailscale で見えている端末一覧も確認できます）または <code>kopipe sync init</code> で <a href="guide-ja.html#tailscale-sync">Tailscale 同期（Sync v2 / E2EE）</a>を有効にできます。通信内容は共有の Sync Key でエンドツーエンド暗号化され、鍵を持たないゼロ知識リレー専用 Hub（<code>--relay-only</code>）でも運用できます。オフライン時も手元の SQLite でそのまま動き、他マシン由来の項目には <code>@ホスト名</code> が表示されて <code>host:&lt;名前&gt;</code> で絞り込めます。シークレットは同期やリモート MCP 公開の対象外です。</p>
             </details>
 
             <details>
@@ -511,7 +511,7 @@ const total = subtotal;</pre></noscript>
             </details>
             <details>
               <summary>パスワードをコピーしたら、どうなりますか？</summary>
-              <p>除外リストのアプリからのコピーや、パスワード管理アプリが付けた「記録しない」マークのあるコピーは記録しません。検出したトークンは「シークレット」へ分け、端末内の鍵ファイルで暗号化して保管します。確実に残したくないときは <code>kopipe pause</code> と <code>kopipe resume</code> を使ってください。</p>
+              <p>除外リストのアプリからのコピーや、パスワード管理アプリが付けた「記録しない」マークのあるコピーは記録しません。検出したトークンは「シークレット」へ分け、AES-256-GCM で暗号化して保管します。暗号鍵は既定で OS キーリング（ヘッドレス環境では <code>0600</code> ファイル）に安全に管理されます。確実に残したくないときは <code>kopipe pause</code> と <code>kopipe resume</code> を使ってください。</p>
             </details>
             <details>
               <summary>名前の由来は？</summary>
