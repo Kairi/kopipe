@@ -303,6 +303,25 @@ impl Default for HistoryConfig {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum VaultKeyStorage {
+    #[default]
+    Auto,
+    Keyring,
+    File,
+}
+
+impl VaultKeyStorage {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::Keyring => "keyring",
+            Self::File => "file",
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct PrivacyConfig {
@@ -311,6 +330,9 @@ pub struct PrivacyConfig {
     pub secret_detection: bool,
     pub secret_patterns: Vec<String>,
     pub secret_ttl_hours: u64,
+    /// Where to store the Vault encryption key: `"auto"` (OS keyring with 0600 file fallback),
+    /// `"keyring"` (OS keyring required; fail closed), or `"file"` (0600 file only).
+    pub vault_key_storage: VaultKeyStorage,
 }
 
 impl Default for PrivacyConfig {
@@ -328,6 +350,7 @@ impl Default for PrivacyConfig {
             secret_detection: true,
             secret_patterns: Vec::new(),
             secret_ttl_hours: 24,
+            vault_key_storage: VaultKeyStorage::Auto,
         }
     }
 }
@@ -433,6 +456,9 @@ pub struct SyncConfig {
     pub enabled: bool,
     /// Machine role: "hub" (central sync server, e.g. Omarchy) or "client" (e.g. omatop).
     pub role: SyncRole,
+    /// Zero-knowledge relay-only Hub mode: stores and relays opaque E2EE events and blobs
+    /// without holding the Sync Key or ingesting plaintext into local history/snippets/bundles.
+    pub relay_only: bool,
     /// Hub Tailscale hostname, MagicDNS name, or host:port (used when role = "client").
     pub hub: String,
     /// Sync hub HTTP port (default 7384).
@@ -466,6 +492,7 @@ impl Default for SyncConfig {
         Self {
             enabled: false,
             role: SyncRole::Client,
+            relay_only: false,
             hub: String::new(),
             port: 7384,
             bind: "tailscale".to_string(),

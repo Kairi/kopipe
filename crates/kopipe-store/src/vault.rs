@@ -1,13 +1,19 @@
 use crate::Store;
+use crate::key_store::{
+    KeyLocation, KeyPurpose, KeyStatus, KeyringBackend, OsKeyring, format_exported_key,
+    inspect_key_status, load_key, migrate_key, parse_exported_key, save_key,
+};
 use anyhow::{Context, Result, anyhow, ensure};
+use kopipe_core::VaultKeyStorage;
 use ring::{
     aead::{AES_256_GCM, Aad, LessSafeKey, Nonce, UnboundKey},
     rand::{SecureRandom, SystemRandom},
 };
 use rusqlite::{OptionalExtension, params};
-use std::{fs, io::Write, path::Path};
+use std::path::Path;
 
 pub(super) struct VaultKey {
+    raw: [u8; 32],
     key: LessSafeKey,
     fingerprint: blake3::Hash,
 }
@@ -22,10 +28,14 @@ fn random<const N: usize>() -> Result<[u8; N]> {
 
 impl VaultKey {
     pub(super) fn new(bytes: &[u8]) -> Result<Self> {
-        let key = UnboundKey::new(&AES_256_GCM, bytes).map_err(|_| anyhow!("Invalid Vault key"))?;
+        ensure!(bytes.len() == 32, "Invalid Vault key length");
+        let mut raw = [0u8; 32];
+        raw.copy_from_slice(bytes);
+        let key = UnboundKey::new(&AES_256_GCM, &raw).map_err(|_| anyhow!("Invalid Vault key"))?;
         Ok(Self {
+            raw,
             key: LessSafeKey::new(key),
-            fingerprint: blake3::hash(bytes),
+            fingerprint: blake3::hash(&raw),
         })
     }
 
@@ -33,30 +43,18 @@ impl VaultKey {
         Self::new(&random::<32>()?)
     }
 
-    fn load(path: &Path, create: bool) -> Result<Self> {
-        if create && !path.try_exists()? {
-            let parent = path.parent().context("Missing Vault key directory")?;
-            fs::create_dir_all(parent)?;
-            let mut tmp = tempfile::NamedTempFile::new_in(parent)?;
-            tmp.write_all(&random::<32>()?)?;
-            tmp.as_file().sync_all()?;
-            if let Err(err) = tmp.persist_noclobber(path)
-                && err.error.kind() != std::io::ErrorKind::AlreadyExists
-            {
-                return Err(err.into());
-            }
-            #[cfg(unix)]
-            fs::File::open(parent)?.sync_all()?;
-        }
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            ensure!(
-                fs::symlink_metadata(path)?.permissions().mode() & 0o077 == 0,
-                "Vault key must be private (chmod 600)"
-            );
-        }
-        Self::new(&fs::read(path)?)
+    fn load_with(
+        path: &Path,
+        policy: VaultKeyStorage,
+        create: bool,
+        backend: &dyn KeyringBackend,
+    ) -> Result<Self> {
+        let (bytes, _) = load_key(KeyPurpose::Vault, policy, path, create, backend)?;
+        Self::new(&bytes)
+    }
+
+    pub(super) fn raw_bytes(&self) -> &[u8; 32] {
+        &self.raw
     }
 
     pub(super) fn seal(&self, id: &str, value: &str) -> Result<Vec<u8>> {
@@ -93,6 +91,11 @@ impl VaultKey {
 
 impl Store {
     pub(super) fn vault(&self) -> Result<&VaultKey> {
+        let backend = OsKeyring::for_path(&self.key_path);
+        self.vault_with_backend(&backend)
+    }
+
+    pub(super) fn vault_with_backend(&self, backend: &dyn KeyringBackend) -> Result<&VaultKey> {
         if let Some(key) = self.vault_key.get() {
             return Ok(key);
         }
@@ -103,12 +106,14 @@ impl Store {
             .optional()?;
         // Without the old key nothing else can be read, but an empty Vault can start over.
         let unused = !self.conn.prepare("SELECT 1 FROM secrets")?.exists([])?;
-        let key = VaultKey::load(path, fingerprint.is_none() || unused).with_context(|| {
-            format!(
-                "Cannot load Vault key at {}. Restore the original key.",
-                path.display()
-            )
-        })?;
+        let key = VaultKey::load_with(path, self.key_storage, fingerprint.is_none() || unused, backend)
+            .with_context(|| {
+                format!(
+                    "Cannot load Vault key (policy={}, fallback path={}). Restore the original key.",
+                    self.key_storage.as_str(),
+                    path.display()
+                )
+            })?;
         self.conn.execute(
             "INSERT OR REPLACE INTO vault_key_v1 SELECT 1, ?
              WHERE NOT EXISTS (SELECT 1 FROM vault_key_v1) OR NOT EXISTS (SELECT 1 FROM secrets)",
@@ -119,10 +124,83 @@ impl Store {
                 .query_row("SELECT fingerprint FROM vault_key_v1", [], |r| r.get(0))?;
         ensure!(
             stored == key.fingerprint.as_bytes(),
-            "Wrong Vault key at {}",
+            "Wrong Vault key (expected fingerprint mismatch for {})",
             path.display()
         );
         Ok(self.vault_key.get_or_init(|| key))
+    }
+
+    pub fn vault_key_status(&self) -> KeyStatus {
+        let backend = OsKeyring::for_path(&self.key_path);
+        self.vault_key_status_with(&backend)
+    }
+
+    pub fn vault_key_status_with(&self, backend: &dyn KeyringBackend) -> KeyStatus {
+        inspect_key_status(KeyPurpose::Vault, self.key_storage, &self.key_path, backend)
+    }
+
+    pub fn export_vault_key(&self) -> Result<String> {
+        let backend = OsKeyring::for_path(&self.key_path);
+        self.export_vault_key_with(&backend)
+    }
+
+    pub fn export_vault_key_with(&self, backend: &dyn KeyringBackend) -> Result<String> {
+        let key = self.vault_with_backend(backend)?;
+        Ok(format_exported_key(KeyPurpose::Vault, key.raw_bytes()))
+    }
+
+    pub fn import_vault_key(&self, encoded: &str) -> Result<KeyLocation> {
+        let backend = OsKeyring::for_path(&self.key_path);
+        self.import_vault_key_with(encoded, &backend)
+    }
+
+    pub fn import_vault_key_with(
+        &self,
+        encoded: &str,
+        backend: &dyn KeyringBackend,
+    ) -> Result<KeyLocation> {
+        let bytes = parse_exported_key(KeyPurpose::Vault, encoded)?;
+        let candidate = VaultKey::new(&bytes)?;
+        let has_secrets = self.conn.prepare("SELECT 1 FROM secrets")?.exists([])?;
+        if has_secrets
+            && let Some(stored) = self
+                .conn
+                .query_row("SELECT fingerprint FROM vault_key_v1", [], |r| {
+                    r.get::<_, Vec<u8>>(0)
+                })
+                .optional()?
+        {
+            ensure!(
+                stored == candidate.fingerprint.as_bytes(),
+                "Refusing to import Vault key: fingerprint does not match existing encrypted secrets in database"
+            );
+        }
+        let loc = save_key(
+            KeyPurpose::Vault,
+            self.key_storage,
+            &self.key_path,
+            &bytes,
+            backend,
+        )?;
+        self.conn.execute(
+            "INSERT OR REPLACE INTO vault_key_v1(singleton, fingerprint) VALUES (1, ?)",
+            [candidate.fingerprint.as_bytes().as_slice()],
+        )?;
+        Ok(loc)
+    }
+
+    pub fn migrate_vault_key(&self, target_policy: VaultKeyStorage) -> Result<KeyStatus> {
+        let backend = OsKeyring::for_path(&self.key_path);
+        self.migrate_vault_key_with(target_policy, &backend)
+    }
+
+    pub fn migrate_vault_key_with(
+        &self,
+        target_policy: VaultKeyStorage,
+        backend: &dyn KeyringBackend,
+    ) -> Result<KeyStatus> {
+        // Ensure a key exists first if the Vault is initialized, then migrate cleanly.
+        migrate_key(KeyPurpose::Vault, target_policy, &self.key_path, backend)
     }
 
     pub(super) fn encrypt_legacy_values(&self) -> Result<()> {

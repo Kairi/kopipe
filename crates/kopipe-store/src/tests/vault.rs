@@ -106,3 +106,72 @@ fn opening_an_old_file_removes_secrets_from_its_unused_space() -> Result<()> {
     assert_eq!(store.list_secrets("")?.len(), 30);
     Ok(())
 }
+
+#[test]
+fn vault_auto_migrates_legacy_key_to_keyring_and_supports_export_import_migrate() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    // Start with a file-backed vault containing a real secret.
+    let file_store = Store::open_in_dir_with_policy(dir.path(), VaultKeyStorage::File)?;
+    let secret = file_store.record_secret(
+        "API Key".into(),
+        "manual".into(),
+        "sk-super-secret-value-123".into(),
+        None,
+        0,
+    )?;
+    let key_file = dir.path().join("vault.key");
+    assert!(key_file.exists());
+    drop(file_store);
+
+    // Reopen with Auto policy and an available keyring: migrates key and deletes legacy file.
+    let keyring = MemoryKeyring::available();
+    let auto_store = Store::open_in_dir_with_policy(dir.path(), VaultKeyStorage::Auto)?;
+    let exported = auto_store.export_vault_key_with(&keyring)?;
+    assert!(exported.starts_with("kopipe-vk1:"));
+    assert!(!key_file.exists(), "legacy vault.key should be deleted after verified migration");
+    let status = auto_store.vault_key_status_with(&keyring);
+    assert_eq!(status.location, KeyLocation::OsKeyring);
+    assert!(status.keyring_available);
+    assert!(!status.file_exists);
+
+    // Existing secret still opens with the migrated key.
+    let raw_cipher: Vec<u8> = auto_store.conn.query_row(
+        "SELECT secret_value FROM secrets WHERE id = ?1",
+        [secret.id.to_string()],
+        |r| r.get(0),
+    )?;
+    let decrypted = auto_store
+        .vault_with_backend(&keyring)?
+        .open(&secret.id.to_string(), raw_cipher)?;
+    assert_eq!(decrypted, "sk-super-secret-value-123");
+
+    // Importing a mismatched key into a non-empty vault must be refused.
+    let wrong_key = crate::key_store::format_exported_key(
+        KeyPurpose::Vault,
+        &crate::key_store::generate_random_key()?,
+    );
+    let mismatch = auto_store
+        .import_vault_key_with(&wrong_key, &keyring)
+        .unwrap_err();
+    assert!(mismatch.to_string().contains("fingerprint does not match"));
+
+    // Strict Keyring policy fails closed when keyring is unavailable.
+    keyring.set_available(false);
+    let strict_store = Store::open_in_dir_with_policy(dir.path(), VaultKeyStorage::Keyring)?;
+    assert!(strict_store.vault_with_backend(&keyring).is_err());
+
+    // Re-enabling keyring lets explicit migration move back to File cleanly.
+    keyring.set_available(true);
+    let migrated = auto_store.migrate_vault_key_with(VaultKeyStorage::File, &keyring)?;
+    assert_eq!(migrated.location, KeyLocation::File);
+    assert!(key_file.exists());
+    assert!(keyring.raw_value(KeyPurpose::Vault).is_none());
+
+    // Reopening in File mode still decrypts the original secret.
+    let reopened = Store::open_in_dir_with_policy(dir.path(), VaultKeyStorage::File)?;
+    assert_eq!(
+        reopened.get_secret_item(secret.id)?.unwrap().secret_value,
+        "sk-super-secret-value-123"
+    );
+    Ok(())
+}

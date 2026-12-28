@@ -61,6 +61,7 @@ struct DaemonState {
     command_secret_grants: Mutex<HashSet<String>>,
     clipboard: Box<dyn ClipboardBackend>,
     new_work: lookup::NewWork,
+    sync_key_path: std::path::PathBuf,
     sync_worker: WorkerGate<SyncWorkerSpec>,
     mcp_http_worker: WorkerGate<Option<crate::mcp_http::TailscaleMcpConfig>>,
 }
@@ -164,7 +165,7 @@ impl DaemonState {
     }
 
     fn apply_config(&self, fresh: KopipeConfig) -> Result<()> {
-        let sync_spec = SyncWorkerSpec::from_config(&fresh);
+        let sync_spec = SyncWorkerSpec::from_config(&fresh, &self.sync_key_path);
         let mcp_spec = tailscale_mcp_spec(&fresh);
         if let Ok(mut guard) = self.config.write() {
             *guard = fresh;
@@ -210,6 +211,7 @@ pub fn run_daemon() -> Result<()> {
         thread::spawn(spawn_warm_ui_server);
     }
 
+    let sync_key_path = crate::sync::default_sync_key_path();
     let state = Arc::new(DaemonState {
         store: Arc::new(Mutex::new(store)),
         config: config.clone(),
@@ -223,7 +225,8 @@ pub fn run_daemon() -> Result<()> {
         command_secret_grants: Mutex::new(HashSet::new()),
         clipboard: Box::new(PlatformClipboardBackend),
         new_work: Default::default(),
-        sync_worker: WorkerGate::new(SyncWorkerSpec::from_config(&initial_cfg)),
+        sync_worker: WorkerGate::new(SyncWorkerSpec::from_config(&initial_cfg, &sync_key_path)),
+        sync_key_path,
         mcp_http_worker: WorkerGate::new(tailscale_mcp_spec(&initial_cfg)),
     });
     lookup::spawn_workers(&state);

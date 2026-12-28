@@ -1,4 +1,4 @@
-use crate::cli_args::{Cli, ConfigAction, SecretAction, SnippetAction, SyncAction};
+use crate::cli_args::{Cli, ConfigAction, SecretAction, SnippetAction, SyncAction, SyncKeyAction};
 use crate::mcp::{LiveMcpBackend, McpBackend as _};
 use crate::{daemon, mcp, sync};
 use anyhow::Result;
@@ -290,6 +290,89 @@ pub(crate) fn handle_secret_cli(sock: &std::path::Path, action: SecretAction, as
                         rec.secret_id
                     );
                 }
+            }
+        }
+        SecretAction::KeyStatus => {
+            let store = kopipe_store::Store::open_default()?;
+            let status = store.vault_key_status();
+            if as_json {
+                println!("{}", serde_json::to_string_pretty(&status)?);
+            } else {
+                println!("Vault key storage:");
+                println!("  policy:            {}", status.policy.as_str());
+                println!("  active location:   {}", status.location.as_str());
+                println!(
+                    "  OS keyring:        {}",
+                    if status.keyring_available { "available" } else { "unavailable" }
+                );
+                println!("  file exists:       {}", status.file_exists);
+                println!(
+                    "  fingerprint:       {}",
+                    status.fingerprint.as_deref().unwrap_or("(not initialized)")
+                );
+                println!("  fallback path:     {}", status.file_path.display());
+            }
+        }
+        SecretAction::ExportKey => {
+            let store = kopipe_store::Store::open_default()?;
+            let exported = store.export_vault_key()?;
+            let status = store.vault_key_status();
+            if as_json {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&json!({
+                        "key": exported,
+                        "fingerprint": status.fingerprint,
+                        "location": status.location.as_str(),
+                    }))?
+                );
+            } else {
+                println!("{exported}");
+            }
+        }
+        SecretAction::ImportKey { stdin, value } => {
+            let raw = match (stdin, value) {
+                (true, None) => read_secret_stdin()?,
+                (false, Some(v)) => v,
+                _ => anyhow::bail!("provide exactly one of --stdin or --value"),
+            };
+            let store = kopipe_store::Store::open_default()?;
+            let loc = store.import_vault_key(&raw)?;
+            let status = store.vault_key_status();
+            if as_json {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&json!({
+                        "ok": true,
+                        "location": loc.as_str(),
+                        "fingerprint": status.fingerprint,
+                    }))?
+                );
+            } else {
+                println!(
+                    "Imported Vault key (location={}, fingerprint={})",
+                    loc.as_str(),
+                    status.fingerprint.as_deref().unwrap_or("unknown")
+                );
+            }
+        }
+        SecretAction::MigrateKey { target } => {
+            let policy: kopipe_core::VaultKeyStorage = target.into();
+            let store = kopipe_store::Store::open_default()?;
+            let status = store.migrate_vault_key(policy)?;
+            let mut cfg = KopipeConfig::load_or_default();
+            cfg.privacy.vault_key_storage = policy;
+            cfg.save()?;
+            notify_config_reload(sock);
+            if as_json {
+                println!("{}", serde_json::to_string_pretty(&status)?);
+            } else {
+                println!(
+                    "Migrated Vault key (policy={}, location={}, file_exists={})",
+                    status.policy.as_str(),
+                    status.location.as_str(),
+                    status.file_exists
+                );
             }
         }
     }
@@ -607,12 +690,16 @@ pub(crate) fn handle_ocr(
 }
 
 pub(crate) fn handle_sync_cli(action: SyncAction, as_json: bool) -> Result<()> {
+    let key_path = sync::default_sync_key_path();
     match action {
         SyncAction::Init {
             hub,
+            relay_only,
             client,
             port,
             token,
+            key,
+            key_stdin,
             auto_copy,
         } => {
             let mut cfg = KopipeConfig::load_or_default();
@@ -623,40 +710,215 @@ pub(crate) fn handle_sync_cli(action: SyncAction, as_json: bool) -> Result<()> {
             if let Some(t) = token {
                 cfg.sync.auth_token = t;
             }
+
+            let provided_key = match (key_stdin, key) {
+                (true, None) => Some(read_secret_stdin()?),
+                (false, Some(k)) => Some(k),
+                (false, None) => None,
+                _ => anyhow::bail!("provide at most one of --key or --key-stdin"),
+            };
+
+            let mut exported_key: Option<String> = None;
+            let mut key_id: Option<String> = None;
+            let mut key_loc: Option<kopipe_store::KeyLocation> = None;
+
             if hub {
                 cfg.sync.role = kopipe_core::SyncRole::Hub;
+                cfg.sync.relay_only = relay_only;
                 cfg.sync.bind = "tailscale".to_string();
+                if !relay_only {
+                    if let Some(raw_key) = provided_key {
+                        let (cipher, loc) = kopipe_store::sync_crypto::import_sync_key(
+                            cfg.privacy.vault_key_storage,
+                            &key_path,
+                            &raw_key,
+                        )?;
+                        key_id = Some(cipher.key_id().to_string());
+                        key_loc = Some(loc);
+                    } else {
+                        let (exported, cipher, loc) = kopipe_store::sync_crypto::ensure_sync_key(
+                            cfg.privacy.vault_key_storage,
+                            &key_path,
+                            false,
+                        )?;
+                        exported_key = Some(exported);
+                        key_id = Some(cipher.key_id().to_string());
+                        key_loc = Some(loc);
+                    }
+                }
             } else if let Some(hub_host) = client {
                 cfg.sync.role = kopipe_core::SyncRole::Client;
+                cfg.sync.relay_only = false;
                 cfg.sync.hub = hub_host;
                 cfg.sync.auto_copy_remote = auto_copy;
+                if let Some(raw_key) = provided_key {
+                    let (cipher, loc) = kopipe_store::sync_crypto::import_sync_key(
+                        cfg.privacy.vault_key_storage,
+                        &key_path,
+                        &raw_key,
+                    )?;
+                    key_id = Some(cipher.key_id().to_string());
+                    key_loc = Some(loc);
+                } else {
+                    let st = kopipe_store::sync_crypto::sync_key_status(
+                        cfg.privacy.vault_key_storage,
+                        &key_path,
+                    );
+                    key_id = st.fingerprint;
+                    key_loc = Some(st.location);
+                }
             }
+
             cfg.save()?;
-            let _ = send_request(&default_socket_path(), &IpcRequest::ReloadConfig);
+            notify_config_reload(&default_socket_path());
+
             if as_json {
                 println!(
                     "{}",
                     serde_json::to_string_pretty(&json!({
                         "ok": true,
+                        "protocol_version": kopipe_core::SYNC_PROTOCOL_VERSION,
+                        "e2ee": true,
                         "role": cfg.sync.role.as_str(),
+                        "relay_only": cfg.sync.relay_only,
                         "hub": cfg.sync.hub,
                         "port": cfg.sync.port,
                         "bind": cfg.sync.bind,
                         "auto_copy_remote": cfg.sync.auto_copy_remote,
+                        "key_id": key_id,
+                        "key_location": key_loc.map(kopipe_store::KeyLocation::as_str),
+                        "sync_key": exported_key,
                         "secrets_synced": false,
                     }))?
                 );
             } else {
-                println!("Configured kopipe Tailscale sync:");
+                println!("Configured kopipe Tailscale Sync v2 (E2EE):");
                 println!("  role:             {}", cfg.sync.role.as_str());
                 if cfg.sync.role == kopipe_core::SyncRole::Client {
                     println!("  hub:              {}", cfg.sync.hub);
                     println!("  auto_copy_remote: {}", cfg.sync.auto_copy_remote);
+                    if let Some(id) = &key_id {
+                        println!(
+                            "  E2EE Sync Key:    configured (key_id={id}, location={})",
+                            key_loc.map_or("unknown", kopipe_store::KeyLocation::as_str)
+                        );
+                    } else {
+                        println!(
+                            "  E2EE Sync Key:    NOT SET — import from your Hub or first client via `kopipe sync key import --stdin`"
+                        );
+                    }
+                } else if cfg.sync.relay_only {
+                    println!("  mode:             zero-knowledge relay-only (holds NO Sync Key)");
+                    println!("  bind:             {}:{}", cfg.sync.bind, cfg.sync.port);
+                    println!("  next step:        generate a key on your first client with `kopipe sync key generate` and import it on other clients.");
                 } else {
                     println!("  bind:             {}:{}", cfg.sync.bind, cfg.sync.port);
+                    if let Some(id) = &key_id {
+                        println!(
+                            "  E2EE Sync Key:    key_id={id} (stored in {}, never in config.toml)",
+                            key_loc.map_or("unknown", kopipe_store::KeyLocation::as_str)
+                        );
+                    }
+                    if let Some(sk) = &exported_key {
+                        println!("  Sync Key:         {sk}");
+                        println!("  Client setup:     printf '%s' '<SYNC_KEY>' | kopipe sync init --client <THIS_HOST> --key-stdin");
+                    }
                 }
                 println!("  secrets:          NEVER synced (local Vault only)");
                 println!("Restart or run `kopipe daemon` to keep syncing in the background, or run `kopipe sync now --backfill`.");
+            }
+        }
+        SyncAction::Key { action } => {
+            let cfg = KopipeConfig::load_or_default();
+            let policy = cfg.privacy.vault_key_storage;
+            match action {
+                SyncKeyAction::Status => {
+                    let status = kopipe_store::sync_crypto::sync_key_status(policy, &key_path);
+                    if as_json {
+                        println!("{}", serde_json::to_string_pretty(&status)?);
+                    } else {
+                        println!("Sync E2EE Key (Protocol v2):");
+                        println!("  policy:            {}", status.policy.as_str());
+                        println!("  active location:   {}", status.location.as_str());
+                        println!(
+                            "  OS keyring:        {}",
+                            if status.keyring_available { "available" } else { "unavailable" }
+                        );
+                        println!(
+                            "  key_id:            {}",
+                            status.fingerprint.as_deref().unwrap_or("(not configured)")
+                        );
+                        println!("  fallback path:     {}", status.file_path.display());
+                    }
+                }
+                SyncKeyAction::Export => {
+                    let exported = kopipe_store::sync_crypto::export_sync_key(policy, &key_path)?;
+                    let status = kopipe_store::sync_crypto::sync_key_status(policy, &key_path);
+                    if as_json {
+                        println!(
+                            "{}",
+                            serde_json::to_string_pretty(&json!({
+                                "key": exported,
+                                "key_id": status.fingerprint,
+                                "location": status.location.as_str(),
+                            }))?
+                        );
+                    } else {
+                        println!("{exported}");
+                    }
+                }
+                SyncKeyAction::Import { stdin, value } => {
+                    let raw = match (stdin, value) {
+                        (true, None) => read_secret_stdin()?,
+                        (false, Some(v)) => v,
+                        _ => anyhow::bail!("provide exactly one of --stdin or --value"),
+                    };
+                    let (cipher, loc) =
+                        kopipe_store::sync_crypto::import_sync_key(policy, &key_path, &raw)?;
+                    notify_config_reload(&default_socket_path());
+                    if as_json {
+                        println!(
+                            "{}",
+                            serde_json::to_string_pretty(&json!({
+                                "ok": true,
+                                "key_id": cipher.key_id(),
+                                "location": loc.as_str(),
+                            }))?
+                        );
+                    } else {
+                        println!(
+                            "Imported Sync Key (key_id={}, location={})",
+                            cipher.key_id(),
+                            loc.as_str()
+                        );
+                    }
+                }
+                SyncKeyAction::Generate { force } => {
+                    let existing = kopipe_store::sync_crypto::sync_key_status(policy, &key_path);
+                    if existing.location != kopipe_store::KeyLocation::NotInitialized && !force {
+                        anyhow::bail!(
+                            "A Sync Key already exists (key_id={}). Pass --force to replace it, or use `kopipe sync key export`.",
+                            existing.fingerprint.as_deref().unwrap_or("unknown")
+                        );
+                    }
+                    let (exported, cipher, loc) =
+                        kopipe_store::sync_crypto::ensure_sync_key(policy, &key_path, true)?;
+                    notify_config_reload(&default_socket_path());
+                    if as_json {
+                        println!(
+                            "{}",
+                            serde_json::to_string_pretty(&json!({
+                                "ok": true,
+                                "key": exported,
+                                "key_id": cipher.key_id(),
+                                "location": loc.as_str(),
+                            }))?
+                        );
+                    } else {
+                        println!("Generated new Sync Key (key_id={}, location={}):", cipher.key_id(), loc.as_str());
+                        println!("{exported}");
+                    }
+                }
             }
         }
         SyncAction::Status => {
@@ -667,6 +929,8 @@ pub(crate) fn handle_sync_cli(action: SyncAction, as_json: bool) -> Result<()> {
             let total = store.sync_total_count()?;
             let host_seqs = store.sync_host_seqs()?;
             let synced_peers = store.list_sync_peers()?;
+            let key_status =
+                kopipe_store::sync_crypto::sync_key_status(cfg.privacy.vault_key_storage, &key_path);
             let hub_health = if cfg.sync.role == kopipe_core::SyncRole::Client
                 && !cfg.sync.hub.trim().is_empty()
             {
@@ -681,10 +945,14 @@ pub(crate) fn handle_sync_cli(action: SyncAction, as_json: bool) -> Result<()> {
                     "{}",
                     serde_json::to_string_pretty(&json!({
                         "enabled": cfg.sync.enabled,
+                        "protocol_version": kopipe_core::SYNC_PROTOCOL_VERSION,
+                        "e2ee": true,
                         "role": cfg.sync.role.as_str(),
+                        "relay_only": cfg.sync.relay_only,
                         "hub": cfg.sync.hub,
                         "port": cfg.sync.port,
                         "auto_copy_remote": cfg.sync.auto_copy_remote,
+                        "sync_key": key_status,
                         "secrets_synced": false,
                         "host_id": store.host_id(),
                         "hostname": store.hostname(),
@@ -698,12 +966,28 @@ pub(crate) fn handle_sync_cli(action: SyncAction, as_json: bool) -> Result<()> {
                 );
             } else {
                 println!(
-                    "kopipe sync: {} | role={} | host={} ({})",
+                    "kopipe sync: {} | protocol={} (E2EE) | role={}{} | host={} ({})",
                     if cfg.sync.enabled { "ENABLED" } else { "DISABLED" },
+                    kopipe_core::SYNC_PROTOCOL_VERSION,
                     cfg.sync.role.as_str(),
+                    if cfg.sync.role == kopipe_core::SyncRole::Hub && cfg.sync.relay_only {
+                        " [relay-only]"
+                    } else {
+                        ""
+                    },
                     store.hostname(),
                     store.host_id()
                 );
+                if cfg.sync.role == kopipe_core::SyncRole::Hub && cfg.sync.relay_only {
+                    println!("E2EE Key:    not required (zero-knowledge relay-only Hub)");
+                } else {
+                    println!(
+                        "E2EE Key:    {} (location={}, policy={})",
+                        key_status.fingerprint.as_deref().unwrap_or("NOT CONFIGURED"),
+                        key_status.location.as_str(),
+                        key_status.policy.as_str(),
+                    );
+                }
                 println!(
                     "Tailscale:   {} ({}){}",
                     if ts.online { "ONLINE" } else { "OFFLINE" },
@@ -861,10 +1145,18 @@ pub(crate) fn handle_sync_cli(action: SyncAction, as_json: bool) -> Result<()> {
                 );
             }
         }
-        SyncAction::Serve { bind, port, token } => {
+        SyncAction::Serve {
+            bind,
+            port,
+            token,
+            relay_only,
+        } => {
             let mut cfg = KopipeConfig::load_or_default();
             cfg.sync.enabled = true;
             cfg.sync.role = kopipe_core::SyncRole::Hub;
+            if relay_only {
+                cfg.sync.relay_only = true;
+            }
             if let Some(b) = bind {
                 cfg.sync.bind = b;
             }

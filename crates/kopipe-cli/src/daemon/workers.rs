@@ -11,13 +11,24 @@ use std::time::Duration;
 pub(super) struct SyncWorkerSpec {
     sync: kopipe_core::SyncConfig,
     privacy: kopipe_core::PrivacyConfig,
+    sync_key_fingerprint: Option<String>,
 }
 
 impl SyncWorkerSpec {
-    pub(super) fn from_config(cfg: &KopipeConfig) -> Self {
+    pub(super) fn from_config(cfg: &KopipeConfig, sync_key_path: &std::path::Path) -> Self {
+        let sync_key_fingerprint = if cfg.sync.enabled && !cfg.sync.relay_only {
+            kopipe_store::sync_crypto::sync_key_status(
+                cfg.privacy.vault_key_storage,
+                sync_key_path,
+            )
+            .fingerprint
+        } else {
+            None
+        };
         Self {
             sync: cfg.sync.clone(),
             privacy: cfg.privacy.clone(),
+            sync_key_fingerprint,
         }
     }
 }
@@ -175,8 +186,12 @@ pub(super) fn spawn_sync_worker(state: Arc<DaemonState>) -> thread::JoinHandle<(
                     let mut hub_cfg = state.current_config();
                     hub_cfg.sync = spec.sync;
                     hub_cfg.privacy = spec.privacy;
-                    let result =
-                        crate::sync::run_sync_hub(state.store.clone(), hub_cfg, shutdown.clone());
+                    let result = crate::sync::run_sync_hub_with_key_path(
+                        state.store.clone(),
+                        hub_cfg,
+                        &state.sync_key_path,
+                        shutdown.clone(),
+                    );
                     let requested_stop = shutdown.load(Ordering::Acquire);
                     state.sync_worker.end_run(&shutdown);
                     if let Err(err) = result {
@@ -211,6 +226,7 @@ pub(super) fn spawn_sync_worker(state: Arc<DaemonState>) -> thread::JoinHandle<(
                             &spec.sync,
                             &spec.privacy,
                             &ts_status,
+                            &state.sync_key_path,
                         ) {
                             Ok(rep) => Some(rep),
                             Err(err) => {
@@ -331,6 +347,7 @@ pub(super) fn handle_sync_now(state: &DaemonState) -> IpcResponse {
         &cfg.sync,
         &cfg.privacy,
         &ts_status,
+        &state.sync_key_path,
     ) {
         Ok(rep) => rep,
         Err(err) => {

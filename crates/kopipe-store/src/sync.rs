@@ -3,15 +3,20 @@ mod apply;
 mod tests;
 
 use crate::{Store, now_ms};
-use anyhow::Result;
+use anyhow::{Result, ensure};
 use kopipe_core::{
-    BundleContent, BundleDraft, BundleEntry, HistoryItem, PrivacyConfig,
-    SyncBundleContent, SyncBundleEntry, SyncBundleRecord, SyncConfig, SyncEvent,
-    SyncPayload, SyncPeerRecord, SyncTag,
+    BundleContent, BundleDraft, BundleEntry, EncryptedSyncEvent, HistoryItem, PrivacyConfig,
+    SyncBundleContent, SyncBundleEntry, SyncBundleRecord, SyncConfig, SyncEvent, SyncPayload,
+    SyncPeerRecord, SyncTag,
 };
 use rusqlite::{OptionalExtension, params};
 use std::collections::BTreeMap;
+use std::fs;
+use std::path::PathBuf;
 use ulid::Ulid;
+
+#[cfg(unix)]
+use std::os::unix::fs::PermissionsExt;
 
 #[derive(Debug, Clone, Default)]
 pub struct RemoteShellCommand {
@@ -77,8 +82,25 @@ impl Store {
                 last_pulled_events INTEGER NOT NULL DEFAULT 0,
                 total_events INTEGER NOT NULL DEFAULT 0
             );
+            CREATE TABLE IF NOT EXISTS sync_blob_index (
+                wire_id TEXT PRIMARY KEY,
+                plain_hash TEXT NOT NULL
+            );
             "#,
         )?;
+        let existing_cols: Vec<String> = {
+            let mut stmt = self.conn.prepare("PRAGMA table_info(sync_events)")?;
+            stmt.query_map([], |row| row.get::<_, String>(1))?
+                .collect::<rusqlite::Result<Vec<_>>>()?
+        };
+        if !existing_cols.iter().any(|c| c == "key_id") {
+            self.conn
+                .execute("ALTER TABLE sync_events ADD COLUMN key_id TEXT", [])?;
+        }
+        if !existing_cols.iter().any(|c| c == "ciphertext") {
+            self.conn
+                .execute("ALTER TABLE sync_events ADD COLUMN ciphertext TEXT", [])?;
+        }
         self.conn.execute(
             r#"
             INSERT OR IGNORE INTO sync_peers (
@@ -505,7 +527,7 @@ impl Store {
             r#"
             SELECT id, host_id, hostname, tag, seq, timestamp_ms, payload
             FROM sync_events
-            WHERE host_id = ?1 AND seq > ?2
+            WHERE host_id = ?1 AND seq > ?2 AND payload != ''
             ORDER BY seq ASC
             LIMIT ?3
             "#,
@@ -561,7 +583,7 @@ impl Store {
             r#"
             SELECT id, host_id, hostname, tag, seq, timestamp_ms, payload
             FROM sync_events
-            WHERE host_id = ?1 AND seq > ?2
+            WHERE host_id = ?1 AND seq > ?2 AND payload != ''
             ORDER BY seq ASC
             LIMIT ?3
             "#,
@@ -595,6 +617,124 @@ impl Store {
             }
         }
         Ok((collected, has_more))
+    }
+
+    /// Relay-only Hub query: return opaque encrypted envelopes newer than `since`
+    /// without ever decrypting or inspecting payload contents.
+    pub fn relay_events_since(
+        &self,
+        since: &BTreeMap<String, i64>,
+        limit: usize,
+    ) -> Result<(Vec<EncryptedSyncEvent>, bool)> {
+        let cap = limit.clamp(1, 500);
+        let all_hosts = self.sync_host_seqs()?;
+        let mut collected = Vec::new();
+        let mut has_more = false;
+
+        let mut stmt = self.conn.prepare(
+            r#"
+            SELECT id, host_id, hostname, tag, seq, timestamp_ms, key_id, ciphertext
+            FROM sync_events
+            WHERE host_id = ?1 AND seq > ?2 AND key_id IS NOT NULL AND ciphertext IS NOT NULL
+            ORDER BY seq ASC
+            LIMIT ?3
+            "#,
+        )?;
+
+        for (host_id, max_seq) in all_hosts {
+            let cursor = since.get(&host_id).copied().unwrap_or(0);
+            if max_seq <= cursor {
+                continue;
+            }
+            let remaining = cap.saturating_sub(collected.len());
+            if remaining == 0 {
+                has_more = true;
+                break;
+            }
+            let rows = stmt.query_map(
+                params![host_id, cursor, (remaining + 1) as i64],
+                parse_encrypted_sync_event_row,
+            )?;
+            for (count_for_host, row) in rows.enumerate() {
+                let event = row?;
+                if count_for_host == remaining {
+                    has_more = true;
+                    break;
+                }
+                collected.push(event);
+            }
+            if has_more {
+                break;
+            }
+        }
+        Ok((collected, has_more))
+    }
+
+    /// Record a mapping from encrypted sync blob `wire_id` to local plaintext `plain_hash`
+    /// on a normal (non-relay) Hub so `GET /api/v2/sync/blobs/<wire_id>` resolves in O(1).
+    pub fn register_sync_blob_id(&self, wire_id: &str, plain_hash: &str) -> Result<()> {
+        ensure!(is_valid_hex_id(wire_id), "Invalid sync blob wire_id");
+        ensure!(is_valid_hex_id(plain_hash), "Invalid sync blob plain_hash");
+        self.conn.execute(
+            "INSERT OR REPLACE INTO sync_blob_index (wire_id, plain_hash) VALUES (?1, ?2)",
+            params![wire_id, plain_hash],
+        )?;
+        Ok(())
+    }
+
+    pub fn resolve_sync_blob_plain_hash(&self, wire_id: &str) -> Result<Option<String>> {
+        if !is_valid_hex_id(wire_id) {
+            return Ok(None);
+        }
+        self.conn
+            .query_row(
+                "SELECT plain_hash FROM sync_blob_index WHERE wire_id = ?1",
+                [wire_id],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(Into::into)
+    }
+
+    fn relay_blob_path(&self, wire_id: &str) -> Result<PathBuf> {
+        ensure!(is_valid_hex_id(wire_id), "Invalid relay blob wire_id");
+        let prefix = &wire_id[..2];
+        Ok(self.relay_blobs_dir.join(prefix).join(wire_id))
+    }
+
+    /// Store an opaque encrypted blob on a Relay-Only Hub without decrypting it.
+    pub fn put_opaque_relay_blob(&self, wire_id: &str, encrypted_bytes: &[u8]) -> Result<()> {
+        let path = self.relay_blob_path(wire_id)?;
+        if path.exists() {
+            return Ok(());
+        }
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent)?;
+            #[cfg(unix)]
+            {
+                let _ = fs::set_permissions(&self.relay_blobs_dir, fs::Permissions::from_mode(0o700));
+                let _ = fs::set_permissions(parent, fs::Permissions::from_mode(0o700));
+            }
+        }
+        let tmp = path.with_extension(format!("tmp-{}", Ulid::new()));
+        fs::write(&tmp, encrypted_bytes)?;
+        #[cfg(unix)]
+        fs::set_permissions(&tmp, fs::Permissions::from_mode(0o600))?;
+        fs::rename(&tmp, &path)?;
+        Ok(())
+    }
+
+    pub fn get_opaque_relay_blob(&self, wire_id: &str) -> Result<Option<Vec<u8>>> {
+        let path = self.relay_blob_path(wire_id)?;
+        if !path.is_file() {
+            return Ok(None);
+        }
+        Ok(Some(fs::read(path)?))
+    }
+
+    pub fn has_opaque_relay_blob(&self, wire_id: &str) -> bool {
+        self.relay_blob_path(wire_id)
+            .is_ok_and(|path| path.is_file())
     }
 }
 
@@ -645,6 +785,44 @@ pub(super) fn tag_enabled(tag: SyncTag, cfg: &SyncConfig) -> bool {
         SyncTag::Bundle => cfg.sync_bundles,
         SyncTag::Shell => cfg.sync_shell_history,
     }
+}
+
+fn is_valid_hex_id(raw: &str) -> bool {
+    raw.len() == 64 && raw.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+fn parse_encrypted_sync_event_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<EncryptedSyncEvent> {
+    let id_str: String = row.get(0)?;
+    let host_id: String = row.get(1)?;
+    let hostname: String = row.get(2)?;
+    let tag_str: String = row.get(3)?;
+    let seq: i64 = row.get(4)?;
+    let timestamp_ms: i64 = row.get(5)?;
+    let key_id: String = row.get(6)?;
+    let ciphertext: String = row.get(7)?;
+
+    let id = Ulid::from_string(&id_str)
+        .map_err(|e| rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, Box::new(e)))?;
+    let tag = SyncTag::parse(&tag_str).ok_or_else(|| {
+        rusqlite::Error::FromSqlConversionFailure(
+            3,
+            rusqlite::types::Type::Text,
+            Box::new(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                format!("unknown sync tag: {tag_str}"),
+            )),
+        )
+    })?;
+    Ok(EncryptedSyncEvent {
+        id,
+        host_id,
+        hostname,
+        tag,
+        seq,
+        timestamp_ms,
+        key_id,
+        ciphertext,
+    })
 }
 
 fn parse_sync_event_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<SyncEvent> {

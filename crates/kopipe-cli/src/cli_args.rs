@@ -35,6 +35,23 @@ impl From<CliColorFormat> for ColorFormat {
     }
 }
 
+#[derive(Debug, Clone, Copy, ValueEnum)]
+pub(crate) enum CliVaultKeyStorage {
+    Auto,
+    Keyring,
+    File,
+}
+
+impl From<CliVaultKeyStorage> for kopipe_core::VaultKeyStorage {
+    fn from(v: CliVaultKeyStorage) -> Self {
+        match v {
+            CliVaultKeyStorage::Auto => Self::Auto,
+            CliVaultKeyStorage::Keyring => Self::Keyring,
+            CliVaultKeyStorage::File => Self::File,
+        }
+    }
+}
+
 #[derive(Debug, Subcommand)]
 pub(crate) enum CommandArg {
     /// Launch the GPUI overlay popup (stays resident by default for instant toggle)
@@ -317,6 +334,9 @@ pub(crate) enum SyncAction {
         /// Configure this machine as the central Tailscale sync hub
         #[arg(long)]
         hub: bool,
+        /// Zero-knowledge relay-only Hub mode: stores and relays encrypted envelopes/blobs without holding the Sync Key
+        #[arg(long, requires = "hub")]
+        relay_only: bool,
         /// Configure this machine as a sync client pointing to a Tailscale hub hostname or IP (e.g. omarchy)
         #[arg(long, value_name = "HUB_HOST")]
         client: Option<String>,
@@ -326,11 +346,22 @@ pub(crate) enum SyncAction {
         /// Optional shared Bearer token between hub and clients
         #[arg(long)]
         token: Option<String>,
+        /// Import an existing E2EE Sync Key (`kopipe-sk1:...`) during init. Prefer --key-stdin
+        #[arg(long, conflicts_with_all = ["key_stdin", "relay_only"])]
+        key: Option<String>,
+        /// Read an existing E2EE Sync Key (`kopipe-sk1:...`) from stdin during init
+        #[arg(long, conflicts_with_all = ["key", "relay_only"])]
+        key_stdin: bool,
         /// Automatically reflect newest remote clipboard copies into the local OS clipboard
         #[arg(long)]
         auto_copy: bool,
     },
-    /// Show Tailscale status, sync role, pending local events, and hub connectivity
+    /// Manage the shared E2EE Sync Key (stored in OS Keyring or 0600 key file, never in config.toml)
+    Key {
+        #[command(subcommand)]
+        action: SyncKeyAction,
+    },
+    /// Show Tailscale status, sync role, E2EE key status, pending local events, and hub connectivity
     Status,
     /// List machines in your Tailscale tailnet and probe kopipe sync hubs
     Peers,
@@ -351,6 +382,33 @@ pub(crate) enum SyncAction {
         /// Optional shared Bearer token required from clients
         #[arg(long)]
         token: Option<String>,
+        /// Serve as a zero-knowledge relay-only Hub without requiring a Sync Key
+        #[arg(long)]
+        relay_only: bool,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub(crate) enum SyncKeyAction {
+    /// Show E2EE Sync Key storage location, OS keyring availability, and key_id fingerprint
+    Status,
+    /// Print the shared E2EE Sync Key (`kopipe-sk1:...`) to copy to another machine
+    Export,
+    /// Import a shared E2EE Sync Key (`kopipe-sk1:...`) from stdin or argument
+    #[command(group(clap::ArgGroup::new("input").required(true).args(["stdin", "value"])))]
+    Import {
+        /// Read the `kopipe-sk1:...` key from stdin
+        #[arg(long)]
+        stdin: bool,
+        /// Literal `kopipe-sk1:...` key value (visible in process args; prefer --stdin)
+        #[arg(long)]
+        value: Option<String>,
+    },
+    /// Generate a new E2EE Sync Key (stored in OS Keyring or 0600 file)
+    Generate {
+        /// Replace an existing Sync Key (warning: all peers must import the new key)
+        #[arg(long)]
+        force: bool,
     },
 }
 
@@ -405,6 +463,26 @@ pub(crate) enum SecretAction {
     Audit {
         #[arg(short = 'n', long, default_value_t = 20)]
         limit: usize,
+    },
+    /// Show Vault encryption key storage location (OS Keyring vs 0600 file) and fingerprint
+    KeyStatus,
+    /// Export the Vault encryption key (`kopipe-vk1:...`) for offline backup
+    ExportKey,
+    /// Restore or import a Vault encryption key (`kopipe-vk1:...`)
+    #[command(group(clap::ArgGroup::new("input").required(true).args(["stdin", "value"])))]
+    ImportKey {
+        /// Read the `kopipe-vk1:...` key from stdin
+        #[arg(long)]
+        stdin: bool,
+        /// Literal `kopipe-vk1:...` key value (visible in process args; prefer --stdin)
+        #[arg(long)]
+        value: Option<String>,
+    },
+    /// Migrate the Vault encryption key between OS Keyring and 0600 file and update privacy.vault_key_storage
+    MigrateKey {
+        /// Target storage policy (`auto`, `keyring`, or `file`)
+        #[arg(long = "to", value_enum)]
+        target: CliVaultKeyStorage,
     },
 }
 

@@ -19,6 +19,12 @@ impl ClipboardBackend for TestClipboard {
 }
 
 pub(super) fn test_state(store: Store) -> Arc<DaemonState> {
+    let sync_key_path =
+        std::env::temp_dir().join(format!("kopipe-daemon-test-sync-{}.key", ulid::Ulid::new()));
+    test_state_with_sync_key(store, sync_key_path)
+}
+
+fn test_state_with_sync_key(store: Store, sync_key_path: std::path::PathBuf) -> Arc<DaemonState> {
     let initial = KopipeConfig::default();
     Arc::new(DaemonState {
         store: Arc::new(Mutex::new(store)),
@@ -33,7 +39,8 @@ pub(super) fn test_state(store: Store) -> Arc<DaemonState> {
         command_secret_grants: Default::default(),
         clipboard: Box::new(TestClipboard),
         new_work: Default::default(),
-        sync_worker: WorkerGate::new(SyncWorkerSpec::from_config(&initial)),
+        sync_worker: WorkerGate::new(SyncWorkerSpec::from_config(&initial, &sync_key_path)),
+        sync_key_path,
         mcp_http_worker: WorkerGate::new(tailscale_mcp_spec(&initial)),
     })
 }
@@ -419,7 +426,16 @@ fn wait_until(timeout: Duration, mut pred: impl FnMut() -> bool) -> bool {
 
 #[test]
 fn sync_worker_live_reloads_enable_token_port_role_and_disable() -> Result<()> {
-    let state = test_state(Store::open_in_memory()?);
+    let key_dir = std::env::temp_dir().join(format!("kopipe-daemon-sync-test-{}", ulid::Ulid::new()));
+    std::fs::create_dir_all(&key_dir)?;
+    let sync_key_path = key_dir.join("sync.key");
+    let (_, shared_cipher, _) = kopipe_store::sync_crypto::ensure_sync_key(
+        kopipe_core::VaultKeyStorage::File,
+        &sync_key_path,
+        false,
+    )?;
+    let shared_cipher = Arc::new(shared_cipher);
+    let state = test_state_with_sync_key(Store::open_in_memory()?, sync_key_path);
     let worker = spawn_sync_worker(state.clone());
 
     let port_a = reserve_free_port();
@@ -430,6 +446,7 @@ fn sync_worker_live_reloads_enable_token_port_role_and_disable() -> Result<()> {
 
     // Enable Hub on port_a with token "tok1".
     let mut cfg = KopipeConfig::default();
+    cfg.privacy.vault_key_storage = kopipe_core::VaultKeyStorage::File;
     cfg.sync.enabled = true;
     cfg.sync.role = kopipe_core::SyncRole::Hub;
     cfg.sync.bind = "127.0.0.1".into();
@@ -441,13 +458,13 @@ fn sync_worker_live_reloads_enable_token_port_role_and_disable() -> Result<()> {
         crate::sync::probe_hub_health("127.0.0.1", port_a).is_some()
     }));
     let unauth = crate::http_util::http_request(
-        &crate::http_util::HttpClientRequest::new("127.0.0.1", port_a, "GET", "/api/v1/sync/status")
+        &crate::http_util::HttpClientRequest::new("127.0.0.1", port_a, "GET", "/api/v2/sync/status")
             .auth_token("wrong")
             .max_response_bytes(8192),
     )?;
     assert_eq!(unauth.status, 401);
     let ok = crate::http_util::http_request(
-        &crate::http_util::HttpClientRequest::new("127.0.0.1", port_a, "GET", "/api/v1/sync/status")
+        &crate::http_util::HttpClientRequest::new("127.0.0.1", port_a, "GET", "/api/v2/sync/status")
             .auth_token("tok1")
             .max_response_bytes(8192),
     )?;
@@ -465,28 +482,30 @@ fn sync_worker_live_reloads_enable_token_port_role_and_disable() -> Result<()> {
     state.apply_config(cfg.clone())?;
     assert!(wait_until(Duration::from_secs(3), || {
         crate::http_util::http_request(
-            &crate::http_util::HttpClientRequest::new("127.0.0.1", port_a, "GET", "/api/v1/sync/status")
+            &crate::http_util::HttpClientRequest::new("127.0.0.1", port_a, "GET", "/api/v2/sync/status")
                 .auth_token("tok2")
                 .max_response_bytes(8192),
         )
         .is_ok_and(|r| r.status == 200)
     }));
     let old_tok = crate::http_util::http_request(
-        &crate::http_util::HttpClientRequest::new("127.0.0.1", port_a, "GET", "/api/v1/sync/status")
+        &crate::http_util::HttpClientRequest::new("127.0.0.1", port_a, "GET", "/api/v2/sync/status")
             .auth_token("tok1")
             .max_response_bytes(8192),
     )?;
     assert_eq!(old_tok.status, 401);
 
-    // Moving to port_b stops port_a and serves on port_b.
+    // Moving to port_b and switching to relay_only stops port_a and serves zero-knowledge relay on port_b.
     cfg.sync.port = port_b;
+    cfg.sync.relay_only = true;
     state.apply_config(cfg.clone())?;
     assert!(wait_until(Duration::from_secs(3), || {
-        crate::sync::probe_hub_health("127.0.0.1", port_b).is_some()
+        crate::sync::probe_hub_health("127.0.0.1", port_b)
+            .is_some_and(|h| h["relay_only"] == true)
             && crate::sync::probe_hub_health("127.0.0.1", port_a).is_none()
     }));
 
-    // Switching role to Client stops the Hub listener and syncs from a remote Hub.
+    // Switching role to Client stops the Hub listener and syncs E2EE events from a remote Hub.
     let remote_store = Arc::new(Mutex::new(Store::open_in_memory()?));
     let remote_clip = remote_store
         .lock()
@@ -500,9 +519,11 @@ fn sync_worker_live_reloads_enable_token_port_role_and_disable() -> Result<()> {
         "127.0.0.1:0".parse()?,
         remote_store,
         remote_cfg,
+        Some(shared_cipher),
     )?;
 
     cfg.sync.role = kopipe_core::SyncRole::Client;
+    cfg.sync.relay_only = false;
     cfg.sync.hub = format!("127.0.0.1:{}", remote_addr.port());
     cfg.sync.auth_token = "remote-tok".into();
     cfg.sync.interval_secs = 1;
@@ -528,6 +549,7 @@ fn sync_worker_live_reloads_enable_token_port_role_and_disable() -> Result<()> {
 
     remote_shutdown.store(true, Ordering::Release);
     remote_handle.join().expect("join remote hub");
+    let _ = std::fs::remove_dir_all(&key_dir);
     Ok(())
 }
 

@@ -5,20 +5,24 @@ mod bundle;
 mod deletion;
 mod enrichment;
 mod folders;
+pub mod key_store;
 mod secrets;
 mod snippets;
-use snippets::row_to_snippet_folder;
 mod sync;
+pub mod sync_crypto;
 mod vault;
 
 pub use blob::BlobStore;
+pub use key_store::{KeyLocation, KeyPurpose, KeyStatus, KeyringBackend, MemoryKeyring, OsKeyring};
 pub use sync::{RemoteShellCommand, SyncIngestResult, SyncPeerUpdate};
+pub use sync_crypto::SyncCipher;
 
 use anyhow::{Context, Result};
 use kopipe_core::{
     ClipboardPayload, ContentKind, HistoryFields, HistoryItem, HistoryQuery, KopipeMatcher,
-    NewHistoryEntry, StatsSummary, classify_text,
+    NewHistoryEntry, StatsSummary, VaultKeyStorage, classify_text,
 };
+use snippets::row_to_snippet_folder;
 use rusqlite::{Connection, OptionalExtension, params};
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, HashSet};
@@ -42,18 +46,20 @@ const HISTORY_COLUMNS: &str = "id, host_id, hostname, source_app, source_title, 
 pub struct Store {
     vault_key: std::sync::OnceLock<vault::VaultKey>,
     key_path: PathBuf,
+    key_storage: VaultKeyStorage,
     db_path: Option<PathBuf>,
     mem_search_cache: std::sync::Mutex<Option<std::sync::Arc<history_search::SearchSnapshot>>>,
     conn: Connection,
     blobs: BlobStore,
+    relay_blobs_dir: PathBuf,
     host_id: String,
     hostname: String,
-    ephemeral_blobs_dir: Option<PathBuf>,
+    ephemeral_dir: Option<PathBuf>,
 }
 
 impl Drop for Store {
     fn drop(&mut self) {
-        if let Some(dir) = self.ephemeral_blobs_dir.take() {
+        if let Some(dir) = self.ephemeral_dir.take() {
             let _ = fs::remove_dir_all(dir);
         }
     }
@@ -62,14 +68,32 @@ impl Drop for Store {
 impl Store {
     pub fn open_default() -> Result<Self> {
         let dir = kopipe_core::default_data_dir();
-        Self::open_with_key(&dir, kopipe_core::default_config_path().with_file_name("vault.key"))
+        let policy = kopipe_core::KopipeConfig::load_or_default()
+            .privacy
+            .vault_key_storage;
+        Self::open_with_key(
+            &dir,
+            kopipe_core::default_config_path().with_file_name("vault.key"),
+            policy,
+        )
     }
 
     pub fn open_in_dir(dir: impl AsRef<Path>) -> Result<Self> {
-        Self::open_with_key(dir.as_ref(), dir.as_ref().join("vault.key"))
+        Self::open_with_key(
+            dir.as_ref(),
+            dir.as_ref().join("vault.key"),
+            VaultKeyStorage::File,
+        )
     }
 
-    fn open_with_key(dir: &Path, key_path: PathBuf) -> Result<Self> {
+    pub fn open_in_dir_with_policy(
+        dir: impl AsRef<Path>,
+        key_storage: VaultKeyStorage,
+    ) -> Result<Self> {
+        Self::open_with_key(dir.as_ref(), dir.as_ref().join("vault.key"), key_storage)
+    }
+
+    fn open_with_key(dir: &Path, key_path: PathBuf, key_storage: VaultKeyStorage) -> Result<Self> {
         fs::create_dir_all(dir)?;
         #[cfg(unix)]
         fs::set_permissions(dir, fs::Permissions::from_mode(0o700))?;
@@ -85,38 +109,44 @@ impl Store {
         conn.pragma_update(None, "synchronous", "NORMAL")?;
 
         let blobs = BlobStore::open(dir.join("blobs"))?;
+        let relay_blobs_dir = dir.join("relay_blobs");
         let host_id = load_or_create_host_id(&dir.join("host_id"))?;
         let hostname = detect_hostname();
 
         let store = Self {
             conn,
             blobs,
+            relay_blobs_dir,
             host_id,
             hostname,
             vault_key: Default::default(),
             key_path,
+            key_storage,
             db_path: Some(db_path),
             mem_search_cache: std::sync::Mutex::new(None),
-            ephemeral_blobs_dir: None,
+            ephemeral_dir: None,
         };
         store.migrate()?;
         Ok(store)
     }
 
     pub fn open_in_memory() -> Result<Self> {
-        let tmp_blobs = std::env::temp_dir().join(format!("kopipe-mem-blobs-{}", Ulid::new()));
+        let tmp_root = std::env::temp_dir().join(format!("kopipe-mem-{}", Ulid::new()));
         let conn = Connection::open_in_memory()?;
-        let blobs = BlobStore::open(&tmp_blobs)?;
+        let blobs = BlobStore::open(tmp_root.join("blobs"))?;
+        let relay_blobs_dir = tmp_root.join("relay_blobs");
         let store = Self {
             conn,
             blobs,
+            relay_blobs_dir,
             host_id: Ulid::new().to_string(),
             hostname: detect_hostname(),
             vault_key: vault::VaultKey::ephemeral()?.into(),
             key_path: PathBuf::new(),
+            key_storage: VaultKeyStorage::File,
             db_path: None,
             mem_search_cache: std::sync::Mutex::new(None),
-            ephemeral_blobs_dir: Some(tmp_blobs),
+            ephemeral_dir: Some(tmp_root),
         };
         store.migrate()?;
         Ok(store)
@@ -146,6 +176,18 @@ impl Store {
 
     pub fn blobs(&self) -> &BlobStore {
         &self.blobs
+    }
+
+    pub fn data_dir(&self) -> Option<&Path> {
+        self.db_path.as_deref().and_then(Path::parent)
+    }
+
+    pub fn key_storage(&self) -> VaultKeyStorage {
+        self.key_storage
+    }
+
+    pub fn vault_key_path(&self) -> &Path {
+        &self.key_path
     }
 
     fn migrate(&self) -> Result<()> {

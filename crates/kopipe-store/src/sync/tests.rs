@@ -340,3 +340,86 @@ fn sync_peers_tracks_remote_syncs_backfills_and_survives_compaction() -> Result<
     assert_eq!(after_compact[0].host_id, hub.host_id());
     Ok(())
 }
+
+#[test]
+fn relay_only_store_preserves_opaque_envelopes_and_blobs_without_plaintext() -> Result<()> {
+    let client_a = Store::open_in_memory()?;
+    let relay_hub = Store::open_in_memory()?;
+    let client_b = Store::open_in_memory()?;
+    let sync_cfg = SyncConfig {
+        enabled: true,
+        ..Default::default()
+    };
+    let privacy = PrivacyConfig::default();
+
+    let key = crate::key_store::generate_random_key()?;
+    let cipher = crate::SyncCipher::from_bytes(&key)?;
+
+    // Client A records a text clip and an image blob.
+    let clip = client_a.record_history(NewHistoryEntry::text(
+        "foot",
+        "term",
+        "zero-knowledge-secret-note".into(),
+    ))?;
+    let png = b"\x89PNG\r\n\x1a\nopaque-image-payload";
+    let plain_hash = client_a.blobs().put(png)?;
+    let (wire_id, enc_blob) = cipher.encrypt_blob(&plain_hash, png)?;
+
+    let plain_events =
+        client_a.sync_events_to_push(&BTreeMap::new(), &sync_cfg, &privacy, 100)?;
+    let encrypted: Vec<EncryptedSyncEvent> = plain_events
+        .iter()
+        .map(|e| cipher.encrypt_event(e))
+        .collect::<Result<_>>()?;
+
+    // Relay Hub ingests opaque envelopes (idempotent) + opaque blob without holding the Sync Key.
+    let first = relay_hub.ingest_relay_events(&encrypted)?;
+    assert_eq!(first.accepted, encrypted.len());
+    let second = relay_hub.ingest_relay_events(&encrypted)?;
+    assert_eq!(second.accepted, 0);
+    assert_eq!(second.skipped, encrypted.len());
+
+    relay_hub.put_opaque_relay_blob(&wire_id, &enc_blob)?;
+    assert!(relay_hub.has_opaque_relay_blob(&wire_id));
+    // Plaintext gc_blobs must NOT remove relay blobs!
+    relay_hub.gc_blobs()?;
+    assert!(relay_hub.has_opaque_relay_blob(&wire_id));
+
+    // Verify zero plaintext leaked into relay_hub tables.
+    assert_eq!(relay_hub.history_count()?, 0);
+    let stored_payloads: Vec<String> = {
+        let mut stmt = relay_hub.conn.prepare("SELECT payload FROM sync_events")?;
+        stmt.query_map([], |r| r.get(0))?
+            .collect::<rusqlite::Result<Vec<_>>>()?
+    };
+    assert!(stored_payloads.iter().all(|p| p.is_empty()));
+    let stored_blob = relay_hub
+        .get_opaque_relay_blob(&wire_id)?
+        .expect("opaque blob");
+    assert!(!stored_blob.windows(png.len()).any(|w| w == png));
+
+    // Client B pulls opaque envelopes and blob from relay_hub and decrypts them.
+    let (pulled, has_more) = relay_hub.relay_events_since(&BTreeMap::new(), 100)?;
+    assert!(!has_more);
+    assert_eq!(pulled.len(), encrypted.len());
+    let decrypted: Vec<SyncEvent> = pulled
+        .iter()
+        .map(|e| cipher.decrypt_event(e))
+        .collect::<Result<_>>()?;
+    client_b.ingest_remote_events(&decrypted, &sync_cfg, &privacy)?;
+    assert_eq!(
+        client_b.get_history_item(clip.id)?.unwrap().text_content.as_deref(),
+        Some("zero-knowledge-secret-note")
+    );
+    let (dec_hash, dec_png) = cipher.decrypt_blob(&wire_id, &stored_blob)?;
+    assert_eq!(dec_hash, plain_hash);
+    assert_eq!(dec_png, png);
+
+    // Normal Hub blob index roundtrip.
+    client_b.register_sync_blob_id(&wire_id, &plain_hash)?;
+    assert_eq!(
+        client_b.resolve_sync_blob_plain_hash(&wire_id)?,
+        Some(plain_hash)
+    );
+    Ok(())
+}

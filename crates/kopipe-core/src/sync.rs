@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use ulid::Ulid;
 
-pub const SYNC_PROTOCOL_VERSION: &str = "v1";
+pub const SYNC_PROTOCOL_VERSION: &str = "v2";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -256,11 +256,31 @@ pub struct SyncEvent {
     pub payload: SyncPayload,
 }
 
+/// E2EE wire envelope for Sync Protocol v2.
+/// `ciphertext` holds Base64(12-byte random nonce || AES-256-GCM(JSON(`SyncPayload`)) || 16-byte tag)
+/// authenticated with AAD bound to `id`, `host_id`, `hostname`, `tag`, `seq`, `timestamp_ms`, `key_id`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EncryptedSyncEvent {
+    pub id: Ulid,
+    pub host_id: String,
+    pub hostname: String,
+    pub tag: SyncTag,
+    pub seq: i64,
+    pub timestamp_ms: i64,
+    pub key_id: String,
+    pub ciphertext: String,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SyncStatusResponse {
     pub protocol_version: String,
     pub hub_host_id: String,
     pub hub_hostname: String,
+    #[serde(default)]
+    pub relay_only: bool,
+    /// Public 16-hex-char Sync Key fingerprint (`None` on relay-only zero-knowledge Hubs).
+    #[serde(default)]
+    pub key_id: Option<String>,
     /// Map of `host_id -> max_seq` known by the hub.
     pub host_seqs: BTreeMap<String, i64>,
     pub total_events: u64,
@@ -268,11 +288,13 @@ pub struct SyncStatusResponse {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SyncPushRequest {
-    pub events: Vec<SyncEvent>,
+    pub protocol_version: String,
+    pub events: Vec<EncryptedSyncEvent>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SyncPushResponse {
+    pub protocol_version: String,
     pub accepted: usize,
     pub skipped: usize,
     pub host_seqs: BTreeMap<String, i64>,
@@ -304,7 +326,8 @@ pub struct SyncPullRequest {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SyncPullResponse {
-    pub events: Vec<SyncEvent>,
+    pub protocol_version: String,
+    pub events: Vec<EncryptedSyncEvent>,
     pub has_more: bool,
 }
 

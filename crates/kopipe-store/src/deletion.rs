@@ -8,7 +8,7 @@ impl Store {
     // Readers can still need old pages. Never wait for them, or report a
     // committed deletion as failed if SQLite cannot truncate the WAL.
     pub(super) fn checkpoint_deletion(&self) {
-        if self.ephemeral_blobs_dir.is_none() && self.conn.busy_timeout(Duration::ZERO).is_ok() {
+        if self.ephemeral_dir.is_none() && self.conn.busy_timeout(Duration::ZERO).is_ok() {
             let _ = self.conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE)");
             let _ = self.conn.busy_timeout(BUSY_TIMEOUT);
         }
@@ -61,7 +61,7 @@ impl Store {
         let version = self
             .conn
             .pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0));
-        if self.ephemeral_blobs_dir.is_some() || !matches!(version, Ok(3)) {
+        if self.ephemeral_dir.is_some() || !matches!(version, Ok(3)) {
             return;
         }
         let _ = self.conn.busy_timeout(Duration::ZERO);

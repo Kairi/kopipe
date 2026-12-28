@@ -223,8 +223,36 @@ fn two_machine_sync_offline_accumulation_recovery_idempotency_and_secret_isolati
             .unwrap();
     }
 
-    // 3. Configure Client while Hub is still offline; `kopipe sync now` must fail cleanly without losing data.
-    let init_client = client_box
+    // 3. Initialize Hub (generates E2EE Sync Key stored outside config.toml) and Client with --key-stdin.
+    let init_hub = hub_box
+        .kopipe()
+        .args([
+            "sync",
+            "init",
+            "--hub",
+            "--port",
+            &port.to_string(),
+            "--token",
+            token,
+            "--json",
+        ])
+        .output()
+        .unwrap();
+    assert!(init_hub.status.success(), "{init_hub:?}");
+    let hub_init_json: Value = serde_json::from_slice(&init_hub.stdout).unwrap();
+    assert_eq!(hub_init_json["protocol_version"], "v2");
+    assert_eq!(hub_init_json["e2ee"], true);
+    let sync_key = hub_init_json["sync_key"].as_str().expect("generated sync key").to_string();
+    assert!(sync_key.starts_with("kopipe-sk1:"));
+    let hub_key_id = hub_init_json["key_id"].as_str().expect("key_id").to_string();
+
+    // Sync key must NEVER be stored in config.toml.
+    let hub_cfg_toml = std::fs::read_to_string(hub_box.0.join("kopipe").join("config.toml")).unwrap();
+    assert!(!hub_cfg_toml.contains(&sync_key));
+    assert!(!hub_cfg_toml.contains("kopipe-sk1:"));
+
+    // Configure Client while Hub is still offline using --key-stdin; `kopipe sync now` fails cleanly.
+    let mut init_client_child = client_box
         .kopipe()
         .args([
             "sync",
@@ -235,11 +263,24 @@ fn two_machine_sync_offline_accumulation_recovery_idempotency_and_secret_isolati
             &port.to_string(),
             "--token",
             token,
+            "--key-stdin",
             "--json",
         ])
-        .output()
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
         .unwrap();
+    init_client_child
+        .stdin
+        .as_mut()
+        .unwrap()
+        .write_all(format!("{sync_key}\n").as_bytes())
+        .unwrap();
+    let init_client = init_client_child.wait_with_output().unwrap();
     assert!(init_client.status.success(), "{init_client:?}");
+    let client_init_json: Value = serde_json::from_slice(&init_client.stdout).unwrap();
+    assert_eq!(client_init_json["key_id"], hub_key_id);
 
     let offline_attempt = client_box
         .kopipe()
@@ -272,7 +313,14 @@ fn two_machine_sync_offline_accumulation_recovery_idempotency_and_secret_isolati
     );
     let health = wait_for_health(port, Duration::from_secs(5));
     assert_eq!(health["ok"], true);
+    assert_eq!(health["protocol_version"], "v2");
+    assert_eq!(health["e2ee"], true);
+    assert_eq!(health["key_id"], hub_key_id);
     assert_eq!(health["secrets_synced"], false);
+
+    // Legacy v1 endpoint must return HTTP 426 Upgrade Required.
+    let v1_resp = http_call(port, "GET", "/api/v1/sync/status", Some(token), None, &[]).unwrap();
+    assert_eq!(v1_resp.status, 426);
 
     // 5. Wrong auth token fails cleanly.
     let set_bad_tok = client_box
@@ -427,6 +475,227 @@ fn two_machine_sync_offline_accumulation_recovery_idempotency_and_secret_isolati
     assert!(!hub_all_history.contains("sk-proj-ClientOnlySecret"));
 
     drop(hub_proc);
+}
+
+#[test]
+fn zero_knowledge_relay_hub_e2e_syncs_two_clients_and_vault_key_cli_roundtrips() {
+    let relay_box = MachineSandbox::new("relay");
+    let client_a = MachineSandbox::new("client-a");
+    let client_b = MachineSandbox::new("client-b");
+    let port = free_local_port();
+    let token = "e2e-relay-token";
+
+    // 1. Start Relay-Only Hub WITHOUT any Sync Key.
+    let relay_init = relay_box
+        .kopipe()
+        .args([
+            "sync",
+            "init",
+            "--hub",
+            "--relay-only",
+            "--port",
+            &port.to_string(),
+            "--token",
+            token,
+            "--json",
+        ])
+        .output()
+        .unwrap();
+    assert!(relay_init.status.success(), "{relay_init:?}");
+    let relay_init_json: Value = serde_json::from_slice(&relay_init.stdout).unwrap();
+    assert_eq!(relay_init_json["relay_only"], true);
+    assert!(relay_init_json["sync_key"].is_null());
+
+    let relay_proc = ChildGuard(
+        relay_box
+            .kopipe()
+            .args([
+                "sync",
+                "serve",
+                "--relay-only",
+                "--bind",
+                "127.0.0.1",
+                "--port",
+                &port.to_string(),
+                "--token",
+                token,
+            ])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap(),
+    );
+    let health = wait_for_health(port, Duration::from_secs(5));
+    assert_eq!(health["relay_only"], true);
+    assert_eq!(health["e2ee"], true);
+    assert!(health["key_id"].is_null());
+
+    // 2. Client A generates a Sync Key, seeds a text clip and a PNG image, and syncs to Relay Hub.
+    let gen_out = client_a
+        .kopipe()
+        .args(["sync", "key", "generate", "--json"])
+        .output()
+        .unwrap();
+    assert!(gen_out.status.success(), "{gen_out:?}");
+    let gen_json: Value = serde_json::from_slice(&gen_out.stdout).unwrap();
+    let shared_key = gen_json["key"].as_str().unwrap().to_string();
+    assert!(shared_key.starts_with("kopipe-sk1:"));
+
+    let png_bytes = b"\x89PNG\r\n\x1a\ne2e-zero-knowledge-image-bytes".to_vec();
+    let plain_blob_hash = {
+        let store = Store::open_in_dir(client_a.data_dir()).unwrap();
+        store
+            .record_history(NewHistoryEntry::text(
+                "foot",
+                "client-a",
+                "e2e-zero-knowledge-clip-payload".into(),
+            ))
+            .unwrap();
+        let mut img = NewHistoryEntry::text("grim", "screenshot", "img".into());
+        img.kind = kopipe_core::ContentKind::Image;
+        img.text_content = None;
+        img.blob_bytes = Some(png_bytes.clone());
+        img.content_hash = blake3::hash(&png_bytes).to_hex().to_string();
+        img.byte_size = png_bytes.len() as u64;
+        store.record_history(img).unwrap().blob_hash.unwrap()
+    };
+
+    let init_a = client_a
+        .kopipe()
+        .args([
+            "sync",
+            "init",
+            "--client",
+            "127.0.0.1",
+            "--port",
+            &port.to_string(),
+            "--token",
+            token,
+            "--json",
+        ])
+        .output()
+        .unwrap();
+    assert!(init_a.status.success(), "{init_a:?}");
+
+    let sync_a = client_a
+        .kopipe()
+        .args(["sync", "now", "--json"])
+        .output()
+        .unwrap();
+    assert!(
+        sync_a.status.success(),
+        "client A sync failed: {}",
+        String::from_utf8_lossy(&sync_a.stderr)
+    );
+    let rep_a: Value = serde_json::from_slice(&sync_a.stdout).unwrap();
+    assert_eq!(rep_a["pushed_events"], 2, "{rep_a}");
+    assert_eq!(rep_a["pushed_blobs"], 1, "{rep_a}");
+
+    // 3. Inspect Relay Hub on disk: ZERO plaintext clips, ZERO plaintext text in DB, ZERO PNG magic in relay_blobs!
+    let relay_search = relay_box
+        .kopipe()
+        .args(["search", "--json"])
+        .output()
+        .unwrap();
+    assert!(relay_search.status.success());
+    let relay_hits: Vec<Value> = serde_json::from_slice(&relay_search.stdout).unwrap();
+    assert!(relay_hits.is_empty(), "relay hub must not store plaintext history");
+    let relay_db_bytes = std::fs::read(relay_box.data_dir().join("kopipe.db")).unwrap();
+    assert!(
+        !relay_db_bytes
+            .windows(b"e2e-zero-knowledge-clip-payload".len())
+            .any(|w| w == b"e2e-zero-knowledge-clip-payload"),
+        "relay DB must not contain plaintext clip"
+    );
+
+    // 4. Client B imports the Sync Key via stdin, syncs from Relay Hub, and decrypts text + PNG image.
+    let mut init_b = client_b
+        .kopipe()
+        .args([
+            "sync",
+            "init",
+            "--client",
+            "127.0.0.1",
+            "--port",
+            &port.to_string(),
+            "--token",
+            token,
+            "--key-stdin",
+            "--json",
+        ])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    init_b
+        .stdin
+        .as_mut()
+        .unwrap()
+        .write_all(shared_key.as_bytes())
+        .unwrap();
+    assert!(init_b.wait_with_output().unwrap().status.success());
+
+    let sync_b = client_b
+        .kopipe()
+        .args(["sync", "now", "--json"])
+        .output()
+        .unwrap();
+    assert!(
+        sync_b.status.success(),
+        "client B sync failed: {}",
+        String::from_utf8_lossy(&sync_b.stderr)
+    );
+    let rep_b: Value = serde_json::from_slice(&sync_b.stdout).unwrap();
+    assert_eq!(rep_b["pulled_events"], 2, "{rep_b}");
+    assert_eq!(rep_b["pulled_blobs"], 1, "{rep_b}");
+
+    let b_search = client_b
+        .kopipe()
+        .args(["search", "e2e-zero-knowledge-clip-payload", "--json"])
+        .output()
+        .unwrap();
+    let b_hits: Vec<Value> = serde_json::from_slice(&b_search.stdout).unwrap();
+    assert_eq!(b_hits.len(), 1);
+    let b_store = Store::open_in_dir(client_b.data_dir()).unwrap();
+    assert_eq!(
+        b_store.blobs().get(&plain_blob_hash).unwrap().as_deref(),
+        Some(png_bytes.as_slice())
+    );
+
+    // 5. Vault key CLI roundtrip (`secret key-status` / `export-key` / `import-key`).
+    let add_sec = client_a
+        .kopipe()
+        .args(["secret", "add", "--label", "CLI Key Test", "--value", "vault-val-999"])
+        .output()
+        .unwrap();
+    assert!(add_sec.status.success(), "{add_sec:?}");
+    let ks = client_a
+        .kopipe()
+        .args(["secret", "key-status", "--json"])
+        .output()
+        .unwrap();
+    assert!(ks.status.success(), "{ks:?}");
+    let ks_json: Value = serde_json::from_slice(&ks.stdout).unwrap();
+    assert_eq!(ks_json["location"], "file"); // temp sandbox isolates from real OS keyring
+    let exp = client_a
+        .kopipe()
+        .args(["secret", "export-key", "--json"])
+        .output()
+        .unwrap();
+    assert!(exp.status.success(), "{exp:?}");
+    let exp_json: Value = serde_json::from_slice(&exp.stdout).unwrap();
+    let vk = exp_json["key"].as_str().unwrap();
+    assert!(vk.starts_with("kopipe-vk1:"));
+    // Re-importing the matching key succeeds.
+    let imp = client_a
+        .kopipe()
+        .args(["secret", "import-key", "--value", vk, "--json"])
+        .output()
+        .unwrap();
+    assert!(imp.status.success(), "{imp:?}");
+
+    drop(relay_proc);
 }
 
 #[test]

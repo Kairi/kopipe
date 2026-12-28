@@ -2,8 +2,8 @@ use super::{RemoteShellCommand, SyncIngestResult, SyncPeerUpdate, tag_enabled};
 use crate::{Store, now_ms};
 use anyhow::Result;
 use kopipe_core::{
-    HistoryItem, PrivacyConfig, Snippet, SyncBundleContent, SyncBundleRecord, SyncConfig,
-    SyncEvent, SyncHistoryItem, SyncPayload,
+    EncryptedSyncEvent, HistoryItem, PrivacyConfig, Snippet, SyncBundleContent, SyncBundleRecord,
+    SyncConfig, SyncEvent, SyncHistoryItem, SyncPayload,
 };
 use rusqlite::{OptionalExtension, params};
 use std::collections::BTreeMap;
@@ -76,6 +76,95 @@ impl Store {
                 if tag_enabled(event.tag, sync_cfg) {
                     self.apply_remote_payload(&event.payload, &mut result)?;
                 }
+                if event.host_id != self.host_id {
+                    let entry = per_peer
+                        .entry(event.host_id.clone())
+                        .or_insert_with(|| (event.hostname.clone(), 0));
+                    if !event.hostname.trim().is_empty() {
+                        entry.0 = event.hostname.clone();
+                    }
+                    entry.1 += 1;
+                }
+                result.accepted += 1;
+            }
+            for (peer_host_id, (peer_hostname, count)) in per_peer {
+                self.record_sync_peer_in_tx(&SyncPeerUpdate {
+                    host_id: &peer_host_id,
+                    hostname: &peer_hostname,
+                    role: "",
+                    synced_at_ms: now,
+                    last_pushed_events: 0,
+                    last_pulled_events: count,
+                    total_events_delta: count,
+                })?;
+            }
+            Ok(())
+        })?;
+        Ok(result)
+    }
+
+    /// Zero-knowledge relay-only ingestion: stores opaque encrypted envelopes verbatim
+    /// without decrypting or writing to `history_items`, `snippets`, `bundles`, or `secrets`.
+    pub fn ingest_relay_events(
+        &self,
+        events: &[EncryptedSyncEvent],
+    ) -> Result<SyncIngestResult> {
+        let mut result = SyncIngestResult::default();
+        if events.is_empty() {
+            return Ok(result);
+        }
+        let now = now_ms();
+        self.with_immediate_tx(|| {
+            let mut per_peer: BTreeMap<String, (String, u64)> = BTreeMap::new();
+            for event in events {
+                if event.key_id.trim().is_empty() || event.ciphertext.trim().is_empty() {
+                    result.skipped += 1;
+                    continue;
+                }
+                let compacted_seq: i64 = self
+                    .conn
+                    .query_row(
+                        "SELECT compacted_seq FROM sync_watermarks WHERE host_id = ?1",
+                        [&event.host_id],
+                        |row| row.get(0),
+                    )
+                    .optional()?
+                    .unwrap_or(0);
+                if event.seq <= compacted_seq {
+                    result.skipped += 1;
+                    continue;
+                }
+                let exists: bool = self.conn.query_row(
+                    "SELECT EXISTS (SELECT 1 FROM sync_events WHERE (host_id = ?1 AND seq = ?2) OR id = ?3)",
+                    params![event.host_id, event.seq, event.id.to_string()],
+                    |row| row.get(0),
+                )?;
+                if exists {
+                    result.skipped += 1;
+                    continue;
+                }
+
+                self.conn.execute(
+                    r#"
+                    INSERT INTO sync_events (
+                        id, host_id, hostname, tag, seq, timestamp_ms,
+                        payload, synced_at_ms, key_id, ciphertext
+                    ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, '', ?7, ?8, ?9)
+                    "#,
+                    params![
+                        event.id.to_string(),
+                        event.host_id,
+                        event.hostname,
+                        event.tag.as_str(),
+                        event.seq,
+                        event.timestamp_ms,
+                        now,
+                        event.key_id,
+                        event.ciphertext,
+                    ],
+                )?;
+                self.record_sync_watermark(&event.host_id, event.seq, 0)?;
+
                 if event.host_id != self.host_id {
                     let entry = per_peer
                         .entry(event.host_id.clone())
