@@ -75,9 +75,64 @@ fn append_shell_log_line(path: &Path, line: &KopipeShellLogLine, max_bytes: u64)
     Ok(())
 }
 
+struct CompactionLock(PathBuf);
+
+impl CompactionLock {
+    fn try_acquire(log_path: &Path) -> Option<Self> {
+        let lock_path = log_path.with_extension("jsonl.lock");
+        if let Ok(meta) = fs::metadata(&lock_path)
+            && let Ok(age) = meta.modified().and_then(|m| m.elapsed().map_err(io::Error::other))
+            && age > std::time::Duration::from_secs(30)
+        {
+            let _ = fs::remove_file(&lock_path);
+        }
+        OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&lock_path)
+            .ok()?;
+        Some(Self(lock_path))
+    }
+}
+
+impl Drop for CompactionLock {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.0);
+    }
+}
+
+fn replace_file_atomic(tmp_path: &Path, target: &Path) -> io::Result<()> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStrExt;
+        const MOVEFILE_REPLACE_EXISTING: u32 = 0x1;
+        unsafe extern "system" {
+            fn MoveFileExW(
+                lp_existing_file_name: *const u16,
+                lp_new_file_name: *const u16,
+                dw_flags: u32,
+            ) -> i32;
+        }
+        let src: Vec<u16> = tmp_path.as_os_str().encode_wide().chain(Some(0)).collect();
+        let dst: Vec<u16> = target.as_os_str().encode_wide().chain(Some(0)).collect();
+        let ok = unsafe { MoveFileExW(src.as_ptr(), dst.as_ptr(), MOVEFILE_REPLACE_EXISTING) };
+        if ok != 0 {
+            return Ok(());
+        }
+        return Err(io::Error::last_os_error());
+    }
+    #[cfg(not(windows))]
+    {
+        fs::rename(tmp_path, target)
+    }
+}
+
 /// Deduplicate and compact `shell_history.jsonl` so older unique commands and accurate
 /// frequencies survive past `max_bytes` while keeping disk size bounded.
 fn compact_shell_log(path: &Path, max_bytes: u64) -> anyhow::Result<()> {
+    let Some(_lock) = CompactionLock::try_acquire(path) else {
+        return Ok(());
+    };
     let bytes = fs::read(path)?;
     let text = String::from_utf8_lossy(&bytes);
     let mut merged: HashMap<(String, String, Option<String>), (i64, u32)> = HashMap::new();
@@ -138,12 +193,9 @@ fn compact_shell_log(path: &Path, max_bytes: u64) -> anyhow::Result<()> {
         }
         out.flush()?;
     }
-    if fs::rename(&tmp_path, path).is_err() {
-        let _ = fs::remove_file(path);
-        if let Err(err) = fs::rename(&tmp_path, path) {
-            let _ = fs::remove_file(&tmp_path);
-            return Err(err.into());
-        }
+    if let Err(err) = replace_file_atomic(&tmp_path, path) {
+        let _ = fs::remove_file(&tmp_path);
+        return Err(err.into());
     }
     Ok(())
 }

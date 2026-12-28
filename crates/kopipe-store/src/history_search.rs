@@ -85,6 +85,8 @@ fn get_cached_for_path(key: &Path, rev: SnapshotRevision) -> Option<Arc<SearchSn
         cache.insert(0, entry);
         Some(snap)
     } else {
+        // Evict stale snapshot immediately so a cancelled reload never leaves outdated data in RAM.
+        cache.remove(pos);
         None
     }
 }

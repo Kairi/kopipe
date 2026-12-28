@@ -259,8 +259,13 @@ fn normalize_dir(path: &str) -> Option<String> {
     if norm.is_empty() || norm == "~" || norm == "." || norm == ".." {
         return None;
     }
-    // Skip bare drive letters (e.g. "C:") or single top-level root segments like "/tmp".
+    // Skip bare drive letters (e.g. "C:") and single top-level root segments like "/tmp", "/var", "/home".
     if norm.len() == 2 && norm.ends_with(':') {
+        return None;
+    }
+    if let Some(rest) = norm.strip_prefix('/')
+        && !rest.contains('/')
+    {
         return None;
     }
     Some(norm.to_owned())
@@ -647,5 +652,9 @@ export API_TOKEN=0123456789abcdef".into();
         );
         // Noise commands remain manually searchable even though they are not suggested.
         assert_eq!(catalog.filter("pwd", false, || false).len(), 1);
+        // Single top-level roots like /tmp must not trigger Same folder matches.
+        assert!(normalize_dir("/tmp").is_none());
+        assert!(normalize_dir("C:/").is_none());
+        assert_eq!(normalize_dir("/tmp/project/sub").as_deref(), Some("/tmp/project/sub"));
     }
 }

@@ -318,6 +318,8 @@ fn chinese_matches_what_is_typed_so_far() {
         ("lüse", "绿色主题"),
         ("celue", "安全策略"),
         ("celve", "安全策略"),
+        ("zhongguo1", "中国１号"),
+        ("xi-an", "西－安"),
         ("安全celue", "安全策略"),
         ("策lue", "安全策略"),
         ("aicelue2025.md", "ＡＩ策略2025.md"),

@@ -93,15 +93,21 @@ impl Pinyin {
             return None;
         }
         let typed = self.0.as_slice();
-        // Fast reject: any required literal ASCII punctuation/digit (other than syllable apostrophe)
-        // must appear in `text`, and `text` must contain at least one Han character.
-        for &c in typed {
-            if c.is_ascii() && !c.is_ascii_alphabetic() && c != '\'' && !text.as_bytes().contains(&(c as u8)) {
-                return None;
-            }
-        }
+        // Fast reject: `text` must contain at least one Han character, and any required literal
+        // ASCII punctuation/digit (other than syllable apostrophe) must appear either as ASCII
+        // or its full-width folded equivalent (e.g. `１` -> `1`, `－` -> `-`).
         if !text.contains(is_han) {
             return None;
+        }
+        for &c in typed {
+            if c.is_ascii()
+                && !c.is_ascii_alphabetic()
+                && c != '\''
+                && !text.as_bytes().contains(&(c as u8))
+                && !text.contains(|ch| fold(ch) == c)
+            {
+                return None;
+            }
         }
         let mut found = None;
         // The start of each match so far and how much of `typed` it has. Only the first one with the same rest counts.
