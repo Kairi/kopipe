@@ -270,11 +270,40 @@ impl KopipeWindow {
             .into_any_element()
     }
 
+    pub(super) fn can_edit_selected(&self) -> bool {
+        if !matches!(self.right_mode, RightPaneMode::Preview) {
+            return false;
+        }
+        if self.app.category == CategoryTab::Files {
+            let visible = self.app.visible_recent_files();
+            return visible
+                .get(self.app.selected_idx.min(visible.len().saturating_sub(1)))
+                .is_some_and(|file| {
+                    file.is_image && self.app.config.features.image_editor && file.path.is_file()
+                });
+        }
+        if !self.app.category.is_active_history() {
+            return false;
+        }
+        let visible = self.app.visible_history();
+        visible
+            .get(self.app.selected_idx.min(visible.len().saturating_sub(1)))
+            .is_some_and(|item| {
+                if item.kind == ContentKind::Image {
+                    self.app.config.features.image_editor && self.image_preview_path(item).is_some()
+                } else {
+                    item.text_content.is_some()
+                }
+            })
+    }
+
     pub(super) fn key_hints(&self, cx: &mut Context<Self>) -> AnyElement {
         let p = &self.palette;
         let t = self.l10n();
+        let simple = self.is_simple();
         let is_link = self.selected_link().is_some();
         let is_trash = self.app.category == CategoryTab::Trash;
+        let can_edit = !is_trash && self.can_edit_selected();
         let hover = hex_alpha(p.selection_bg, 0.55);
         let hint = |key, label, id, run: fn(&mut Self, &mut Window, &mut Context<Self>)| {
             selection::key_button(key, label, false, p, id)
@@ -328,6 +357,22 @@ impl KopipeWindow {
                         },
                     ))
                 })
+                .when(can_edit, |el| {
+                    el.child(
+                        selection::key_button(
+                            "Ctrl+E",
+                            t.pick("Edit", "編集", "编辑", "편집"),
+                            false,
+                            p,
+                            "hint-edit",
+                        )
+                        .test_support()
+                        .tooltip(make_tooltip(t.cmd_edit_inline()))
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.edit_selected(&EditSelected, window, cx);
+                        })),
+                    )
+                })
                 .when(!is_trash && self.can_select(), |el| {
                     el.child(hint("Ctrl+X", t.pick("Select", "選択", "选择", "선택"), "hint-select", |this, window, cx| {
                         this.select_current(window, cx);
@@ -335,12 +380,20 @@ impl KopipeWindow {
                 })
             })
             .when(is_link && !is_trash && !self.app.one_hand_paste_armed, |el| {
-                el.child(hint("Ctrl+O", t.open_in_browser(), "hint-open-link", |this, window, cx| {
-                    this.open_selected_url(&OpenSelectedUrl, window, cx);
-                }))
+                let open_label = if simple {
+                    t.pick("Open", "開く", "打开", "열기")
+                } else {
+                    t.open_in_browser()
+                };
+                el.child(
+                    hint("Ctrl+O", open_label, "hint-open-link", |this, window, cx| {
+                        this.open_selected_url(&OpenSelectedUrl, window, cx);
+                    })
+                    .tooltip(make_tooltip(t.open_in_browser())),
+                )
             })
             .when(!self.app.one_hand_paste_armed && !is_trash && (self.app.visible_len() > 0 || self.app.query.trim().is_empty()), |el| {
-                let details = if self.is_simple() {
+                let details = if simple {
                     t.pick("Details", "詳細", "详情", "자세히")
                 } else {
                     t.pick("Simple window", "シンプルな画面", "简洁窗口", "간단한 창")
@@ -351,6 +404,8 @@ impl KopipeWindow {
             .when(!self.app.one_hand_paste_armed, |el| {
                 let label = if is_link {
                     t.pick("Keys", "キー", "按键", "키")
+                } else if simple && can_edit {
+                    t.pick("Hold Ctrl", "Ctrl 長押し", "长按 Ctrl", "Ctrl 길게")
                 } else {
                     t.pick(
                         "Hold Ctrl for all keys",

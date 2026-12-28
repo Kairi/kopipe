@@ -576,3 +576,42 @@ fn page_keys_move_ten_rows_and_leave_the_reader_alone(cx: &mut TestAppContext) {
         assert_eq!(view.read(cx).app.selected_idx, 0);
     });
 }
+
+#[gpui_kit::test]
+fn simple_window_shows_clickable_edit_hint_that_fits_in_all_languages(cx: &mut TestAppContext) {
+    let _env = TempKopipeEnv::new("simple-edit-hint");
+    let (win, view) = open_popup(cx);
+    interact(cx, win, |w, cx| {
+        view.update(cx, |state, cx| {
+            state.app.items = vec![
+                sample_history_item("https://example.org/guide", ContentKind::Url),
+                sample_history_item("editable note", ContentKind::Text),
+            ];
+            cx.notify();
+        });
+        for lang in ["en", "ja", "zh", "ko"] {
+            view.update(cx, |state, cx| {
+                state.app.config.ui.language = lang.into();
+                cx.notify();
+            });
+            w.render_frame(cx);
+            for id in ["hint-paste", "hint-edit", "hint-select", "hint-open-link", "hint-details", "hint-all-keys"] {
+                let bounds = w.find(id).bounds();
+                assert!(
+                    bounds.right() <= w.viewport_size().width,
+                    "{lang} {id} overflowed simple window: {bounds:?} vs {:?}",
+                    w.viewport_size()
+                );
+            }
+        }
+        // Clicking the Edit hint opens the inline editor directly and focuses it.
+        w.press("down", cx);
+        w.render_frame(cx);
+        w.click("hint-edit", cx);
+    });
+    interact(cx, win, |w, cx| {
+        w.render_frame(cx);
+        assert!(matches!(view.read(cx).right_mode, RightPaneMode::InlineTextEdit { .. }));
+        assert!(view.read(cx).focused_editor_field(w, cx).is_some());
+    });
+}
