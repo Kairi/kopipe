@@ -181,13 +181,13 @@ impl Store {
                 ])?;
             }
             let publish = if publish {
-                let share = match self.bundle_share_floor(&id)? {
-                    // Share IDs order by time. Stay above the last one even if this clock is behind.
-                    Some(floor) if Ulid::new() <= floor => {
-                        Ulid::from_parts(floor.timestamp_ms() + 1, Ulid::new().random())
-                    }
-                    _ => Ulid::new(),
-                };
+                let mut share = Ulid::new();
+                // Share IDs order by time. Stay above the last one even if this clock is behind.
+                if let Some(floor) = self.bundle_share_floor(&id)?
+                    && share <= floor
+                {
+                    share = Ulid::from_parts(floor.timestamp_ms() + 1, share.random());
+                }
                 self.raise_bundle_share_floor(&id, share)?;
                 Some(share)
             } else {
