@@ -816,3 +816,25 @@ fn private_commands_never_enter_the_sync_log() -> Result<()> {
     assert_eq!(store.sync_total_count()?, 0);
     Ok(())
 }
+
+#[test]
+fn forgotten_changes_are_not_shared_but_later_ones_and_a_backfill_are() {
+    let store = Store::open_in_memory().unwrap();
+    let everything = |store: &Store| {
+        let (events, _) = store
+            .sync_events_since(&BTreeMap::new(), 100, &Default::default(), &Default::default())
+            .unwrap();
+        events.into_iter().map(|event| event.seq).collect::<Vec<_>>()
+    };
+    let add = |title: &str| {
+        store.record_history(NewHistoryEntry::text("foot", "terminal", title.into())).unwrap();
+    };
+    add("before");
+    assert_eq!(store.forget_own_sync_events().unwrap(), 1);
+    assert!(everything(&store).is_empty());
+    assert_eq!(store.sync_pending_count().unwrap(), 0);
+    add("after");
+    assert_eq!(everything(&store), [2], "the numbers go on");
+    store.backfill_sync_events(&Default::default()).unwrap();
+    assert!(everything(&store).len() >= 2);
+}

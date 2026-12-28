@@ -86,6 +86,9 @@ impl PairingHost for Machine {
     fn shared_key(&self) -> Result<String> {
         Ok(ensure_sync_key(File, &self.key_path, false)?.0)
     }
+    fn check(&self) -> Result<()> {
+        Ok(())
+    }
     fn apply(&self, sync: SyncConfig, key: Option<&str>, send_existing: bool) -> Result<()> {
         if let Some(key) = key {
             import_sync_key(File, &self.key_path, key)?;
@@ -175,8 +178,7 @@ fn declining_changes_nothing_and_closes_both_requests() -> Result<()> {
         let (a, _) = Machine::new("desktop")?;
         let (b, to) = Machine::new("laptop")?;
         invite_at(&a, peer.clone(), to, SetupPlan::PeerHub)?;
-        let code = b.code();
-        a.code();
+        assert_eq!(a.code(), b.code());
         assert!(a.pairing.confirm("wrong", true).is_err());
         // A second request cannot replace the one on screen.
         assert!(matches!(
@@ -191,8 +193,8 @@ fn declining_changes_nothing_and_closes_both_requests() -> Result<()> {
             a.pairing.cancel();
             &b
         } else {
+            // Nobody has pressed anything here yet.
             b.pairing.cancel();
-            a.pairing.confirm(&code, true)?;
             &a
         };
         assert!(matches!(

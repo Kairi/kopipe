@@ -493,24 +493,35 @@ cargo build --release --locked --bin kopipe</pre>
           <h3 id="tailscale-sync">Tailscale sync &amp; remote MCP</h3>
           <p><strong>Development build required.</strong> Sync is unavailable in v1.2.0. <a href="#build-source">Build from source</a> on each computer and replace <code>kopipe</code> in the examples with the path to that executable.</p>
           <p>Each computer saves changes to SQLite first. Once online, it can sync clipboard history, snippets, bundles and shell history over Tailscale. <strong>Secret Vault entries never sync.</strong> <a href="index.html#tailscale-sync">Compare hub modes and see how Sync v2 encrypts text and images</a>.</p>
-          <p>Choose one setup. Replace <code>omarchy</code> with the hub’s Tailscale hostname. Keep <code>kopipe daemon</code> running on the hub.</p>
+          <ol>
+            <li>Run <code>kopipe daemon</code> on both computers and connect both to the same Tailscale network.</li>
+            <li>Open Settings → <strong>Sync</strong> (<kbd data-key="OpenSettings">Ctrl+,</kbd>, then <kbd>Ctrl+7</kbd>) on both.</li>
+            <li>On one, choose the other computer, then choose which one is the hub. <strong>Relay only</strong> passes on encrypted data without being able to read it.</li>
+            <li>Compare the six-digit number on both screens. If it is the same, choose <strong>Numbers match</strong> on both.</li>
+          </ol>
+          <p>kopipe then creates the Sync Key, shares it over an encrypted connection and starts syncing. A relay gets no key. Items you already have are shared only if you leave <strong>Also share what is already saved on this computer</strong> on. To add a third computer, open the same screen on it and on one that already syncs.</p>
+          <p>The same screen shows which computers sync, when each last synced, and what to do if one can’t be reached. With the keyboard, use <kbd>↑</kbd> and <kbd>↓</kbd> to move and <kbd>Enter</kbd> to choose.</p>
+          <p>A computer answers connection requests on port <code>7386</code> only while its <strong>Sync</strong> settings are open, and only from computers in your Tailscale network. The hub listens on port <code>7384</code>. Allow both ports if a firewall blocks Tailscale traffic.</p>
+          <h4>Set up sync from a terminal</h4>
+          <p>Use these commands on a computer without a screen. Replace <code>omarchy</code> with the hub’s Tailscale hostname.</p>
           <ul>
             <li><strong>Standard hub</strong> — Run <code>kopipe sync init --hub</code> on the hub. It creates the Sync Key and can read synced clips.</li>
             <li><strong>Relay only</strong> — On a machine without a Sync Key, run <code>kopipe sync init --hub --relay-only</code>. On the first client, run <code>kopipe sync key generate</code> followed by <code>kopipe sync init --client omarchy</code>. Keep the key off the relay.</li>
           </ul>
+          <p>If you set up the hub from the settings window, also pass its <code>sync.auth_token</code> with <code>--token</code> when you add a client from a terminal.</p>
           <p>For each remaining client, securely transfer only the <code>kopipe-sk1:...</code> line from <code>kopipe sync key export</code> on a device that holds the key. Use a pipe or a temporary file only you can read. Keep the key out of shell history and remove any temporary copy after import.</p>
           <div class="code-box"><pre># Unix shell
 kopipe sync init --client omarchy --key-stdin &lt; /path/to/sync-key.txt
 kopipe sync key status
 kopipe sync peers
 kopipe sync status</pre></div>
-          <p>In PowerShell, use <code>Get-Content -Raw .\sync-key.txt | kopipe sync init --client omarchy --key-stdin</code>. Run <code>kopipe sync now --backfill</code> only on clients or a standard hub whose existing history you want to share.</p>
+          <p>In PowerShell, use <code>Get-Content -Raw .\sync-key.txt | kopipe sync init --client omarchy --key-stdin</code>. Setup from a terminal shares the changes this version has already recorded. To also share older items, run <code>kopipe sync now --backfill</code> on that client or standard hub.</p>
           <p>By default, kopipe prefers the OS keyring (macOS Keychain, Windows Credential Manager or Linux Secret Service) and falls back to a separate <code>sync.key</code> file (<code>0600</code> on Unix). The Sync Key stays out of <code>config.toml</code>. It does not encrypt ordinary local history at rest.</p>
           <p>A relay-only Hub cannot read contents or images. It can see machine names and IDs, item types, times, sizes, which events concern the same clip, snippet or bundle, and which of them were permanently deleted. Permanent deletion also drops the item's encrypted events from the relay, but encrypted images stay there until <code>kopipe sync reset-relay</code>.</p>
           <p>To replace the Sync Key, run <code>kopipe sync key generate --force</code> on one machine and <code>kopipe sync key import --stdin</code> on every other machine that holds it. With a relay-only Hub, also run <code>kopipe sync reset-relay</code> there. Then run <code>kopipe sync now --backfill</code> on each client. Machines with a different key stop syncing with an error and keep their unsent changes.</p>
           <p>Other machines receive bundle drafts and published versions separately, so a shared ID keeps showing the version you published. A stopped share, a deleted snippet or bundle, or a permanently deleted clip does not come back from a machine that was offline. Turning off a type under Sync stops this machine from sending or keeping that type, while a Hub still passes on what other machines send. After turning it on again, run <code>kopipe sync now --backfill</code> on the machine that has the items.</p>
           <p>Clips synced from another machine show a subtle <code>@hostname</code> badge in the list and preview, and can be filtered with <code>host:&lt;name&gt;</code>.
-            Open Settings (<kbd>Ctrl+,</kbd> → <strong>Sync</strong> <kbd>Ctrl+7</kbd>) to check your live <strong>Sync Status</strong> panel (Client/Hub/Relay-Only role, E2EE v2 key status, synced machines with last-sync times, visible Tailscale peers, and <strong>Sync Now</strong> / <strong>Refresh</strong> buttons), or run <strong>Sync now</strong> from the Command Palette (<kbd data-key="OpenCommandPalette">Ctrl+Shift+P</kbd>).
+            Run <strong>Sync now</strong> from the Sync settings or the Command Palette (<kbd data-key="OpenCommandPalette">Ctrl+Shift+P</kbd>).
             Legacy plaintext <code>/api/v1/sync/*</code> requests are rejected with HTTP <code>426 Upgrade Required</code>.
             Synced event logs compact automatically under <code>sync.max_sync_events</code> (default <code>10000</code>) and <code>sync.event_retention_days</code> (default <code>30</code>) while protecting unsynced local client events and per-machine sync history.</p>
           <p>To expose MCP inside your tailnet over stateless Streamable HTTP (<code>POST /mcp</code>, <code>GET /mcp</code> returns <code>405</code>, <code>DELETE /mcp</code> returns <code>204</code>, chunked requests supported, and <strong>Secret Vault tools are always disabled</strong> on remote connections),

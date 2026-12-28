@@ -9,11 +9,19 @@
 - **Tailscale offline-first sync.** Sync clipboard history, snippets, bundles, and shell history across machines in your Tailscale tailnet using an Atuin-inspired append-only `sync_events` log (`kopipe sync init --hub|--client`, `kopipe sync status`, `kopipe sync peers`, `kopipe sync now [--backfill]`, `kopipe sync serve`). Local operations write to SQLite first and work normally while offline. Secret Vault entries are never synced.
 - **Tailscale Streamable HTTP MCP server.** Expose kopipe's MCP server over stateless Streamable HTTP (`POST /mcp`, `DELETE /mcp`, `GET /health`) bound to your Tailscale IP by default (`kopipe mcp serve`, `kopipe mcp print-config --tailscale`, `mcp.tailscale_enabled`). Supports `Transfer-Encoding: chunked`, Bearer auth, `--read-only` / `--bundle-only` modes, and unconditionally disables `secret_list` and `secret_get` for remote clients.
 - **Multi-machine search and UI.** Filter clips by origin machine with `host:<name>`, see a subtle `@hostname` badge on clips synced from another machine, trigger **Sync now** from the Command Palette (`Ctrl+Shift+P` / `Ctrl+Space`), inspect a live **Sync Status** dashboard in Settings (`Ctrl+,` → **Sync** `Ctrl+7`) showing this machine's Client/Hub role, synced machines with last-sync timestamps, and visible Tailscale peers (also exposed in `kopipe sync status`), and configure Tailscale Sync and Tailscale HTTP MCP (`Ctrl+5`) in all four UI languages.
+- **Set up sync from Settings.** Open **Sync** (`Ctrl+,`, then `Ctrl+7`) on two computers in your Tailscale network, choose the other computer and its role (hub, client or relay only), and compare a six-digit number on both screens. kopipe creates and shares the Sync Key and starts syncing. The screen also shows which computers sync, when each last synced, and what needs attention.
 - **Notes-only bundle sharing.** Review and share bundles that contain task notes (`name`, `tried`, `next`) without requiring attached clips.
 - **Emacs editing keybindings.** Move and edit inside text editors and forms with Emacs shortcuts (`Ctrl+A`/`E`, `Ctrl+F`/`B`/`N`/`P`, `Alt+F`/`B`, `Alt+<`/`>`, `Ctrl+D`/`H`, `Ctrl+K`/`U`/`W`, `Alt+Backspace`/`Alt+D`, `Ctrl+Y`, `Ctrl+/`/`Ctrl+_`, `Ctrl+Shift+Z`) backed by an in-memory kill buffer that leaves the OS clipboard untouched.
 - **Sync log compaction and diagnostics.** Added `sync.max_sync_events` (default `10000`) and `sync.event_retention_days` (default `30`) with watermark-safe compaction that protects unsynced local client events, plus Tailscale, Sync, and Tailscale HTTP MCP checks in `kopipe doctor`.
 - **Direct Edit hint in Mini UI.** Surfaced a clickable `Ctrl+E` (Edit) hint in the Mini UI footer across all four languages without overflowing narrow windows.
 - **Development workflow commands.** Added `just` workflows (`just check`, `just test`, `just test-ui`, `just screenshot`, `just sync`, `just docs`, `just lint`, `just verify`), shortcut doc sync from Rust bindings, and Linux GPUI screenshot regression checks.
+
+### Security
+
+- **Web pages can't call the network servers.** The MCP, sync and setup servers refuse requests that a browser sends for a web page, and each handles at most 32 requests at a time.
+- **Lasting secret approvals stay with one agent.** Approvals for a session, for 15 minutes or for one command now apply only to the `kopipe mcp` process that asked. Another agent that gives the same name has to ask again.
+- **Private config from the first byte.** `config.toml` can hold access tokens, so on Linux and macOS its temporary file is now created with `0600` and removed if saving fails.
+- **Installers stop when a download can't be checked.** `install.sh` and `install.ps1` no longer install a release whose SHA-256 file is missing.
 
 ### Changed
 

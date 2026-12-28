@@ -2,7 +2,7 @@
 
 Run `kopipe config path` to locate the active file and `kopipe config show` to see the effective settings. An explicit `XDG_CONFIG_HOME` takes priority. Linux and macOS normally use `~/.config/kopipe/config.toml`. Windows also checks that path before using `%APPDATA%\kopipe\config.toml`.
 
-Use <!--key:OpenSettings-->`Ctrl+,` in the popup (`Ctrl+1` through `Ctrl+7` switch sections, including **AI & MCP** and **Sync**, which displays a live Sync Status panel with your Client/Hub role, synced machines and last-sync timestamps, and visible Tailscale machines), `kopipe config set` or a text editor. The daemon watches `config.toml` and applies changes live, including starting, restarting or stopping the Tailscale Sync Hub and Tailscale HTTP MCP workers without restarting `kopipe daemon`. Changes to installed shortcuts, services and stdio agent connections require separate setup.
+Use <!--key:OpenSettings-->`Ctrl+,` in the popup (`Ctrl+1` through `Ctrl+7` switch sections, including **AI & MCP** and **Sync**, which connects your computers and shows how each one syncs), `kopipe config set` or a text editor. The daemon watches `config.toml` and applies changes live, including starting, restarting or stopping the Tailscale Sync Hub and Tailscale HTTP MCP workers without restarting `kopipe daemon`. Changes to installed shortcuts, services and stdio agent connections require separate setup.
 
 History starts with the most recently used clips. The **Favorites** tab shows pins separately. Turn on **Tabs & Layout → Show pinned clips first** to group pins above the other clips when the search is empty. This does not affect search ranking or retention.
 
@@ -170,6 +170,7 @@ relay_only = false
 hub = ""
 port = 7384
 bind = "tailscale"
+# Bearer token shared by the hub and its clients. Connecting from Settings creates one
 auth_token = ""
 interval_secs = 5
 # A type that is off is neither sent nor kept here. A Hub still relays it for other machines

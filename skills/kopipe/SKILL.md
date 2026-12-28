@@ -81,6 +81,7 @@ kopipe secret key-status --json
 
 ### Tailscale Sync v2 (offline-first E2EE, Secrets never synced)
 ```bash
+# People can connect computers in Settings -> Sync instead. A hub set up there needs --token for clients added here.
 # Initialize this machine as an E2EE Hub (generates kopipe-sk1:... Sync Key) or a relay that cannot read contents or images
 kopipe sync init --hub
 kopipe sync init --hub --relay-only

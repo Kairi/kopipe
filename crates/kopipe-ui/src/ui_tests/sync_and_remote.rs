@@ -665,3 +665,22 @@ fn computers_are_connected_with_the_mouse_or_the_keyboard(cx: &mut TestAppContex
         }
     });
 }
+
+#[gpui_kit::test]
+fn connecting_a_computer_keeps_other_unsaved_settings(cx: &mut TestAppContext) {
+    let _env = TempKopipeEnv::new("sync-draft");
+    let (win, view) = open_window_at_size(cx, CategoryTab::All, 1100., 780.);
+    interact(cx, win, |w, cx| {
+        w.press("ctrl-,", cx);
+        view.update(cx, |this, cx| {
+            this.settings_draft.ui.language = "ko".into();
+            let mut file = this.app.config.clone();
+            file.sync.enabled = true;
+            file.sync.hub = "omarchy".into();
+            this.apply_config(file.clone(), w, cx);
+            assert_eq!(this.settings_draft.ui.language, "ko");
+            assert_eq!(this.settings_draft.sync, file.sync);
+            assert_eq!(this.app.config, file);
+        });
+    });
+}

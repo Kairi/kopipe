@@ -45,6 +45,8 @@ pub trait PairingHost: Send + Sync + 'static {
     fn has_sync_key(&self) -> bool;
     /// Return the Sync Key for the other computer. Creates one only when none exists.
     fn shared_key(&self) -> Result<String>;
+    /// Whether [`PairingHost::apply`] could save now.
+    fn check(&self) -> Result<()>;
     fn apply(&self, sync: SyncConfig, key: Option<&str>, send_existing: bool) -> Result<()>;
 }
 
@@ -232,8 +234,11 @@ impl Pairing {
             Step::Coded(channel) if channel.code() == code => {}
             _ => bail!("this request has changed"),
         }
-        session.confirmed = true;
-        session.send_existing = send_existing;
+        // The first answer stands.
+        if !session.confirmed {
+            session.confirmed = true;
+            session.send_existing = send_existing;
+        }
         Ok(())
     }
 
@@ -305,10 +310,14 @@ fn while_open<H: PairingHost>(host: &Arc<H>) {
                 host.pairing().scanning.store(false, Ordering::Release);
             });
         }
+        // The address changes when Tailscale reconnects.
+        let address = host.pairing().lock().tailscale.as_ref().and_then(|status| {
+            kopipe_platform::resolve_bind_addr("tailscale", PAIRING_PORT, status).ok()
+        });
+        if listener.as_ref().and_then(|listener| listener.local_addr().ok()) != address {
+            listener = None;
+        }
         if listener.is_none() {
-            let address = host.pairing().lock().tailscale.as_ref().and_then(|status| {
-                kopipe_platform::resolve_bind_addr("tailscale", PAIRING_PORT, status).ok()
-            });
             listener = address.and_then(|address| TcpListener::bind(address).ok());
             host.pairing().lock().listening = listener.is_some();
         }
@@ -411,10 +420,6 @@ fn answer<H: PairingHost>(host: &Arc<H>, mut stream: TcpStream, from: IpAddr) ->
         Ok(request) => request,
         Err(err) => return write_http_read_error(&mut stream, &err).map(|_| ()),
     };
-    // A web page can post here from a browser on a trusted computer. kopipe never sends this header.
-    if request.header("origin").is_some() {
-        return refuse(&mut stream, 403, "forbidden");
-    }
     match (request.method.as_str(), request.path.as_str()) {
         ("GET", "/setup") => {
             let stage = setup_stage(&host.sync_config());
@@ -439,7 +444,10 @@ fn answer<H: PairingHost>(host: &Arc<H>, mut stream: TcpStream, from: IpAddr) ->
             if let Ok(finish) = serde_json::from_slice::<Finish>(&request.body) {
                 let mut inner = host.pairing().lock();
                 if inner.session.as_ref().is_some_and(|session| {
-                    session.incoming && session.id == finish.id && !session.applying
+                    session.incoming
+                        && session.id == finish.id
+                        && session.peer == peer
+                        && !session.applying
                 }) {
                     inner.session = None;
                     inner.outcome = Some(SetupOutcome::Failed {
@@ -707,7 +715,11 @@ fn post(address: SocketAddr, path: &str, body: &impl Serialize) -> Asked<(u16, V
         410 => SetupFailure::Declined,
         _ => SetupFailure::Failed,
     };
-    Err((reason, anyhow::anyhow!("HTTP {}", response.status)))
+    let detail = match response.status {
+        500 => "the other computer shows why".to_string(),
+        status => format!("HTTP {status}"),
+    };
+    Err((reason, anyhow::anyhow!(detail)))
 }
 
 fn ask<H: PairingHost>(
@@ -731,6 +743,7 @@ fn ask<H: PairingHost>(
     let channel = Arc::new(channel);
 
     let mut coded = false;
+    let mut asked = Instant::now();
     let send_existing = loop {
         {
             let mut inner = pairing.lock();
@@ -749,10 +762,19 @@ fn ask<H: PairingHost>(
                 break session.send_existing;
             }
         }
+        // Notice when the other person declines, without waiting for an approval here.
+        if asked.elapsed() > Duration::from_secs(1) {
+            asked = Instant::now();
+            let ask = Finish { id: theirs.id.clone(), sealed: vec![] };
+            if let Err((reason @ SetupFailure::Declined, err)) = post(address, "/setup/finish", &ask) {
+                return Err((reason, err));
+            }
+        }
         thread::sleep(Duration::from_millis(150));
     };
     let send = |sealed: Vec<u8>| -> Asked<Option<Vec<u8>>> {
         let finish = Finish { id: theirs.id.clone(), sealed };
+        let started = Instant::now();
         loop {
             if !pairing.lock().session.as_ref().is_some_and(|session| session.id == id) {
                 let _ = post(address, "/setup/cancel", &finish);
@@ -761,7 +783,9 @@ fn ask<H: PairingHost>(
             match post(address, "/setup/finish", &finish) {
                 Ok((200, body)) => return Ok(Some(body)),
                 // The answer may have been lost. The other computer repeats it.
-                Ok(_) | Err((SetupFailure::Unreachable, _)) => {
+                Ok(_) => thread::sleep(Duration::from_millis(500)),
+                // Nobody can cancel the last step, so it has its own limit.
+                Err((SetupFailure::Unreachable, _)) if started.elapsed() < REQUEST_TTL => {
                     thread::sleep(Duration::from_millis(500));
                 }
                 Err(err) => return Err(err),
@@ -773,16 +797,23 @@ fn ask<H: PairingHost>(
         return Ok(());
     }
 
+    // Both computers use the settings as they are now, even if somebody edits them meanwhile.
+    let mut sync = host.sync_config();
+    let stage = setup_stage(&sync);
+    if !plan_fits(plan, stage, if plan == SetupPlan::Join { SetupStage::Member } else { SetupStage::New }) {
+        return Err((SetupFailure::Changed, anyhow::anyhow!("sync settings changed")));
+    }
+    host.check().map_err(failed)?;
     let grant = if plan == SetupPlan::Join {
         None
     } else {
-        let mut grant = if setup_stage(&host.sync_config()) == SetupStage::Member {
+        let mut grant = if stage == SetupStage::Member {
             grant_from(host).map_err(failed)?
         } else {
             Grant {
                 key: Some(host.shared_key().map_err(failed)?),
                 hub: None,
-                port: host.sync_config().port,
+                port: sync.port,
                 auth_token: token().map_err(failed)?,
             }
         };
@@ -794,20 +825,27 @@ fn ask<H: PairingHost>(
     let sealed = channel
         .seal(&serde_json::to_vec(&grant).map_err(failed)?)
         .map_err(failed)?;
+    // From here on the other computer may have changed its settings, so finish here as well.
+    let still_open = match pairing.lock().session.as_mut().filter(|session| session.id == id) {
+        Some(session) => {
+            session.applying = true;
+            true
+        }
+        None => false,
+    };
+    if !still_open {
+        let _ = post(address, "/setup/cancel", &Finish { id: theirs.id, sealed: vec![] });
+        return Ok(());
+    }
     let Some(answer) = send(sealed)? else { return Ok(()) };
     let answer: Finish = serde_json::from_slice(&answer).map_err(failed)?;
     let granted: Option<Grant> = channel
         .open(&answer.sealed)
         .and_then(|plain| Ok(serde_json::from_slice(&plain)?))
         .map_err(failed)?;
-    if let Some(session) = pairing.lock().session.as_mut().filter(|session| session.id == id) {
-        session.applying = true;
-    }
-
     match (grant, granted) {
         (Some(grant), _) if plan == SetupPlan::PeerClient => {
-            if setup_stage(&host.sync_config()) == SetupStage::New {
-                let mut sync = host.sync_config();
+            if stage == SetupStage::New {
                 sync.enabled = true;
                 sync.role = SyncRole::Hub;
                 sync.relay_only = false;
@@ -817,7 +855,6 @@ fn ask<H: PairingHost>(
             }
         }
         (Some(grant), _) => {
-            let mut sync = host.sync_config();
             sync.enabled = true;
             sync.role = SyncRole::Client;
             sync.relay_only = false;

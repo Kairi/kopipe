@@ -2,7 +2,7 @@ use super::DaemonState;
 use crate::pairing::{self, Pairing, PairingHost};
 use anyhow::Result;
 use kopipe_core::{
-    KopipeConfig, SyncConfig, SyncProblem, SyncProblemKind, SyncSetupAction, SyncSetupState,
+    KopipeConfig, SetupStage, SyncConfig, SyncProblem, SyncProblemKind, SyncSetupAction, SyncSetupState,
 };
 use kopipe_ipc::IpcResponse;
 use kopipe_store::sync_crypto;
@@ -19,7 +19,9 @@ impl PairingHost for DaemonState {
 
     fn has_sync_key(&self) -> bool {
         let policy = self.current_config().privacy.vault_key_storage;
-        sync_crypto::sync_key_status(policy, &self.sync_key_path).fingerprint.is_some()
+        // Two different keys, or a keyring that can't be read, also count as a key.
+        let key = sync_crypto::sync_key_status(policy, &self.sync_key_path);
+        key.fingerprint.is_some() || key.conflict || key.keyring_has_key || key.file_exists
     }
 
     fn shared_key(&self) -> Result<String> {
@@ -27,17 +29,43 @@ impl PairingHost for DaemonState {
         Ok(sync_crypto::ensure_sync_key(policy, &self.sync_key_path, false)?.0)
     }
 
+    fn check(&self) -> Result<()> {
+        KopipeConfig::load().map(drop)
+    }
+
     fn apply(&self, sync: SyncConfig, key: Option<&str>, send_existing: bool) -> Result<()> {
         // Start from the file: a broken one must fail here instead of being replaced by defaults.
-        let mut config = KopipeConfig::load()?;
-        if let Some(key) = key {
-            sync_crypto::import_sync_key(config.privacy.vault_key_storage, &self.sync_key_path, key)?;
-        }
+        let config = KopipeConfig::load()?;
+        let policy = config.privacy.vault_key_storage;
         if send_existing {
             self.store()?.backfill_sync_events(&config.privacy)?;
+        } else if pairing::setup_stage(&config.sync) == SetupStage::New && !sync.relay_only {
+            // Changes are recorded while sync is off too.
+            self.store()?.forget_own_sync_events()?;
         }
-        config.sync = sync;
-        config.save()?;
+        let old_key = match key {
+            Some(_) if self.has_sync_key() => {
+                Some(sync_crypto::export_sync_key(policy, &self.sync_key_path)?)
+            }
+            _ => None,
+        };
+        if let Some(key) = key {
+            sync_crypto::import_sync_key(policy, &self.sync_key_path, key)?;
+        }
+        // Read again, because the settings window may have saved while history was prepared.
+        let saved = KopipeConfig::load().and_then(|mut config| {
+            config.sync = sync;
+            config.save()
+        });
+        if let Err(err) = saved {
+            if let Some(old_key) = old_key {
+                sync_crypto::import_sync_key(policy, &self.sync_key_path, &old_key)?;
+            }
+            return Err(err);
+        }
+        if let Ok(mut health) = self.sync_health.lock() {
+            *health = Default::default();
+        }
         self.reload_config()
     }
 }

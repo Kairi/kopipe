@@ -155,6 +155,13 @@ impl KopipeWindow {
         if edited && cfg == self.app.config {
             return;
         }
+        // Connecting a computer changes only the sync settings. Keep the other unsaved edits.
+        let only_sync = KopipeConfig { sync: self.app.config.sync.clone(), ..cfg.clone() };
+        if edited && only_sync == self.app.config {
+            self.settings_draft.sync = cfg.sync.clone();
+            self.app.apply_config(cfg);
+            return;
+        }
         if edited {
             self.settings_status = Some(self.l10n().pick(
                 "config.toml changed. Showing the settings from the file.",

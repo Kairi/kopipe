@@ -100,6 +100,7 @@ You can also type the same keys with the input method off. `rjator` finds 검색
 - Images that you can mark up (`1`–`5` tools for crop, highlight, mosaic, arrow, and text labels, 5 annotation colors, `Ctrl+Z` / `Ctrl+Shift+Z` undo/redo) and drag into another app, also after an edit.
 - Searchable Settings (`Ctrl+,`, `Ctrl+1`–`Ctrl+7` including **Sync** and **AI & MCP** Tailscale HTTP options, `/` to search across all sections, `←` / `→` to step options or reorder tabs, 1-click segmented pills, and live reload inside `kopipe daemon`).
 - Private work bundles and reviewed sharing by ID (including notes-only bundles without attached clips).
+- Tailscale sync you can set up from Settings: choose a computer, choose its role and compare a number on both screens.
 - Offline-first Tailscale sync (Atuin-inspired hub/client event log with watermark-safe compaction via `sync.max_sync_events` / `sync.event_retention_days`) for clipboard history, snippets, bundles and shell history. Secrets/Vault are never synced, and offline use is unaffected.
 - Multi-machine search and UI: filter by origin machine with `host:<name>`, spot synced remote clips by their subtle `@hostname` badge, and trigger **Sync now** from the Command Palette (`Ctrl+Shift+P` / `Ctrl+Space`).
 - Optional Tailscale Streamable HTTP MCP server (`kopipe mcp serve` / `mcp.tailscale_enabled`) with chunked request support, Bearer auth, and Secret Vault tools unconditionally disabled for remote clients.
@@ -247,8 +248,25 @@ Choose one computer in your Tailscale network as the hub. Clients save changes t
 
 Start with one of these setups. Replace `omarchy` with the hub's Tailscale hostname and keep `kopipe daemon` running on the hub.
 
+Start sync from the settings window:
+
+1. Run `kopipe daemon` on both computers and connect both to the same Tailscale network.
+2. Open Settings → **Sync** (`Ctrl+,`, then `Ctrl+7`) on both.
+3. On one, choose the other computer, then choose which one is the hub. **Relay only** passes on encrypted data without being able to read it.
+4. Compare the six-digit number on both screens. If it is the same, choose **Numbers match** on both.
+
+kopipe then creates the Sync Key, shares it over an encrypted connection and starts syncing. A relay gets no key. Items you already have are shared only if you leave **Also share what is already saved on this computer** on. The same screen shows which computers sync, when each last synced, and what to do if one can't be reached.
+
+A computer answers connection requests on port `7386` only while its **Sync** settings are open, and only from computers in your Tailscale network. The hub listens on port `7384`. Allow both ports if a firewall blocks Tailscale traffic.
+
+#### Set up sync from a terminal
+
+Use these commands on a computer without a screen:
+
 - **Standard hub** — Run `kopipe sync init --hub` on the hub. It creates the Sync Key and can read synced clips.
 - **Relay only** — On a machine without a Sync Key, run `kopipe sync init --hub --relay-only`. On the first client, run `kopipe sync key generate` followed by `kopipe sync init --client omarchy`. Keep the key off the relay.
+
+If you set up the hub from the settings window, also pass its `sync.auth_token` with `--token` when you add a client from a terminal.
 
 For each additional client, securely transfer only the `kopipe-sk1:...` line from `kopipe sync key export` on a device that holds the key. Use a pipe or a temporary file only you can read. Keep the key out of shell history and remove any temporary copy after import.
 
@@ -260,7 +278,7 @@ kopipe sync peers
 kopipe sync status
 ```
 
-In PowerShell, use `Get-Content -Raw .\sync-key.txt | kopipe sync init --client omarchy --key-stdin`. Run `kopipe sync now --backfill` only on clients or a standard hub whose existing history you want to share.
+In PowerShell, use `Get-Content -Raw .\sync-key.txt | kopipe sync init --client omarchy --key-stdin`. Setup from a terminal shares the changes this version has already recorded. To also share older items, run `kopipe sync now --backfill` on that client or standard hub.
 
 A relay-only Hub cannot read contents or images. It can see machine names and IDs, item types, times, sizes, which events concern the same clip, snippet or bundle, and which of them were permanently deleted. Permanent deletion also drops the item's encrypted events from the relay, but encrypted images stay there until `kopipe sync reset-relay`.
 
@@ -268,7 +286,7 @@ To replace the Sync Key, run `kopipe sync key generate --force` on one machine a
 
 Other machines receive bundle drafts and published versions separately, so a shared ID keeps showing the version you published. A stopped share, a deleted snippet or bundle, or a permanently deleted clip does not come back from a machine that was offline. Turning off a type under Sync stops this machine from sending or keeping that type, while a Hub still passes on what other machines send. After turning it on again, run `kopipe sync now --backfill` on the machine that has the items.
 
-Synced clips from another machine display a subtle `@hostname` badge in the list and preview, and can be filtered with `host:<name>`. Open Settings (`Ctrl+,` → **Sync** `Ctrl+7`) to see a live **Sync Status** dashboard showing your **Client** / **Hub** (or **Relay-Only**) role, **E2EE v2** key status, which machines synced and when, and which machines are currently visible on Tailscale, with **Sync Now** and **Refresh** buttons (also available from the Command Palette `Ctrl+Shift+P` → **Sync now**). Sync and Tailscale MCP (`Ctrl+5`) settings live-reload inside `kopipe daemon`. Synced event logs compact automatically according to `sync.max_sync_events` (default `10000`) and `sync.event_retention_days` (default `30`) while protecting unsynced local client events and per-machine sync history. Run `kopipe doctor` or `kopipe sync status` to inspect Vault key storage, Tailscale CLI detection, connection state, Sync v2 E2EE key health, synced peers, sync log health, and remote MCP settings.
+Synced clips from another machine display a subtle `@hostname` badge in the list and preview, and can be filtered with `host:<name>`. Run **Sync now** from the Sync settings or the Command Palette (`Ctrl+Shift+P`). Sync and Tailscale MCP (`Ctrl+5`) settings live-reload inside `kopipe daemon`. Synced event logs compact automatically according to `sync.max_sync_events` (default `10000`) and `sync.event_retention_days` (default `30`) while protecting unsynced local client events and per-machine sync history. Run `kopipe doctor` or `kopipe sync status` to inspect Vault key storage, Tailscale CLI detection, connection state, Sync v2 E2EE key health, synced peers, sync log health, and remote MCP settings.
 
 To expose kopipe's MCP server inside your tailnet over stateless Streamable HTTP (`POST /mcp`, Secret Vault tools always disabled on remote connections):
 

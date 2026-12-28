@@ -563,6 +563,22 @@ impl Store {
         Ok(map)
     }
 
+    /// Forget the changes this machine recorded so far, so only later ones are shared.
+    /// The items stay, and `backfill_sync_events` can still share them.
+    pub fn forget_own_sync_events(&self) -> Result<usize> {
+        let mut removed = 0;
+        self.with_immediate_tx(|| {
+            if let Some(&seq) = self.sync_host_seqs()?.get(&self.host_id) {
+                self.record_sync_watermark(&self.host_id, seq, seq)?;
+            }
+            removed = self
+                .conn
+                .execute("DELETE FROM sync_events WHERE host_id = ?1", [&self.host_id])?;
+            Ok(())
+        })?;
+        Ok(removed)
+    }
+
     pub fn sync_pending_count(&self) -> Result<u64> {
         let count: i64 = self.conn.query_row(
             "SELECT COUNT(*) FROM sync_events WHERE synced_at_ms IS NULL AND host_id = ?1",
