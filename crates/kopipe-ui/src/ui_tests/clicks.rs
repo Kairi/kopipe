@@ -28,7 +28,15 @@ fn clicking_a_settings_card_does_the_same_as_enter(cx: &mut TestAppContext) {
             SettingsSection::Features,
             &["feat-romaji", "feat-autopaste", "feat-shell", "feat-files", "feat-color", "feat-imgedit", "feat-links"],
         ),
-        (SettingsSection::PrivacyAndSecrets, &["priv-secret-detect", "priv-pw-mgr", "priv-secret-ttl"]),
+        (
+            SettingsSection::PrivacyAndSecrets,
+            &[
+                "priv-secret-detect",
+                "priv-pw-mgr",
+                "priv-secret-ttl",
+                "priv-vault-key-storage",
+            ],
+        ),
         (
             SettingsSection::AgentAndMcp,
             &[
@@ -51,6 +59,7 @@ fn clicking_a_settings_card_does_the_same_as_enter(cx: &mut TestAppContext) {
             &[
                 "sync-enabled",
                 "sync-role",
+                "sync-relay-only",
                 "sync-interval",
                 "sync-history",
                 "sync-snippets",

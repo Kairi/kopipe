@@ -265,7 +265,19 @@ pub struct SyncDashboardSnapshot {
     pub total_sync_events: u64,
     pub synced_peers: Vec<kopipe_core::SyncPeerRecord>,
     pub tailscale: kopipe_core::TailscaleStatus,
+    pub sync_key_status: kopipe_store::KeyStatus,
     pub refreshed_at_ms: i64,
+}
+
+pub fn load_vault_key_status(policy: kopipe_core::VaultKeyStorage) -> kopipe_store::KeyStatus {
+    let path = kopipe_store::KeyPurpose::Vault.default_file_path();
+    let backend = kopipe_store::OsKeyring::for_path(&path);
+    kopipe_store::key_store::inspect_key_status(
+        kopipe_store::KeyPurpose::Vault,
+        policy,
+        &path,
+        &backend,
+    )
 }
 
 pub fn load_sync_dashboard() -> SyncDashboardSnapshot {
@@ -273,6 +285,9 @@ pub fn load_sync_dashboard() -> SyncDashboardSnapshot {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_millis() as i64)
         .unwrap_or(0);
+    let policy = KopipeConfig::load_or_default().privacy.vault_key_storage;
+    let sync_key_path = kopipe_store::KeyPurpose::Sync.default_file_path();
+    let sync_key_status = kopipe_store::sync_crypto::sync_key_status(policy, &sync_key_path);
 
     #[cfg(any(test, feature = "test-support"))]
     let tailscale = kopipe_core::TailscaleStatus::unavailable("test-support");
@@ -287,6 +302,7 @@ pub fn load_sync_dashboard() -> SyncDashboardSnapshot {
             total_sync_events: store.sync_total_count().unwrap_or(0),
             synced_peers: store.list_sync_peers().unwrap_or_default(),
             tailscale,
+            sync_key_status,
             refreshed_at_ms,
         },
         Err(_) => SyncDashboardSnapshot {
@@ -296,6 +312,7 @@ pub fn load_sync_dashboard() -> SyncDashboardSnapshot {
             total_sync_events: 0,
             synced_peers: Vec::new(),
             tailscale,
+            sync_key_status,
             refreshed_at_ms,
         },
     }

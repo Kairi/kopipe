@@ -6,7 +6,7 @@ use crate::{KopipeWindow, backend};
 use gpui_kit::*;
 use kopipe_core::{
     ALL_TAB_IDS, DefaultPasteAction, HistoryConfig, PasswordManagerPolicy, SecretAccessPolicy,
-    SyncRole, THEME_PRESETS, UiConfig,
+    SyncRole, THEME_PRESETS, UiConfig, VaultKeyStorage,
 };
 
 fn cycle_step<T: Copy + PartialEq>(current: T, choices: &[T], delta: isize) -> T {
@@ -64,10 +64,10 @@ impl KopipeWindow {
                 3 + enabled.len() + disabled.len()
             }
             SettingsSection::Features => 7,
-            SettingsSection::PrivacyAndSecrets => 3,
+            SettingsSection::PrivacyAndSecrets => 4,
             SettingsSection::AgentAndMcp => 8,
             SettingsSection::HistoryAndPaste => 4,
-            SettingsSection::Sync => 10,
+            SettingsSection::Sync => 11,
         }
     }
 
@@ -94,12 +94,29 @@ impl KopipeWindow {
         }));
     }
 
+    pub(crate) fn refresh_vault_key_status(&mut self, cx: &mut Context<Self>) {
+        let policy = self.settings_draft.privacy.vault_key_storage;
+        self.vault_key_status_task = Some(cx.spawn(async move |this, cx| {
+            let status = cx
+                .background_executor()
+                .spawn(async move { backend::load_vault_key_status(policy) })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                this.vault_key_status = Some(status);
+                cx.notify();
+            });
+        }));
+    }
+
     pub(crate) fn settings_select_section(&mut self, section: SettingsSection, cx: &mut Context<Self>) {
         self.settings_section = section;
         self.settings_focus_idx = 0;
         self.settings_scroll.scroll_to_item(0);
         if section == SettingsSection::Sync {
             self.refresh_sync_dashboard(cx);
+        } else if section == SettingsSection::PrivacyAndSecrets {
+            self.refresh_vault_key_status(cx);
+            cx.notify();
         } else {
             cx.notify();
         }
@@ -299,6 +316,17 @@ impl KopipeWindow {
                     delta,
                 );
             }
+            (SettingsSection::PrivacyAndSecrets, 3) => {
+                self.settings_draft.privacy.vault_key_storage = cycle_step(
+                    self.settings_draft.privacy.vault_key_storage,
+                    &[
+                        VaultKeyStorage::Auto,
+                        VaultKeyStorage::Keyring,
+                        VaultKeyStorage::File,
+                    ],
+                    delta,
+                );
+            }
             (SettingsSection::AgentAndMcp, 0) => {
                 self.settings_draft.mcp.secret_access_policy = cycle_step(
                     self.settings_draft.mcp.secret_access_policy,
@@ -383,37 +411,40 @@ impl KopipeWindow {
                 );
             }
             (SettingsSection::Sync, 2) => {
+                self.settings_draft.sync.relay_only = !self.settings_draft.sync.relay_only;
+            }
+            (SettingsSection::Sync, 3) => {
                 self.settings_draft.sync.interval_secs = cycle_step(
                     self.settings_draft.sync.interval_secs,
                     &[5, 15, 30, 60],
                     delta,
                 );
             }
-            (SettingsSection::Sync, 3) => {
+            (SettingsSection::Sync, 4) => {
                 self.settings_draft.sync.sync_history = !self.settings_draft.sync.sync_history;
             }
-            (SettingsSection::Sync, 4) => {
+            (SettingsSection::Sync, 5) => {
                 self.settings_draft.sync.sync_snippets = !self.settings_draft.sync.sync_snippets;
             }
-            (SettingsSection::Sync, 5) => {
+            (SettingsSection::Sync, 6) => {
                 self.settings_draft.sync.sync_bundles = !self.settings_draft.sync.sync_bundles;
             }
-            (SettingsSection::Sync, 6) => {
+            (SettingsSection::Sync, 7) => {
                 self.settings_draft.sync.sync_shell_history =
                     !self.settings_draft.sync.sync_shell_history;
             }
-            (SettingsSection::Sync, 7) => {
+            (SettingsSection::Sync, 8) => {
                 self.settings_draft.sync.auto_copy_remote =
                     !self.settings_draft.sync.auto_copy_remote;
             }
-            (SettingsSection::Sync, 8) => {
+            (SettingsSection::Sync, 9) => {
                 self.settings_draft.sync.event_retention_days = cycle_step(
                     self.settings_draft.sync.event_retention_days,
                     &[7, 30, 90, 0],
                     delta,
                 );
             }
-            (SettingsSection::Sync, 9) => {
+            (SettingsSection::Sync, 10) => {
                 self.settings_draft.sync.max_sync_events = cycle_step(
                     self.settings_draft.sync.max_sync_events,
                     &[2_000, 10_000, 50_000, 0],
@@ -487,6 +518,8 @@ impl KopipeWindow {
                 self.settings_status = None;
                 if self.settings_section == SettingsSection::Sync {
                     self.refresh_sync_dashboard(cx);
+                } else if self.settings_section == SettingsSection::PrivacyAndSecrets {
+                    self.refresh_vault_key_status(cx);
                 }
                 self.show_toast(
                     self.l10n().pick(

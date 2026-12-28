@@ -210,24 +210,33 @@ impl KopipeWindow {
             t.pick("auth: Bearer token", "認証: Bearer トークン", "认证: Bearer 令牌", "인증: Bearer 토큰")
         };
 
-        let sync_commands: [(&'static str, &'static str); 3] = [
+        let sync_commands: [(&'static str, &'static str); 4] = [
             (
                 t.pick(
-                    "Set up this machine as Hub",
-                    "このマシンを Hub に設定",
-                    "将此设备设为 Hub",
-                    "이 머신을 Hub로 설정",
+                    "Set up this machine as E2EE Hub",
+                    "このマシンを E2EE Hub に設定",
+                    "将此设备设为 E2EE Hub",
+                    "이 머신을 E2EE Hub로 설정",
                 ),
                 "kopipe sync init --hub",
             ),
             (
                 t.pick(
-                    "Connect as Client to a Hub",
-                    "Client として Hub に接続",
-                    "作为客户端连接到 Hub",
-                    "클라이언트로 Hub에 연결",
+                    "Set up Zero-Knowledge Relay-Only Hub (no Sync Key)",
+                    "ゼロ知識リレー専用 Hub に設定（鍵なし）",
+                    "设为零知识纯中继 Hub（不持有同步密钥）",
+                    "제로지식 릴레이 전용 Hub로 설정 (키 없음)",
                 ),
-                "kopipe sync init --client <hub-host>",
+                "kopipe sync init --hub --relay-only",
+            ),
+            (
+                t.pick(
+                    "Connect as Client (import Sync Key via stdin)",
+                    "Client として Hub に接続（標準入力で鍵をインポート）",
+                    "作为客户端连接（通过标准输入导入同步密钥）",
+                    "클라이언트로 연결 (표준 입력으로 동기화 키 가져오기)",
+                ),
+                "kopipe sync init --client <hub-host> --key-stdin",
             ),
             (
                 t.pick(
@@ -290,6 +299,24 @@ impl KopipeWindow {
             ))
             .child(self.setting_card(
                 2,
+                "sync-relay-only",
+                t.pick(
+                    "Zero-Knowledge Relay-Only Hub",
+                    "ゼロ知識リレー専用 Hub モード",
+                    "零知识纯中继 Hub 模式",
+                    "제로지식 릴레이 전용 Hub 모드",
+                ),
+                t.pick(
+                    "When running as Hub, store and relay only encrypted v2 envelopes and blobs without holding the Sync Key or writing to local history.",
+                    "Hub 実行時に Sync Key を一切持たず、暗号化済みイベントと画像データのみを中継します（Hub のローカル履歴には保存されません）。",
+                    "作为 Hub 运行时不持有同步密钥，仅存储和中继加密后的 v2 事件与图片数据（不会写入 Hub 本地历史）。",
+                    "Hub 실행 시 동기화 키 없이 암호화된 v2 이벤트와 이미지만 중계합니다(Hub 로컬 기록에 저장되지 않음).",
+                ),
+                SettingValue::Toggle(sync.relay_only),
+                cx,
+            ))
+            .child(self.setting_card(
+                3,
                 "sync-interval",
                 t.pick("Sync Interval", "同期間隔", "同步间隔", "동기화 간격"),
                 t.pick(
@@ -307,7 +334,7 @@ impl KopipeWindow {
                 cx,
             ))
             .child(self.setting_card(
-                3,
+                4,
                 "sync-history",
                 t.pick(
                     "Sync Clipboard History",
@@ -325,7 +352,7 @@ impl KopipeWindow {
                 cx,
             ))
             .child(self.setting_card(
-                4,
+                5,
                 "sync-snippets",
                 t.pick(
                     "Sync Snippets & Folders",
@@ -343,7 +370,7 @@ impl KopipeWindow {
                 cx,
             ))
             .child(self.setting_card(
-                5,
+                6,
                 "sync-bundles",
                 t.pick(
                     "Sync Context Bundles",
@@ -361,7 +388,7 @@ impl KopipeWindow {
                 cx,
             ))
             .child(self.setting_card(
-                6,
+                7,
                 "sync-shell",
                 t.pick(
                     "Sync Shell History",
@@ -379,7 +406,7 @@ impl KopipeWindow {
                 cx,
             ))
             .child(self.setting_card(
-                7,
+                8,
                 "sync-auto-copy",
                 t.pick(
                     "Auto-Copy Remote Clips",
@@ -397,7 +424,7 @@ impl KopipeWindow {
                 cx,
             ))
             .child(self.setting_card(
-                8,
+                9,
                 "sync-retention",
                 t.pick(
                     "Sync Event Log Retention",
@@ -420,7 +447,7 @@ impl KopipeWindow {
                 cx,
             ))
             .child(self.setting_card(
-                9,
+                10,
                 "sync-max-events",
                 t.pick(
                     "Sync Event Log Max Events",
@@ -520,7 +547,8 @@ impl KopipeWindow {
                                     match ci {
                                         0 => "sync-cmd-copy-0",
                                         1 => "sync-cmd-copy-1",
-                                        _ => "sync-cmd-copy-2",
+                                        2 => "sync-cmd-copy-2",
+                                        _ => "sync-cmd-copy-3",
                                     },
                                     icons::COPY,
                                     t.copy_btn(),

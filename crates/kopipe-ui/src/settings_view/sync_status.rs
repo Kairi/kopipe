@@ -280,6 +280,47 @@ impl KopipeWindow {
             .map(|p| normalize_host(&p.hostname))
             .collect();
 
+        let is_relay_hub = active.role == SyncRole::Hub && active.relay_only;
+        let (e2ee_line, e2ee_color) = if is_relay_hub {
+            (
+                t.pick(
+                    "E2EE v2 · Zero-Knowledge Relay (holds no Sync Key)",
+                    "E2EE v2 · ゼロ知識リレー専用（Sync Key 非保持）",
+                    "E2EE v2 · 零知识纯中继（不持有同步密钥）",
+                    "E2EE v2 · 제로지식 릴레이 전용 (동기화 키 미보유)",
+                )
+                .to_string(),
+                theme.hub_purple,
+            )
+        } else if let Some(s) = snapshot {
+            match s.sync_key_status.fingerprint.as_deref() {
+                Some(key_id) => {
+                    let loc = match s.sync_key_status.location {
+                        kopipe_store::KeyLocation::OsKeyring => {
+                            t.pick("OS Keyring", "OS キーリング", "系统钥匙串", "OS 키링")
+                        }
+                        kopipe_store::KeyLocation::File => {
+                            t.pick("File 0600", "ファイル 0600", "文件 0600", "파일 0600")
+                        }
+                        kopipe_store::KeyLocation::NotInitialized => "-",
+                    };
+                    (format!("E2EE v2 · key {key_id} ({loc})"), theme.green)
+                }
+                None => (
+                    t.pick(
+                        "E2EE v2 · Sync Key missing — run `kopipe sync init` or `kopipe sync key import`",
+                        "E2EE v2 · Sync Key 未設定 — `kopipe sync init` または `kopipe sync key import` を実行",
+                        "E2EE v2 · 未配置同步密钥 — 请运行 `kopipe sync init` 或 `kopipe sync key import`",
+                        "E2EE v2 · 동기화 키 미설정 — `kopipe sync init` 또는 `kopipe sync key import` 실행",
+                    )
+                    .to_string(),
+                    theme.amber,
+                ),
+            }
+        } else {
+            ("E2EE v2".to_string(), palette.muted)
+        };
+
         let synced_section = self.render_synced_peers_block(synced_peers, now, theme);
         let tailscale_section = self.render_tailscale_peers_block(
             snapshot.map(|s| &s.tailscale),
@@ -330,6 +371,13 @@ impl KopipeWindow {
                                     )),
                             )
                             .child(status_badge(role_label, role_color, false))
+                            .when(is_relay_hub, |el| {
+                                el.child(small_tag(
+                                    t.pick("Relay-Only", "リレー専用", "纯中继", "릴레이 전용"),
+                                    theme.hub_purple,
+                                ))
+                            })
+                            .child(small_tag("E2EE v2", theme.green))
                             .child(status_badge(state_label, state_color, true))
                             .when(draft_differs, |el| {
                                 el.child(small_tag(
@@ -463,6 +511,16 @@ impl KopipeWindow {
                                         )),
                                 )
                             }),
+                    )
+                    .child(
+                        div()
+                            .id("sync-dashboard-e2ee")
+                            .test_support()
+                            .text_xs()
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(rgb(e2ee_color))
+                            .truncate()
+                            .child(e2ee_line),
                     ),
             )
             // 2. Synced machines & last sync time
@@ -531,6 +589,7 @@ impl KopipeWindow {
                         .children(peers.iter().enumerate().map(|(idx, peer)| {
                             let role_tag = match peer.role.as_str() {
                                 "hub" => Some(("Hub", theme.hub_purple)),
+                                "relay" => Some(("Relay", theme.hub_purple)),
                                 "client" => Some(("Client", palette.accent)),
                                 _ => None,
                             };

@@ -1,6 +1,6 @@
 use super::*;
 use crate::command_palette::PaletteCommandId;
-use kopipe_core::{KopipeConfig, SyncRole};
+use kopipe_core::{KopipeConfig, SyncRole, VaultKeyStorage};
 use kopipe_ipc::{IpcRequest, IpcResponse, bind_listener, default_socket_path, handle_connection};
 
 #[gpui_kit::test]
@@ -202,7 +202,7 @@ fn settings_sync_and_tailscale_mcp_support_i18n_search_keyboard_and_save(
         });
     }
 
-    // 3. Keyboard navigation & activation in Sync section + AgentAndMcp Tailscale MCP cards.
+    // 3. Keyboard navigation & activation in Sync, Privacy (Vault Key Storage), and AgentAndMcp cards.
     interact(cx, win, |w, cx| {
         view.update(cx, |this, cx| {
             this.settings_select_section(SettingsSection::Sync, cx);
@@ -211,14 +211,22 @@ fn settings_sync_and_tailscale_mcp_support_i18n_search_keyboard_and_save(
             // Item 1: sync.role (Client -> Hub)
             this.settings_move_item(1, cx);
             this.settings_step_focused_item(1, w, cx);
-            // Item 2: sync.interval_secs (5 -> 15)
+            // Item 2: sync.relay_only (false -> true)
+            this.settings_move_item(1, cx);
+            this.settings_activate_focused_item(w, cx);
+            // Item 3: sync.interval_secs (5 -> 15)
             this.settings_move_item(1, cx);
             this.settings_step_focused_item(1, w, cx);
-            // Item 8: sync.event_retention_days (30 -> 90)
-            this.settings_focus_idx = 8;
-            this.settings_step_focused_item(1, w, cx);
-            // Item 9: sync.max_sync_events (10000 -> 50000)
+            // Item 9: sync.event_retention_days (30 -> 90)
             this.settings_focus_idx = 9;
+            this.settings_step_focused_item(1, w, cx);
+            // Item 10: sync.max_sync_events (10000 -> 50000)
+            this.settings_focus_idx = 10;
+            this.settings_step_focused_item(1, w, cx);
+
+            // Privacy -> Vault Encryption Key Storage (Auto -> Keyring)
+            this.settings_select_section(SettingsSection::PrivacyAndSecrets, cx);
+            this.settings_focus_idx = 3;
             this.settings_step_focused_item(1, w, cx);
 
             // Switch to AgentAndMcp and enable Tailscale HTTP MCP + read-only + bundle-only.
@@ -238,12 +246,36 @@ fn settings_sync_and_tailscale_mcp_support_i18n_search_keyboard_and_save(
     let saved = KopipeConfig::load().unwrap();
     assert!(saved.sync.enabled);
     assert_eq!(saved.sync.role, SyncRole::Hub);
+    assert!(saved.sync.relay_only);
     assert_eq!(saved.sync.interval_secs, 15);
     assert_eq!(saved.sync.event_retention_days, 90);
     assert_eq!(saved.sync.max_sync_events, 50_000);
+    assert_eq!(saved.privacy.vault_key_storage, VaultKeyStorage::Keyring);
     assert!(saved.mcp.tailscale_enabled);
     assert!(saved.mcp.tailscale_read_only);
     assert!(saved.mcp.tailscale_bundle_only);
+
+    // 5. Verify Privacy Vault Key Storage card and search catalog work in English & Japanese.
+    interact(cx, win, |w, cx| {
+        view.update(cx, |this, cx| {
+            this.settings_select_section(SettingsSection::PrivacyAndSecrets, cx);
+            this.settings_query = "keyring".into();
+            cx.notify();
+        });
+        w.render_frame(cx);
+        let en_hits = view.read(cx).filtered_settings_search();
+        assert!(
+            en_hits
+                .iter()
+                .any(|h| h.section == SettingsSection::PrivacyAndSecrets && h.item_idx == 3)
+        );
+        view.update(cx, |this, cx| {
+            this.settings_clear_search(w, cx);
+            this.settings_select_section(SettingsSection::PrivacyAndSecrets, cx);
+        });
+        w.render_frame(cx);
+        assert!(w.try_find("vault-key-status-card").is_some());
+    });
 }
 
 #[gpui_kit::test]
@@ -385,6 +417,14 @@ fn settings_sync_status_dashboard_visualizes_role_synced_peers_tailscale_and_syn
                 },
             ],
         },
+        sync_key_status: kopipe_store::KeyStatus {
+            policy: VaultKeyStorage::Auto,
+            location: kopipe_store::KeyLocation::OsKeyring,
+            keyring_available: true,
+            file_exists: false,
+            fingerprint: Some("a1b2c3d4e5f60708".into()),
+            file_path: std::path::PathBuf::from("/tmp/kopipe-sync.key"),
+        },
         refreshed_at_ms: now_ms,
     };
 
@@ -407,9 +447,10 @@ fn settings_sync_status_dashboard_visualizes_role_synced_peers_tailscale_and_syn
         });
         w.render_frame(cx);
 
-        // Client role shows dashboard, self summary, Sync Now + Refresh, 2 synced peers, and 4 Tailscale machines.
+        // Client role shows dashboard, self summary, E2EE status, Sync Now + Refresh, 2 synced peers, and 4 Tailscale machines.
         assert!(w.try_find("sync-status-dashboard").is_some());
         assert!(w.try_find("sync-dashboard-self").is_some());
+        assert!(w.try_find("sync-dashboard-e2ee").is_some());
         assert!(w.try_find("sync-dashboard-now-btn").is_some());
         assert!(w.try_find("sync-dashboard-refresh-btn").is_some());
         assert!(w.try_find("sync-synced-peers").is_some());
@@ -441,21 +482,26 @@ fn settings_sync_status_dashboard_visualizes_role_synced_peers_tailscale_and_syn
             assert!(w.try_find("sync-status-dashboard").is_some());
         }
 
-        // Hub role hides Sync Now button while preserving Refresh and machine lists.
+        // Hub + Relay-Only mode hides Sync Now button while showing zero-knowledge E2EE banner.
         view.update(cx, |this, cx| {
             this.settings_draft.ui.language = "en".into();
             this.app.config.sync.role = SyncRole::Hub;
+            this.app.config.sync.relay_only = true;
             this.settings_draft.sync.role = SyncRole::Hub;
+            this.settings_draft.sync.relay_only = true;
             cx.notify();
         });
         w.render_frame(cx);
         assert!(w.try_find("sync-dashboard-now-btn").is_none());
         assert!(w.try_find("sync-dashboard-refresh-btn").is_some());
+        assert!(w.try_find("sync-dashboard-e2ee").is_some());
 
         // Switch back to Client and click Sync Now inside the dashboard.
         view.update(cx, |this, cx| {
             this.app.config.sync.role = SyncRole::Client;
+            this.app.config.sync.relay_only = false;
             this.settings_draft.sync.role = SyncRole::Client;
+            this.settings_draft.sync.relay_only = false;
             cx.notify();
         });
         w.render_frame(cx);

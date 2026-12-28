@@ -1,7 +1,10 @@
 use super::SettingValue;
-use crate::KopipeWindow;
+use crate::{KopipeWindow, backend, chrome, hex_alpha, icons};
+use gpui_kit::base::TestSupportExt as _;
+use gpui_kit::component::*;
 use gpui_kit::*;
-use kopipe_core::PasswordManagerPolicy;
+use kopipe_core::{PasswordManagerPolicy, PasteStrategy, UiLanguage, VaultKeyStorage};
+use kopipe_store::KeyLocation;
 
 impl KopipeWindow {
     pub(super) fn render_settings_features_section(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -159,6 +162,97 @@ impl KopipeWindow {
             ("7d", ttl == 168),
             (t.pick("Never", "なし", "永不", "없음"), ttl == 0),
         ];
+        let key_storage = draft.privacy.vault_key_storage;
+        let key_storage_options = vec![
+            (
+                t.pick("Auto", "自動", "自动", "자동"),
+                key_storage == VaultKeyStorage::Auto,
+            ),
+            (
+                t.pick("Keyring", "キーリング", "钥匙串", "키링"),
+                key_storage == VaultKeyStorage::Keyring,
+            ),
+            (
+                t.pick("File", "ファイル", "文件", "파일"),
+                key_storage == VaultKeyStorage::File,
+            ),
+        ];
+        let palette = &self.palette;
+        let surf = self.surface_alpha();
+        let light = palette.is_light();
+        let ok_green = if light { 0x15803D } else { 0x4ADE80 };
+        let amber = if light { 0xB45309 } else { 0xFBBF24 };
+        let (key_badge_label, key_badge_color, key_detail_line) = match &self.vault_key_status {
+            Some(st) => {
+                let fp = st
+                    .fingerprint
+                    .as_deref()
+                    .map(|f| format!(" · {f}"))
+                    .unwrap_or_default();
+                match st.location {
+                    KeyLocation::OsKeyring => (
+                        t.pick("OS Keyring", "OS キーリング", "系统钥匙串", "OS 키링"),
+                        ok_green,
+                        match t.0 {
+                            UiLanguage::En => format!("Protected by OS Keyring{fp}"),
+                            UiLanguage::Ja => format!("OS キーリングで保護中{fp}"),
+                            UiLanguage::Zh => format!("已由系统钥匙串保护{fp}"),
+                            UiLanguage::Ko => format!("OS 키링으로 보호 중{fp}"),
+                        },
+                    ),
+                    KeyLocation::File => (
+                        t.pick("File (0600)", "ファイル (0600)", "文件 (0600)", "파일 (0600)"),
+                        if st.policy == VaultKeyStorage::Keyring {
+                            amber
+                        } else {
+                            palette.accent
+                        },
+                        match t.0 {
+                            UiLanguage::En => format!("Stored in 0600 file{fp}"),
+                            UiLanguage::Ja => format!("0600 ファイルに保存中{fp}"),
+                            UiLanguage::Zh => format!("保存在 0600 文件中{fp}"),
+                            UiLanguage::Ko => format!("0600 파일에 저장 중{fp}"),
+                        },
+                    ),
+                    KeyLocation::NotInitialized => (
+                        t.pick("Not initialized", "未作成", "未初始化", "미초기화"),
+                        if st.policy == VaultKeyStorage::Keyring && !st.keyring_available {
+                            amber
+                        } else {
+                            palette.muted
+                        },
+                        if st.keyring_available {
+                            t.pick(
+                                "Created automatically on first secret (OS Keyring ready)",
+                                "最初のシークレット登録時に自動生成（OS キーリング利用可能）",
+                                "首次保存密钥时自动创建（系统钥匙串可用）",
+                                "첫 시크릿 저장 시 자동 생성(OS 키링 사용 가능)",
+                            )
+                            .to_string()
+                        } else {
+                            t.pick(
+                                "OS Keyring unavailable; Auto will fall back to 0600 file",
+                                "OS キーリング未検出（自動では 0600 ファイルにフォールバック）",
+                                "系统钥匙串不可用（自动模式将回退到 0600 文件）",
+                                "OS 키링을 사용할 수 없음(자동 모드는 0600 파일로 폴백)",
+                            )
+                            .to_string()
+                        },
+                    ),
+                }
+            }
+            None => (
+                t.pick("Checking…", "確認中…", "检查中…", "확인 중…"),
+                palette.muted,
+                t.pick(
+                    "Run `kopipe secret key-status` for details",
+                    "詳細は `kopipe secret key-status` で確認できます",
+                    "运行 `kopipe secret key-status` 查看详情",
+                    "`kopipe secret key-status`로 상세 상태를 확인할 수 있습니다",
+                )
+                .to_string(),
+            ),
+        };
         self.settings_cards()
             .gap_2()
             .child(self.setting_card(
@@ -230,6 +324,121 @@ impl KopipeWindow {
                 },
                 cx,
             ))
+            .child(self.setting_card(
+                3,
+                "priv-vault-key-storage",
+                t.pick(
+                    "Vault Encryption Key Storage",
+                    "Vault 暗号鍵の保管場所",
+                    "密钥库主密钥存储方式",
+                    "Vault 암호화 키 저장 위치",
+                ),
+                t.pick(
+                    "Store the Vault key in your OS Keyring (Keychain / Credential Manager / Secret Service). Auto migrates legacy vault.key and falls back to 0600 file on headless systems.",
+                    "Vault 暗号鍵を OS キーリング（Keychain / 資格情報マネージャー / Secret Service）に保管します。自動では従来の vault.key を安全に移行し、ヘッドレス環境では 0600 ファイルにフォールバックします。",
+                    "将密钥库主密钥存入系统钥匙串（Keychain / 凭据管理器 / Secret Service）。自动模式会安全迁移旧 vault.key，无桌面环境回退到 0600 文件。",
+                    "Vault 암호화 키를 OS 키링(Keychain / 자격 증명 관리자 / Secret Service)에 저장합니다. 자동 모드는 기존 vault.key를 마이그레이션하고 헤드리스 환경에서는 0600 파일로 폴백합니다.",
+                ),
+                SettingValue::Segmented {
+                    options: key_storage_options,
+                    on_pick: |this, oi| {
+                        this.settings_draft.privacy.vault_key_storage = [
+                            VaultKeyStorage::Auto,
+                            VaultKeyStorage::Keyring,
+                            VaultKeyStorage::File,
+                        ][oi.min(2)];
+                    },
+                },
+                cx,
+            ))
+            .child(
+                div()
+                    .id("vault-key-status-card")
+                    .test_support()
+                    .flex_shrink_0()
+                    .v_flex()
+                    .gap_1p5()
+                    .p_3()
+                    .rounded_lg()
+                    .bg(surf)
+                    .border_1()
+                    .border_color(rgb(palette.border))
+                    .child(
+                        div()
+                            .h_flex()
+                            .items_center()
+                            .justify_between()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .h_flex()
+                                    .items_center()
+                                    .gap_1p5()
+                                    .text_xs()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(rgb(palette.accent))
+                                    .child(icons::icon_glyph(icons::LOCK, rgb(palette.accent)))
+                                    .child(t.pick(
+                                        "VAULT KEY STATUS",
+                                        "VAULT 暗号鍵ステータス",
+                                        "密钥库主密钥状态",
+                                        "VAULT 암호화 키 상태",
+                                    )),
+                            )
+                            .child(
+                                div()
+                                    .px_2()
+                                    .py_0p5()
+                                    .rounded_md()
+                                    .bg(hex_alpha(key_badge_color, 0.14))
+                                    .border_1()
+                                    .border_color(hex_alpha(key_badge_color, 0.42))
+                                    .text_xs()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(rgb(key_badge_color))
+                                    .child(key_badge_label),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .h_flex()
+                            .items_center()
+                            .justify_between()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(rgb(palette.muted))
+                                    .truncate()
+                                    .child(key_detail_line),
+                            )
+                            .child(
+                                chrome::button(
+                                    "vault-key-cmd-copy",
+                                    icons::COPY,
+                                    t.pick(
+                                        "Copy backup cmd",
+                                        "バックアップコマンド",
+                                        "复制备份命令",
+                                        "백업 명령 복사",
+                                    ),
+                                    None,
+                                    chrome::ButtonTone::Secondary,
+                                    palette,
+                                )
+                                .text_xs()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    let write = backend::paste_text(
+                                        "kopipe secret export-key".to_string(),
+                                        PasteStrategy::CopyOnly,
+                                        None,
+                                    );
+                                    let msg = this.l10n().command_copied();
+                                    this.show_copy_result(write, msg, cx);
+                                })),
+                            ),
+                    ),
+            )
             .into_any_element()
     }
 }

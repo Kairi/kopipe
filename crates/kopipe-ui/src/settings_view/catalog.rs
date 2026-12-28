@@ -237,6 +237,23 @@ impl KopipeWindow {
                 keywords: "ttl expire secret hours retention 期限 过期 만료",
             },
             SettingsSearchEntry {
+                section: SettingsSection::PrivacyAndSecrets,
+                item_idx: 3,
+                title: t.pick(
+                    "Vault Encryption Key Storage",
+                    "Vault 暗号鍵の保管場所",
+                    "密钥库主密钥存储方式",
+                    "Vault 암호화 키 저장 위치",
+                ),
+                description: t.pick(
+                    "Store Vault key in OS Keyring (Keychain / Credential Manager / Secret Service) or 0600 file",
+                    "Vault 暗号鍵を OS キーリングまたは 0600 ファイルに保管",
+                    "将密钥库主密钥保存在系统钥匙串或 0600 文件中",
+                    "Vault 암호화 키를 OS 키링 또는 0600 파일에 저장",
+                ),
+                keywords: "vault key keyring keychain credential secret service file storage auto 暗号鍵 キーリング 钥匙串 키링",
+            },
+            SettingsSearchEntry {
                 section: SettingsSection::AgentAndMcp,
                 item_idx: 0,
                 title: t.pick("Agent Secret Access Permission", "エージェントのシークレット利用許可", "AI 助手密钥访问权限", "에이전트 시크릿 접근 권한"),
@@ -433,6 +450,23 @@ impl KopipeWindow {
                 section: SettingsSection::Sync,
                 item_idx: 2,
                 title: t.pick(
+                    "Zero-Knowledge Relay-Only Hub",
+                    "ゼロ知識リレー専用 Hub モード",
+                    "零知识纯中继 Hub 模式",
+                    "제로지식 릴레이 전용 Hub 모드",
+                ),
+                description: t.pick(
+                    "Relay encrypted Sync v2 events and blobs without holding the Sync Key",
+                    "Sync Key を持たずに暗号化済みイベントと画像のみを中継",
+                    "不持有同步密钥，仅中继加密的 Sync v2 事件与图片",
+                    "동기화 키 없이 암호화된 Sync v2 이벤트와 이미지만 중계",
+                ),
+                keywords: "sync relay only zero knowledge e2ee encrypted hub リレー ゼロ知識 暗号化 零知识 릴레이",
+            },
+            SettingsSearchEntry {
+                section: SettingsSection::Sync,
+                item_idx: 3,
+                title: t.pick(
                     "Sync Interval",
                     "同期間隔",
                     "同步间隔",
@@ -448,7 +482,7 @@ impl KopipeWindow {
             },
             SettingsSearchEntry {
                 section: SettingsSection::Sync,
-                item_idx: 3,
+                item_idx: 4,
                 title: t.pick(
                     "Sync Clipboard History",
                     "クリップボード履歴を同期",
@@ -465,7 +499,7 @@ impl KopipeWindow {
             },
             SettingsSearchEntry {
                 section: SettingsSection::Sync,
-                item_idx: 4,
+                item_idx: 5,
                 title: t.pick(
                     "Sync Snippets & Folders",
                     "スニペットとフォルダーを同期",
@@ -482,7 +516,7 @@ impl KopipeWindow {
             },
             SettingsSearchEntry {
                 section: SettingsSection::Sync,
-                item_idx: 5,
+                item_idx: 6,
                 title: t.pick(
                     "Sync Context Bundles",
                     "コンテキストバンドルを同期",
@@ -499,7 +533,7 @@ impl KopipeWindow {
             },
             SettingsSearchEntry {
                 section: SettingsSection::Sync,
-                item_idx: 6,
+                item_idx: 7,
                 title: t.pick(
                     "Sync Shell History",
                     "シェル履歴を同期",
@@ -516,7 +550,7 @@ impl KopipeWindow {
             },
             SettingsSearchEntry {
                 section: SettingsSection::Sync,
-                item_idx: 7,
+                item_idx: 8,
                 title: t.pick(
                     "Auto-Copy Remote Clips",
                     "他マシンの最新コピーを自動反映",
@@ -533,7 +567,7 @@ impl KopipeWindow {
             },
             SettingsSearchEntry {
                 section: SettingsSection::Sync,
-                item_idx: 8,
+                item_idx: 9,
                 title: t.pick(
                     "Sync Event Log Retention",
                     "同期イベントログの保持期間",
@@ -550,7 +584,7 @@ impl KopipeWindow {
             },
             SettingsSearchEntry {
                 section: SettingsSection::Sync,
-                item_idx: 9,
+                item_idx: 10,
                 title: t.pick(
                     "Sync Event Log Max Events",
                     "同期イベントログの保持上限",
@@ -669,6 +703,9 @@ impl KopipeWindow {
         window.focus(&focus, cx);
         if section == SettingsSection::Sync {
             self.refresh_sync_dashboard(cx);
+        } else if section == SettingsSection::PrivacyAndSecrets {
+            self.refresh_vault_key_status(cx);
+            cx.notify();
         } else {
             cx.notify();
         }
