@@ -344,7 +344,7 @@ pub fn spawn_test_mcp_http<B: McpBackend + Send + Sync + 'static>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::http_util::http_request;
+    use crate::http_util::{HttpClientRequest, http_request};
     use kopipe_core::{
         ContextBundle, HistoryItem, HistoryQuery, KopipeConfig, SecretItem, SecretSummary,
         SharedBundle, Snippet, SnippetBundle, StatsSummary,
@@ -428,7 +428,10 @@ mod tests {
             spawn_test_mcp_http(DummyBackend, McpOptions::default(), "secret-tok".into())?;
 
         // GET /health does not require auth.
-        let health = http_request("127.0.0.1", addr.port(), "GET", "/health", "", None, &[], 4096)?;
+        let health = http_request(
+            &HttpClientRequest::new("127.0.0.1", addr.port(), "GET", "/health")
+                .max_response_bytes(4096),
+        )?;
         assert_eq!(health.status, 200);
         let hj: Value = serde_json::from_slice(&health.body)?;
         assert_eq!(hj["secrets_enabled"], false);
@@ -436,14 +439,11 @@ mod tests {
         // Unauthorized requests return 401 with WWW-Authenticate.
         for (method, path) in [("GET", "/mcp"), ("DELETE", "/mcp"), ("POST", "/mcp")] {
             let resp = http_request(
-                "127.0.0.1",
-                addr.port(),
-                method,
-                path,
-                "wrong",
-                Some("application/json"),
-                b"{}",
-                4096,
+                &HttpClientRequest::new("127.0.0.1", addr.port(), method, path)
+                    .auth_token("wrong")
+                    .content_type(Some("application/json"))
+                    .body(b"{}")
+                    .max_response_bytes(4096),
             )?;
             assert_eq!(resp.status, 401, "{method} {path}");
             assert_eq!(resp.headers.get("www-authenticate").map(String::as_str), Some("Bearer"));
@@ -451,28 +451,20 @@ mod tests {
 
         // Unknown path returns 404.
         let missing = http_request(
-            "127.0.0.1",
-            addr.port(),
-            "POST",
-            "/unknown",
-            "secret-tok",
-            Some("application/json"),
-            b"{}",
-            4096,
+            &HttpClientRequest::new("127.0.0.1", addr.port(), "POST", "/unknown")
+                .auth_token("secret-tok")
+                .content_type(Some("application/json"))
+                .body(b"{}")
+                .max_response_bytes(4096),
         )?;
         assert_eq!(missing.status, 404);
 
         // GET /mcp and PUT /mcp return 405 with Allow: POST, DELETE.
         for method in ["GET", "PUT"] {
             let resp = http_request(
-                "127.0.0.1",
-                addr.port(),
-                method,
-                "/mcp",
-                "secret-tok",
-                None,
-                &[],
-                4096,
+                &HttpClientRequest::new("127.0.0.1", addr.port(), method, "/mcp")
+                    .auth_token("secret-tok")
+                    .max_response_bytes(4096),
             )?;
             assert_eq!(resp.status, 405, "{method} /mcp");
             assert_eq!(resp.headers.get("allow").map(String::as_str), Some(MCP_ALLOW_METHODS));
@@ -480,14 +472,9 @@ mod tests {
 
         // DELETE /mcp terminates stateless session cleanly with 204.
         let del = http_request(
-            "127.0.0.1",
-            addr.port(),
-            "DELETE",
-            "/mcp",
-            "secret-tok",
-            None,
-            &[],
-            4096,
+            &HttpClientRequest::new("127.0.0.1", addr.port(), "DELETE", "/mcp")
+                .auth_token("secret-tok")
+                .max_response_bytes(4096),
         )?;
         assert_eq!(del.status, 204);
         assert!(del.body.is_empty());
@@ -495,28 +482,22 @@ mod tests {
         // Missing or non-JSON Content-Type returns 415.
         for ct in [None, Some("text/plain"), Some("application/x-www-form-urlencoded")] {
             let resp = http_request(
-                "127.0.0.1",
-                addr.port(),
-                "POST",
-                "/mcp",
-                "secret-tok",
-                ct,
-                br#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#,
-                4096,
+                &HttpClientRequest::new("127.0.0.1", addr.port(), "POST", "/mcp")
+                    .auth_token("secret-tok")
+                    .content_type(ct)
+                    .body(br#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#)
+                    .max_response_bytes(4096),
             )?;
             assert_eq!(resp.status, 415, "ct={ct:?}");
         }
 
         // Content-Type with charset parameter is accepted.
         let ok = http_request(
-            "127.0.0.1",
-            addr.port(),
-            "POST",
-            "/mcp",
-            "secret-tok",
-            Some("application/json; charset=utf-8"),
-            br#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#,
-            4096,
+            &HttpClientRequest::new("127.0.0.1", addr.port(), "POST", "/mcp")
+                .auth_token("secret-tok")
+                .content_type(Some("application/json; charset=utf-8"))
+                .body(br#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#)
+                .max_response_bytes(4096),
         )?;
         assert_eq!(ok.status, 200);
         assert_eq!(serde_json::from_slice::<Value>(&ok.body)?["id"], 1);
@@ -524,14 +505,11 @@ mod tests {
         // Empty body, invalid JSON, empty batch, and non-object JSON return 400.
         for bad_body in [&b""[..], b"   ", b"{not json", b"[]", b"42", b"\"str\""] {
             let resp = http_request(
-                "127.0.0.1",
-                addr.port(),
-                "POST",
-                "/mcp",
-                "secret-tok",
-                Some("application/json"),
-                bad_body,
-                4096,
+                &HttpClientRequest::new("127.0.0.1", addr.port(), "POST", "/mcp")
+                    .auth_token("secret-tok")
+                    .content_type(Some("application/json"))
+                    .body(bad_body)
+                    .max_response_bytes(4096),
             )?;
             assert_eq!(resp.status, 400, "body={:?}", String::from_utf8_lossy(bad_body));
             let err_json: Value = serde_json::from_slice(&resp.body)?;
@@ -550,28 +528,22 @@ mod tests {
 
         // Single notification returns 202 Accepted with empty body.
         let notif = http_request(
-            "127.0.0.1",
-            addr.port(),
-            "POST",
-            "/mcp",
-            "tok",
-            Some("application/json"),
-            br#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#,
-            4096,
+            &HttpClientRequest::new("127.0.0.1", addr.port(), "POST", "/mcp")
+                .auth_token("tok")
+                .content_type(Some("application/json"))
+                .body(br#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#)
+                .max_response_bytes(4096),
         )?;
         assert_eq!(notif.status, 202);
         assert!(notif.body.is_empty());
 
         // Notification-only batch returns 202 Accepted.
         let notif_batch = http_request(
-            "127.0.0.1",
-            addr.port(),
-            "POST",
-            "/mcp",
-            "tok",
-            Some("application/json"),
-            br#"[{"jsonrpc":"2.0","method":"notifications/initialized"}]"#,
-            4096,
+            &HttpClientRequest::new("127.0.0.1", addr.port(), "POST", "/mcp")
+                .auth_token("tok")
+                .content_type(Some("application/json"))
+                .body(br#"[{"jsonrpc":"2.0","method":"notifications/initialized"}]"#)
+                .max_response_bytes(4096),
         )?;
         assert_eq!(notif_batch.status, 202);
         assert!(notif_batch.body.is_empty());
@@ -586,14 +558,11 @@ mod tests {
             123
         ]))?;
         let batch = http_request(
-            "127.0.0.1",
-            addr.port(),
-            "POST",
-            "/mcp",
-            "tok",
-            Some("application/json"),
-            &batch_body,
-            65536,
+            &HttpClientRequest::new("127.0.0.1", addr.port(), "POST", "/mcp")
+                .auth_token("tok")
+                .content_type(Some("application/json"))
+                .body(&batch_body)
+                .max_response_bytes(65536),
         )?;
         assert_eq!(batch.status, 200);
         let arr: Vec<Value> = serde_json::from_slice(&batch.body)?;

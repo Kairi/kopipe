@@ -50,7 +50,6 @@ impl Render for KopipeWindow {
         let compact_toolbar = width_rem < 58.;
         let tight_toolbar = width_rem < 50.;
         let compact_preview = tight_toolbar || f32::from(viewport.height) < self.preview_font_size * 30.;
-        let hover_row_bg = hex_alpha(palette.selection_bg, 0.42);
         let hover_btn_bg = hex_alpha(palette.selection_bg, 0.60);
         let simple = self.is_simple();
         let alt_held = window.modifiers().alt;
@@ -82,18 +81,7 @@ impl Render for KopipeWindow {
 
         let is_reversed = self.app.layout_direction.is_reversed();
         let use_virtual_list = visible_len > kopipe_app::STATIC_ROWS;
-        let left_rows = self.build_left_rows(
-            rows,
-            selected_idx,
-            now,
-            simple,
-            alt_held,
-            selecting,
-            hover_row_bg,
-            is_reversed,
-            use_virtual_list,
-            cx,
-        );
+        let left_rows = self.build_left_rows(rows, now, alt_held, cx);
         let search_bar = self.render_search_bar(
             simple,
             visible_len,

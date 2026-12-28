@@ -1668,14 +1668,8 @@ mod tests {
 
         // Health endpoint works without auth and reports secrets_enabled = false.
         let health = crate::http_util::http_request(
-            "127.0.0.1",
-            addr.port(),
-            "GET",
-            "/health",
-            "",
-            None,
-            &[],
-            4096,
+            &crate::http_util::HttpClientRequest::new("127.0.0.1", addr.port(), "GET", "/health")
+                .max_response_bytes(4096),
         )?;
         assert_eq!(health.status, 200);
         let hjson: Value = serde_json::from_slice(&health.body)?;
@@ -1683,27 +1677,21 @@ mod tests {
 
         // Missing or wrong Bearer token returns 401.
         let unauth = crate::http_util::http_request(
-            "127.0.0.1",
-            addr.port(),
-            "POST",
-            "/mcp",
-            "wrong-token",
-            Some("application/json"),
-            br#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#,
-            65536,
+            &crate::http_util::HttpClientRequest::new("127.0.0.1", addr.port(), "POST", "/mcp")
+                .auth_token("wrong-token")
+                .content_type(Some("application/json"))
+                .body(br#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#)
+                .max_response_bytes(65536),
         )?;
         assert_eq!(unauth.status, 401);
 
         // Authorized tools/list omits secret_list and secret_get.
         let listed = crate::http_util::http_request(
-            "127.0.0.1",
-            addr.port(),
-            "POST",
-            "/mcp",
-            "mcp-token-123",
-            Some("application/json"),
-            br#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#,
-            65536,
+            &crate::http_util::HttpClientRequest::new("127.0.0.1", addr.port(), "POST", "/mcp")
+                .auth_token("mcp-token-123")
+                .content_type(Some("application/json"))
+                .body(br#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#)
+                .max_response_bytes(65536),
         )?;
         assert_eq!(listed.status, 200);
         let ljson: Value = serde_json::from_slice(&listed.body)?;
@@ -1715,14 +1703,11 @@ mod tests {
 
         // Direct call to secret_list is rejected even with valid token.
         let secret_call = crate::http_util::http_request(
-            "127.0.0.1",
-            addr.port(),
-            "POST",
-            "/mcp",
-            "mcp-token-123",
-            Some("application/json"),
-            br#"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"secret_list","arguments":{}}}"#,
-            65536,
+            &crate::http_util::HttpClientRequest::new("127.0.0.1", addr.port(), "POST", "/mcp")
+                .auth_token("mcp-token-123")
+                .content_type(Some("application/json"))
+                .body(br#"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"secret_list","arguments":{}}}"#)
+                .max_response_bytes(65536),
         )?;
         assert_eq!(secret_call.status, 200);
         let sjson: Value = serde_json::from_slice(&secret_call.body)?;
@@ -1736,14 +1721,11 @@ mod tests {
 
         // clipboard_search works over HTTP.
         let search_call = crate::http_util::http_request(
-            "127.0.0.1",
-            addr.port(),
-            "POST",
-            "/mcp",
-            "mcp-token-123",
-            Some("application/json"),
-            br#"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"clipboard_search","arguments":{"query":"tailscale"}}}"#,
-            65536,
+            &crate::http_util::HttpClientRequest::new("127.0.0.1", addr.port(), "POST", "/mcp")
+                .auth_token("mcp-token-123")
+                .content_type(Some("application/json"))
+                .body(br#"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"clipboard_search","arguments":{"query":"tailscale"}}}"#)
+                .max_response_bytes(65536),
         )?;
         assert_eq!(search_call.status, 200);
         let srjson: Value = serde_json::from_slice(&search_call.body)?;

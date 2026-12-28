@@ -450,17 +450,63 @@ pub fn write_json_bytes(
     write_http_response(stream, status, reason, "application/json", body)
 }
 
-#[allow(clippy::too_many_arguments)]
-pub fn http_request(
-    host: &str,
-    port: u16,
-    method: &str,
-    path: &str,
-    auth_token: &str,
-    content_type: Option<&str>,
-    body: &[u8],
-    max_response_bytes: usize,
-) -> Result<HttpResponse> {
+pub struct HttpClientRequest<'a> {
+    pub host: &'a str,
+    pub port: u16,
+    pub method: &'a str,
+    pub path: &'a str,
+    pub auth_token: &'a str,
+    pub content_type: Option<&'a str>,
+    pub body: &'a [u8],
+    pub max_response_bytes: usize,
+}
+
+impl<'a> HttpClientRequest<'a> {
+    pub fn new(host: &'a str, port: u16, method: &'a str, path: &'a str) -> Self {
+        Self {
+            host,
+            port,
+            method,
+            path,
+            auth_token: "",
+            content_type: None,
+            body: &[],
+            max_response_bytes: 16 * 1024 * 1024,
+        }
+    }
+
+    pub fn auth_token(mut self, auth_token: &'a str) -> Self {
+        self.auth_token = auth_token;
+        self
+    }
+
+    pub fn content_type(mut self, content_type: Option<&'a str>) -> Self {
+        self.content_type = content_type;
+        self
+    }
+
+    pub fn body(mut self, body: &'a [u8]) -> Self {
+        self.body = body;
+        self
+    }
+
+    pub fn max_response_bytes(mut self, max_response_bytes: usize) -> Self {
+        self.max_response_bytes = max_response_bytes;
+        self
+    }
+}
+
+pub fn http_request(request: &HttpClientRequest<'_>) -> Result<HttpResponse> {
+    let HttpClientRequest {
+        host,
+        port,
+        method,
+        path,
+        auth_token,
+        content_type,
+        body,
+        max_response_bytes,
+    } = *request;
     let addr = resolve_socket_addr(host, port)?;
     let mut stream = TcpStream::connect_timeout(&addr, DEFAULT_CONNECT_TIMEOUT)
         .with_context(|| format!("connect to {host}:{port}"))?;
@@ -774,7 +820,10 @@ mod tests {
             stream.flush().unwrap();
         });
 
-        let resp = http_request("127.0.0.1", addr.port(), "GET", "/test", "", None, &[], 4096)?;
+        let resp = http_request(
+            &HttpClientRequest::new("127.0.0.1", addr.port(), "GET", "/test")
+                .max_response_bytes(4096),
+        )?;
         assert_eq!(resp.status, 200);
         assert_eq!(resp.body, br#"{"ok":true}"#);
         server.join().unwrap();

@@ -1851,25 +1851,15 @@ mod tests {
             crate::sync::probe_hub_health("127.0.0.1", port_a).is_some()
         }));
         let unauth = crate::http_util::http_request(
-            "127.0.0.1",
-            port_a,
-            "GET",
-            "/api/v1/sync/status",
-            "wrong",
-            None,
-            &[],
-            8192,
+            &crate::http_util::HttpClientRequest::new("127.0.0.1", port_a, "GET", "/api/v1/sync/status")
+                .auth_token("wrong")
+                .max_response_bytes(8192),
         )?;
         assert_eq!(unauth.status, 401);
         let ok = crate::http_util::http_request(
-            "127.0.0.1",
-            port_a,
-            "GET",
-            "/api/v1/sync/status",
-            "tok1",
-            None,
-            &[],
-            8192,
+            &crate::http_util::HttpClientRequest::new("127.0.0.1", port_a, "GET", "/api/v1/sync/status")
+                .auth_token("tok1")
+                .max_response_bytes(8192),
         )?;
         assert_eq!(ok.status, 200);
 
@@ -1885,26 +1875,16 @@ mod tests {
         state.apply_config(cfg.clone())?;
         assert!(wait_until(Duration::from_secs(3), || {
             crate::http_util::http_request(
-                "127.0.0.1",
-                port_a,
-                "GET",
-                "/api/v1/sync/status",
-                "tok2",
-                None,
-                &[],
-                8192,
+                &crate::http_util::HttpClientRequest::new("127.0.0.1", port_a, "GET", "/api/v1/sync/status")
+                    .auth_token("tok2")
+                    .max_response_bytes(8192),
             )
             .is_ok_and(|r| r.status == 200)
         }));
         let old_tok = crate::http_util::http_request(
-            "127.0.0.1",
-            port_a,
-            "GET",
-            "/api/v1/sync/status",
-            "tok1",
-            None,
-            &[],
-            8192,
+            &crate::http_util::HttpClientRequest::new("127.0.0.1", port_a, "GET", "/api/v1/sync/status")
+                .auth_token("tok1")
+                .max_response_bytes(8192),
         )?;
         assert_eq!(old_tok.status, 401);
 
@@ -1972,14 +1952,11 @@ mod tests {
         let tools_list = |port: u16, token: &str| -> Option<(u16, Vec<String>)> {
             let body = br#"{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}"#;
             let resp = crate::http_util::http_request(
-                "127.0.0.1",
-                port,
-                "POST",
-                "/mcp",
-                token,
-                Some("application/json"),
-                body,
-                1024 * 1024,
+                &crate::http_util::HttpClientRequest::new("127.0.0.1", port, "POST", "/mcp")
+                    .auth_token(token)
+                    .content_type(Some("application/json"))
+                    .body(body)
+                    .max_response_bytes(1024 * 1024),
             )
             .ok()?;
             let names = serde_json::from_slice::<serde_json::Value>(&resp.body)

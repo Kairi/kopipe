@@ -1,6 +1,6 @@
 use crate::{
-    KopipeWindow, chrome, date_bucket, date_bucket_label, format_bytes, hex_alpha, highlight,
-    icons, pin_icon, render_date_separator,
+    KopipeWindow, RightPaneMode, chrome, date_bucket, date_bucket_label, format_bytes, hex_alpha,
+    highlight, icons, pin_icon, render_date_separator,
 };
 use gpui_kit::base::TestSupportExt as _;
 use gpui_kit::component::*;
@@ -11,21 +11,21 @@ use kopipe_core::{ContentKind, parse_color};
 use kopipe_platform::shorten_display_dir;
 
 impl KopipeWindow {
-    #[allow(clippy::too_many_arguments)]
     pub(crate) fn build_left_rows(
         &mut self,
         rows: ListRows,
-        selected_idx: usize,
         now: i64,
-        simple: bool,
         alt_held: bool,
-        selecting: bool,
-        hover_row_bg: Rgba,
-        is_reversed: bool,
-        use_virtual_list: bool,
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
         let visible_len = rows.len();
+        let selected_idx = self.app.selected_idx.min(visible_len.saturating_sub(1));
+        let simple = self.is_simple();
+        let selecting =
+            !self.selection().is_empty() && matches!(self.right_mode, RightPaneMode::Preview);
+        let hover_row_bg = hex_alpha(self.palette.selection_bg, 0.42);
+        let is_reversed = self.app.layout_direction.is_reversed();
+        let use_virtual_list = visible_len > kopipe_app::STATIC_ROWS;
         let t = self.l10n();
         let offset = kopipe_core::local_utc_offset_ms();
         let date_of = move |ts: i64| date_bucket(now + offset, ts + offset);

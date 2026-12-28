@@ -1,6 +1,7 @@
 use crate::http_util::{
-    HttpRequest, check_bearer_auth, http_request, read_http_request, write_http_read_error,
-    write_http_response, write_json_bytes, write_json_response, write_json_response_with_headers,
+    HttpClientRequest, HttpRequest, check_bearer_auth, http_request, read_http_request,
+    write_http_read_error, write_http_response, write_json_bytes, write_json_response,
+    write_json_response_with_headers,
 };
 use anyhow::{Context, Result, bail};
 use kopipe_core::{
@@ -358,14 +359,9 @@ pub fn sync_once_to_endpoint(
 
     // 1. Fetch hub vector clock.
     let status_resp = http_request(
-        host,
-        port,
-        "GET",
-        "/api/v1/sync/status",
-        &sync_cfg.auth_token,
-        None,
-        &[],
-        MAX_JSON_BODY,
+        &HttpClientRequest::new(host, port, "GET", "/api/v1/sync/status")
+            .auth_token(&sync_cfg.auth_token)
+            .max_response_bytes(MAX_JSON_BODY),
     )?;
     if status_resp.status != 200 {
         bail!(
@@ -399,25 +395,27 @@ pub fn sync_once_to_endpoint(
                         continue;
                     }
                     let head = http_request(
-                        host,
-                        port,
-                        "HEAD",
-                        &format!("/api/v1/sync/blobs/{hash}"),
-                        &sync_cfg.auth_token,
-                        None,
-                        &[],
-                        1024,
+                        &HttpClientRequest::new(
+                            host,
+                            port,
+                            "HEAD",
+                            &format!("/api/v1/sync/blobs/{hash}"),
+                        )
+                        .auth_token(&sync_cfg.auth_token)
+                        .max_response_bytes(1024),
                     )?;
                     if head.status == 404 {
                         let put = http_request(
-                            host,
-                            port,
-                            "PUT",
-                            &format!("/api/v1/sync/blobs/{hash}"),
-                            &sync_cfg.auth_token,
-                            Some("application/octet-stream"),
-                            &bytes,
-                            4096,
+                            &HttpClientRequest::new(
+                                host,
+                                port,
+                                "PUT",
+                                &format!("/api/v1/sync/blobs/{hash}"),
+                            )
+                            .auth_token(&sync_cfg.auth_token)
+                            .content_type(Some("application/octet-stream"))
+                            .body(&bytes)
+                            .max_response_bytes(4096),
                         )?;
                         if put.status == 200 {
                             report.pushed_blobs += 1;
@@ -430,14 +428,11 @@ pub fn sync_once_to_endpoint(
         let ids: Vec<_> = batch.iter().map(|e| e.id).collect();
         let req_body = serde_json::to_vec(&SyncPushRequest { events: batch })?;
         let push_resp = http_request(
-            host,
-            port,
-            "POST",
-            "/api/v1/sync/push",
-            &sync_cfg.auth_token,
-            Some("application/json"),
-            &req_body,
-            MAX_JSON_BODY,
+            &HttpClientRequest::new(host, port, "POST", "/api/v1/sync/push")
+                .auth_token(&sync_cfg.auth_token)
+                .content_type(Some("application/json"))
+                .body(&req_body)
+                .max_response_bytes(MAX_JSON_BODY),
         )?;
         if push_resp.status != 200 {
             bail!(
@@ -464,14 +459,11 @@ pub fn sync_once_to_endpoint(
             limit: MAX_EVENTS_PER_BATCH,
         })?;
         let pull_resp = http_request(
-            host,
-            port,
-            "POST",
-            "/api/v1/sync/pull",
-            &sync_cfg.auth_token,
-            Some("application/json"),
-            &req_body,
-            MAX_JSON_BODY,
+            &HttpClientRequest::new(host, port, "POST", "/api/v1/sync/pull")
+                .auth_token(&sync_cfg.auth_token)
+                .content_type(Some("application/json"))
+                .body(&req_body)
+                .max_response_bytes(MAX_JSON_BODY),
         )?;
         if pull_resp.status != 200 {
             bail!(
@@ -493,14 +485,14 @@ pub fn sync_once_to_endpoint(
                 }
                 if store.blobs().get(&hash)?.is_none() {
                     let blob_resp = http_request(
-                        host,
-                        port,
-                        "GET",
-                        &format!("/api/v1/sync/blobs/{hash}"),
-                        &sync_cfg.auth_token,
-                        None,
-                        &[],
-                        sync_cfg.max_blob_bytes.max(1024),
+                        &HttpClientRequest::new(
+                            host,
+                            port,
+                            "GET",
+                            &format!("/api/v1/sync/blobs/{hash}"),
+                        )
+                        .auth_token(&sync_cfg.auth_token)
+                        .max_response_bytes(sync_cfg.max_blob_bytes.max(1024)),
                     )?;
                     if blob_resp.status == 200 {
                         let actual = blake3::hash(&blob_resp.body).to_hex().to_string();
@@ -549,7 +541,10 @@ pub fn sync_once_to_endpoint(
 
 /// Probe a peer's sync hub `/health` endpoint quickly (used by `kopipe sync peers` / `status`).
 pub fn probe_hub_health(host: &str, port: u16) -> Option<serde_json::Value> {
-    let resp = http_request(host, port, "GET", "/health", "", None, &[], 8192).ok()?;
+    let resp = http_request(
+        &HttpClientRequest::new(host, port, "GET", "/health").max_response_bytes(8192),
+    )
+    .ok()?;
     if resp.status == 200 {
         serde_json::from_slice(&resp.body).ok()
     } else {
