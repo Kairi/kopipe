@@ -5,6 +5,8 @@ mod tabs;
 use super::*;
 pub(crate) use tabs::pin_label;
 
+pub(crate) const CTRL_HOLD_HELP_DELAY: std::time::Duration = std::time::Duration::from_millis(850);
+
 type Row = (&'static str, &'static str);
 
 struct TabKey {
@@ -71,7 +73,7 @@ impl KopipeWindow {
             self.ctrl_hold_gen = self.ctrl_hold_gen.wrapping_add(1);
             let generation = self.ctrl_hold_gen;
             cx.spawn(async move |this, cx| {
-                cx.background_executor().timer(std::time::Duration::from_millis(500)).await;
+                cx.background_executor().timer(CTRL_HOLD_HELP_DELAY).await;
                 let _ = this.update(cx, |this, cx| {
                     if this.ctrl_pressed && !this.ctrl_used_combo && !this.app.one_hand_paste_armed && this.ctrl_hold_gen == generation {
                         this.keybind_overlay_open = true;

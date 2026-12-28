@@ -1,10 +1,10 @@
 use super::*;
-use crate::keybind_help::Help;
+use crate::keybind_help::{CTRL_HOLD_HELP_DELAY, Help};
 use gpui_kit::test::TestEventExt;
 
 fn hold_ctrl(cx: &mut TestAppContext, window: WindowHandle<Root>, view: &Entity<KopipeWindow>) {
     interact(cx, window, |w, cx| w.change_modifiers(gpui_kit::Modifiers::control(), cx));
-    cx.executor().advance_clock(std::time::Duration::from_millis(499));
+    cx.executor().advance_clock(CTRL_HOLD_HELP_DELAY - std::time::Duration::from_millis(1));
     cx.run_until_parked();
     cx.update(|cx| assert!(!view.read(cx).keybind_overlay_open));
     cx.executor().advance_clock(std::time::Duration::from_millis(1));
@@ -77,7 +77,7 @@ fn ctrl_help_does_not_rearm_when_shift_is_released_first(cx: &mut TestAppContext
         w.change_modifiers(gpui_kit::Modifiers { shift: true, ..ctrl }, cx);
         w.change_modifiers(ctrl, cx);
     });
-    cx.executor().advance_clock(std::time::Duration::from_millis(600));
+    cx.executor().advance_clock(CTRL_HOLD_HELP_DELAY + std::time::Duration::from_millis(100));
     cx.run_until_parked();
     cx.update(|cx| assert!(!view.read(cx).keybind_overlay_open));
     release_ctrl(cx, window, &view);

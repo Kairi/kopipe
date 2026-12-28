@@ -210,10 +210,10 @@ impl L10n {
 
     pub fn tip_help(self) -> &'static str {
         self.pick(
-            "Keyboard Guide (Hold Ctrl 500ms)",
-            "キーボードガイド (Ctrl 長押し 500ms)",
-            "快捷键指南 (长按 Ctrl 500ms)",
-            "단축키 가이드 (Ctrl 길게 누르기 500ms)",
+            "Keyboard Guide (Hold Ctrl 850ms)",
+            "キーボードガイド (Ctrl 長押し 850ms)",
+            "快捷键指南 (长按 Ctrl 850ms)",
+            "단축키 가이드 (Ctrl 길게 누르기 850ms)",
         )
     }
 
