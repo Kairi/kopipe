@@ -104,7 +104,7 @@ You can also type the same keys with the input method off. `rjator` finds 검색
 - Multi-machine search and UI: filter by origin machine with `host:<name>`, spot synced remote clips by their subtle `@hostname` badge, and trigger **Sync now** from the Command Palette (`Ctrl+Shift+P` / `Ctrl+Space`).
 - Optional Tailscale Streamable HTTP MCP server (`kopipe mcp serve` / `mcp.tailscale_enabled`) with chunked request support, Bearer auth, and Secret Vault tools unconditionally disabled for remote clients.
 - OS Keyring protection for the Secret Vault encryption key (`privacy.vault_key_storage = "auto" | "keyring" | "file"` — macOS Keychain, Windows Credential Manager, Linux Secret Service with automatic verified migration from legacy `vault.key` and `0600` file fallback on headless Linux) plus `kopipe secret key-status|export-key|import-key|migrate-key`.
-- Application-layer end-to-end encryption for Tailscale Sync (**Sync Protocol v2**, AES-256-GCM + HKDF-SHA256 + keyed BLAKE3 wire IDs) with a shared Sync Key (`kopipe-sk1:...`, stored in OS Keyring / `0600` file, never in `config.toml`) and optional **Zero-Knowledge Relay-Only Hub** mode (`--relay-only` / `sync.relay_only = true`).
+- Application-layer end-to-end encryption for Tailscale Sync (**Sync Protocol v2**, AES-256-GCM + HKDF-SHA256 + keyed BLAKE3 wire IDs) with a shared Sync Key (`kopipe-sk1:...`, stored in OS Keyring / `0600` file, never in `config.toml`) and optional **Relay-Only Hub** mode (`--relay-only` / `sync.relay_only = true`).
 - `kopipe doctor` diagnostics for Vault key storage, Tailscale CLI availability, tailnet status, Sync v2 E2EE / relay-only key state, event log counts, and Tailscale HTTP MCP settings.
 
 The [changelog](CHANGELOG.md) has the full list.
@@ -246,7 +246,7 @@ kopipe includes an Atuin-inspired, offline-first **Sync Protocol v2 (E2EE)** eng
 kopipe sync init --hub
 kopipe sync now --backfill
 
-# Or run a Zero-Knowledge Relay-Only Hub (holds NO Sync Key, stores only opaque ciphertext):
+# Or run a Relay-Only Hub (holds no Sync Key, so it cannot read contents or images):
 kopipe sync init --hub --relay-only
 
 # On another machine in your tailnet (e.g. omatop):
@@ -256,6 +256,10 @@ kopipe sync key status
 kopipe sync peers
 kopipe sync status
 ```
+
+A relay-only Hub cannot read contents or images. It can see machine names and IDs, item types, times, sizes, which events concern the same clip, and which clips were permanently deleted. Permanently deleting a clip also drops its encrypted event from the relay, but encrypted images stay there until `kopipe sync reset-relay`.
+
+To replace the Sync Key, run `kopipe sync key generate --force` on one machine and `kopipe sync key import --stdin` on every other machine that holds it. With a relay-only Hub, also run `kopipe sync reset-relay` there. Then run `kopipe sync now --backfill` on each client. Machines with a different key stop syncing with an error and keep their unsent changes.
 
 Synced clips from another machine display a subtle `@hostname` badge in the list and preview, and can be filtered with `host:<name>`. Open Settings (`Ctrl+,` → **Sync** `Ctrl+7`) to see a live **Sync Status** dashboard showing your **Client** / **Hub** (or **Relay-Only**) role, **E2EE v2** key status, which machines synced and when, and which machines are currently visible on Tailscale, with **Sync Now** and **Refresh** buttons (also available from the Command Palette `Ctrl+Shift+P` → **Sync now**). Sync and Tailscale MCP (`Ctrl+5`) settings live-reload inside `kopipe daemon`. Synced event logs compact automatically according to `sync.max_sync_events` (default `10000`) and `sync.event_retention_days` (default `30`) while protecting unsynced local client events and per-machine sync history. Run `kopipe doctor` or `kopipe sync status` to inspect Vault key storage, Tailscale CLI detection, connection state, Sync v2 E2EE key health, synced peers, sync log health, and remote MCP settings.
 
@@ -272,7 +276,7 @@ kopipe mcp serve
 
 - The local data folder holds `kopipe.db` and image blobs. By default unpinned history beyond 10,000 items (configurable up to 50,000+ in Settings) or 30 days since last use moves to Bin. Empty it item by item. Saved bundles keep independent copies.
 - Later stores plain text in the same database. Clients with history search access can find it. Pasting, automatic history limits and clearing unpinned clips leave these notes in place. Remove a note explicitly to move it to Bin.
-- Recognized secrets can go into a separate Vault table. Its values are encrypted with AES-256-GCM. By default (`privacy.vault_key_storage = "auto"`), kopipe stores the Vault key in your OS Keyring (macOS Keychain, Windows Credential Manager, or Linux Secret Service) — automatically verifying and migrating any legacy `vault.key` file — and falls back to a `0600` file on headless Linux. Use `privacy.vault_key_storage = "keyring"` to fail closed when no OS Keyring is available, or `"file"` for file-only storage. Back up the key separately from the database with `kopipe secret export-key` (restore with `kopipe secret import-key --stdin`, inspect with `kopipe secret key-status`, migrate with `kopipe secret migrate-key --to keyring|file`). Losing it prevents recovery. Labels, masked previews, content hashes, ordinary history and old backups remain outside this protection. Labels are visible, values are masked in the list and unpinned entries expire after 24 hours by default. Detection can miss secrets.
+- Recognized secrets can go into a separate Vault table. Its values are encrypted with AES-256-GCM. By default (`privacy.vault_key_storage = "auto"`), kopipe stores the Vault key in your OS Keyring (macOS Keychain, Windows Credential Manager, or Linux Secret Service) — automatically verifying and migrating any legacy `vault.key` file — and falls back to a `0600` file on headless Linux. Use `privacy.vault_key_storage = "keyring"` to fail closed when no OS Keyring is available, or `"file"` for file-only storage. If an existing key is in a locked or unavailable OS Keyring, kopipe reports an error instead of creating another key. Back up the key separately from the database with `kopipe secret export-key` (restore with `kopipe secret import-key --stdin`, inspect with `kopipe secret key-status`, migrate with `kopipe secret migrate-key --to keyring|file`). Losing it prevents recovery. Labels, masked previews, content hashes, ordinary history and old backups remain outside this protection. Labels are visible, values are masked in the list and unpinned entries expire after 24 hours by default. Detection can miss secrets.
 - An exact copy of an active manual Vault value stays out of ordinary clipboard history. Longer messages containing the value and existing clips are separate. Use the masked form or pipe UTF-8 into `kopipe secret add --label work --stdin`. A literal on a command line can appear in shell history or process listings. Kopipe skips recognized Vault input commands and leaves your shell’s own history untouched.
 - Use `kopipe pause` before copying sensitive information. Replace the clipboard with harmless text before `kopipe resume`. Shell history and agent hooks are separate sources.
 - kopipe contacts the website of each link that you copy, to read the page title, description and picture. It does not open local addresses, text written by AI tools or links that look like a sign-in, password reset or unsubscribe link. To turn this off, run `kopipe config set features.link_prefetch false`.

@@ -502,7 +502,7 @@ const total = subtotal;</pre></noscript>
 
             <details>
               <summary>Can I sync across my own machines?</summary>
-              <p>Yes. Enable optional <a href="manual.html#tailscale-sync">Tailscale Sync v2 (E2EE)</a> in Settings (<kbd>Ctrl+,</kbd> → <strong>Sync</strong>, which shows your Client/Hub/Relay-Only role, E2EE key status, synced machines with last-sync times, and visible Tailscale peers) or with <code>kopipe sync init</code>. Synced events and image blobs are end-to-end encrypted with a shared Sync Key (optional zero-knowledge <code>--relay-only</code> Hub holds no key), everything stays offline-first in SQLite, synced clips show a subtle <code>@hostname</code> badge and match <code>host:&lt;name&gt;</code>, and Secret Vault entries are never synced or exposed over remote HTTP MCP.</p>
+              <p>Yes. Enable optional <a href="manual.html#tailscale-sync">Tailscale Sync v2 (E2EE)</a> in Settings (<kbd>Ctrl+,</kbd> → <strong>Sync</strong>, which shows your Client/Hub/Relay-Only role, E2EE key status, synced machines with last-sync times, and visible Tailscale peers) or with <code>kopipe sync init</code>. Synced events and image blobs are end-to-end encrypted with a shared Sync Key (an optional <code>--relay-only</code> Hub holds no key and cannot read contents or images), everything stays offline-first in SQLite, synced clips show a subtle <code>@hostname</code> badge and match <code>host:&lt;name&gt;</code>, and Secret Vault entries are never synced or exposed over remote HTTP MCP.</p>
             </details>
 
             <details>

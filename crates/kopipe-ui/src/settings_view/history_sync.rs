@@ -222,10 +222,10 @@ impl KopipeWindow {
             ),
             (
                 t.pick(
-                    "Set up Zero-Knowledge Relay-Only Hub (no Sync Key)",
-                    "ゼロ知識リレー専用 Hub に設定（鍵なし）",
-                    "设为零知识纯中继 Hub（不持有同步密钥）",
-                    "제로지식 릴레이 전용 Hub로 설정 (키 없음)",
+                    "Set up Encrypted Relay-Only Hub (no Sync Key)",
+                    "暗号化リレー専用 Hub に設定（鍵なし）",
+                    "设为加密纯中继 Hub（不持有同步密钥）",
+                    "암호화 릴레이 전용 Hub로 설정 (키 없음)",
                 ),
                 "kopipe sync init --hub --relay-only",
             ),
@@ -301,10 +301,10 @@ impl KopipeWindow {
                 2,
                 "sync-relay-only",
                 t.pick(
-                    "Zero-Knowledge Relay-Only Hub",
-                    "ゼロ知識リレー専用 Hub モード",
-                    "零知识纯中继 Hub 模式",
-                    "제로지식 릴레이 전용 Hub 모드",
+                    "Encrypted Relay-Only Hub",
+                    "暗号化リレー専用 Hub モード",
+                    "加密纯中继 Hub 模式",
+                    "암호화 릴레이 전용 Hub 모드",
                 ),
                 t.pick(
                     "When running as Hub, store and relay only encrypted v2 envelopes and blobs without holding the Sync Key or writing to local history.",

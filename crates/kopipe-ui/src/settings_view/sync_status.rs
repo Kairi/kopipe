@@ -284,10 +284,10 @@ impl KopipeWindow {
         let (e2ee_line, e2ee_color) = if is_relay_hub {
             (
                 t.pick(
-                    "E2EE v2 · Zero-Knowledge Relay (holds no Sync Key)",
-                    "E2EE v2 · ゼロ知識リレー専用（Sync Key 非保持）",
-                    "E2EE v2 · 零知识纯中继（不持有同步密钥）",
-                    "E2EE v2 · 제로지식 릴레이 전용 (동기화 키 미보유)",
+                    "E2EE v2 · Encrypted Relay (holds no Sync Key)",
+                    "E2EE v2 · 暗号化リレー専用（Sync Key 非保持）",
+                    "E2EE v2 · 加密纯中继（不持有同步密钥）",
+                    "E2EE v2 · 암호화 릴레이 전용 (동기화 키 미보유)",
                 )
                 .to_string(),
                 theme.hub_purple,

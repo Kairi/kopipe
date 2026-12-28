@@ -495,12 +495,14 @@ cargo build --release --locked --bin kopipe</pre>
             (offline-first <strong>Sync Protocol v2 with application-layer E2EE</strong> via AES-256-GCM + HKDF-SHA256;
             <strong>Secret Vault entries are never synced</strong>), initialize one hub and one or more clients with a shared Sync Key (stored in OS Keyring / <code>0600</code> <code>sync.key</code>, never in <code>config.toml</code>):</p>
           <div class="code-box"><pre>kopipe sync init --hub                                 # generates kopipe-sk1:... Sync Key
-kopipe sync init --hub --relay-only                    # or zero-knowledge relay (no Sync Key held)
+kopipe sync init --hub --relay-only                    # or a relay that cannot read contents or images
 printf '%s' '&lt;SYNC_KEY&gt;' | kopipe sync init --client omarchy --key-stdin
 kopipe sync now --backfill
 kopipe sync key status
 kopipe sync peers
 kopipe sync status</pre></div>
+          <p>A relay-only Hub cannot read contents or images. It can see machine names and IDs, item types, times, sizes, which events concern the same clip, and which clips were permanently deleted. Permanently deleting a clip also drops its encrypted event from the relay, but encrypted images stay there until <code>kopipe sync reset-relay</code>.</p>
+          <p>To replace the Sync Key, run <code>kopipe sync key generate --force</code> on one machine and <code>kopipe sync key import --stdin</code> on every other machine that holds it. With a relay-only Hub, also run <code>kopipe sync reset-relay</code> there. Then run <code>kopipe sync now --backfill</code> on each client. Machines with a different key stop syncing with an error and keep their unsent changes.</p>
           <p>Clips synced from another machine show a subtle <code>@hostname</code> badge in the list and preview, and can be filtered with <code>host:&lt;name&gt;</code>.
             Open Settings (<kbd>Ctrl+,</kbd> → <strong>Sync</strong> <kbd>Ctrl+7</kbd>) to check your live <strong>Sync Status</strong> panel (Client/Hub/Relay-Only role, E2EE v2 key status, synced machines with last-sync times, visible Tailscale peers, and <strong>Sync Now</strong> / <strong>Refresh</strong> buttons), or run <strong>Sync now</strong> from the Command Palette (<kbd data-key="OpenCommandPalette">Ctrl+Shift+P</kbd>).
             Legacy plaintext <code>/api/v1/sync/*</code> requests are rejected with HTTP <code>426 Upgrade Required</code>.
@@ -554,6 +556,7 @@ kopipe sync status</pre></div>
             history and process listings.</p>
           <p>The Vault is a separate table in the local database. kopipe encrypts its values with AES-256-GCM.
             By default (<code>privacy.vault_key_storage = "auto"</code>, configurable in Settings <kbd>Ctrl+,</kbd> → <strong>Privacy</strong> <kbd>Ctrl+3</kbd>), the Vault key is stored in your OS Keyring (macOS Keychain, Windows Credential Manager, or Linux Secret Service) with verified auto-migration from legacy <code>vault.key</code> and automatic <code>0600</code> file fallback on headless Linux; choose <code>"keyring"</code> to fail closed when no OS Keyring is available, or <code>"file"</code> for file-only storage.
+            If an existing key is in a locked or unavailable OS Keyring, kopipe reports an error instead of creating another key.
             Back up your Vault key separately from the database using <code>kopipe secret export-key</code> (restore with <code>kopipe secret import-key --stdin</code>, inspect with <code>kopipe secret key-status</code>, migrate with <code>kopipe secret migrate-key --to keyring|file</code>).
             Losing the key makes values unrecoverable.
             Labels, masked previews, hashes, ordinary history and older backups are outside this protection.
@@ -664,7 +667,7 @@ kopipe sync status</pre></div>
               </tr>
               <tr>
                 <td><code>kopipe sync init|key|status|peers|now|serve [--json]</code></td>
-                <td>Configure and run offline-first E2EE Tailscale Sync v2 (<code>--hub [--relay-only]</code> / <code>--client &lt;HOST&gt; --key-stdin</code>, <code>key status|export|import|generate</code>, <code>now --backfill</code>, <code>serve [--relay-only]</code>). Secret Vault entries are never synced.</td>
+                <td>Configure and run offline-first E2EE Tailscale Sync v2 (<code>--hub [--relay-only]</code> / <code>--client &lt;HOST&gt; --key-stdin</code>, <code>key status|export|import|generate</code>, <code>now --backfill</code>, <code>serve [--relay-only]</code>, <code>reset-relay</code>). Secret Vault entries are never synced.</td>
               </tr>
               <tr>
                 <td><code>kopipe config show|path|get|set|edit|reset|reload</code></td>

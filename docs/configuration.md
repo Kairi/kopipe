@@ -43,7 +43,7 @@ kopipe config set privacy.secret_ttl_hours 12
 kopipe config set privacy.vault_key_storage auto
 kopipe secret key-status
 
-# Enable zero-knowledge relay-only Hub mode (stores encrypted v2 sync envelopes without holding Sync Key)
+# Enable relay-only Hub mode (cannot read contents or images; machine names, types, times and sizes stay visible)
 kopipe config set sync.relay_only true
 
 # Cap retained Tailscale sync events and retention window
@@ -130,6 +130,7 @@ secret_patterns = []
 secret_ttl_hours = 24
 # Vault encryption key storage: "auto" (OS Keyring + legacy auto-migration + 0600 file fallback),
 # "keyring" (OS Keyring only, fail-closed), or "file" (0600 file only)
+# An existing key in a locked keyring is an error. No replacement key is created.
 vault_key_storage = "auto"
 
 [paste]
@@ -163,7 +164,7 @@ tailscale_bundle_only = false
 enabled = false
 # "hub" (central server, e.g. Omarchy) | "client" (e.g. omatop)
 role = "client"
-# Zero-knowledge relay-only Hub mode: relays opaque encrypted events & blobs without holding the Sync Key
+# Relay-only Hub mode: relays encrypted events & images without the Sync Key. Metadata stays visible to it
 relay_only = false
 # Hub Tailscale hostname, MagicDNS name, or host:port (when role = "client")
 hub = ""

@@ -450,10 +450,10 @@ impl KopipeWindow {
                 section: SettingsSection::Sync,
                 item_idx: 2,
                 title: t.pick(
-                    "Zero-Knowledge Relay-Only Hub",
-                    "ゼロ知識リレー専用 Hub モード",
-                    "零知识纯中继 Hub 模式",
-                    "제로지식 릴레이 전용 Hub 모드",
+                    "Encrypted Relay-Only Hub",
+                    "暗号化リレー専用 Hub モード",
+                    "加密纯中继 Hub 模式",
+                    "암호화 릴레이 전용 Hub 모드",
                 ),
                 description: t.pick(
                     "Relay encrypted Sync v2 events and blobs without holding the Sync Key",

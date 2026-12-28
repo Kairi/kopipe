@@ -81,7 +81,7 @@ kopipe secret key-status --json
 
 ### Tailscale Sync v2 (offline-first E2EE, Secrets never synced)
 ```bash
-# Initialize this machine as an E2EE Hub (generates kopipe-sk1:... Sync Key) or Zero-Knowledge Relay Hub
+# Initialize this machine as an E2EE Hub (generates kopipe-sk1:... Sync Key) or a relay that cannot read contents or images
 kopipe sync init --hub
 kopipe sync init --hub --relay-only
 
@@ -93,6 +93,9 @@ kopipe sync key status --json
 kopipe sync key export
 kopipe sync key import --stdin
 kopipe sync key generate
+# Replacing a key (--force) needs the new key on every machine. Only do it when the user asks.
+# On a relay-only Hub, drop all relayed events and images after a key change. Local history stays.
+kopipe sync reset-relay
 
 # Inspect Tailscale sync role, E2EE key status, pending local events, and tailnet peers
 kopipe sync status --json
@@ -102,7 +105,7 @@ kopipe sync peers --json
 kopipe sync now --json
 kopipe sync now --backfill --json
 
-# Run the Tailscale sync hub server in the foreground (add --relay-only for zero-knowledge mode)
+# Run the Tailscale sync hub server in the foreground (add --relay-only to run without the Sync Key)
 kopipe sync serve --bind tailscale --port 7384
 ```
 
