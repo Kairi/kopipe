@@ -83,6 +83,9 @@ struct ClientEndpoint<'a> {
     cipher: &'a SyncCipher,
 }
 
+/// How many computers a hub names to its clients.
+const MAX_LISTED_PEERS: usize = 64;
+
 pub fn default_sync_key_path() -> PathBuf {
     KeyPurpose::Sync.default_file_path()
 }
@@ -276,6 +279,7 @@ fn handle_hub_status(stream: &mut TcpStream, ctx: &HubContext) -> Result<()> {
             },
             host_seqs: guard.sync_host_seqs()?,
             total_events: guard.sync_total_count()?,
+            peers: guard.list_sync_peers()?.into_iter().take(MAX_LISTED_PEERS).collect(),
         }
     };
     write_json_bytes(stream, 200, "OK", &serde_json::to_vec(&resp)?)
@@ -917,6 +921,18 @@ fn sync_once_to_endpoint_inner<S: SyncStoreAccess>(
             last_pulled_events: report.pulled_events as u64,
             total_events_delta: report.pushed_events as u64,
         });
+        for peer in hub_status.peers.iter().take(MAX_LISTED_PEERS) {
+            let _ = s.record_sync_peer(&SyncPeerUpdate {
+                host_id: &peer.host_id,
+                hostname: &peer.hostname,
+                role: "client",
+                // Its clock may be wrong. Never show a time in the future.
+                synced_at_ms: peer.last_synced_at_ms.min(now_ms()),
+                last_pushed_events: 0,
+                last_pulled_events: 0,
+                total_events_delta: 0,
+            });
+        }
         let _ = s.compact_sync_events(
             ep.sync_cfg.max_sync_events,
             ep.sync_cfg.event_retention_days,
@@ -1850,6 +1866,7 @@ mod tests {
                     key_id: Some(key_id),
                     host_seqs: BTreeMap::new(),
                     total_events: 0,
+                    peers: Vec::new(),
                 })?,
             )?;
             if let Ok((mut s2, _)) = listener.accept() {

@@ -112,8 +112,11 @@ impl KopipeWindow {
         self.settings_section = section;
         self.settings_focus_idx = 0;
         self.settings_scroll.scroll_to_item(0);
+        self.sync_focus = None;
         if section == SettingsSection::Sync {
             self.refresh_sync_dashboard(cx);
+            self.sync_focus_first = true;
+            self.poll_sync_setup(cx);
         } else if section == SettingsSection::PrivacyAndSecrets {
             self.refresh_vault_key_status(cx);
             cx.notify();
@@ -128,6 +131,10 @@ impl KopipeWindow {
     }
 
     pub(crate) fn settings_move_item(&mut self, delta: isize, cx: &mut Context<Self>) {
+        if self.move_sync_focus(delta) {
+            cx.notify();
+            return;
+        }
         let len = self.settings_item_count();
         if len == 0 {
             return;
@@ -145,6 +152,12 @@ impl KopipeWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.settings_section == SettingsSection::Sync
+            && let Some(act) = self.focused_sync_act()
+        {
+            self.run_sync_act(act, cx);
+            return;
+        }
         let idx = self
             .settings_focus_idx
             .min(self.settings_item_count().saturating_sub(1));
@@ -175,6 +188,10 @@ impl KopipeWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // Left and right change settings, not the connection controls.
+        if self.settings_section == SettingsSection::Sync && self.focused_sync_act().is_some() {
+            return;
+        }
         let idx = self
             .settings_focus_idx
             .min(self.settings_item_count().saturating_sub(1));

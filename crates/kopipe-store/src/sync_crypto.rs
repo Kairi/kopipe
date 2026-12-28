@@ -24,7 +24,7 @@ impl hkdf::KeyType for KeyLen32 {
     }
 }
 
-fn derive_subkey(prk: &hkdf::Prk, info: &[u8]) -> Result<[u8; 32]> {
+pub(crate) fn derive_subkey(prk: &hkdf::Prk, info: &[u8]) -> Result<[u8; 32]> {
     let info_slices = [info];
     let okm = prk
         .expand(&info_slices, KeyLen32)
@@ -35,7 +35,7 @@ fn derive_subkey(prk: &hkdf::Prk, info: &[u8]) -> Result<[u8; 32]> {
     Ok(out)
 }
 
-fn random_nonce() -> Result<[u8; 12]> {
+pub(crate) fn random_nonce() -> Result<[u8; 12]> {
     let mut nonce = [0u8; 12];
     SystemRandom::new()
         .fill(&mut nonce)

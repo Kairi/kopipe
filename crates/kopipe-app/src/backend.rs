@@ -318,6 +318,18 @@ pub fn load_sync_dashboard() -> SyncDashboardSnapshot {
     }
 }
 
+pub fn sync_setup(
+    action: kopipe_core::SyncSetupAction,
+) -> anyhow::Result<kopipe_core::SyncSetupState> {
+    let request = IpcRequest::SyncSetup { action };
+    let timeout = std::time::Duration::from_secs(10);
+    match kopipe_ipc::send_request_with_timeout(&default_socket_path(), &request, timeout)? {
+        IpcResponse::SyncSetup { state } => Ok(*state),
+        IpcResponse::Error { message } => anyhow::bail!(message),
+        _ => anyhow::bail!("unexpected sync setup response from daemon"),
+    }
+}
+
 pub fn trigger_sync_now() -> anyhow::Result<SyncNowSummary> {
     let sock = default_socket_path();
     match kopipe_ipc::send_request_with_timeout(

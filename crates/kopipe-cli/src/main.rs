@@ -6,6 +6,7 @@ mod hooks;
 mod http_util;
 mod mcp;
 mod mcp_http;
+mod pairing;
 mod setup;
 mod sync;
 

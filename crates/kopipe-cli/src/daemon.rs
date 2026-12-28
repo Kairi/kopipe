@@ -15,6 +15,7 @@ use std::time::{Duration, Instant};
 
 mod ipc;
 mod lookup;
+mod sync_setup;
 mod workers;
 #[cfg(test)]
 mod tests;
@@ -63,6 +64,8 @@ struct DaemonState {
     new_work: lookup::NewWork,
     sync_key_path: std::path::PathBuf,
     sync_worker: WorkerGate<SyncWorkerSpec>,
+    sync_health: Mutex<kopipe_core::SyncHealth>,
+    pairing: crate::pairing::Pairing,
     mcp_http_worker: WorkerGate<Option<crate::mcp_http::TailscaleMcpConfig>>,
 }
 
@@ -258,6 +261,8 @@ pub fn run_daemon() -> Result<()> {
         new_work: Default::default(),
         sync_worker: WorkerGate::new(SyncWorkerSpec::from_config(&initial_cfg, &sync_key_path)),
         sync_key_path,
+        sync_health: Default::default(),
+        pairing: Default::default(),
         mcp_http_worker: WorkerGate::new(tailscale_mcp_spec(&initial_cfg)),
     });
     lookup::spawn_workers(&state);

@@ -16,7 +16,7 @@ impl KopipeWindow {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let palette = &self.palette;
-        let focused = idx == self.settings_focus_idx;
+        let focused = idx == self.settings_focus_idx && self.focused_sync_act().is_none();
         let hover_bg = hex_alpha(palette.selection_bg, 0.45);
         let inner_bg = self.inner_alpha();
         let pill_hover = hex_alpha(palette.selection_bg, 0.6);
@@ -121,6 +121,7 @@ impl KopipeWindow {
                             .active(|s| s.opacity(0.78))
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 this.settings_focus_idx = idx;
+                this.sync_focus = None;
                                 on_pick(this, oi);
                                 this.settings_status = None;
                                 let focus = this.settings_focus.clone();
@@ -158,6 +159,7 @@ impl KopipeWindow {
             .cursor_pointer()
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.settings_focus_idx = idx;
+                this.sync_focus = None;
                 this.settings_activate_focused_item(window, cx);
                 let focus = this.settings_focus.clone();
                 window.focus(&focus, cx);

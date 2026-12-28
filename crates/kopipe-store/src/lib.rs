@@ -9,6 +9,7 @@ pub mod key_store;
 mod secrets;
 mod snippets;
 mod sync;
+pub mod pairing_crypto;
 pub mod sync_crypto;
 mod vault;
 

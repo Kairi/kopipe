@@ -186,6 +186,7 @@ pub(super) fn spawn_sync_worker(state: Arc<DaemonState>) -> thread::JoinHandle<(
                     let mut hub_cfg = state.current_config();
                     hub_cfg.sync = spec.sync;
                     hub_cfg.privacy = spec.privacy;
+                    super::sync_setup::record_health(&state, Ok(()));
                     let result = crate::sync::run_sync_hub_with_key_path(
                         state.store.clone(),
                         hub_cfg,
@@ -195,6 +196,7 @@ pub(super) fn spawn_sync_worker(state: Arc<DaemonState>) -> thread::JoinHandle<(
                     let requested_stop = shutdown.load(Ordering::Acquire);
                     state.sync_worker.end_run(&shutdown);
                     if let Err(err) = result {
+                        super::sync_setup::record_health(&state, Err(&err));
                         tracing::debug!(
                             "sync hub waiting (offline or Tailscale unavailable): {err:#}"
                         );
@@ -228,8 +230,12 @@ pub(super) fn spawn_sync_worker(state: Arc<DaemonState>) -> thread::JoinHandle<(
                             &ts_status,
                             &state.sync_key_path,
                         ) {
-                            Ok(rep) => Some(rep),
+                            Ok(rep) => {
+                                super::sync_setup::record_health(&state, Ok(()));
+                                Some(rep)
+                            }
                             Err(err) => {
+                                super::sync_setup::record_health(&state, Err(&err));
                                 if err
                                     .downcast_ref::<crate::sync::SyncKeyMismatchError>()
                                     .is_some()
@@ -361,8 +367,12 @@ pub(super) fn handle_sync_now(state: &DaemonState) -> IpcResponse {
         &ts_status,
         &state.sync_key_path,
     ) {
-        Ok(rep) => rep,
+        Ok(rep) => {
+            super::sync_setup::record_health(state, Ok(()));
+            rep
+        }
         Err(err) => {
+            super::sync_setup::record_health(state, Err(&err));
             return IpcResponse::Error {
                 message: format!("sync failed: {err:#}"),
             };

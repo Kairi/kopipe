@@ -1,8 +1,7 @@
 use super::SettingValue;
-use crate::{KopipeWindow, backend, chrome, hex_alpha, icons};
-use gpui_kit::component::*;
+use crate::KopipeWindow;
 use gpui_kit::*;
-use kopipe_core::{DefaultPasteAction, HistoryConfig, PasteStrategy, SyncRole};
+use kopipe_core::{DefaultPasteAction, HistoryConfig, SyncRole};
 
 impl KopipeWindow {
     pub(super) fn render_settings_history_section(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -155,8 +154,6 @@ impl KopipeWindow {
     }
 
     pub(super) fn render_settings_sync_section(&self, cx: &mut Context<Self>) -> AnyElement {
-        let palette = &self.palette;
-        let surf = self.surface_alpha();
         let draft = &self.settings_draft;
         let sync = &draft.sync;
         let t = self.l10n();
@@ -191,62 +188,6 @@ impl KopipeWindow {
             ("10000", max_ev == 10_000),
             ("50000", max_ev == 50_000),
             (t.off_label(), max_ev == 0),
-        ];
-
-        let endpoint_summary = match sync.role {
-            SyncRole::Client => {
-                let hub_label = if sync.hub.trim().is_empty() {
-                    t.pick("(hub not set)", "（ハブ未設定）", "（未设置 Hub）", "(허브 미설정)")
-                } else {
-                    sync.hub.as_str()
-                };
-                format!("hub={hub_label} · port={}", sync.port)
-            }
-            SyncRole::Hub => format!("bind={}:{}", sync.bind, sync.port),
-        };
-        let auth_label = if sync.auth_token.trim().is_empty() {
-            t.pick("auth: tailnet ACL", "認証: Tailnet ACL", "认证: Tailnet ACL", "인증: Tailnet ACL")
-        } else {
-            t.pick("auth: Bearer token", "認証: Bearer トークン", "认证: Bearer 令牌", "인증: Bearer 토큰")
-        };
-
-        let sync_commands: [(&'static str, &'static str); 4] = [
-            (
-                t.pick(
-                    "Set up this machine as E2EE Hub",
-                    "このマシンを E2EE Hub に設定",
-                    "将此设备设为 E2EE Hub",
-                    "이 머신을 E2EE Hub로 설정",
-                ),
-                "kopipe sync init --hub",
-            ),
-            (
-                t.pick(
-                    "Set up Encrypted Relay-Only Hub (no Sync Key)",
-                    "暗号化リレー専用 Hub に設定（鍵なし）",
-                    "设为加密纯中继 Hub（不持有同步密钥）",
-                    "암호화 릴레이 전용 Hub로 설정 (키 없음)",
-                ),
-                "kopipe sync init --hub --relay-only",
-            ),
-            (
-                t.pick(
-                    "Connect as Client (import Sync Key via stdin)",
-                    "Client として Hub に接続（標準入力で鍵をインポート）",
-                    "作为客户端连接（通过标准输入导入同步密钥）",
-                    "클라이언트로 연결 (표준 입력으로 동기화 키 가져오기)",
-                ),
-                "kopipe sync init --client <hub-host> --key-stdin",
-            ),
-            (
-                t.pick(
-                    "Sync now (with backfill)",
-                    "今すぐ同期（既存データ含む）",
-                    "立即同步（含历史回填）",
-                    "지금 동기화(기존 데이터 포함)",
-                ),
-                "kopipe sync now --backfill",
-            ),
         ];
 
         self.settings_cards()
@@ -470,104 +411,6 @@ impl KopipeWindow {
                 },
                 cx,
             ))
-            .child(
-                div()
-                    .flex_shrink_0()
-                    .v_flex()
-                    .gap_2()
-                    .p_3()
-                    .rounded_lg()
-                    .bg(surf)
-                    .border_1()
-                    .border_color(rgb(palette.border))
-                    .child(
-                        div()
-                            .h_flex()
-                            .items_center()
-                            .justify_between()
-                            .gap_2()
-                            .child(
-                                div()
-                                    .h_flex()
-                                    .items_center()
-                                    .gap_1p5()
-                                    .text_xs()
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(rgb(palette.accent))
-                                    .child(icons::icon_glyph(icons::SYNC, rgb(palette.accent)))
-                                    .child(t.pick(
-                                        "TAILSCALE SYNC SETUP",
-                                        "TAILSCALE 同期セットアップ",
-                                        "TAILSCALE 同步配置",
-                                        "TAILSCALE 동기화 설정",
-                                    )),
-                            )
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .text_color(rgb(palette.muted))
-                                    .child(format!("{endpoint_summary} · {auth_label}")),
-                            ),
-                    )
-                    .children(sync_commands.into_iter().enumerate().map(|(ci, (label, cmd))| {
-                        div()
-                            .h_flex()
-                            .items_center()
-                            .justify_between()
-                            .gap_2()
-                            .px_2p5()
-                            .py_1p5()
-                            .rounded_md()
-                            .bg(self.inner_alpha())
-                            .border_1()
-                            .border_color(hex_alpha(palette.border, 0.6))
-                            .child(
-                                div()
-                                    .v_flex()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .gap_0p5()
-                                    .child(
-                                        div()
-                                            .text_xs()
-                                            .text_color(rgb(palette.muted))
-                                            .child(label),
-                                    )
-                                    .child(
-                                        div()
-                                            .text_xs()
-                                            .font_weight(FontWeight::MEDIUM)
-                                            .text_color(rgb(palette.foreground))
-                                            .truncate()
-                                            .child(cmd),
-                                    ),
-                            )
-                            .child(
-                                chrome::button(
-                                    match ci {
-                                        0 => "sync-cmd-copy-0",
-                                        1 => "sync-cmd-copy-1",
-                                        2 => "sync-cmd-copy-2",
-                                        _ => "sync-cmd-copy-3",
-                                    },
-                                    icons::COPY,
-                                    t.copy_btn(),
-                                    None,
-                                    chrome::ButtonTone::Secondary,
-                                    palette,
-                                )
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    let write = backend::paste_text(
-                                        cmd.to_string(),
-                                        PasteStrategy::CopyOnly,
-                                        None,
-                                    );
-                                    let msg = this.l10n().command_copied();
-                                    this.show_copy_result(write, msg, cx);
-                                })),
-                            )
-                    })),
-            )
             .into_any_element()
     }
 }

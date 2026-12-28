@@ -351,6 +351,9 @@ pub struct SyncStatusResponse {
     /// Map of `host_id -> max_seq` known by the hub.
     pub host_seqs: BTreeMap<String, i64>,
     pub total_events: u64,
+    /// The computers that sync with this hub, so that every client can show all of them.
+    #[serde(default)]
+    pub peers: Vec<SyncPeerRecord>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

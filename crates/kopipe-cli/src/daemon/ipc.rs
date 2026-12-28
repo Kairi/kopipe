@@ -153,6 +153,7 @@ pub(super) fn dispatch_request(state: &Arc<DaemonState>, req: IpcRequest) -> Ipc
             },
         },
         IpcRequest::SyncNow => handle_sync_now(state),
+        IpcRequest::SyncSetup { action } => super::sync_setup::handle(state, action),
         IpcRequest::ListSecrets { query } => with_store(state, |store| {
             Ok(IpcResponse::SecretList { secrets: store.list_secrets(&query)? })
         }),

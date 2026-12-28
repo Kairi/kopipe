@@ -701,8 +701,10 @@ impl KopipeWindow {
             .scroll_to_item(self.settings_scroll_index(self.settings_focus_idx));
         let focus = self.settings_focus.clone();
         window.focus(&focus, cx);
+        self.sync_focus = None;
         if section == SettingsSection::Sync {
             self.refresh_sync_dashboard(cx);
+            self.poll_sync_setup(cx);
         } else if section == SettingsSection::PrivacyAndSecrets {
             self.refresh_vault_key_status(cx);
             cx.notify();

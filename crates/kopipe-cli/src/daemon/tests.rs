@@ -39,6 +39,8 @@ fn test_state_with_sync_key(store: Store, sync_key_path: std::path::PathBuf) -> 
         command_secret_grants: Default::default(),
         clipboard: Box::new(TestClipboard),
         new_work: Default::default(),
+        sync_health: Default::default(),
+        pairing: Default::default(),
         sync_worker: WorkerGate::new(SyncWorkerSpec::from_config(&initial, &sync_key_path)),
         sync_key_path,
         mcp_http_worker: WorkerGate::new(tailscale_mcp_spec(&initial)),

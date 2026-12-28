@@ -1,7 +1,7 @@
 use anyhow::{Context, Result};
 use kopipe_core::{
     FolderEdit, HistoryItem, HistoryQuery, PasteStep, PasteStrategy, SecretAuditRecord, SecretItem, SecretSummary, Snippet,
-    SnippetBundle, StatsSummary, WindowContext,
+    SnippetBundle, StatsSummary, SyncSetupAction, SyncSetupState, WindowContext,
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::fs;
@@ -116,6 +116,9 @@ pub enum IpcRequest {
     Stats,
     ReloadConfig,
     SyncNow,
+    SyncSetup {
+        action: SyncSetupAction,
+    },
     ListSecrets {
         query: String,
     },
@@ -225,6 +228,9 @@ pub enum IpcResponse {
     },
     SecretAuditList {
         records: Vec<SecretAuditRecord>,
+    },
+    SyncSetup {
+        state: Box<SyncSetupState>,
     },
     SyncCompleted {
         hub: String,

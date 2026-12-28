@@ -5,8 +5,11 @@ mod controls;
 mod features_privacy;
 mod history_sync;
 mod navigation;
+mod sync_setup;
 mod sync_status;
 mod tabs;
+
+pub(crate) use sync_setup::SyncAct;
 
 use crate::{KopipeWindow, backend, chrome, hex_alpha, icons};
 use gpui_kit::component::input::Input;

@@ -286,7 +286,7 @@ fn settings_sync_status_dashboard_visualizes_role_synced_peers_tailscale_and_syn
     let listener = bind_listener(&default_socket_path()).unwrap();
     let server = std::thread::spawn(move || {
         let mut saw_sync_now = false;
-        for _ in 0..6 {
+        for _ in 0..12 {
             let Ok(stream) = listener.accept() else {
                 break;
             };
@@ -450,24 +450,12 @@ fn settings_sync_status_dashboard_visualizes_role_synced_peers_tailscale_and_syn
         });
         w.render_frame(cx);
 
-        // Client role shows dashboard, self summary, E2EE status, Sync Now + Refresh, 2 synced peers, and 4 Tailscale machines.
-        assert!(w.try_find("sync-status-dashboard").is_some());
-        assert!(w.try_find("sync-dashboard-self").is_some());
-        assert!(w.try_find("sync-dashboard-e2ee").is_some());
-        assert!(w.try_find("sync-dashboard-now-btn").is_some());
-        assert!(w.try_find("sync-dashboard-refresh-btn").is_some());
-        assert!(w.try_find("sync-synced-peers").is_some());
-        assert!(w.try_find(("sync-peer-row", 0usize)).is_some());
-        assert!(w.try_find(("sync-peer-row", 1usize)).is_some());
-        assert!(w.try_find(("sync-peer-row", 2usize)).is_none());
-        assert!(w.try_find("sync-tailscale-peers").is_some());
-        for idx in 0..4usize {
-            assert!(
-                w.try_find(("tailscale-peer-row", idx)).is_some(),
-                "expected tailscale-peer-row {idx}"
-            );
+        // The picture shows this computer and the other client next to the hub.
+        for id in ["sync-status-dashboard", "sync-topology", "sync-dashboard-e2ee", "sync-dashboard-now-btn"] {
+            assert!(w.try_find(id).is_some(), "{id}");
         }
-        assert!(w.try_find(("tailscale-peer-row", 4usize)).is_none());
+        assert!(w.try_find(("sync-node", 1usize)).is_some());
+        assert!(w.try_find(("sync-node", 2usize)).is_none());
 
         // Verify all 4 languages and both Light/Dark palettes render cleanly.
         for (lang, preset) in [
@@ -485,7 +473,7 @@ fn settings_sync_status_dashboard_visualizes_role_synced_peers_tailscale_and_syn
             assert!(w.try_find("sync-status-dashboard").is_some());
         }
 
-        // Hub + Relay-Only mode hides Sync Now button while showing the encrypted relay banner.
+        // A relay waits for its clients, so it has no Sync now button.
         view.update(cx, |this, cx| {
             this.settings_draft.ui.language = "en".into();
             this.app.config.sync.role = SyncRole::Hub;
@@ -496,7 +484,6 @@ fn settings_sync_status_dashboard_visualizes_role_synced_peers_tailscale_and_syn
         });
         w.render_frame(cx);
         assert!(w.try_find("sync-dashboard-now-btn").is_none());
-        assert!(w.try_find("sync-dashboard-refresh-btn").is_some());
         assert!(w.try_find("sync-dashboard-e2ee").is_some());
 
         // Switch back to Client and click Sync Now inside the dashboard.
@@ -521,4 +508,160 @@ fn settings_sync_status_dashboard_visualizes_role_synced_peers_tailscale_and_syn
         server.join().unwrap(),
         "daemon never received IpcRequest::SyncNow from Settings dashboard"
     );
+}
+
+fn nearby(ip: &str, name: &str, state: kopipe_core::NearbyState) -> kopipe_core::NearbyMachine {
+    kopipe_core::NearbyMachine { ip: ip.into(), name: name.into(), os: "linux".into(), state }
+}
+
+#[gpui_kit::test]
+fn computers_are_connected_with_the_mouse_or_the_keyboard(cx: &mut TestAppContext) {
+    use kopipe_core::{
+        NearbyState, SetupOutcome, SetupPlan, SetupRequest, SetupStage, SyncSetupAction,
+        SyncSetupState,
+    };
+    let _env = TempKopipeEnv::new("sync-setup");
+    let listener = bind_listener(&default_socket_path()).unwrap();
+    let ready = |stage| NearbyState::Ready { stage };
+    let base = SyncSetupState {
+        stage: SetupStage::New,
+        visible: true,
+        machines: vec![
+            nearby("100.64.0.9", "asleep", NearbyState::Offline),
+            nearby("100.64.0.3", "closed", NearbyState::NoReply),
+            nearby("100.64.0.1", "omarchy", ready(SetupStage::New)),
+        ],
+        request: None,
+        outcome: None,
+        health: Default::default(),
+    };
+    let request = SetupRequest {
+        peer: "omarchy".into(),
+        plan: SetupPlan::PeerHub,
+        incoming: false,
+        code: "042137".into(),
+        confirmed: false,
+        replaces_key: true,
+    };
+    // A stand-in for the daemon that answers like the real one and keeps what was asked.
+    let (sent, actions) = std::sync::mpsc::channel();
+    let start = base.clone();
+    let asked = request.clone();
+    std::thread::spawn(move || {
+        let mut state = start;
+        while let Ok(stream) = listener.accept() {
+            let _ = handle_connection(stream, |req| match req {
+                IpcRequest::SyncSetup { action } => {
+                    match &action {
+                        SyncSetupAction::Invite { plan, .. } => {
+                            state.request = Some(SetupRequest { plan: *plan, ..asked.clone() });
+                        }
+                        SyncSetupAction::Confirm { .. } => {
+                            state.request = None;
+                            state.outcome = Some(SetupOutcome::Connected { peer: "omarchy".into() });
+                        }
+                        SyncSetupAction::Cancel => state.request = None,
+                        SyncSetupAction::Dismiss => state.outcome = None,
+                        SyncSetupAction::Poll => {}
+                    }
+                    if action != SyncSetupAction::Poll {
+                        let _ = sent.send(action);
+                    }
+                    IpcResponse::SyncSetup { state: Box::new(state.clone()) }
+                }
+                _ => IpcResponse::Error { message: "not in this test".into() },
+            });
+        }
+    });
+    let next = || actions.recv_timeout(std::time::Duration::from_secs(5)).unwrap();
+
+    let (win, view) = open_window_at_size(cx, CategoryTab::All, 1100., 780.);
+    interact(cx, win, |w, cx| {
+        w.press("ctrl-,", cx);
+        w.press("ctrl-7", cx);
+    });
+    cx.run_until_parked();
+    interact(cx, win, |w, cx| {
+        w.render_frame(cx);
+        // The one that can connect comes first and is selected. It offers three roles.
+        let first = view.read(cx).sync_focus.clone();
+        assert_eq!(first, Some(crate::settings_view::SyncAct::Machine("100.64.0.1".into())));
+        assert!(w.try_find("sync-topology").is_none());
+        assert!(w.try_find("sync-plans").is_none());
+        w.click(("sync-machine", 0usize), cx);
+        w.render_frame(cx);
+        assert!(w.try_find(("sync-plan", 2usize)).is_some());
+        // The others have nothing to click.
+        w.click(("sync-machine", 1usize), cx);
+        w.click(("sync-plan", 0usize), cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(
+        next(),
+        SyncSetupAction::Invite { ip: "100.64.0.1".into(), plan: SetupPlan::PeerHub }
+    );
+    interact(cx, win, |w, cx| {
+        w.render_frame(cx);
+        for id in ["sync-request", "sync-code", "sync-send-existing", "sync-confirm"] {
+            assert!(w.try_find(id).is_some(), "{id}");
+        }
+        w.click("sync-send-existing", cx);
+        w.render_frame(cx);
+        w.click("sync-confirm", cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(
+        next(),
+        SyncSetupAction::Confirm { code: "042137".into(), send_existing: false }
+    );
+    interact(cx, win, |w, cx| {
+        w.render_frame(cx);
+        assert!(w.try_find("sync-outcome").is_some());
+        w.click("sync-dismiss", cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(next(), SyncSetupAction::Dismiss);
+
+    // The same with the keyboard: up from the first setting reaches the computers.
+    interact(cx, win, |w, cx| {
+        w.render_frame(cx);
+        view.update(cx, |this, _| this.sync_focus = None);
+        w.press("up", cx);
+        w.press("enter", cx);
+        w.press("down", cx);
+        w.press("down", cx);
+        w.press("enter", cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(
+        next(),
+        SyncSetupAction::Invite { ip: "100.64.0.1".into(), plan: SetupPlan::PeerClient }
+    );
+    // Enter on a request that has just appeared declines it.
+    interact(cx, win, |w, cx| {
+        w.render_frame(cx);
+        w.press("enter", cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(next(), SyncSetupAction::Cancel);
+
+    // Every language and state renders, and only a computer that is new offers its saved items.
+    interact(cx, win, |w, cx| {
+        for (lang, incoming, plan, code, stage) in [
+            ("en", true, SetupPlan::PeerRelay, "123456", SetupStage::New),
+            ("ja", true, SetupPlan::Join, "123456", SetupStage::Member),
+            ("zh", false, SetupPlan::PeerClient, "", SetupStage::New),
+            ("ko", true, SetupPlan::PeerHub, "123456", SetupStage::New),
+        ] {
+            view.update(cx, |this, cx| {
+                this.settings_draft.ui.language = lang.into();
+                let request = SetupRequest { incoming, plan, code: code.into(), ..request.clone() };
+                let state = SyncSetupState { stage, request: Some(request), ..base.clone() };
+                this.show_sync_setup(state, cx);
+            });
+            w.render_frame(cx);
+            assert_eq!(w.try_find("sync-code").is_some(), !code.is_empty());
+            assert_eq!(w.try_find("sync-send-existing").is_some(), lang == "ko");
+        }
+    });
 }
