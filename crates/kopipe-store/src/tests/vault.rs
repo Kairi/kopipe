@@ -165,7 +165,9 @@ fn vault_auto_migrates_legacy_key_to_keyring_and_supports_export_import_migrate(
     let migrated = auto_store.migrate_vault_key_with(VaultKeyStorage::File, &keyring)?;
     assert_eq!(migrated.location, KeyLocation::File);
     assert!(key_file.exists());
-    assert!(keyring.raw_value(KeyPurpose::Vault).is_none());
+    assert!(keyring.raw_value_for(KeyPurpose::Vault, &key_file).is_none());
+    // Active Store policy must update in place after migration.
+    assert_eq!(auto_store.key_storage(), Some(VaultKeyStorage::File));
 
     // Reopening in File mode still decrypts the original secret.
     let reopened = Store::open_in_dir_with_policy(dir.path(), VaultKeyStorage::File)?;
@@ -173,5 +175,123 @@ fn vault_auto_migrates_legacy_key_to_keyring_and_supports_export_import_migrate(
         reopened.get_secret_item(secret.id)?.unwrap().secret_value,
         "sk-super-secret-value-123"
     );
+    Ok(())
+}
+
+#[test]
+fn vault_import_refreshes_cached_key_across_same_and_separate_store_connections() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    // 1. Same Store: populate cache with key A, then import key B while empty, then save secret.
+    let s = Store::open_in_dir(dir.path())?;
+    let _ = s.vault()?;
+    let key_b = crate::key_store::format_exported_key(
+        KeyPurpose::Vault,
+        &crate::key_store::generate_random_key()?,
+    );
+    s.import_vault_key(&key_b)?;
+    let id = s
+        .record_secret("l".into(), "manual".into(), "value-after-import".into(), None, 0)?
+        .id;
+    assert_eq!(s.export_vault_key()?, key_b);
+    drop(s);
+    assert_eq!(
+        Store::open_in_dir(dir.path())?
+            .get_secret_item(id)?
+            .unwrap()
+            .secret_value,
+        "value-after-import"
+    );
+
+    // 2. Separate connection (simulating resident daemon vs CLI import).
+    let dir2 = tempfile::tempdir()?;
+    let daemon_store = Store::open_in_dir(dir2.path())?;
+    let old = daemon_store
+        .record_secret("old".into(), "manual".into(), "v1".into(), None, 0)?
+        .id;
+    daemon_store.delete_secret(old)?;
+
+    let cli_store = Store::open_in_dir(dir2.path())?;
+    let key_c = crate::key_store::format_exported_key(
+        KeyPurpose::Vault,
+        &crate::key_store::generate_random_key()?,
+    );
+    cli_store.import_vault_key(&key_c)?;
+    drop(cli_store);
+
+    // Daemon connection MUST detect the updated DB fingerprint and seal with key C.
+    let new_id = daemon_store
+        .record_secret("new".into(), "manual".into(), "sealed-with-c".into(), None, 0)?
+        .id;
+    drop(daemon_store);
+    assert_eq!(
+        Store::open_in_dir(dir2.path())?
+            .get_secret_item(new_id)?
+            .unwrap()
+            .secret_value,
+        "sealed-with-c"
+    );
+    Ok(())
+}
+
+#[test]
+fn vault_auto_locked_keyring_does_not_mint_conflict_and_fingerprint_resolves_nonempty_conflict()
+-> Result<()> {
+    // 1. Empty vault initialized in keyring: temporary lock refuses to mint conflicting file key;
+    // unlocking resumes cleanly.
+    let dir = tempfile::tempdir()?;
+    let kr = MemoryKeyring::available();
+    let open = || Store::open_in_dir_with_policy(dir.path(), VaultKeyStorage::Auto);
+    let key_a = *open()?.vault_with_backend(&kr)?.raw_bytes();
+    kr.set_available(false);
+    assert!(open()?.vault_with_backend(&kr).is_err());
+    assert!(!dir.path().join("vault.key").exists());
+    kr.set_available(true);
+    assert_eq!(*open()?.vault_with_backend(&kr)?.raw_bytes(), key_a);
+
+    // 2. Non-empty vault with file key B + conflicting keyring key A: DB fingerprint uniquely matches B,
+    // so Auto opens cleanly with B without deleting A.
+    let dir2 = tempfile::tempdir()?;
+    let file_store = Store::open_in_dir_with_policy(dir2.path(), VaultKeyStorage::File)?;
+    let sec = file_store.record_secret("api".into(), "manual".into(), "my-secret".into(), None, 0)?;
+    drop(file_store);
+    let file_path = dir2.path().join("vault.key");
+    let key_b = crate::key_store::read_key_file(&file_path, KeyPurpose::Vault)?;
+    let rogue_key_a = crate::key_store::generate_random_key()?;
+    let kr2 = MemoryKeyring::available();
+    kr2.set_for(KeyPurpose::Vault, &file_path, &rogue_key_a);
+
+    let auto2 = Store::open_in_dir_with_policy(dir2.path(), VaultKeyStorage::Auto)?;
+    let loaded = auto2.vault_with_backend(&kr2)?;
+    assert_eq!(*loaded.raw_bytes(), key_b);
+    let enc: Vec<u8> = auto2.conn.query_row(
+        "SELECT secret_value FROM secrets WHERE id = ?1",
+        [sec.id.to_string()],
+        |r| r.get(0),
+    )?;
+    assert_eq!(loaded.open(&sec.id.to_string(), enc)?, "my-secret");
+    // Must NOT delete rogue keyring copy when resolving via fingerprint.
+    assert_eq!(
+        kr2.raw_value_for(KeyPurpose::Vault, &file_path),
+        Some(crate::key_store::encode_hex(&rogue_key_a))
+    );
+    Ok(())
+}
+
+#[test]
+fn open_default_fails_closed_when_config_toml_is_malformed() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let cfg_dir = dir.path().join("kopipe");
+    std::fs::create_dir_all(&cfg_dir)?;
+    std::fs::write(cfg_dir.join("config.toml"), "[privacy]\nvault_key_storage = 'keyring'\n[broken\n")?;
+
+    // Open with paused policy (None), simulating daemon startup with malformed config.toml.
+    let paused = Store::open_with_key(dir.path(), dir.path().join("vault.key"), None)?;
+    assert!(paused.vault().is_err());
+    assert!(!dir.path().join("vault.key").exists());
+
+    // Once config is fixed, set_key_storage unlocks Vault under the valid policy.
+    paused.set_key_storage(VaultKeyStorage::File);
+    let sec = paused.record_secret("ok".into(), "manual".into(), "recovered".into(), None, 0)?;
+    assert_eq!(paused.get_secret_item(sec.id)?.unwrap().secret_value, "recovered");
     Ok(())
 }

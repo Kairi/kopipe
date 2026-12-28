@@ -53,7 +53,6 @@ impl Store {
     ) -> Result<SecretSummary> {
         self.purge_expired_secrets()?;
         let now = now_ms();
-        let key = self.vault()?;
         let content_hash = kopipe_core::history_text_hash(&value);
         let masked_preview = mask_secret(&value);
         let expires_at_ms = if ttl_hours == 0 {
@@ -63,57 +62,66 @@ impl Store {
             Some(ttl.and_then(|ms| now.checked_add(ms)).context("Secret expiry is out of range")?)
         };
 
-        // Only an explicit save can convert a detected value into a manual one.
-        if let Some(existing) = self
-            .conn
-            .query_row(
-                r#"
-                UPDATE secrets
-                SET created_at_ms = ?1, expires_at_ms = ?2, source_app = COALESCE(?3, source_app),
-                    label = CASE WHEN ?4 = 'manual' AND detector <> 'manual' THEN ?5 ELSE label END,
-                    detector = CASE WHEN ?4 = 'manual' THEN 'manual' ELSE detector END
-                WHERE id = (SELECT id FROM secrets
-                            WHERE content_hash = ?6 AND deleted_at_ms IS NULL LIMIT 1)
-                RETURNING id, label, detector, masked_preview, source_app, pinned, created_at_ms, expires_at_ms
-                "#,
-                params![now, expires_at_ms, source_app, detector, label, content_hash],
-                row_to_secret_summary,
-            )
-            .optional()?
-        {
-            return Ok(existing);
-        }
+        // Import takes the key lock before the database, so load the key before taking the database.
+        self.vault()?;
 
-        let id = Ulid::new();
-        self.conn.execute(
-            r#"
-            INSERT INTO secrets (
-                id, label, detector, masked_preview, secret_value, content_hash,
-                source_app, pinned, created_at_ms, expires_at_ms, deleted_at_ms
-            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 0, ?8, ?9, NULL)
-            "#,
-            params![
-                id.to_string(),
+        // Resolve/verify the Vault key and seal inside the SAME immediate write transaction as
+        // the DB fingerprint check so a concurrent import_vault_key can never cause a stale-key seal.
+        self.with_immediate_tx(|| {
+            let key = self.vault()?;
+
+            // Only an explicit save can convert a detected value into a manual one.
+            if let Some(existing) = self
+                .conn
+                .query_row(
+                    r#"
+                    UPDATE secrets
+                    SET created_at_ms = ?1, expires_at_ms = ?2, source_app = COALESCE(?3, source_app),
+                        label = CASE WHEN ?4 = 'manual' AND detector <> 'manual' THEN ?5 ELSE label END,
+                        detector = CASE WHEN ?4 = 'manual' THEN 'manual' ELSE detector END
+                    WHERE id = (SELECT id FROM secrets
+                                WHERE content_hash = ?6 AND deleted_at_ms IS NULL LIMIT 1)
+                    RETURNING id, label, detector, masked_preview, source_app, pinned, created_at_ms, expires_at_ms
+                    "#,
+                    params![now, expires_at_ms, source_app, detector, label, content_hash],
+                    row_to_secret_summary,
+                )
+                .optional()?
+            {
+                return Ok(existing);
+            }
+
+            let id = Ulid::new();
+            self.conn.execute(
+                r#"
+                INSERT INTO secrets (
+                    id, label, detector, masked_preview, secret_value, content_hash,
+                    source_app, pinned, created_at_ms, expires_at_ms, deleted_at_ms
+                ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 0, ?8, ?9, NULL)
+                "#,
+                params![
+                    id.to_string(),
+                    label,
+                    detector,
+                    masked_preview,
+                    key.seal(&id.to_string(), &value)?,
+                    content_hash,
+                    source_app,
+                    now,
+                    expires_at_ms,
+                ],
+            )?;
+
+            Ok(SecretSummary {
+                id,
                 label,
                 detector,
                 masked_preview,
-                key.seal(&id.to_string(), &value)?,
-                content_hash,
                 source_app,
-                now,
+                pinned: false,
+                created_at_ms: now,
                 expires_at_ms,
-            ],
-        )?;
-
-        Ok(SecretSummary {
-            id,
-            label,
-            detector,
-            masked_preview,
-            source_app,
-            pinned: false,
-            created_at_ms: now,
-            expires_at_ms,
+            })
         })
     }
 

@@ -66,7 +66,9 @@ pub fn mask_secret(value: &str) -> String {
     if !standalone {
         return "••••••••".into();
     }
-    let prefix_len = if trimmed.starts_with("sk-proj-") {
+    let prefix_len = if trimmed.starts_with("kopipe-vk1:") || trimmed.starts_with("kopipe-sk1:") {
+        11
+    } else if trimmed.starts_with("sk-proj-") {
         8
     } else if trimmed.starts_with("sk-ant-") || trimmed.starts_with("github_pat_") {
         7
@@ -99,6 +101,10 @@ pub fn detect_secret(text: &str, custom_patterns: &[String]) -> Option<SecretMat
         if !p.is_empty() && trimmed.contains(p) {
             return Some(secret("custom_pattern", "Custom Secret"));
         }
+    }
+
+    if let Some(found) = detect_kopipe_key(trimmed) {
+        return Some(found);
     }
 
     if trimmed.contains("-----BEGIN ") && trimmed.contains("PRIVATE KEY-----") {
@@ -351,10 +357,34 @@ pub fn detect_secret_with_policy(
     detect_secret(text, &privacy.secret_patterns)
 }
 
-/// Keep Vault inputs out of history even when automatic token detection is off.
-/// A pipeline can include a literal on the left of `--stdin`.
+/// Detect exported kopipe Vault (`kopipe-vk1:<hex>`) or Sync (`kopipe-sk1:<hex>`) keys.
+/// Always active regardless of `privacy.secret_detection`.
+pub fn contains_kopipe_key(text: &str) -> bool {
+    detect_kopipe_key(text).is_some()
+}
+
+fn detect_kopipe_key(text: &str) -> Option<SecretMatch> {
+    [
+        ("kopipe-vk1:", "kopipe_vault_key", "kopipe Vault Key"),
+        ("kopipe-sk1:", "kopipe_sync_key", "kopipe Sync Key"),
+    ]
+    .into_iter()
+    .find(|(prefix, ..)| {
+        text.match_indices(prefix).any(|(at, _)| {
+            let key = &text.as_bytes()[at + prefix.len()..];
+            key.iter().take_while(|b| b.is_ascii_hexdigit()).count() >= 32
+        })
+    })
+    .map(|(_, detector, label)| secret(detector, label))
+}
+
+/// Keep Vault and Sync key inputs out of history even when automatic token detection is off.
+/// A pipeline can include a literal on the left of `--stdin` or `--key-stdin`.
 fn contains_vault_input(text: &str) -> bool {
-    if !text.contains("secret") || !(text.contains("--value") || text.contains("--stdin")) {
+    let has_flag = text.contains("--value")
+        || text.contains("--stdin")
+        || text.contains("--key");
+    if !has_flag {
         return false;
     }
     let mut words = text
@@ -363,22 +393,42 @@ fn contains_vault_input(text: &str) -> bool {
         .filter(|word| !matches!(*word, "" | "--json" | "--" | "\\"));
     while let Some(word) = words.next() {
         let file = word.rsplit(['/', '\\']).next().unwrap_or_default();
-        if (file.eq_ignore_ascii_case("kopipe") || file.eq_ignore_ascii_case("kopipe.exe"))
-            && words.clone().take(2).eq(["secret", "add"])
-        {
-            return words.any(|w| matches!(w, "--stdin" | "--value") || w.starts_with("--value="));
+        if file.eq_ignore_ascii_case("kopipe") || file.eq_ignore_ascii_case("kopipe.exe") {
+            let mut rest = words.clone();
+            let first = rest.next();
+            let second = rest.next();
+            let third = rest.next();
+            let is_secret_cmd =
+                matches!((first, second), (Some("secret"), Some("add" | "import-key")));
+            let is_sync_key_cmd =
+                matches!((first, second, third), (Some("sync"), Some("key"), Some("import")));
+            let is_sync_init = matches!((first, second), (Some("sync"), Some("init")));
+            if is_secret_cmd || is_sync_key_cmd {
+                return words.any(|w| {
+                    matches!(w, "--stdin" | "--value") || w.starts_with("--value=")
+                });
+            }
+            if is_sync_init {
+                return words.any(|w| {
+                    matches!(w, "--key" | "--key-stdin") || w.starts_with("--key=")
+                });
+            }
         }
     }
     false
 }
 
 pub fn contains_private_command(text: &str) -> bool {
-    crate::contains_bundle_reference(text) || contains_vault_input(text)
+    contains_kopipe_key(text)
+        || crate::contains_bundle_reference(text)
+        || contains_vault_input(text)
 }
 
 /// Inspect the same free-form input at capture, sharing and history read time.
 pub fn contains_secret(text: &str, privacy: &crate::PrivacyConfig) -> bool {
-    contains_vault_input(text) || detect_secret_with_policy(text, privacy).is_some()
+    contains_kopipe_key(text)
+        || contains_vault_input(text)
+        || detect_secret_with_policy(text, privacy).is_some()
 }
 
 const KNOWN_PREFIXES: &[(&str, usize, &str, &str)] = &[
@@ -630,5 +680,28 @@ mod tests {
             .expect("should match custom pattern");
         assert_eq!(m.detector, "custom_pattern");
         assert_eq!(m.label, "Custom Secret");
+    }
+
+    #[test]
+    fn excludes_kopipe_exported_keys_and_import_commands_even_with_detection_disabled() {
+        let off = crate::PrivacyConfig {
+            secret_detection: false,
+            ..Default::default()
+        };
+        let vk = format!("kopipe-vk1:{}", "a1".repeat(32));
+        let sk = format!("kopipe-sk1:{}", "b2".repeat(32));
+        for sample in [
+            vk.as_str(),
+            sk.as_str(),
+            "printf '%s' 'x' | kopipe secret import-key --stdin",
+            "printf '%s' 'x' | kopipe sync key import --stdin",
+            "kopipe sync init --client omarchy --key-stdin",
+        ] {
+            assert!(contains_private_command(sample), "private_command: {sample}");
+            assert!(contains_secret(sample, &off), "contains_secret(off): {sample}");
+        }
+        // Short doc placeholders must NOT trigger false positives.
+        assert!(!contains_kopipe_key("Run kopipe sync init to get kopipe-sk1:..."));
+        assert!(!contains_secret("kopipe-vk1:<64-hex>", &off));
     }
 }

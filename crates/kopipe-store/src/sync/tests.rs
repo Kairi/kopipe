@@ -421,5 +421,77 @@ fn relay_only_store_preserves_opaque_envelopes_and_blobs_without_plaintext() -> 
         client_b.resolve_sync_blob_plain_hash(&wire_id)?,
         Some(plain_hash)
     );
+
+    // Relay purge drops prior encrypted envelopes matching the keyed item_token while keeping tombstone.
+    assert!(client_a.soft_delete(clip.id)?);
+    assert!(client_a.purge_history_item(clip.id)?);
+    let purge_plain =
+        client_a.sync_events_to_push(&relay_hub.sync_host_seqs()?, &sync_cfg, &privacy, 100)?;
+    let purge_enc: Vec<EncryptedSyncEvent> = purge_plain
+        .iter()
+        .map(|e| cipher.encrypt_event(e))
+        .collect::<Result<_>>()?;
+    relay_hub.ingest_relay_events(&purge_enc)?;
+    let (after_purge, _) = relay_hub.relay_events_since(&BTreeMap::new(), 100)?;
+    let still_has_plaintext = after_purge
+        .iter()
+        .filter_map(|e| cipher.decrypt_event(e).ok())
+        .any(|e| serde_json::to_string(&e.payload).unwrap_or_default().contains("zero-knowledge-secret-note"));
+    assert!(!still_has_plaintext, "relay hub must drop prior encrypted envelopes on purge");
+    Ok(())
+}
+
+#[test]
+fn push_scans_past_100_disabled_or_secret_events_and_pull_advances_cursor_past_rejected_secrets()
+-> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let sender = Store::open_in_dir(dir.path())?;
+    let privacy = PrivacyConfig::default();
+
+    // 100 disabled shell events followed by 1 enabled history event.
+    for i in 0..100 {
+        sender.record_shell_sync_event(format!("echo {i}"), "zsh".into(), None, i, &privacy)?;
+    }
+    let delete_id = Ulid::new();
+    sender.append_local_sync_event(SyncPayload::HistoryDelete {
+        id: delete_id,
+        deleted_at_ms: 1,
+    })?;
+    let cfg = SyncConfig {
+        sync_shell_history: false,
+        sync_history: true,
+        ..Default::default()
+    };
+    let to_push = sender.sync_events_to_push(&BTreeMap::new(), &cfg, &privacy, 100)?;
+    assert_eq!(to_push.len(), 1);
+    assert!(matches!(to_push[0].payload, SyncPayload::HistoryDelete { id, .. } if id == delete_id));
+
+    // Receiver rejects 100 secret events via custom pattern -> watermark MUST advance to 100
+    // AND rejected_ids MUST be distinct from duplicate_ids.
+    let receiver = Store::open_in_memory()?;
+    let evs: Vec<SyncEvent> = (1..=100)
+        .map(|i| SyncEvent {
+            id: Ulid::new(),
+            host_id: "peer".into(),
+            hostname: "peer".into(),
+            tag: SyncTag::Shell,
+            seq: i,
+            timestamp_ms: i,
+            payload: SyncPayload::ShellCommand {
+                command: format!(
+                    "export AWS_ACCESS_KEY_ID=AKIAIOSFODNN7EXAMPL{}",
+                    (b'A' + (i % 26) as u8) as char
+                ),
+                shell: "zsh".into(),
+                cwd: None,
+                timestamp_ms: i,
+            },
+        })
+        .collect();
+    let res = receiver.ingest_remote_events(&evs, &SyncConfig::default(), &privacy)?;
+    assert_eq!(res.skipped, 100);
+    assert_eq!(res.rejected_ids.len(), 100);
+    assert!(res.duplicate_ids.is_empty());
+    assert_eq!(receiver.sync_host_seqs()?.get("peer"), Some(&100));
     Ok(())
 }

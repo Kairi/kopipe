@@ -167,8 +167,12 @@ impl DaemonState {
     fn apply_config(&self, fresh: KopipeConfig) -> Result<()> {
         let sync_spec = SyncWorkerSpec::from_config(&fresh, &self.sync_key_path);
         let mcp_spec = tailscale_mcp_spec(&fresh);
+        let vault_policy = fresh.privacy.vault_key_storage;
         if let Ok(mut guard) = self.config.write() {
             *guard = fresh;
+        }
+        if let Ok(store) = self.store() {
+            store.set_key_storage(vault_policy);
         }
         // Clear it first: a failed resume leaves recording paused, but the config is valid.
         if let Ok(mut pause) = self.config_pause.lock()
@@ -185,12 +189,39 @@ impl DaemonState {
     fn config_invalid(&self) -> bool {
         self.config_pause.lock().map_or(true, |pause| pause.is_some())
     }
+
+    /// Resolve OS keyring / Vault key strictly OUTSIDE `Mutex<Store>` so a locked keyring prompt
+    /// never blocks clipboard capture, IPC search, or paste operations (W5).
+    fn ensure_vault_key_unlocked(&self) -> Result<()> {
+        let backend = {
+            let store = self.store()?;
+            kopipe_store::OsKeyring::for_path(store.vault_key_path())
+        };
+        self.ensure_vault_key_unlocked_with(&backend)
+    }
+
+    fn ensure_vault_key_unlocked_with(
+        &self,
+        backend: &dyn kopipe_store::KeyringBackend,
+    ) -> Result<()> {
+        let plan = {
+            let store = self.store()?;
+            store.vault_unlock_plan()?
+        };
+        if let Some(plan) = plan {
+            let bytes = kopipe_store::resolve_vault_key_bytes_unlocked(&plan, backend)?;
+            let store = self.store()?;
+            store.install_unlocked_vault_key(bytes)?;
+        }
+        Ok(())
+    }
 }
 
 pub fn run_daemon() -> Result<()> {
     let recording = ClipboardRecording::default();
     let loaded = KopipeConfig::load();
-    // Defaults would record apps and patterns that the user excluded.
+    // Defaults would record apps and patterns that the user excluded, and could violate vault_key_storage.
+    let initial_vault_policy = loaded.as_ref().ok().map(|c| c.privacy.vault_key_storage);
     let config_pause = loaded.is_err().then_some(true);
     if let Err(err) = &loaded {
         tracing::error!("recording paused until config.toml is fixed: {err:#}");
@@ -198,7 +229,7 @@ pub fn run_daemon() -> Result<()> {
     }
     let initial_cfg = loaded.unwrap_or_default();
     let config = Arc::new(RwLock::new(initial_cfg.clone()));
-    let store = Store::open_default().context("open kopipe store")?;
+    let store = Store::open_default_with_policy(initial_vault_policy).context("open kopipe store")?;
     let socket_path = default_socket_path();
     let listener = bind_listener(&socket_path)?;
 
@@ -278,6 +309,12 @@ pub fn run_daemon() -> Result<()> {
                 continue;
             }
             let cfg = ingest_state.current_config();
+            if ipc::should_quarantine_entry(&cfg, &entry).is_some()
+                && let Err(err) = ingest_state.ensure_vault_key_unlocked()
+            {
+                tracing::warn!("failed to unlock Vault key for secret quarantine: {err:#}");
+                continue;
+            }
             if let Ok(store) = ingest_state.store.lock() {
                 match record_entry(&store, &cfg, entry) {
                     Ok(None) => continue,

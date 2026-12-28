@@ -1,3 +1,4 @@
+pub mod base64;
 pub mod bundle;
 pub mod clipboard_poll;
 pub mod color;

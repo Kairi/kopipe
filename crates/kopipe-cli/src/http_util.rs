@@ -587,7 +587,10 @@ pub fn http_request(request: &HttpClientRequest<'_>) -> Result<HttpResponse> {
             .and_then(|v| v.parse::<usize>().ok())
         {
             if len > max_response_bytes {
-                bail!("HTTP response exceeds limit ({len} > {max_response_bytes})");
+                return Err(HttpReadError::PayloadTooLarge(format!(
+                    "HTTP response exceeds limit ({len} > {max_response_bytes})"
+                ))
+                .into());
             }
             resp_body.resize(len, 0);
             if len > 0 {
@@ -597,7 +600,10 @@ pub fn http_request(request: &HttpClientRequest<'_>) -> Result<HttpResponse> {
             let mut limited = reader.take((max_response_bytes + 1) as u64);
             limited.read_to_end(&mut resp_body)?;
             if resp_body.len() > max_response_bytes {
-                bail!("HTTP response exceeds limit");
+                return Err(HttpReadError::PayloadTooLarge(format!(
+                    "HTTP response exceeds limit ({max_response_bytes} bytes)"
+                ))
+                .into());
             }
         }
     }

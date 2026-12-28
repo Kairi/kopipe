@@ -230,6 +230,18 @@ pub(super) fn spawn_sync_worker(state: Arc<DaemonState>) -> thread::JoinHandle<(
                         ) {
                             Ok(rep) => Some(rep),
                             Err(err) => {
+                                if err
+                                    .downcast_ref::<crate::sync::SyncKeyMismatchError>()
+                                    .is_some()
+                                {
+                                    tracing::error!(
+                                        "sync paused due to Sync Key mismatch (import the matching key or reset the relay store, then reload config): {err:#}"
+                                    );
+                                    if !state.sync_worker.wait_for_change(seen_gen, None) {
+                                        break;
+                                    }
+                                    continue;
+                                }
                                 tracing::debug!(
                                     "sync cycle skipped (offline or hub unreachable): {err:#}"
                                 );

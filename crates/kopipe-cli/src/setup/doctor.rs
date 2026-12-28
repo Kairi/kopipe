@@ -301,6 +301,23 @@ fn format_vault_key_diagnostics(status: &kopipe_store::KeyStatus) -> Vec<String>
         .as_deref()
         .map(|f| format!(", fingerprint={f}"))
         .unwrap_or_default();
+    if status.conflict {
+        lines.push(format!(
+            "[FAIL] Vault key: conflict — both OS Keyring and {} hold different keys (keep both copies, verify with `kopipe secret key-status`, and import the active key)",
+            status.file_path.display()
+        ));
+        return lines;
+    }
+    if status.policy == kopipe_core::VaultKeyStorage::File
+        && !status.usable
+        && status.keyring_has_key
+    {
+        lines.push(
+            "[WARN] Vault key: policy=file, but a key exists only in OS Keyring (run `kopipe secret migrate-key file` or switch privacy.vault_key_storage to 'auto'/'keyring')"
+                .to_string(),
+        );
+        return lines;
+    }
     match (status.policy, status.location, status.keyring_available) {
         (kopipe_core::VaultKeyStorage::Keyring, _, false) => {
             lines.push(
@@ -419,7 +436,7 @@ fn format_tailscale_sync_diagnostics(
             }
             kopipe_core::SyncRole::Hub => {
                 let mode = if cfg.sync.relay_only {
-                    ", mode=relay-only (zero-knowledge)"
+                    ", mode=relay-only (encrypted relay; contents & images unreadable)"
                 } else {
                     ""
                 };
@@ -433,9 +450,24 @@ fn format_tailscale_sync_diagnostics(
         }
         if cfg.sync.role == kopipe_core::SyncRole::Hub && cfg.sync.relay_only {
             lines.push(
-                "[ OK ] Sync E2EE key: not required on zero-knowledge relay-only Hub".to_string(),
+                "[ OK ] Sync E2EE key: not required on encrypted relay-only Hub".to_string(),
             );
-        } else if let Some(key_id) = sync_key.fingerprint.as_deref() {
+        } else if sync_key.conflict {
+            lines.push(format!(
+                "[FAIL] Sync E2EE key: conflict — OS Keyring and {} hold different keys (do not regenerate; verify key_id on another peer and run `kopipe sync key import --stdin`)",
+                sync_key.file_path.display()
+            ));
+        } else if sync_key.policy == kopipe_core::VaultKeyStorage::File
+            && !sync_key.usable
+            && sync_key.keyring_has_key
+        {
+            lines.push(
+                "[WARN] Sync E2EE key: policy=file, but a key exists only in OS Keyring (switch policy to 'auto'/'keyring' or export/import into file)"
+                    .to_string(),
+            );
+        } else if sync_key.usable
+            && let Some(key_id) = sync_key.fingerprint.as_deref()
+        {
             lines.push(format!(
                 "[ OK ] Sync E2EE key: configured (key_id={key_id}, location={})",
                 sync_key.location.as_str()
@@ -510,14 +542,18 @@ mod doctor_tests {
             policy,
             location,
             keyring_available,
+            keyring_has_key: location == KeyLocation::OsKeyring,
             file_exists: location == KeyLocation::File,
+            usable: location != KeyLocation::NotInitialized
+                && (policy != VaultKeyStorage::Keyring || keyring_available),
+            conflict: false,
             fingerprint: fingerprint.map(str::to_string),
             file_path: PathBuf::from("/tmp/kopipe-test.key"),
         }
     }
 
     #[test]
-    fn vault_key_diagnostics_cover_keyring_file_and_fail_closed() {
+    fn vault_key_diagnostics_cover_keyring_file_conflict_and_fail_closed() {
         let ok_kr = format_vault_key_diagnostics(&sample_key_status(
             VaultKeyStorage::Auto,
             KeyLocation::OsKeyring,
@@ -541,6 +577,32 @@ mod doctor_tests {
             Some("fedcba9876543210"),
         ));
         assert!(fallback[0].contains("0600 file fallback"));
+
+        let mut conflict = sample_key_status(
+            VaultKeyStorage::Auto,
+            KeyLocation::OsKeyring,
+            true,
+            None,
+        );
+        conflict.conflict = true;
+        conflict.usable = false;
+        assert!(format_vault_key_diagnostics(&conflict)[0].starts_with("[FAIL] Vault key: conflict"));
+
+        let file_policy_keyring_only = KeyStatus {
+            policy: VaultKeyStorage::File,
+            location: KeyLocation::NotInitialized,
+            keyring_available: true,
+            keyring_has_key: true,
+            file_exists: false,
+            usable: false,
+            conflict: false,
+            fingerprint: None,
+            file_path: PathBuf::from("/tmp/kopipe-test.key"),
+        };
+        assert!(
+            format_vault_key_diagnostics(&file_policy_keyring_only)[0]
+                .starts_with("[WARN] Vault key: policy=file")
+        );
     }
 
     #[test]
@@ -640,7 +702,7 @@ mod doctor_tests {
         assert!(ok_lines.iter().any(|l| l.starts_with("[ OK ] Tailscale MCP: enabled") && l.contains("mode=bundle_only") && l.contains("auth=bearer")));
         assert!(!ok_lines.iter().any(|l| l.starts_with("[WARN]")));
 
-        // 4. Relay-only Hub without Sync Key reports zero-knowledge OK with zero warnings.
+        // 4. Relay-only Hub without Sync Key reports encrypted relay OK with zero warnings.
         hub_cfg.sync.relay_only = true;
         let relay_lines = format_tailscale_sync_diagnostics(
             &hub_cfg,
@@ -650,7 +712,7 @@ mod doctor_tests {
             Some(0),
             Some(10),
         );
-        assert!(relay_lines.iter().any(|l| l.contains("mode=relay-only (zero-knowledge)")));
+        assert!(relay_lines.iter().any(|l| l.contains("mode=relay-only (encrypted relay; contents & images unreadable)")));
         assert!(relay_lines.iter().any(|l| l.starts_with("[ OK ] Sync E2EE key: not required")));
         assert!(!relay_lines.iter().any(|l| l.starts_with("[WARN]")));
     }

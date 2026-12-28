@@ -96,8 +96,44 @@ impl From<&HistoryItem> for SyncHistoryItem {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum SyncBundleContent {
-    Text { kind: ContentKind, text: String },
-    Image { png_bytes: Vec<u8> },
+    Text {
+        kind: ContentKind,
+        text: String,
+    },
+    Image {
+        #[serde(with = "serde_base64_bytes")]
+        png_bytes: Vec<u8>,
+    },
+}
+
+mod serde_base64_bytes {
+    use serde::{Deserializer, Serializer, de};
+
+    pub fn serialize<S: Serializer>(bytes: &[u8], s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_str(&crate::base64::encode(bytes))
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<u8>, D::Error> {
+        struct BytesOrBase64;
+        impl<'de> de::Visitor<'de> for BytesOrBase64 {
+            type Value = Vec<u8>;
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                write!(f, "a base64 string or byte sequence")
+            }
+            fn visit_str<E: de::Error>(self, v: &str) -> Result<Vec<u8>, E> {
+                crate::base64::decode(v).map_err(E::custom)
+            }
+            // Events already queued in a local database hold a number array.
+            fn visit_seq<A: de::SeqAccess<'de>>(self, mut seq: A) -> Result<Vec<u8>, A::Error> {
+                let mut out = Vec::new();
+                while let Some(b) = seq.next_element::<u8>()? {
+                    out.push(b);
+                }
+                Ok(out)
+            }
+        }
+        d.deserialize_any(BytesOrBase64)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -194,33 +230,39 @@ impl SyncPayload {
         }
     }
 
-    /// Defense-in-depth check: never sync text that matches configured secret detectors.
+    /// Defense-in-depth check: never sync text that matches configured secret detectors,
+    /// kopipe exported keys (`kopipe-vk1:` / `kopipe-sk1:`), or private key/secret commands.
     pub fn contains_secret_content(&self, privacy: &PrivacyConfig) -> bool {
-        if !privacy.secret_detection {
-            return false;
-        }
+        let check = |t: &str| contains_secret(t, privacy) || crate::contains_private_command(t);
         match self {
-            Self::HistoryUpsert { item } => item
-                .text_content
-                .as_deref()
-                .is_some_and(|t| contains_secret(t, privacy)),
-            Self::SnippetUpsert { snippet } => {
-                contains_secret(&snippet.title, privacy) || contains_secret(&snippet.body, privacy)
-            }
+            Self::HistoryUpsert { item } => item.text_content.as_deref().is_some_and(check),
+            Self::SnippetUpsert { snippet } => check(&snippet.title) || check(&snippet.body),
             Self::ShellCommand { command, cwd, .. } => {
-                contains_secret(command, privacy)
-                    || cwd.as_deref().is_some_and(|d| contains_secret(d, privacy))
+                check(command) || cwd.as_deref().is_some_and(check)
             }
             Self::BundleUpsert { bundle } => {
-                contains_secret(&bundle.name, privacy)
-                    || contains_secret(&bundle.tried, privacy)
-                    || contains_secret(&bundle.next, privacy)
+                check(&bundle.name)
+                    || check(&bundle.tried)
+                    || check(&bundle.next)
                     || bundle.entries.iter().any(|e| match &e.content {
-                        SyncBundleContent::Text { text, .. } => contains_secret(text, privacy),
+                        SyncBundleContent::Text { text, .. } => check(text),
                         SyncBundleContent::Image { .. } => false,
                     })
             }
             _ => false,
+        }
+    }
+
+    /// Return `(history_id, is_purge)` for history events so v2 E2EE can attach a keyed
+    /// per-item correlation token allowing Relay-Only Hubs to erase purged ciphertexts.
+    pub fn history_target(&self) -> Option<(Ulid, bool)> {
+        match self {
+            Self::HistoryUpsert { item } => Some((item.id, false)),
+            Self::HistoryPin { id, .. }
+            | Self::HistoryDelete { id, .. }
+            | Self::HistoryRestore { id, .. } => Some((*id, false)),
+            Self::HistoryPurge { id, .. } => Some((*id, true)),
+            _ => None,
         }
     }
 
@@ -258,7 +300,7 @@ pub struct SyncEvent {
 
 /// E2EE wire envelope for Sync Protocol v2.
 /// `ciphertext` holds Base64(12-byte random nonce || AES-256-GCM(JSON(`SyncPayload`)) || 16-byte tag)
-/// authenticated with AAD bound to `id`, `host_id`, `hostname`, `tag`, `seq`, `timestamp_ms`, `key_id`.
+/// authenticated with unambiguous length-prefixed AAD bound to every envelope metadata field.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EncryptedSyncEvent {
     pub id: Ulid,
@@ -269,6 +311,13 @@ pub struct EncryptedSyncEvent {
     pub timestamp_ms: i64,
     pub key_id: String,
     pub ciphertext: String,
+    /// Optional keyed BLAKE3 token for a history item ID so a Relay-Only Hub can drop
+    /// prior encrypted envelopes when a purge tombstone arrives, without learning the ULID.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub item_token: Option<String>,
+    /// True only for `HistoryPurge` envelopes; authenticated inside AAD.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub is_purge: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -278,7 +327,7 @@ pub struct SyncStatusResponse {
     pub hub_hostname: String,
     #[serde(default)]
     pub relay_only: bool,
-    /// Public 16-hex-char Sync Key fingerprint (`None` on relay-only zero-knowledge Hubs).
+    /// Public 16-hex-char Sync Key fingerprint (on a relay-only Hub, of the envelopes it holds).
     #[serde(default)]
     pub key_id: Option<String>,
     /// Map of `host_id -> max_seq` known by the hub.
@@ -297,6 +346,12 @@ pub struct SyncPushResponse {
     pub protocol_version: String,
     pub accepted: usize,
     pub skipped: usize,
+    /// Event IDs accepted or already present (duplicate/compacted) on the Hub.
+    #[serde(default)]
+    pub acknowledged_ids: Vec<Ulid>,
+    /// Event IDs rejected by Hub policy (e.g. secret detector); not treated as synced.
+    #[serde(default)]
+    pub rejected_ids: Vec<Ulid>,
     pub host_seqs: BTreeMap<String, i64>,
 }
 

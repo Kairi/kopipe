@@ -334,7 +334,7 @@ pub(crate) enum SyncAction {
         /// Configure this machine as the central Tailscale sync hub
         #[arg(long)]
         hub: bool,
-        /// Zero-knowledge relay-only Hub mode: stores and relays encrypted envelopes/blobs without holding the Sync Key
+        /// Relay-only Hub: stores and relays encrypted envelopes and images without the Sync Key, so it cannot read them
         #[arg(long, requires = "hub")]
         relay_only: bool,
         /// Configure this machine as a sync client pointing to a Tailscale hub hostname or IP (e.g. omarchy)
@@ -371,6 +371,8 @@ pub(crate) enum SyncAction {
         #[arg(long)]
         backfill: bool,
     },
+    /// On a relay-only Hub, drop every relayed event and image after a Sync Key change. Local history stays
+    ResetRelay,
     /// Run the Tailscale sync hub HTTP server in the foreground
     Serve {
         /// Bind target: "tailscale" (auto-detected Tailscale IP), "127.0.0.1", or explicit IP
@@ -382,7 +384,7 @@ pub(crate) enum SyncAction {
         /// Optional shared Bearer token required from clients
         #[arg(long)]
         token: Option<String>,
-        /// Serve as a zero-knowledge relay-only Hub without requiring a Sync Key
+        /// Serve as a relay-only Hub that cannot decrypt contents or images
         #[arg(long)]
         relay_only: bool,
     },

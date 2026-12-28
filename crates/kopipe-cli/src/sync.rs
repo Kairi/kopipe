@@ -1,20 +1,21 @@
 use crate::http_util::{
-    HttpClientRequest, HttpRequest, check_bearer_auth, http_request, read_http_request,
-    write_http_read_error, write_http_response, write_json_bytes, write_json_response,
-    write_json_response_with_headers,
+    HttpClientRequest, HttpReadError, HttpRequest, check_bearer_auth, http_request,
+    read_http_request, write_http_read_error, write_http_response, write_json_bytes,
+    write_json_response, write_json_response_with_headers,
 };
 use anyhow::{Context, Result, bail};
 use kopipe_core::{
     EncryptedSyncEvent, KopipeConfig, PrivacyConfig, SYNC_PROTOCOL_VERSION, SyncConfig, SyncEvent,
-    SyncPullRequest, SyncPullResponse, SyncPushRequest, SyncPushResponse, SyncStatusResponse,
-    TailscaleStatus,
+    SyncPayload, SyncPullRequest, SyncPullResponse, SyncPushRequest, SyncPushResponse,
+    SyncStatusResponse, TailscaleStatus,
 };
 use kopipe_platform::{
     query_tailscale_status, record_remote_shell_command, resolve_bind_addr, resolve_hub_endpoint,
 };
 use kopipe_store::{KeyPurpose, Store, SyncCipher, SyncIngestResult, SyncPeerUpdate};
 use serde_json::json;
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::fmt;
 #[cfg(test)]
 use std::net::SocketAddr;
 use std::net::{TcpListener, TcpStream};
@@ -23,6 +24,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use ulid::Ulid;
 
 fn now_ms() -> i64 {
     SystemTime::now()
@@ -32,8 +34,26 @@ fn now_ms() -> i64 {
 }
 
 const MAX_JSON_BODY: usize = 32 * 1024 * 1024;
+const MAX_BATCH_WIRE_BYTES: usize = 16 * 1024 * 1024;
+const MAX_SINGLE_EVENT_WIRE_BYTES: usize = MAX_JSON_BODY - 64 * 1024;
 const MAX_EVENTS_PER_BATCH: usize = 100;
 const BLOB_AEAD_OVERHEAD: usize = 12 + 16;
+
+/// Returned when the Hub or a pulled encrypted envelope uses a different Sync Key (`key_id`).
+/// Callers (especially the daemon background worker) treat this as a persistent configuration
+/// mismatch and pause automatic retries without advancing the sync cursor.
+#[derive(Debug, Clone)]
+pub struct SyncKeyMismatchError {
+    pub detail: String,
+}
+
+impl fmt::Display for SyncKeyMismatchError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.detail)
+    }
+}
+
+impl std::error::Error for SyncKeyMismatchError {}
 
 #[derive(Debug, Clone, Default)]
 pub struct SyncCycleReport {
@@ -42,6 +62,9 @@ pub struct SyncCycleReport {
     pub pushed_blobs: usize,
     pub pulled_events: usize,
     pub pulled_blobs: usize,
+    pub rejected_events: usize,
+    pub deferred_events: usize,
+    pub skipped_oversized_events: usize,
     pub newest_remote_history: Option<kopipe_core::HistoryItem>,
 }
 
@@ -73,7 +96,7 @@ pub fn load_default_sync_cipher(privacy: &PrivacyConfig) -> Result<SyncCipher> {
 }
 
 /// Bind and run the kopipe Sync Protocol v2 (E2EE) Hub HTTP server on the configured bind IP.
-/// When `config.sync.relay_only` is true, runs as a zero-knowledge relay without needing a Sync Key.
+/// When `config.sync.relay_only` is true, runs as an encrypted relay without needing a Sync Key.
 pub fn run_sync_hub(
     store: Arc<Mutex<Store>>,
     config: KopipeConfig,
@@ -246,7 +269,11 @@ fn handle_hub_status(stream: &mut TcpStream, ctx: &HubContext) -> Result<()> {
             hub_host_id: guard.host_id().to_string(),
             hub_hostname: guard.hostname().to_string(),
             relay_only: ctx.cfg.sync.relay_only,
-            key_id: ctx.cipher.as_ref().map(|c| c.key_id().to_string()),
+            // A relay reports the key of what it holds, so a peer with another key stops before pushing.
+            key_id: match &ctx.cipher {
+                Some(cipher) => Some(cipher.key_id().to_string()),
+                None => guard.relay_key_id()?,
+            },
             host_seqs: guard.sync_host_seqs()?,
             total_events: guard.sync_total_count()?,
         }
@@ -295,6 +322,17 @@ fn handle_hub_push(stream: &mut TcpStream, req: &HttpRequest, ctx: &HubContext) 
         }
         let (ingest, host_seqs): (SyncIngestResult, _) = {
             let guard = ctx.store.lock().ok().context("store lock poisoned")?;
+            let held = guard.relay_key_id()?;
+            if let Some(expected) = held.as_ref().or(push.events.first().map(|ev| &ev.key_id))
+                && let Some(other) = push.events.iter().find(|ev| ev.key_id != *expected)
+            {
+                let error = format!(
+                    "Sync key mismatch (client key_id={}, relay holds key_id={expected}). Import the shared key, or run `kopipe sync reset-relay` on the relay after a key change.",
+                    other.key_id
+                );
+                drop(guard);
+                return write_json_response(stream, 403, "Forbidden", &json!({ "error": error }));
+            }
             let res = guard.ingest_relay_events(&push.events)?;
             record_push_peers(&guard, &push.events);
             let _ = guard.compact_sync_events(
@@ -305,6 +343,8 @@ fn handle_hub_push(stream: &mut TcpStream, req: &HttpRequest, ctx: &HubContext) 
             let seqs = guard.sync_host_seqs()?;
             (res, seqs)
         };
+        let mut acknowledged_ids = ingest.accepted_ids;
+        acknowledged_ids.extend(ingest.duplicate_ids);
         return write_json_bytes(
             stream,
             200,
@@ -313,6 +353,8 @@ fn handle_hub_push(stream: &mut TcpStream, req: &HttpRequest, ctx: &HubContext) 
                 protocol_version: SYNC_PROTOCOL_VERSION.to_string(),
                 accepted: ingest.accepted,
                 skipped: ingest.skipped,
+                acknowledged_ids,
+                rejected_ids: ingest.rejected_ids,
                 host_seqs,
             })?,
         );
@@ -379,6 +421,8 @@ fn handle_hub_push(stream: &mut TcpStream, req: &HttpRequest, ctx: &HubContext) 
         );
     }
 
+    let mut acknowledged_ids = ingest.accepted_ids;
+    acknowledged_ids.extend(ingest.duplicate_ids);
     write_json_bytes(
         stream,
         200,
@@ -387,6 +431,8 @@ fn handle_hub_push(stream: &mut TcpStream, req: &HttpRequest, ctx: &HubContext) 
             protocol_version: SYNC_PROTOCOL_VERSION.to_string(),
             accepted: ingest.accepted,
             skipped: ingest.skipped,
+            acknowledged_ids,
+            rejected_ids: ingest.rejected_ids,
             host_seqs,
         })?,
     )
@@ -442,6 +488,37 @@ fn record_pull_peer(guard: &Store, pull: &SyncPullRequest, sent: u64) {
     }
 }
 
+/// Cut a page at `max_batch_bytes`. An event too large to send at all is left out, so that the
+/// newer events of that machine still arrive.
+fn cap_encrypted_events_by_wire_bytes(
+    events: Vec<EncryptedSyncEvent>,
+    db_has_more: bool,
+    max_batch_bytes: usize,
+) -> Result<(Vec<EncryptedSyncEvent>, bool)> {
+    let mut out = Vec::with_capacity(events.len());
+    let mut has_more = db_has_more;
+    let mut wire_bytes = 128usize; // JSON envelope overhead
+    for ev in events {
+        let ev_bytes = serde_json::to_vec(&ev)?.len() + 1;
+        if ev_bytes > MAX_SINGLE_EVENT_WIRE_BYTES {
+            tracing::warn!(
+                event_id = %ev.id,
+                bytes = ev_bytes,
+                limit = MAX_SINGLE_EVENT_WIRE_BYTES,
+                "sync event is too large to send; leaving it out"
+            );
+            continue;
+        }
+        if !out.is_empty() && wire_bytes + ev_bytes > max_batch_bytes {
+            has_more = true;
+            break;
+        }
+        wire_bytes += ev_bytes;
+        out.push(ev);
+    }
+    Ok((out, has_more))
+}
+
 fn handle_hub_pull(stream: &mut TcpStream, req: &HttpRequest, ctx: &HubContext) -> Result<()> {
     let pull: SyncPullRequest = match serde_json::from_slice(&req.body) {
         Ok(p) => p,
@@ -461,12 +538,16 @@ fn handle_hub_pull(stream: &mut TcpStream, req: &HttpRequest, ctx: &HubContext) 
     };
 
     if ctx.cfg.sync.relay_only {
-        let (events, has_more) = {
+        let (raw_events, db_has_more) = {
             let guard = ctx.store.lock().ok().context("store lock poisoned")?;
-            let (events, has_more) = guard.relay_events_since(&pull.since, limit)?;
-            record_pull_peer(&guard, &pull, events.len() as u64);
-            (events, has_more)
+            guard.relay_events_since(&pull.since, limit)?
         };
+        let (events, has_more) =
+            cap_encrypted_events_by_wire_bytes(raw_events, db_has_more, MAX_BATCH_WIRE_BYTES)?;
+        {
+            let guard = ctx.store.lock().ok().context("store lock poisoned")?;
+            record_pull_peer(&guard, &pull, events.len() as u64);
+        }
         return write_json_bytes(
             stream,
             200,
@@ -488,10 +569,21 @@ fn handle_hub_pull(stream: &mut TcpStream, req: &HttpRequest, ctx: &HubContext) 
         );
     };
 
-    let (plain_events, has_more) = {
+    let (plain_events, db_has_more) = {
         let guard = ctx.store.lock().ok().context("store lock poisoned")?;
-        let (events, has_more) = guard.sync_events_since(&pull.since, limit)?;
-        for event in &events {
+        guard.sync_events_since(&pull.since, limit)?
+    };
+
+    let encrypted_all: Vec<EncryptedSyncEvent> = plain_events
+        .iter()
+        .map(|ev| cipher.encrypt_event(ev))
+        .collect::<Result<_>>()?;
+    let (encrypted, has_more) =
+        cap_encrypted_events_by_wire_bytes(encrypted_all, db_has_more, MAX_BATCH_WIRE_BYTES)?;
+
+    {
+        let guard = ctx.store.lock().ok().context("store lock poisoned")?;
+        for event in &plain_events {
             for plain_hash in event.payload.referenced_blob_hashes() {
                 if is_valid_hex_hash(&plain_hash) {
                     let wire_id = cipher.blob_wire_id(&plain_hash);
@@ -499,14 +591,8 @@ fn handle_hub_pull(stream: &mut TcpStream, req: &HttpRequest, ctx: &HubContext) 
                 }
             }
         }
-        record_pull_peer(&guard, &pull, events.len() as u64);
-        (events, has_more)
-    };
-
-    let encrypted: Vec<EncryptedSyncEvent> = plain_events
-        .iter()
-        .map(|ev| cipher.encrypt_event(ev))
-        .collect::<Result<_>>()?;
+        record_pull_peer(&guard, &pull, encrypted.len() as u64);
+    }
 
     write_json_bytes(
         stream,
@@ -803,123 +889,373 @@ fn sync_once_to_endpoint_inner<S: SyncStoreAccess>(
     if let Some(hub_key_id) = hub_status.key_id.as_deref()
         && hub_key_id != ep.cipher.key_id()
     {
-        bail!(
-            "Sync key mismatch with hub {} (hub key_id={}, local key_id={}). Import the same Sync Key via `kopipe sync key import`.",
-            hub_status.hub_hostname,
-            hub_key_id,
-            ep.cipher.key_id()
-        );
+        return Err(SyncKeyMismatchError {
+            detail: format!(
+                "Sync key mismatch with hub {} (hub key_id={}, local key_id={}). Import the same Sync Key via `kopipe sync key import`.",
+                hub_status.hub_hostname,
+                hub_key_id,
+                ep.cipher.key_id()
+            ),
+        }
+        .into());
     }
 
-    // 2. Push local pending events in batches (encrypting and uploading missing image blobs first).
-    let mut uploaded_blobs = HashSet::new();
+    // 2. Push local pending events in batches (uploading and confirming image blobs first).
+    push_pending_events(store, ep, &mut hub_status, &mut report)?;
+
+    // 3. Pull encrypted remote events from the hub in batches, decrypting outside the store lock.
+    pull_remote_events(store, ep, &mut report)?;
+
+    let hub_role = if hub_status.relay_only { "relay" } else { "hub" };
+    let _ = store.with_store(|s| {
+        let _ = s.record_sync_peer(&SyncPeerUpdate {
+            host_id: &hub_status.hub_host_id,
+            hostname: &hub_status.hub_hostname,
+            role: hub_role,
+            synced_at_ms: now_ms(),
+            last_pushed_events: report.pushed_events as u64,
+            last_pulled_events: report.pulled_events as u64,
+            total_events_delta: report.pushed_events as u64,
+        });
+        let _ = s.compact_sync_events(
+            ep.sync_cfg.max_sync_events,
+            ep.sync_cfg.event_retention_days,
+            false,
+        );
+        Ok(())
+    });
+
+    Ok(report)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum BlobUploadState {
+    Ready,
+    RejectedTooLarge,
+    Failed,
+    /// Neither this machine nor the Hub has the image any more.
+    Gone,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PullBlobState {
+    Ready,
+    Oversized,
+    /// The Hub answered 404. Images reach it before their event, so it was deleted there.
+    Gone,
+    Failed,
+}
+
+type PushChunk = Vec<(Ulid, EncryptedSyncEvent)>;
+
+fn chunk_encrypted_push_batches(
+    encrypted: Vec<(Ulid, EncryptedSyncEvent)>,
+    max_batch_bytes: usize,
+) -> Result<(Vec<PushChunk>, usize)> {
+    let mut batches: Vec<Vec<(Ulid, EncryptedSyncEvent)>> = Vec::new();
+    let mut current: Vec<(Ulid, EncryptedSyncEvent)> = Vec::new();
+    let mut current_bytes = 128usize;
+    let mut skipped_oversized = 0usize;
+
+    for (id, ev) in encrypted {
+        let ev_bytes = serde_json::to_vec(&ev)?.len() + 1;
+        if ev_bytes > MAX_SINGLE_EVENT_WIRE_BYTES {
+            tracing::warn!(
+                event_id = %id,
+                bytes = ev_bytes,
+                limit = MAX_SINGLE_EVENT_WIRE_BYTES,
+                "deferring single sync event that exceeds HTTP JSON body limit"
+            );
+            skipped_oversized += 1;
+            continue;
+        }
+        if !current.is_empty() && current_bytes + ev_bytes > max_batch_bytes {
+            batches.push(std::mem::take(&mut current));
+            current_bytes = 128usize;
+        }
+        current_bytes += ev_bytes;
+        current.push((id, ev));
+    }
+    if !current.is_empty() {
+        batches.push(current);
+    }
+    Ok((batches, skipped_oversized))
+}
+
+/// The clip or snippet an event changes. Later changes must not overtake a deferred one.
+fn event_target(payload: &SyncPayload) -> Option<Ulid> {
+    match payload {
+        SyncPayload::SnippetUpsert { snippet } => Some(snippet.id),
+        SyncPayload::SnippetDelete { id, .. } => Some(*id),
+        _ => payload.history_target().map(|(id, _)| id),
+    }
+}
+
+fn push_pending_events<S: SyncStoreAccess>(
+    store: &S,
+    ep: &ClientEndpoint<'_>,
+    hub_status: &mut SyncStatusResponse,
+    report: &mut SyncCycleReport,
+) -> Result<()> {
+    let mut scan_after_seq: i64 = 0;
+    let mut blob_states: HashMap<String, BlobUploadState> = HashMap::new();
+    let mut deferred_targets: HashSet<Ulid> = HashSet::new();
+    let scan_through_seq =
+        store.with_store(|s| Ok(s.sync_host_seqs()?.get(s.host_id()).copied().unwrap_or(0)))?;
+
     loop {
-        let (batch, candidate_blobs) = store.with_store(|s| {
-            let batch = s.sync_events_to_push(
-                &hub_status.host_seqs,
+        let prev_scan = scan_after_seq;
+        let (push_batch, pending_blobs) = store.with_store(|s| {
+            let hub_seq = hub_status.host_seqs.get(s.host_id()).copied().unwrap_or(0);
+            let batch = s.sync_events_to_push_batch(
+                scan_after_seq,
+                scan_through_seq,
+                hub_seq,
                 ep.sync_cfg,
                 ep.privacy,
                 MAX_EVENTS_PER_BATCH,
             )?;
-            let mut blobs = Vec::new();
-            for event in &batch {
+            let mut to_upload: Vec<(String, Option<Vec<u8>>)> = Vec::new();
+            let mut seen_in_batch = HashSet::new();
+            for event in &batch.events {
                 for hash in event.payload.referenced_blob_hashes() {
-                    if !is_valid_hex_hash(&hash) || !uploaded_blobs.insert(hash.clone()) {
+                    if !is_valid_hex_hash(&hash)
+                        || blob_states.contains_key(&hash)
+                        || !seen_in_batch.insert(hash.clone())
+                    {
                         continue;
                     }
-                    if let Some(bytes) = s.blobs().get(&hash)?
-                        && bytes.len() <= ep.sync_cfg.max_blob_bytes
-                    {
-                        blobs.push((hash, bytes));
-                    }
+                    let bytes = s.blobs().get(&hash)?;
+                    to_upload.push((hash, bytes));
                 }
             }
-            Ok((batch, blobs))
+            Ok((batch, to_upload))
         })?;
-        if batch.is_empty() {
-            break;
+        scan_after_seq = push_batch.scanned_through_seq;
+
+        if push_batch.events.is_empty() {
+            if !push_batch.has_more || scan_after_seq <= prev_scan {
+                break;
+            }
+            continue;
         }
-        for (plain_hash, plain_bytes) in candidate_blobs {
-            let wire_id = ep.cipher.blob_wire_id(&plain_hash);
-            let head = http_request(
-                &HttpClientRequest::new(
-                    ep.host,
-                    ep.port,
-                    "HEAD",
-                    &format!("/api/v2/sync/blobs/{wire_id}"),
-                )
-                .auth_token(&ep.sync_cfg.auth_token)
-                .max_response_bytes(1024),
-            )?;
-            if head.status == 404 {
-                let (_, encrypted_blob) = ep.cipher.encrypt_blob(&plain_hash, &plain_bytes)?;
-                let put = http_request(
-                    &HttpClientRequest::new(
-                        ep.host,
-                        ep.port,
-                        "PUT",
-                        &format!("/api/v2/sync/blobs/{wire_id}"),
-                    )
-                    .auth_token(&ep.sync_cfg.auth_token)
-                    .content_type(Some("application/octet-stream"))
-                    .body(&encrypted_blob)
-                    .max_response_bytes(4096),
+
+        // Upload referenced blobs outside Store lock and record exact confirmation per hash.
+        for (plain_hash, maybe_bytes) in pending_blobs {
+            if let Some(plain_bytes) = &maybe_bytes
+                && plain_bytes.len() > ep.sync_cfg.max_blob_bytes
+            {
+                tracing::warn!(
+                    blob = %plain_hash,
+                    bytes = plain_bytes.len(),
+                    limit = ep.sync_cfg.max_blob_bytes,
+                    "local image blob exceeds sync.max_blob_bytes; deferring referencing event"
+                );
+                blob_states.insert(plain_hash, BlobUploadState::RejectedTooLarge);
+                continue;
+            }
+            let state = upload_blob_to_hub(ep, &plain_hash, maybe_bytes.as_deref(), report)?;
+            blob_states.insert(plain_hash, state);
+        }
+
+        // Partition events: only push events whose referenced blobs are confirmed present on Hub.
+        let mut sendable: Vec<SyncEvent> = Vec::with_capacity(push_batch.events.len());
+        let mut deferred_ids = Vec::new();
+        let mut gone_ids = Vec::new();
+        for ev in push_batch.events {
+            let states: Vec<_> = ev
+                .payload
+                .referenced_blob_hashes()
+                .into_iter()
+                .filter(|h| is_valid_hex_hash(h))
+                .map(|h| blob_states.get(&h).copied().unwrap_or(BlobUploadState::Failed))
+                .collect();
+            let target = event_target(&ev.payload);
+            if states.contains(&BlobUploadState::Gone) {
+                gone_ids.push(ev.id);
+            } else if target.is_some_and(|id| deferred_targets.contains(&id))
+                || states.iter().any(|state| *state != BlobUploadState::Ready)
+            {
+                deferred_targets.extend(target);
+                deferred_ids.push(ev.id);
+            } else {
+                sendable.push(ev);
+            }
+        }
+        report.deferred_events += deferred_ids.len();
+        store.with_store(|s| {
+            s.mark_sync_events_pending(&deferred_ids)?;
+            s.mark_sync_events_pushed(&gone_ids)?;
+            let hub_seq = hub_status.host_seqs.get(s.host_id()).copied().unwrap_or(0);
+            s.renumber_late_sync_events(&mut sendable, hub_seq)
+        })?;
+
+        if !sendable.is_empty() {
+            let encrypted: Vec<(Ulid, EncryptedSyncEvent)> = sendable
+                .iter()
+                .map(|ev| Ok((ev.id, ep.cipher.encrypt_event(ev)?)))
+                .collect::<Result<_>>()?;
+            let (sub_batches, oversized_count) =
+                chunk_encrypted_push_batches(encrypted, MAX_BATCH_WIRE_BYTES)?;
+            report.deferred_events += oversized_count;
+
+            for sub_batch in sub_batches {
+                let batch_ids: Vec<Ulid> = sub_batch.iter().map(|(id, _)| *id).collect();
+                let events: Vec<EncryptedSyncEvent> =
+                    sub_batch.into_iter().map(|(_, ev)| ev).collect();
+                let req_body = serde_json::to_vec(&SyncPushRequest {
+                    protocol_version: SYNC_PROTOCOL_VERSION.to_string(),
+                    events,
+                })?;
+                let push_resp = http_request(
+                    &HttpClientRequest::new(ep.host, ep.port, "POST", "/api/v2/sync/push")
+                        .auth_token(&ep.sync_cfg.auth_token)
+                        .content_type(Some("application/json"))
+                        .body(&req_body)
+                        .max_response_bytes(MAX_JSON_BODY),
                 )?;
-                if put.status == 200 {
-                    report.pushed_blobs += 1;
+                if push_resp.status == 403 {
+                    let body_text = String::from_utf8_lossy(&push_resp.body);
+                    if body_text.contains("Sync key mismatch") {
+                        return Err(SyncKeyMismatchError {
+                            detail: body_text.into_owned(),
+                        }
+                        .into());
+                    }
                 }
+                if push_resp.status != 200 {
+                    bail!(
+                        "sync hub push returned HTTP {}: {}",
+                        push_resp.status,
+                        String::from_utf8_lossy(&push_resp.body)
+                    );
+                }
+                let parsed: SyncPushResponse = serde_json::from_slice(&push_resp.body)?;
+                let ack_ids = if !parsed.acknowledged_ids.is_empty()
+                    || !parsed.rejected_ids.is_empty()
+                {
+                    parsed.acknowledged_ids
+                } else if parsed.skipped == 0 && parsed.accepted == batch_ids.len() {
+                    batch_ids
+                } else {
+                    Vec::new()
+                };
+                if !ack_ids.is_empty() {
+                    store.with_store(|s| s.mark_sync_events_pushed(&ack_ids))?;
+                }
+                report.pushed_events += parsed.accepted;
+                report.rejected_events += parsed.rejected_ids.len();
+                hub_status.host_seqs = parsed.host_seqs;
             }
         }
 
-        let ids: Vec<_> = batch.iter().map(|e| e.id).collect();
-        let encrypted_events: Vec<EncryptedSyncEvent> = batch
-            .iter()
-            .map(|ev| ep.cipher.encrypt_event(ev))
-            .collect::<Result<_>>()?;
-        let req_body = serde_json::to_vec(&SyncPushRequest {
-            protocol_version: SYNC_PROTOCOL_VERSION.to_string(),
-            events: encrypted_events,
-        })?;
-        let push_resp = http_request(
-            &HttpClientRequest::new(ep.host, ep.port, "POST", "/api/v2/sync/push")
-                .auth_token(&ep.sync_cfg.auth_token)
-                .content_type(Some("application/json"))
-                .body(&req_body)
-                .max_response_bytes(MAX_JSON_BODY),
-        )?;
-        if push_resp.status != 200 {
-            bail!(
-                "sync hub push returned HTTP {}: {}",
-                push_resp.status,
-                String::from_utf8_lossy(&push_resp.body)
-            );
-        }
-        let parsed: SyncPushResponse = serde_json::from_slice(&push_resp.body)?;
-        store.with_store(|s| s.mark_sync_events_pushed(&ids))?;
-        report.pushed_events += parsed.accepted;
-        hub_status.host_seqs = parsed.host_seqs;
-        if ids.len() < MAX_EVENTS_PER_BATCH {
+        if !push_batch.has_more || scan_after_seq <= prev_scan {
             break;
         }
     }
+    Ok(())
+}
 
-    // 3. Pull encrypted remote events from the hub in batches, decrypting outside the store lock.
-    let mut downloaded_blobs = HashSet::new();
-    let max_wire_blob = ep
-        .sync_cfg
-        .max_blob_bytes
-        .saturating_add(BLOB_AEAD_OVERHEAD)
-        .max(1024);
+fn upload_blob_to_hub(
+    ep: &ClientEndpoint<'_>,
+    plain_hash: &str,
+    plain_bytes: Option<&[u8]>,
+    report: &mut SyncCycleReport,
+) -> Result<BlobUploadState> {
+    let wire_id = ep.cipher.blob_wire_id(plain_hash);
+    let head = http_request(
+        &HttpClientRequest::new(
+            ep.host,
+            ep.port,
+            "HEAD",
+            &format!("/api/v2/sync/blobs/{wire_id}"),
+        )
+        .auth_token(&ep.sync_cfg.auth_token)
+        .max_response_bytes(1024),
+    )?;
+    if head.status == 200 {
+        return Ok(BlobUploadState::Ready);
+    }
+    if head.status != 404 {
+        tracing::warn!(
+            blob = %plain_hash,
+            status = head.status,
+            "sync hub HEAD blob returned unexpected status; deferring referencing event"
+        );
+        return Ok(BlobUploadState::Failed);
+    }
+    let Some(plain_bytes) = plain_bytes else {
+        tracing::warn!(
+            blob = %plain_hash,
+            "sync image is missing here and on the hub; dropping the referencing event"
+        );
+        return Ok(BlobUploadState::Gone);
+    };
+    let (_, encrypted_blob) = ep.cipher.encrypt_blob(plain_hash, plain_bytes)?;
+    let put = http_request(
+        &HttpClientRequest::new(
+            ep.host,
+            ep.port,
+            "PUT",
+            &format!("/api/v2/sync/blobs/{wire_id}"),
+        )
+        .auth_token(&ep.sync_cfg.auth_token)
+        .content_type(Some("application/octet-stream"))
+        .body(&encrypted_blob)
+        .max_response_bytes(4096),
+    )?;
+    match put.status {
+        200 => {
+            report.pushed_blobs += 1;
+            Ok(BlobUploadState::Ready)
+        }
+        413 => {
+            tracing::warn!(
+                blob = %plain_hash,
+                bytes = plain_bytes.len(),
+                "sync hub rejected image blob (HTTP 413: exceeds hub max_blob_bytes); deferring referencing event"
+            );
+            Ok(BlobUploadState::RejectedTooLarge)
+        }
+        status => {
+            tracing::warn!(
+                blob = %plain_hash,
+                status,
+                body = %String::from_utf8_lossy(&put.body),
+                "sync hub PUT blob failed; deferring referencing event"
+            );
+            Ok(BlobUploadState::Failed)
+        }
+    }
+}
+
+fn pull_remote_events<S: SyncStoreAccess>(
+    store: &S,
+    ep: &ClientEndpoint<'_>,
+    report: &mut SyncCycleReport,
+) -> Result<()> {
+    let max_wire_blob = ep.sync_cfg.max_blob_bytes.saturating_add(BLOB_AEAD_OVERHEAD);
+    let mut prev_since: Option<BTreeMap<String, i64>> = None;
+
     loop {
-        let req_body = store.with_store(|s| {
+        let (since, req_body) = store.with_store(|s| {
             let since = s.sync_host_seqs()?;
-            Ok(serde_json::to_vec(&SyncPullRequest {
-                since,
+            let body = serde_json::to_vec(&SyncPullRequest {
+                since: since.clone(),
                 limit: MAX_EVENTS_PER_BATCH,
                 client_host_id: Some(s.host_id().to_string()),
                 client_hostname: Some(s.hostname().to_string()),
-            })?)
+            })?;
+            Ok((since, body))
         })?;
+        if prev_since.as_ref() == Some(&since) {
+            tracing::warn!(
+                "sync pull cursor made zero progress across consecutive batches; stopping pull loop"
+            );
+            break;
+        }
+        prev_since = Some(since);
+
         let pull_resp = http_request(
             &HttpClientRequest::new(ep.host, ep.port, "POST", "/api/v2/sync/pull")
                 .auth_token(&ep.sync_cfg.auth_token)
@@ -946,31 +1282,71 @@ fn sync_once_to_endpoint_inner<S: SyncStoreAccess>(
             break;
         }
 
-        let decrypted_events: Vec<SyncEvent> = pulled
-            .events
-            .iter()
-            .map(|env| ep.cipher.decrypt_event(env))
-            .collect::<Result<_>>()?;
+        // Verify key_id BEFORE mutating local state or advancing cursors (W1 fail-closed).
+        let mut decrypted_events = Vec::with_capacity(pulled.events.len());
+        for env in &pulled.events {
+            if env.key_id != ep.cipher.key_id() {
+                return Err(SyncKeyMismatchError {
+                    detail: format!(
+                        "Sync key mismatch on event from {} (event key_id={}, local key_id={}). Cursor was preserved; import the matching Sync Key with `kopipe sync key import`, or run `kopipe sync reset-relay` on the relay after a key change.",
+                        env.hostname,
+                        env.key_id,
+                        ep.cipher.key_id()
+                    ),
+                }
+                .into());
+            }
+            decrypted_events.push(ep.cipher.decrypt_event(env)?);
+        }
 
-        // Identify missing blobs under a brief lock, fetch and decrypt over HTTP unlocked, then persist.
+        // Resolve referenced blobs under brief lock, then fetch and verify outside lock.
+        let mut blob_declared_sizes: HashMap<String, u64> = HashMap::new();
+        for event in &decrypted_events {
+            if let SyncPayload::HistoryUpsert { item } = &event.payload
+                && let Some(hash) = item.blob_hash.as_deref()
+                && is_valid_hex_hash(hash)
+            {
+                blob_declared_sizes
+                    .entry(hash.to_string())
+                    .and_modify(|prev| *prev = (*prev).max(item.byte_size))
+                    .or_insert(item.byte_size);
+            }
+        }
+
+        let mut blob_states: HashMap<String, PullBlobState> = HashMap::new();
         let missing_blobs = store.with_store(|s| {
             let mut missing = Vec::new();
             for event in &decrypted_events {
                 for hash in event.payload.referenced_blob_hashes() {
-                    if !is_valid_hex_hash(&hash) || !downloaded_blobs.insert(hash.clone()) {
+                    if !is_valid_hex_hash(&hash) || blob_states.contains_key(&hash) {
                         continue;
                     }
-                    if s.blobs().get(&hash)?.is_none() {
-                        missing.push(hash);
+                    if s.blobs().get(&hash)?.is_some() {
+                        blob_states.insert(hash, PullBlobState::Ready);
+                    } else {
+                        let declared = blob_declared_sizes.get(&hash).copied().unwrap_or(0);
+                        blob_states.insert(hash.clone(), PullBlobState::Failed);
+                        missing.push((hash, declared));
                     }
                 }
             }
             Ok(missing)
         })?;
-        let mut verified_blobs = Vec::new();
-        for plain_hash in missing_blobs {
+
+        let mut verified_blobs: Vec<Vec<u8>> = Vec::new();
+        for (plain_hash, declared_bytes) in missing_blobs {
+            if declared_bytes > ep.sync_cfg.max_blob_bytes as u64 {
+                tracing::warn!(
+                    blob = %plain_hash,
+                    bytes = declared_bytes,
+                    limit = ep.sync_cfg.max_blob_bytes,
+                    "skipping remote image exceeding local sync.max_blob_bytes"
+                );
+                blob_states.insert(plain_hash, PullBlobState::Oversized);
+                continue;
+            }
             let wire_id = ep.cipher.blob_wire_id(&plain_hash);
-            let blob_resp = http_request(
+            let resp = http_request(
                 &HttpClientRequest::new(
                     ep.host,
                     ep.port,
@@ -979,20 +1355,130 @@ fn sync_once_to_endpoint_inner<S: SyncStoreAccess>(
                 )
                 .auth_token(&ep.sync_cfg.auth_token)
                 .max_response_bytes(max_wire_blob),
-            )?;
-            if blob_resp.status == 200
-                && let Ok((dec_hash, plaintext)) = ep.cipher.decrypt_blob(&wire_id, &blob_resp.body)
-                && dec_hash.eq_ignore_ascii_case(&plain_hash)
-            {
-                verified_blobs.push(plaintext);
+            );
+            let state = match resp {
+                Ok(blob_resp) if blob_resp.status == 413 => {
+                    tracing::warn!(
+                        blob = %plain_hash,
+                        "remote image blob exceeded HTTP size limit (413); skipping oversized image"
+                    );
+                    PullBlobState::Oversized
+                }
+                Ok(blob_resp) if blob_resp.status == 404 => {
+                    tracing::warn!(blob = %plain_hash, "remote image was deleted; skipping its event");
+                    PullBlobState::Gone
+                }
+                Ok(blob_resp) if blob_resp.status == 200 => {
+                    match ep.cipher.decrypt_blob(&wire_id, &blob_resp.body) {
+                        Ok((dec_hash, plaintext)) if dec_hash.eq_ignore_ascii_case(&plain_hash) => {
+                            if plaintext.len() > ep.sync_cfg.max_blob_bytes {
+                                tracing::warn!(
+                                    blob = %plain_hash,
+                                    bytes = plaintext.len(),
+                                    limit = ep.sync_cfg.max_blob_bytes,
+                                    "decrypted remote image exceeds local sync.max_blob_bytes; skipping"
+                                );
+                                PullBlobState::Oversized
+                            } else {
+                                verified_blobs.push(plaintext);
+                                PullBlobState::Ready
+                            }
+                        }
+                        Ok(_) => {
+                            tracing::warn!(
+                                blob = %plain_hash,
+                                "decrypted blob hash mismatch; deferring referencing event"
+                            );
+                            PullBlobState::Failed
+                        }
+                        Err(err) => {
+                            tracing::warn!(
+                                blob = %plain_hash,
+                                "failed to decrypt remote blob: {err:#}; deferring referencing event"
+                            );
+                            PullBlobState::Failed
+                        }
+                    }
+                }
+                Ok(blob_resp) => {
+                    tracing::warn!(
+                        blob = %plain_hash,
+                        status = blob_resp.status,
+                        "sync hub GET blob failed; deferring referencing event"
+                    );
+                    PullBlobState::Failed
+                }
+                Err(err) => {
+                    if matches!(
+                        err.downcast_ref::<HttpReadError>(),
+                        Some(HttpReadError::PayloadTooLarge(_))
+                    ) {
+                        tracing::warn!(
+                            blob = %plain_hash,
+                            limit = max_wire_blob,
+                            "remote encrypted blob exceeds local sync.max_blob_bytes wire limit; skipping oversized image"
+                        );
+                        PullBlobState::Oversized
+                    } else {
+                        tracing::warn!(
+                            blob = %plain_hash,
+                            "failed to download remote blob: {err:#}; deferring referencing event"
+                        );
+                        PullBlobState::Failed
+                    }
+                }
+            };
+            blob_states.insert(plain_hash, state);
+        }
+
+        // Partition events in per-host sequence order:
+        // - Oversized or deleted image -> skip event cleanly and advance watermark so subsequent clips arrive.
+        // - Transient blob failure -> stop advancing that host so the image retries on next sync.
+        let mut ready_events: Vec<SyncEvent> = Vec::with_capacity(decrypted_events.len());
+        let mut skipped_watermarks: Vec<(String, i64)> = Vec::new();
+        let mut blocked_hosts: HashSet<String> = HashSet::new();
+        let mut transient_blob_failures = 0usize;
+
+        for ev in decrypted_events {
+            if blocked_hosts.contains(&ev.host_id) {
+                continue;
             }
+            let mut has_oversized = false;
+            let mut has_gone = false;
+            let mut has_failed = false;
+            for hash in ev.payload.referenced_blob_hashes() {
+                if !is_valid_hex_hash(&hash) {
+                    continue;
+                }
+                match blob_states.get(&hash).copied().unwrap_or(PullBlobState::Failed) {
+                    PullBlobState::Ready => {}
+                    PullBlobState::Oversized => has_oversized = true,
+                    PullBlobState::Gone => has_gone = true,
+                    PullBlobState::Failed => has_failed = true,
+                }
+            }
+            if has_failed {
+                blocked_hosts.insert(ev.host_id);
+                transient_blob_failures += 1;
+                continue;
+            }
+            if has_oversized || has_gone {
+                skipped_watermarks.push((ev.host_id, ev.seq));
+                report.skipped_oversized_events += usize::from(has_oversized);
+                continue;
+            }
+            ready_events.push(ev);
         }
 
         let ingest = store.with_store(|s| {
             for body in &verified_blobs {
                 s.blobs().put(body)?;
             }
-            s.ingest_remote_events(&decrypted_events, ep.sync_cfg, ep.privacy)
+            let ingest = s.ingest_remote_events(&ready_events, ep.sync_cfg, ep.privacy)?;
+            for (host_id, seq) in &skipped_watermarks {
+                s.advance_remote_sync_watermark(host_id, *seq)?;
+            }
+            Ok(ingest)
         })?;
         report.pulled_blobs += verified_blobs.len();
         report.pulled_events += ingest.accepted;
@@ -1014,31 +1500,16 @@ fn sync_once_to_endpoint_inner<S: SyncStoreAccess>(
             );
         }
 
+        if transient_blob_failures > 0 {
+            bail!(
+                "failed to download {transient_blob_failures} sync image blob(s); referencing events were deferred for retry"
+            );
+        }
         if !pulled.has_more {
             break;
         }
     }
-
-    let hub_role = if hub_status.relay_only { "relay" } else { "hub" };
-    let _ = store.with_store(|s| {
-        let _ = s.record_sync_peer(&SyncPeerUpdate {
-            host_id: &hub_status.hub_host_id,
-            hostname: &hub_status.hub_hostname,
-            role: hub_role,
-            synced_at_ms: now_ms(),
-            last_pushed_events: report.pushed_events as u64,
-            last_pulled_events: report.pulled_events as u64,
-            total_events_delta: report.pushed_events as u64,
-        });
-        let _ = s.compact_sync_events(
-            ep.sync_cfg.max_sync_events,
-            ep.sync_cfg.event_retention_days,
-            false,
-        );
-        Ok(())
-    });
-
-    Ok(report)
+    Ok(())
 }
 
 /// Probe a peer's sync hub `/health` endpoint quickly (used by `kopipe sync peers` / `status`).
@@ -1238,7 +1709,7 @@ mod tests {
     }
 
     #[test]
-    fn zero_knowledge_relay_hub_relays_text_and_images_without_sync_key() -> Result<()> {
+    fn relay_only_hub_relays_text_and_images_without_sync_key() -> Result<()> {
         let relay_store = Arc::new(Mutex::new(Store::open_in_memory()?));
         let client_a = Store::open_in_memory()?;
         let client_b = Store::open_in_memory()?;
@@ -1391,6 +1862,8 @@ mod tests {
                             protocol_version: SYNC_PROTOCOL_VERSION.into(),
                             accepted: 1,
                             skipped: 0,
+                            acknowledged_ids: Vec::new(),
+                            rejected_ids: Vec::new(),
                             host_seqs: BTreeMap::new(),
                         })?,
                     )?;
@@ -1470,6 +1943,503 @@ mod tests {
         assert_eq!(report.pushed_events, 1);
         hub_thread.join().unwrap()?;
         let _ = std::fs::remove_dir_all(&dir);
+        Ok(())
+    }
+
+    fn test_image_entry(payload_len: usize) -> NewHistoryEntry {
+        let mut bytes = b"\x89PNG\r\n\x1a\n".to_vec();
+        bytes.resize(payload_len.max(8), 7);
+        let mut entry = NewHistoryEntry::text("grim", "screenshot", "img".into());
+        entry.kind = kopipe_core::ContentKind::Image;
+        entry.text_content = None;
+        entry.content_hash = blake3::hash(&bytes).to_hex().to_string();
+        entry.byte_size = bytes.len() as u64;
+        entry.blob_bytes = Some(bytes);
+        entry
+    }
+
+    #[test]
+    fn pull_terminates_cleanly_past_150_secret_filtered_events() -> Result<()> {
+        let hub_store = Arc::new(Mutex::new(Store::open_in_memory()?));
+        let cipher = test_cipher();
+        let cfg = KopipeConfig::default();
+        {
+            let s = hub_store.lock().unwrap();
+            for i in 0..150 {
+                s.record_history(NewHistoryEntry::text(
+                    "foot",
+                    "term",
+                    format!("zzsecret-{i:04}"),
+                ))?;
+            }
+            s.record_history(NewHistoryEntry::text(
+                "foot",
+                "term",
+                "normal-clip-after-secrets".into(),
+            ))?;
+        }
+        let (bound, shutdown, handle) = spawn_sync_hub_thread(
+            "127.0.0.1:0".parse()?,
+            hub_store,
+            cfg.clone(),
+            Some(cipher.clone()),
+        )?;
+
+        let (tx, rx) = std::sync::mpsc::channel();
+        let port = bound.port();
+        let client_cipher = cipher.clone();
+        thread::spawn(move || {
+            let client = Store::open_in_memory().unwrap();
+            let privacy = PrivacyConfig {
+                secret_patterns: vec!["zzsecret".into()],
+                ..Default::default()
+            };
+            let res = sync_once_to_endpoint_with_cipher(
+                &client,
+                &SyncConfig::default(),
+                &privacy,
+                &client_cipher,
+                "127.0.0.1",
+                port,
+            )
+            .map(|r| (r.pulled_events, client.history_count().unwrap()));
+            let _ = tx.send(res);
+        });
+
+        let (pulled, count) = rx
+            .recv_timeout(Duration::from_secs(8))
+            .expect("pull must terminate without looping")?;
+        assert_eq!(pulled, 1);
+        assert_eq!(count, 1);
+
+        shutdown.store(true, Ordering::Relaxed);
+        let _ = handle.join();
+        Ok(())
+    }
+
+    #[test]
+    fn rejected_blob_push_is_deferred_and_retried_once_hub_limit_increases() -> Result<()> {
+        let hub_store = Arc::new(Mutex::new(Store::open_in_memory()?));
+        let client = Store::open_in_memory()?;
+        let cipher = test_cipher();
+
+        let img = client.record_history(test_image_entry(5000))?;
+        let hash = img.blob_hash.clone().unwrap();
+        let text = client.record_history(NewHistoryEntry::text(
+            "foot",
+            "term",
+            "text still syncs immediately".into(),
+        ))?;
+
+        let mut small_cfg = KopipeConfig::default();
+        small_cfg.sync.max_blob_bytes = 1000;
+        let (bound1, shutdown1, handle1) = spawn_sync_hub_thread(
+            "127.0.0.1:0".parse()?,
+            hub_store.clone(),
+            small_cfg,
+            Some(cipher.clone()),
+        )?;
+
+        let r1 = sync_once_to_endpoint_with_cipher(
+            &client,
+            &SyncConfig::default(),
+            &PrivacyConfig::default(),
+            &cipher,
+            "127.0.0.1",
+            bound1.port(),
+        )?;
+        assert_eq!(r1.pushed_blobs, 0);
+        assert_eq!(r1.deferred_events, 1);
+        assert_eq!(r1.pushed_events, 1);
+        assert_eq!(client.sync_pending_count()?, 1);
+        {
+            let h = hub_store.lock().unwrap();
+            assert!(h.get_history_item(text.id)?.is_some());
+            assert!(
+                h.get_history_item(img.id)?.is_none(),
+                "must not create broken image row without blob"
+            );
+            assert!(h.blobs().get(&hash)?.is_none());
+        }
+        shutdown1.store(true, Ordering::Relaxed);
+        let _ = handle1.join();
+
+        // Raise Hub's max_blob_bytes and re-sync: deferred image must now upload and arrive.
+        let (bound2, shutdown2, handle2) = spawn_sync_hub_thread(
+            "127.0.0.1:0".parse()?,
+            hub_store.clone(),
+            KopipeConfig::default(),
+            Some(cipher.clone()),
+        )?;
+        let r2 = sync_once_to_endpoint_with_cipher(
+            &client,
+            &SyncConfig::default(),
+            &PrivacyConfig::default(),
+            &cipher,
+            "127.0.0.1",
+            bound2.port(),
+        )?;
+        assert_eq!(r2.pushed_blobs, 1);
+        assert_eq!(r2.pushed_events, 1);
+        assert_eq!(client.sync_pending_count()?, 0);
+        {
+            let h = hub_store.lock().unwrap();
+            assert!(h.blobs().get(&hash)?.is_some());
+            assert!(h.get_history_item(img.id)?.is_some());
+        }
+
+        shutdown2.store(true, Ordering::Relaxed);
+        let _ = handle2.join();
+        Ok(())
+    }
+
+    #[test]
+    fn oversized_remote_blob_is_skipped_without_blocking_subsequent_clips_and_respects_exact_boundary()
+    -> Result<()> {
+        let hub_store = Arc::new(Mutex::new(Store::open_in_memory()?));
+        let cipher = test_cipher();
+        let (img_id, text_id) = {
+            let h = hub_store.lock().unwrap();
+            let img = h.record_history(test_image_entry(3354))?;
+            let txt = h.record_history(NewHistoryEntry::text("foot", "term", "plain".into()))?;
+            (img.id, txt.id)
+        };
+        let (bound, shutdown, handle) = spawn_sync_hub_thread(
+            "127.0.0.1:0".parse()?,
+            hub_store,
+            KopipeConfig::default(),
+            Some(cipher.clone()),
+        )?;
+
+        // Limit 1 byte below plaintext size (3353): image skipped cleanly, subsequent text still arrives.
+        let small_client = Store::open_in_memory()?;
+        let small_sync = SyncConfig {
+            max_blob_bytes: 3353,
+            ..Default::default()
+        };
+        let rep_small = sync_once_to_endpoint_with_cipher(
+            &small_client,
+            &small_sync,
+            &PrivacyConfig::default(),
+            &cipher,
+            "127.0.0.1",
+            bound.port(),
+        )?;
+        assert_eq!(rep_small.skipped_oversized_events, 1);
+        assert!(small_client.get_history_item(img_id)?.is_none());
+        assert!(small_client.get_history_item(text_id)?.is_some());
+
+        // Exact boundary (3354 bytes plaintext + 28 bytes AEAD wire overhead): BOTH image and text arrive!
+        let exact_client = Store::open_in_memory()?;
+        let exact_sync = SyncConfig {
+            max_blob_bytes: 3354,
+            ..Default::default()
+        };
+        let rep_exact = sync_once_to_endpoint_with_cipher(
+            &exact_client,
+            &exact_sync,
+            &PrivacyConfig::default(),
+            &cipher,
+            "127.0.0.1",
+            bound.port(),
+        )?;
+        assert_eq!(rep_exact.skipped_oversized_events, 0);
+        assert_eq!(rep_exact.pulled_blobs, 1);
+        assert!(exact_client.get_history_item(img_id)?.is_some());
+        assert!(exact_client.get_history_item(text_id)?.is_some());
+
+        shutdown.store(true, Ordering::Relaxed);
+        let _ = handle.join();
+        Ok(())
+    }
+
+    #[test]
+    fn hub_policy_rejection_is_not_marked_pushed_on_client() -> Result<()> {
+        let hub_store = Arc::new(Mutex::new(Store::open_in_memory()?));
+        let client = Store::open_in_memory()?;
+        let cipher = test_cipher();
+
+        let rejected = client.record_history(NewHistoryEntry::text(
+            "foot",
+            "term",
+            "corp-only-secret-123".into(),
+        ))?;
+        let allowed = client.record_history(NewHistoryEntry::text(
+            "foot",
+            "term",
+            "regular-note".into(),
+        ))?;
+
+        let mut hub_cfg = KopipeConfig::default();
+        hub_cfg.privacy.secret_patterns = vec!["corp-only-secret".into()];
+        let (bound, shutdown, handle) = spawn_sync_hub_thread(
+            "127.0.0.1:0".parse()?,
+            hub_store.clone(),
+            hub_cfg,
+            Some(cipher.clone()),
+        )?;
+
+        let rep = sync_once_to_endpoint_with_cipher(
+            &client,
+            &SyncConfig::default(),
+            &PrivacyConfig::default(),
+            &cipher,
+            "127.0.0.1",
+            bound.port(),
+        )?;
+        assert_eq!(rep.pushed_events, 1);
+        assert_eq!(rep.rejected_events, 1);
+        assert_eq!(
+            client.sync_pending_count()?,
+            1,
+            "policy-rejected event must NOT be marked synced"
+        );
+        {
+            let h = hub_store.lock().unwrap();
+            assert!(h.get_history_item(rejected.id)?.is_none());
+            assert!(h.get_history_item(allowed.id)?.is_some());
+        }
+
+        shutdown.store(true, Ordering::Relaxed);
+        let _ = handle.join();
+        Ok(())
+    }
+
+    #[test]
+    fn relay_hub_drops_purged_history_ciphertext_and_key_mismatch_preserves_cursor() -> Result<()> {
+        let relay_store = Arc::new(Mutex::new(Store::open_in_memory()?));
+        let client_a = Store::open_in_memory()?;
+        let client_b = Store::open_in_memory()?;
+        let cipher_1 = test_cipher();
+        let cipher_2 = test_cipher();
+
+        let mut relay_cfg = KopipeConfig::default();
+        relay_cfg.sync.relay_only = true;
+        let (bound, shutdown, handle) = spawn_sync_hub_thread(
+            "127.0.0.1:0".parse()?,
+            relay_store.clone(),
+            relay_cfg.clone(),
+            None,
+        )?;
+
+        let id = client_a
+            .record_history(NewHistoryEntry::text("foot", "term", "gone-soon".into()))?
+            .id;
+        sync_once_to_endpoint_with_cipher(
+            &client_a,
+            &relay_cfg.sync,
+            &PrivacyConfig::default(),
+            &cipher_1,
+            "127.0.0.1",
+            bound.port(),
+        )?;
+        client_a.soft_delete(id)?;
+        client_a.purge_history_item(id)?;
+        sync_once_to_endpoint_with_cipher(
+            &client_a,
+            &relay_cfg.sync,
+            &PrivacyConfig::default(),
+            &cipher_1,
+            "127.0.0.1",
+            bound.port(),
+        )?;
+
+        let (remaining, _) = relay_store
+            .lock()
+            .unwrap()
+            .relay_events_since(&BTreeMap::new(), 100)?;
+        let leaked = remaining
+            .iter()
+            .filter(|e| {
+                cipher_1
+                    .decrypt_event(e)
+                    .is_ok_and(|ev| serde_json::to_string(&ev.payload).unwrap().contains("gone-soon"))
+            })
+            .count();
+        assert_eq!(leaked, 0, "purged text ciphertext must not remain on relay");
+
+        // Wrong-key client fails with SyncKeyMismatchError and leaves its cursor untouched.
+        let err = sync_once_to_endpoint_with_cipher(
+            &client_b,
+            &relay_cfg.sync,
+            &PrivacyConfig::default(),
+            &cipher_2,
+            "127.0.0.1",
+            bound.port(),
+        )
+        .unwrap_err();
+        assert!(err.downcast_ref::<SyncKeyMismatchError>().is_some());
+        assert!(client_b.sync_host_seqs()?.is_empty());
+
+        shutdown.store(true, Ordering::Relaxed);
+        let _ = handle.join();
+        Ok(())
+    }
+
+    #[test]
+    fn byte_bounded_batch_splitting_splits_large_encrypted_events() -> Result<()> {
+        let cipher = test_cipher();
+        let make_ev = |seq: i64, size: usize| -> Result<(Ulid, EncryptedSyncEvent)> {
+            let id = Ulid::new();
+            let ev = SyncEvent {
+                id,
+                host_id: "host-a".into(),
+                hostname: "host-a".into(),
+                tag: kopipe_core::SyncTag::History,
+                seq,
+                timestamp_ms: seq,
+                payload: SyncPayload::ShellCommand {
+                    command: "x".repeat(size),
+                    shell: "zsh".into(),
+                    cwd: None,
+                    timestamp_ms: seq,
+                },
+            };
+            Ok((id, cipher.encrypt_event(&ev)?))
+        };
+
+        let items = vec![make_ev(1, 1000)?, make_ev(2, 1000)?, make_ev(3, 1000)?];
+        let (push_batches, skipped) = chunk_encrypted_push_batches(items.clone(), 2500)?;
+        assert_eq!(skipped, 0);
+        assert!(
+            push_batches.len() >= 2,
+            "3 large events must split across multiple push batches"
+        );
+        assert_eq!(
+            push_batches.iter().map(Vec::len).sum::<usize>(),
+            3
+        );
+
+        let pull_events: Vec<EncryptedSyncEvent> = items.into_iter().map(|(_, e)| e).collect();
+        let (capped, has_more) = cap_encrypted_events_by_wire_bytes(pull_events, false, 2500)?;
+        assert!(capped.len() < 3);
+        assert!(has_more);
+        Ok(())
+    }
+
+    fn serve_hub(
+        store: &Arc<Mutex<Store>>,
+        edit: impl FnOnce(&mut KopipeConfig),
+        cipher: Option<Arc<SyncCipher>>,
+    ) -> Result<u16> {
+        let mut cfg = KopipeConfig::default();
+        edit(&mut cfg);
+        Ok(spawn_sync_hub_thread("127.0.0.1:0".parse()?, store.clone(), cfg, cipher)?.0.port())
+    }
+
+    fn sync_with(store: &Store, cipher: &SyncCipher, port: u16) -> Result<SyncCycleReport> {
+        sync_once_to_endpoint_with_cipher(
+            store,
+            &SyncConfig::default(),
+            &PrivacyConfig::default(),
+            cipher,
+            "127.0.0.1",
+            port,
+        )
+    }
+
+    fn text(value: &str) -> NewHistoryEntry {
+        NewHistoryEntry::text("foot", "term", value.into())
+    }
+
+    #[test]
+    fn retried_image_reaches_a_peer_that_already_passed_it() -> Result<()> {
+        let hub = Arc::new(Mutex::new(Store::open_in_memory()?));
+        let cipher = test_cipher();
+        let (a, b) = (Store::open_in_memory()?, Store::open_in_memory()?);
+        let image = a.record_history(test_image_entry(5000))?.id;
+        let trashed = a.record_history(test_image_entry(6000))?.id;
+        // Edits are ordered by millisecond.
+        thread::sleep(Duration::from_millis(5));
+        a.soft_delete(trashed)?;
+        let clip = a.record_history(text("newer"))?.id;
+
+        let port = serve_hub(&hub, |c| c.sync.max_blob_bytes = 1000, Some(cipher.clone()))?;
+        sync_with(&a, &cipher, port)?;
+        sync_with(&b, &cipher, port)?;
+        assert!(b.get_history_item(clip)?.is_some());
+        assert!(b.get_history_item(image)?.is_none());
+
+        let port = serve_hub(&hub, |_| {}, Some(cipher.clone()))?;
+        sync_with(&a, &cipher, port)?;
+        sync_with(&b, &cipher, port)?;
+        assert!(b.get_history_item(image)?.is_some());
+        // The delete waited for its image, so the clip did not come back as a live one.
+        assert!(b.get_history_item(trashed)?.is_none_or(|item| item.deleted_at_ms.is_some()));
+        assert_eq!(a.sync_pending_count()?, 0);
+
+        // A reset Hub receives everything again and the peers keep up.
+        let fresh = Arc::new(Mutex::new(Store::open_in_memory()?));
+        let port = serve_hub(&fresh, |_| {}, Some(cipher.clone()))?;
+        sync_with(&a, &cipher, port)?;
+        let last = a.record_history(text("after reset"))?.id;
+        sync_with(&a, &cipher, port)?;
+        sync_with(&b, &cipher, port)?;
+        assert!(b.get_history_item(last)?.is_some());
+        Ok(())
+    }
+
+    #[test]
+    fn image_deleted_on_the_hub_does_not_block_newer_clips() -> Result<()> {
+        let hub = Arc::new(Mutex::new(Store::open_in_memory()?));
+        let cipher = test_cipher();
+        let clip = {
+            let h = hub.lock().unwrap();
+            let hash = h.record_history(test_image_entry(5000))?.blob_hash.unwrap();
+            std::fs::remove_file(h.blobs().blob_path(&hash))?;
+            h.record_history(text("newer"))?.id
+        };
+        let port = serve_hub(&hub, |_| {}, Some(cipher.clone()))?;
+        let peer = Store::open_in_memory()?;
+        sync_with(&peer, &cipher, port)?;
+        assert!(peer.get_history_item(clip)?.is_some());
+        Ok(())
+    }
+
+    #[test]
+    fn relay_refuses_a_second_key_until_it_is_reset() -> Result<()> {
+        let relay = Arc::new(Mutex::new(Store::open_in_memory()?));
+        let own = relay.lock().unwrap().record_history(text("relay machine's own clip"))?.id;
+        let port = serve_hub(&relay, |c| c.sync.relay_only = true, None)?;
+        let (old, new) = (test_cipher(), test_cipher());
+        let (a, b) = (Store::open_in_memory()?, Store::open_in_memory()?);
+        a.record_history(text("before"))?;
+        sync_with(&a, &old, port)?;
+        sync_with(&b, &old, port)?;
+
+        let id = a.record_history(text("after"))?.id;
+        let err = sync_with(&a, &new, port).unwrap_err();
+        assert!(err.downcast_ref::<SyncKeyMismatchError>().is_some());
+        assert_eq!(a.sync_pending_count()?, 1);
+        assert_eq!(relay.lock().unwrap().relay_key_id()?.as_deref(), Some(old.key_id()));
+
+        relay.lock().unwrap().reset_relay()?;
+        sync_with(&a, &new, port)?;
+        sync_with(&b, &new, port)?;
+        assert!(b.get_history_item(id)?.is_some());
+        assert!(relay.lock().unwrap().get_history_item(own)?.is_some());
+        Ok(())
+    }
+
+    #[test]
+    fn an_event_too_large_to_send_is_left_out_of_the_page() -> Result<()> {
+        let event = |seq, size| EncryptedSyncEvent {
+            id: Ulid::new(),
+            host_id: "h".into(),
+            hostname: "h".into(),
+            tag: kopipe_core::SyncTag::Bundle,
+            seq,
+            timestamp_ms: 0,
+            key_id: "k".into(),
+            ciphertext: "x".repeat(size),
+            item_token: None,
+            is_purge: false,
+        };
+        let page = vec![event(1, MAX_SINGLE_EVENT_WIRE_BYTES), event(2, 10)];
+        let (kept, has_more) =
+            cap_encrypted_events_by_wire_bytes(page, false, MAX_BATCH_WIRE_BYTES)?;
+        assert_eq!(kept.iter().map(|ev| ev.seq).collect::<Vec<_>>(), [2]);
+        assert!(!has_more);
         Ok(())
     }
 }

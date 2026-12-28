@@ -421,7 +421,10 @@ fn settings_sync_status_dashboard_visualizes_role_synced_peers_tailscale_and_syn
             policy: VaultKeyStorage::Auto,
             location: kopipe_store::KeyLocation::OsKeyring,
             keyring_available: true,
+            keyring_has_key: true,
             file_exists: false,
+            usable: true,
+            conflict: false,
             fingerprint: Some("a1b2c3d4e5f60708".into()),
             file_path: std::path::PathBuf::from("/tmp/kopipe-sync.key"),
         },
@@ -482,7 +485,7 @@ fn settings_sync_status_dashboard_visualizes_role_synced_peers_tailscale_and_syn
             assert!(w.try_find("sync-status-dashboard").is_some());
         }
 
-        // Hub + Relay-Only mode hides Sync Now button while showing zero-knowledge E2EE banner.
+        // Hub + Relay-Only mode hides Sync Now button while showing the encrypted relay banner.
         view.update(cx, |this, cx| {
             this.settings_draft.ui.language = "en".into();
             this.app.config.sync.role = SyncRole::Hub;

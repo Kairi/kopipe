@@ -456,7 +456,7 @@ pub struct SyncConfig {
     pub enabled: bool,
     /// Machine role: "hub" (central sync server, e.g. Omarchy) or "client" (e.g. omatop).
     pub role: SyncRole,
-    /// Zero-knowledge relay-only Hub mode: stores and relays opaque E2EE events and blobs
+    /// Relay-only Hub mode: stores and relays opaque E2EE events and blobs
     /// without holding the Sync Key or ingesting plaintext into local history/snippets/bundles.
     pub relay_only: bool,
     /// Hub Tailscale hostname, MagicDNS name, or host:port (used when role = "client").

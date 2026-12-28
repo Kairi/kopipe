@@ -1,18 +1,21 @@
 use crate::key_store::{
-    KEY_LEN, KeyLocation, KeyPurpose, KeyStatus, KeyringBackend, OsKeyring, format_exported_key,
-    generate_random_key, inspect_key_status, load_key, parse_exported_key, save_key,
+    KEY_LEN, KeyLocation, KeyPurpose, KeyStatus, KeyringBackend, OsKeyring,
+    acquire_key_lock, format_exported_key, generate_random_key, inspect_key_with_bytes, load_key,
+    parse_exported_key, save_key, save_key_locked,
 };
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Context, Result, ensure};
 use kopipe_core::{EncryptedSyncEvent, SyncEvent, SyncPayload, VaultKeyStorage};
 use ring::aead::{AES_256_GCM, Aad, LessSafeKey, Nonce, UnboundKey};
 use ring::hkdf;
 use ring::rand::{SecureRandom, SystemRandom};
 use std::path::Path;
+use ulid::Ulid;
 
 const SYNC_HKDF_SALT: &[u8] = b"kopipe-sync-v2";
 const EVENT_KEY_INFO: &[u8] = b"event-payload-aes-256-gcm";
 const BLOB_KEY_INFO: &[u8] = b"blob-aes-256-gcm";
 const BLOB_ID_KEY_INFO: &[u8] = b"blob-wire-id-blake3";
+const ITEM_TOKEN_KEY_INFO: &[u8] = b"history-item-token-blake3";
 
 struct KeyLen32;
 impl hkdf::KeyType for KeyLen32 {
@@ -40,14 +43,32 @@ fn random_nonce() -> Result<[u8; 12]> {
     Ok(nonce)
 }
 
+fn push_len_prefixed(out: &mut Vec<u8>, bytes: &[u8]) {
+    out.extend_from_slice(&(bytes.len() as u32).to_be_bytes());
+    out.extend_from_slice(bytes);
+}
+
+struct EventAadFields<'a> {
+    id: Ulid,
+    host_id: &'a str,
+    hostname: &'a str,
+    tag: kopipe_core::SyncTag,
+    seq: i64,
+    timestamp_ms: i64,
+    key_id: &'a str,
+    item_token: Option<&'a str>,
+    is_purge: bool,
+}
+
 /// Application-layer E2EE cipher for Tailscale Sync Protocol v2.
-/// Derives independent AES-256-GCM subkeys for events and blobs plus a keyed BLAKE3 wire-ID key
-/// from a shared 32-byte master Sync Key using HKDF-SHA256.
+/// Derives independent AES-256-GCM subkeys for events and blobs plus keyed BLAKE3 keys
+/// for blob wire IDs and purge correlation tokens from a shared 32-byte master Sync Key.
 pub struct SyncCipher {
     key_id: String,
     event_key: LessSafeKey,
     blob_key: LessSafeKey,
     blob_id_key: [u8; 32],
+    item_token_key: [u8; 32],
 }
 
 impl SyncCipher {
@@ -62,6 +83,7 @@ impl SyncCipher {
         let event_raw = derive_subkey(&prk, EVENT_KEY_INFO)?;
         let blob_raw = derive_subkey(&prk, BLOB_KEY_INFO)?;
         let blob_id_key = derive_subkey(&prk, BLOB_ID_KEY_INFO)?;
+        let item_token_key = derive_subkey(&prk, ITEM_TOKEN_KEY_INFO)?;
 
         let event_key = LessSafeKey::new(
             UnboundKey::new(&AES_256_GCM, &event_raw)
@@ -77,6 +99,7 @@ impl SyncCipher {
             event_key,
             blob_key,
             blob_id_key,
+            item_token_key,
         })
     }
 
@@ -89,44 +112,66 @@ impl SyncCipher {
         &self.key_id
     }
 
-    /// Deterministic keyed BLAKE3 wire ID for a plaintext blob hash so relay-only Hubs can
-    /// deduplicate encrypted blobs without ever seeing the plaintext image hash.
+    /// Deterministic keyed BLAKE3 wire ID for a plaintext blob hash so Relay-Only Hubs can
+    /// deduplicate encrypted blobs without seeing the plaintext image hash.
     pub fn blob_wire_id(&self, plain_hash: &str) -> String {
         blake3::keyed_hash(&self.blob_id_key, plain_hash.as_bytes())
             .to_hex()
             .to_string()
     }
 
-    fn event_aad(
-        id: ulid::Ulid,
-        host_id: &str,
-        hostname: &str,
-        tag: kopipe_core::SyncTag,
-        seq: i64,
-        timestamp_ms: i64,
-        key_id: &str,
-    ) -> Vec<u8> {
-        format!(
-            "kopipe-sync-v2:event:{id}:{host_id}:{hostname}:{}:{seq}:{timestamp_ms}:{key_id}",
-            tag.as_str()
-        )
-        .into_bytes()
+    /// Deterministic keyed BLAKE3 token for a history item ULID so a Relay-Only Hub can
+    /// delete prior encrypted envelopes for a purged item without learning the ULID.
+    pub fn history_item_token(&self, id: Ulid) -> String {
+        blake3::keyed_hash(&self.item_token_key, id.to_string().as_bytes())
+            .to_hex()
+            .to_string()
+    }
+
+    fn event_aad(fields: &EventAadFields<'_>) -> Vec<u8> {
+        let mut out = Vec::with_capacity(160);
+        out.extend_from_slice(b"kopipe-sync-v2-event\0");
+        push_len_prefixed(&mut out, fields.id.to_string().as_bytes());
+        push_len_prefixed(&mut out, fields.host_id.as_bytes());
+        push_len_prefixed(&mut out, fields.hostname.as_bytes());
+        push_len_prefixed(&mut out, fields.tag.as_str().as_bytes());
+        out.extend_from_slice(&fields.seq.to_be_bytes());
+        out.extend_from_slice(&fields.timestamp_ms.to_be_bytes());
+        push_len_prefixed(&mut out, fields.key_id.as_bytes());
+        match fields.item_token {
+            Some(tok) => {
+                out.push(1);
+                push_len_prefixed(&mut out, tok.as_bytes());
+            }
+            None => out.push(0),
+        }
+        out.push(u8::from(fields.is_purge));
+        out
     }
 
     fn blob_aad(wire_id: &str) -> Vec<u8> {
-        format!("kopipe-sync-v2:blob:{wire_id}").into_bytes()
+        let mut out = Vec::with_capacity(96);
+        out.extend_from_slice(b"kopipe-sync-v2-blob\0");
+        push_len_prefixed(&mut out, wire_id.as_bytes());
+        out
     }
 
     pub fn encrypt_event(&self, event: &SyncEvent) -> Result<EncryptedSyncEvent> {
-        let aad = Self::event_aad(
-            event.id,
-            &event.host_id,
-            &event.hostname,
-            event.tag,
-            event.seq,
-            event.timestamp_ms,
-            &self.key_id,
-        );
+        let (item_token, is_purge) = match event.payload.history_target() {
+            Some((target_id, purge)) => (Some(self.history_item_token(target_id)), purge),
+            None => (None, false),
+        };
+        let aad = Self::event_aad(&EventAadFields {
+            id: event.id,
+            host_id: &event.host_id,
+            hostname: &event.hostname,
+            tag: event.tag,
+            seq: event.seq,
+            timestamp_ms: event.timestamp_ms,
+            key_id: &self.key_id,
+            item_token: item_token.as_deref(),
+            is_purge,
+        });
         let nonce = random_nonce()?;
         let mut buf = serde_json::to_vec(&event.payload)?;
         self.event_key
@@ -147,7 +192,9 @@ impl SyncCipher {
             seq: event.seq,
             timestamp_ms: event.timestamp_ms,
             key_id: self.key_id.clone(),
-            ciphertext: base64_encode(&raw),
+            ciphertext: kopipe_core::base64::encode(&raw),
+            item_token,
+            is_purge,
         })
     }
 
@@ -158,21 +205,23 @@ impl SyncCipher {
             env.key_id,
             self.key_id
         );
-        let mut raw = base64_decode(&env.ciphertext).context("decode encrypted sync event")?;
+        let mut raw = kopipe_core::base64::decode(&env.ciphertext).context("decode encrypted sync event")?;
         ensure!(
             raw.len() >= 12 + AES_256_GCM.tag_len(),
             "Truncated encrypted sync event"
         );
         let (nonce, body) = raw.split_at_mut(12);
-        let aad = Self::event_aad(
-            env.id,
-            &env.host_id,
-            &env.hostname,
-            env.tag,
-            env.seq,
-            env.timestamp_ms,
-            &env.key_id,
-        );
+        let aad = Self::event_aad(&EventAadFields {
+            id: env.id,
+            host_id: &env.host_id,
+            hostname: &env.hostname,
+            tag: env.tag,
+            seq: env.seq,
+            timestamp_ms: env.timestamp_ms,
+            key_id: &env.key_id,
+            item_token: env.item_token.as_deref(),
+            is_purge: env.is_purge,
+        });
         let clear = self
             .event_key
             .open_in_place(
@@ -189,6 +238,14 @@ impl SyncCipher {
             "Sync envelope tag {:?} does not match decrypted payload tag {:?}",
             env.tag,
             payload.tag()
+        );
+        let (expected_token, expected_purge) = match payload.history_target() {
+            Some((target_id, purge)) => (Some(self.history_item_token(target_id)), purge),
+            None => (None, false),
+        };
+        ensure!(
+            env.item_token == expected_token && env.is_purge == expected_purge,
+            "Sync envelope purge metadata does not match decrypted payload"
         );
         Ok(SyncEvent {
             id: env.id,
@@ -274,22 +331,26 @@ pub fn ensure_sync_key(
     ensure_sync_key_with(policy, file_path, force_regenerate, &backend)
 }
 
+/// Return the existing Sync Key or generate a fresh one ONLY when no key exists anywhere for this profile.
+/// Conflicts, corruption, permission errors, locked keyring, or a key stored in the other location
+/// always return an error and NEVER overwrite or delete existing key material.
 pub fn ensure_sync_key_with(
     policy: VaultKeyStorage,
     file_path: &Path,
     force_regenerate: bool,
     backend: &dyn KeyringBackend,
 ) -> Result<(String, SyncCipher, KeyLocation)> {
-    if !force_regenerate
-        && let Ok((bytes, loc)) = load_key(KeyPurpose::Sync, policy, file_path, false, backend)
-    {
-        let cipher = SyncCipher::from_bytes(&bytes)?;
-        return Ok((format_exported_key(KeyPurpose::Sync, &bytes), cipher, loc));
+    if force_regenerate {
+        let _lock = acquire_key_lock(KeyPurpose::Sync, file_path)?;
+        let fresh = generate_random_key()?;
+        let loc = save_key_locked(KeyPurpose::Sync, policy, file_path, &fresh, backend)?;
+        let cipher = SyncCipher::from_bytes(&fresh)?;
+        return Ok((format_exported_key(KeyPurpose::Sync, &fresh), cipher, loc));
     }
-    let fresh = generate_random_key()?;
-    let loc = save_key(KeyPurpose::Sync, policy, file_path, &fresh, backend)?;
-    let cipher = SyncCipher::from_bytes(&fresh)?;
-    Ok((format_exported_key(KeyPurpose::Sync, &fresh), cipher, loc))
+
+    let (bytes, loc) = load_key(KeyPurpose::Sync, policy, file_path, true, backend)?;
+    let cipher = SyncCipher::from_bytes(&bytes)?;
+    Ok((format_exported_key(KeyPurpose::Sync, &bytes), cipher, loc))
 }
 
 pub fn import_sync_key(
@@ -319,85 +380,34 @@ pub fn export_sync_key(policy: VaultKeyStorage, file_path: &Path) -> Result<Stri
     Ok(format_exported_key(KeyPurpose::Sync, &bytes))
 }
 
+/// Strictly read-only inspection of Sync Key status (never migrates, creates, or deletes files).
 pub fn sync_key_status(policy: VaultKeyStorage, file_path: &Path) -> KeyStatus {
     let backend = OsKeyring::for_path(file_path);
-    let mut status = inspect_key_status(KeyPurpose::Sync, policy, file_path, &backend);
-    if let Ok((bytes, _)) = load_key(KeyPurpose::Sync, policy, file_path, false, &backend)
-        && let Ok(cipher) = SyncCipher::from_bytes(&bytes)
-    {
-        status.fingerprint = Some(cipher.key_id().to_string());
-    }
+    sync_key_status_with(policy, file_path, &backend)
+}
+
+pub fn sync_key_status_with(
+    policy: VaultKeyStorage,
+    file_path: &Path,
+    backend: &dyn KeyringBackend,
+) -> KeyStatus {
+    let (mut status, active_bytes) =
+        inspect_key_with_bytes(KeyPurpose::Sync, policy, file_path, backend);
+    status.fingerprint = active_bytes
+        .as_ref()
+        .and_then(|bytes| SyncCipher::from_bytes(bytes).ok())
+        .map(|cipher| cipher.key_id().to_string());
     status
-}
-
-const B64_TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-
-fn base64_encode(input: &[u8]) -> String {
-    let mut out = String::with_capacity(input.len().div_ceil(3) * 4);
-    for chunk in input.chunks(3) {
-        let b0 = chunk[0] as u32;
-        let b1 = if chunk.len() > 1 { chunk[1] as u32 } else { 0 };
-        let b2 = if chunk.len() > 2 { chunk[2] as u32 } else { 0 };
-        let triple = (b0 << 16) | (b1 << 8) | b2;
-        out.push(B64_TABLE[((triple >> 18) & 0x3f) as usize] as char);
-        out.push(B64_TABLE[((triple >> 12) & 0x3f) as usize] as char);
-        if chunk.len() > 1 {
-            out.push(B64_TABLE[((triple >> 6) & 0x3f) as usize] as char);
-        } else {
-            out.push('=');
-        }
-        if chunk.len() > 2 {
-            out.push(B64_TABLE[(triple & 0x3f) as usize] as char);
-        } else {
-            out.push('=');
-        }
-    }
-    out
-}
-
-fn b64_val(b: u8) -> Result<u32> {
-    match b {
-        b'A'..=b'Z' => Ok((b - b'A') as u32),
-        b'a'..=b'z' => Ok((b - b'a' + 26) as u32),
-        b'0'..=b'9' => Ok((b - b'0' + 52) as u32),
-        b'+' => Ok(62),
-        b'/' => Ok(63),
-        _ => bail!("Invalid base64 byte"),
-    }
-}
-
-fn base64_decode(input: &str) -> Result<Vec<u8>> {
-    let bytes = input.trim().as_bytes();
-    ensure!(bytes.len().is_multiple_of(4), "Invalid base64 length");
-    let mut out = Vec::with_capacity(bytes.len() / 4 * 3);
-    for chunk in bytes.as_chunks::<4>().0 {
-        let v0 = b64_val(chunk[0])?;
-        let v1 = b64_val(chunk[1])?;
-        let pad2 = chunk[2] == b'=';
-        let pad3 = chunk[3] == b'=';
-        ensure!(!(pad2 && !pad3), "Invalid base64 padding");
-        let v2 = if pad2 { 0 } else { b64_val(chunk[2])? };
-        let v3 = if pad3 { 0 } else { b64_val(chunk[3])? };
-        let triple = (v0 << 18) | (v1 << 12) | (v2 << 6) | v3;
-        out.push(((triple >> 16) & 0xff) as u8);
-        if !pad2 {
-            out.push(((triple >> 8) & 0xff) as u8);
-        }
-        if !pad3 {
-            out.push((triple & 0xff) as u8);
-        }
-    }
-    Ok(out)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::key_store::{MemoryKeyring, encode_hex, write_key_file_atomic};
     use kopipe_core::SyncTag;
-    use ulid::Ulid;
 
     #[test]
-    fn event_encryption_binds_aad_and_detects_tampering_or_wrong_key() -> Result<()> {
+    fn event_encryption_binds_unambiguous_aad_and_detects_tampering_or_wrong_key() -> Result<()> {
         let key_a = generate_random_key()?;
         let key_b = generate_random_key()?;
         let cipher_a = SyncCipher::from_bytes(&key_a)?;
@@ -405,8 +415,8 @@ mod tests {
 
         let event = SyncEvent {
             id: Ulid::new(),
-            host_id: "host-a".into(),
-            hostname: "omarchy".into(),
+            host_id: "a:b".into(),
+            hostname: "c".into(),
             tag: SyncTag::Shell,
             seq: 7,
             timestamp_ms: 1_700_000_000_000,
@@ -421,9 +431,13 @@ mod tests {
         let env = cipher_a.encrypt_event(&event)?;
         assert_eq!(env.key_id, cipher_a.key_id());
         assert!(!env.ciphertext.contains("cargo test"));
-
-        // Exact roundtrip succeeds.
         assert_eq!(cipher_a.decrypt_event(&env)?, event);
+
+        // Moving ':' boundary between host_id and hostname MUST fail AAD authentication.
+        let mut shifted = env.clone();
+        shifted.host_id = "a".into();
+        shifted.hostname = "b:c".into();
+        assert!(cipher_a.decrypt_event(&shifted).is_err());
 
         // Wrong key fails fast with key_id mismatch.
         let wrong_err = cipher_b.decrypt_event(&env).unwrap_err();
@@ -434,9 +448,9 @@ mod tests {
         tampered_seq.seq = 8;
         assert!(cipher_a.decrypt_event(&tampered_seq).is_err());
 
-        let mut tampered_host = env.clone();
-        tampered_host.hostname = "evil".into();
-        assert!(cipher_a.decrypt_event(&tampered_host).is_err());
+        let mut tampered_purge = env.clone();
+        tampered_purge.is_purge = true;
+        assert!(cipher_a.decrypt_event(&tampered_purge).is_err());
         Ok(())
     }
 
@@ -456,8 +470,44 @@ mod tests {
         assert_eq!(dec_hash, plain_hash);
         assert_eq!(dec_bytes, data);
 
-        // Wrong wire_id fails AAD verification.
         assert!(cipher.decrypt_blob(&plain_hash, &encrypted).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn ensure_sync_key_never_replaces_conflict_or_other_location_and_status_never_migrates() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let file = dir.path().join("sync.key");
+        let kr = MemoryKeyring::available();
+        let key_a = generate_random_key()?;
+        let key_b = generate_random_key()?;
+
+        // Conflict: keyring has A, file has B -> ensure_sync_key MUST error and preserve both.
+        kr.set_for(KeyPurpose::Sync, &file, &key_a);
+        write_key_file_atomic(&file, &key_b, false)?;
+        assert!(ensure_sync_key_with(VaultKeyStorage::Auto, &file, false, &kr).is_err());
+        assert_eq!(kr.raw_value_for(KeyPurpose::Sync, &file), Some(encode_hex(&key_a)));
+        assert_eq!(crate::key_store::read_key_file(&file, KeyPurpose::Sync)?, key_b);
+
+        // File policy with key only in keyring -> MUST NOT create a new key or erase keyring.
+        std::fs::remove_file(&file)?;
+        assert!(ensure_sync_key_with(VaultKeyStorage::File, &file, false, &kr).is_err());
+        assert_eq!(kr.raw_value_for(KeyPurpose::Sync, &file), Some(encode_hex(&key_a)));
+        assert!(!file.exists());
+
+        // sync_key_status_with MUST be strictly read-only and never migrate or delete a key file.
+        let dir2 = tempfile::tempdir()?;
+        let file2 = dir2.path().join("sync.key");
+        write_key_file_atomic(&file2, &key_b, false)?;
+        let st = sync_key_status_with(VaultKeyStorage::Auto, &file2, &kr);
+        assert_eq!(st.location, KeyLocation::File);
+        assert!(st.usable);
+        assert_eq!(
+            st.fingerprint.as_deref(),
+            Some(SyncCipher::from_bytes(&key_b)?.key_id())
+        );
+        assert!(file2.exists(), "sync_key_status must NOT migrate or remove sync.key");
+        assert!(kr.raw_value_for(KeyPurpose::Sync, &file2).is_none());
         Ok(())
     }
 }

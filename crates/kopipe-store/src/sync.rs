@@ -30,8 +30,18 @@ pub struct RemoteShellCommand {
 pub struct SyncIngestResult {
     pub accepted: usize,
     pub skipped: usize,
+    pub accepted_ids: Vec<Ulid>,
+    pub duplicate_ids: Vec<Ulid>,
+    pub rejected_ids: Vec<Ulid>,
     pub newest_remote_history: Option<HistoryItem>,
     pub remote_shell_commands: Vec<RemoteShellCommand>,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct PushBatch {
+    pub events: Vec<SyncEvent>,
+    pub scanned_through_seq: i64,
+    pub has_more: bool,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -101,6 +111,20 @@ impl Store {
             self.conn
                 .execute("ALTER TABLE sync_events ADD COLUMN ciphertext TEXT", [])?;
         }
+        if !existing_cols.iter().any(|c| c == "item_token") {
+            self.conn
+                .execute("ALTER TABLE sync_events ADD COLUMN item_token TEXT", [])?;
+        }
+        if !existing_cols.iter().any(|c| c == "is_purge") {
+            self.conn.execute(
+                "ALTER TABLE sync_events ADD COLUMN is_purge INTEGER NOT NULL DEFAULT 0",
+                [],
+            )?;
+        }
+        self.conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_sync_events_item_token ON sync_events(item_token) WHERE item_token IS NOT NULL",
+            [],
+        )?;
         self.conn.execute(
             r#"
             INSERT OR IGNORE INTO sync_peers (
@@ -218,21 +242,7 @@ impl Store {
     /// Runs inside the caller's SQLite transaction (or standalone) with zero network I/O.
     pub(super) fn append_local_sync_event(&self, payload: SyncPayload) -> Result<()> {
         let now = now_ms();
-        let events_max: i64 = self.conn.query_row(
-            "SELECT COALESCE(MAX(seq), 0) FROM sync_events WHERE host_id = ?1",
-            [&self.host_id],
-            |row| row.get(0),
-        )?;
-        let watermark_max: i64 = self
-            .conn
-            .query_row(
-                "SELECT max_seq FROM sync_watermarks WHERE host_id = ?1",
-                [&self.host_id],
-                |row| row.get(0),
-            )
-            .optional()?
-            .unwrap_or(0);
-        let next_seq = events_max.max(watermark_max) + 1;
+        let next_seq = self.next_local_sync_seq()?;
         let json = serde_json::to_string(&payload)?;
         self.conn.execute(
             r#"
@@ -514,7 +524,15 @@ impl Store {
         Ok(count as u64)
     }
 
-    /// Fetch local events from this host with `seq > hub_seq` to push to the hub.
+    /// Advance the watermark for a remote `(host_id, seq)` without storing any payload
+    /// (used when skipping an oversized remote blob event so subsequent clips are never blocked).
+    pub fn advance_remote_sync_watermark(&self, host_id: &str, seq: i64) -> Result<()> {
+        self.with_immediate_tx(|| self.record_sync_watermark(host_id, seq, 0))
+    }
+
+    /// Fetch local events from this host to push to the hub.
+    /// Filters enabled tags in SQL and scans forward past locally excluded (secret) rows
+    /// so a run of 100+ disabled or secret rows never stalls syncing.
     pub fn sync_events_to_push(
         &self,
         hub_seqs: &BTreeMap<String, i64>,
@@ -522,32 +540,195 @@ impl Store {
         privacy: &PrivacyConfig,
         limit: usize,
     ) -> Result<Vec<SyncEvent>> {
-        let after_seq = hub_seqs.get(&self.host_id).copied().unwrap_or(0);
-        let mut stmt = self.conn.prepare(
+        let hub_seq = hub_seqs.get(&self.host_id).copied().unwrap_or(0);
+        Ok(self
+            .sync_events_to_push_batch(0, i64::MAX, hub_seq, sync_cfg, privacy, limit)?
+            .events)
+    }
+
+    /// Cursor-separated push batch query: scans strictly past `scan_after_seq` for local rows
+    /// that are either unsynced (`synced_at_ms IS NULL`) or newer than `hub_seq`.
+    /// `scan_through_seq` keeps rows renumbered during a cycle out of that same cycle.
+    pub fn sync_events_to_push_batch(
+        &self,
+        scan_after_seq: i64,
+        scan_through_seq: i64,
+        hub_seq: i64,
+        sync_cfg: &SyncConfig,
+        privacy: &PrivacyConfig,
+        limit: usize,
+    ) -> Result<PushBatch> {
+        let enabled_tags = enabled_tag_names(sync_cfg);
+        if enabled_tags.is_empty() {
+            return Ok(PushBatch {
+                events: Vec::new(),
+                scanned_through_seq: scan_after_seq,
+                has_more: false,
+            });
+        }
+
+        let target = limit.max(1);
+        let tag_list = enabled_tags
+            .iter()
+            .map(|t| format!("'{t}'"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let sql = format!(
             r#"
             SELECT id, host_id, hostname, tag, seq, timestamp_ms, payload
             FROM sync_events
-            WHERE host_id = ?1 AND seq > ?2 AND payload != ''
+            WHERE host_id = ?1
+              AND seq > ?2
+              AND (synced_at_ms IS NULL OR seq > ?3)
+              AND seq <= ?5
+              AND payload != ''
+              AND tag IN ({tag_list})
             ORDER BY seq ASC
-            LIMIT ?3
-            "#,
-        )?;
-        let rows = stmt.query_map(
-            params![self.host_id, after_seq, limit.max(1) as i64],
-            parse_sync_event_row,
-        )?;
+            LIMIT ?4
+            "#
+        );
+        let mut stmt = self.conn.prepare(&sql)?;
+        let mut cursor = scan_after_seq;
         let mut events = Vec::new();
-        for row in rows {
-            let event = row?;
-            if !tag_enabled(event.tag, sync_cfg) {
-                continue;
+        let page_size = (target + 1) as i64;
+
+        loop {
+            let rows: Vec<SyncEvent> = stmt
+                .query_map(params![self.host_id, cursor, hub_seq, page_size, scan_through_seq], parse_sync_event_row)?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            if rows.is_empty() {
+                return Ok(PushBatch {
+                    events,
+                    scanned_through_seq: cursor,
+                    has_more: false,
+                });
             }
-            if event.payload.contains_secret_content(privacy) {
-                continue;
+            let page_full = rows.len() as i64 == page_size;
+            for (idx, event) in rows.into_iter().enumerate() {
+                if events.len() == target {
+                    return Ok(PushBatch {
+                        events,
+                        scanned_through_seq: cursor,
+                        has_more: true,
+                    });
+                }
+                cursor = cursor.max(event.seq);
+                if event.payload.contains_secret_content(privacy) {
+                    continue;
+                }
+                events.push(event);
+                if events.len() == target && page_full && idx + 1 < page_size as usize {
+                    return Ok(PushBatch {
+                        events,
+                        scanned_through_seq: cursor,
+                        has_more: true,
+                    });
+                }
             }
-            events.push(event);
+            if !page_full {
+                return Ok(PushBatch {
+                    events,
+                    scanned_through_seq: cursor,
+                    has_more: false,
+                });
+            }
         }
-        Ok(events)
+    }
+
+    fn next_local_sync_seq(&self) -> Result<i64> {
+        let events_max: i64 = self.conn.query_row(
+            "SELECT COALESCE(MAX(seq), 0) FROM sync_events WHERE host_id = ?1",
+            [&self.host_id],
+            |row| row.get(0),
+        )?;
+        let watermark_max: i64 = self
+            .conn
+            .query_row(
+                "SELECT max_seq FROM sync_watermarks WHERE host_id = ?1",
+                [&self.host_id],
+                |row| row.get(0),
+            )
+            .optional()?
+            .unwrap_or(0);
+        Ok(events_max.max(watermark_max) + 1)
+    }
+
+    /// Give late events a new sequence number. Peers pull by highest sequence, so an event sent
+    /// after a newer one would otherwise never reach a peer that already passed it.
+    /// `events` must be in ascending order; they stay ascending and all end up above `hub_seq`.
+    pub fn renumber_late_sync_events(&self, events: &mut [SyncEvent], hub_seq: i64) -> Result<()> {
+        let mut floor = hub_seq;
+        if events.iter().all(|ev| {
+            let in_order = ev.seq > floor;
+            floor = floor.max(ev.seq);
+            in_order
+        }) {
+            return Ok(());
+        }
+        self.with_immediate_tx(|| {
+            let mut floor = hub_seq;
+            for ev in events.iter_mut() {
+                if ev.seq <= floor {
+                    let next = self.next_local_sync_seq()?.max(floor + 1);
+                    self.conn.execute(
+                        "UPDATE sync_events SET seq = ?1 WHERE id = ?2",
+                        params![next, ev.id.to_string()],
+                    )?;
+                    self.record_sync_watermark(&self.host_id, next, 0)?;
+                    ev.seq = next;
+                }
+                floor = ev.seq;
+            }
+            Ok(())
+        })
+    }
+
+    /// Keep events in the queue even if an earlier Hub had already acknowledged them.
+    pub fn mark_sync_events_pending(&self, ids: &[Ulid]) -> Result<()> {
+        if ids.is_empty() {
+            return Ok(());
+        }
+        self.with_immediate_tx(|| {
+            let mut stmt = self.conn.prepare(
+                "UPDATE sync_events SET synced_at_ms = NULL WHERE id = ?1 AND synced_at_ms IS NOT NULL",
+            )?;
+            for id in ids {
+                stmt.execute([id.to_string()])?;
+            }
+            Ok(())
+        })
+    }
+
+    /// The Sync Key fingerprint of the envelopes on this Relay-Only Hub, if it holds any.
+    pub fn relay_key_id(&self) -> Result<Option<String>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT key_id FROM sync_events WHERE ciphertext != '' LIMIT 1",
+                [],
+                |row| row.get(0),
+            )
+            .optional()?)
+    }
+
+    /// Drop every relayed envelope and blob so peers can start again with another Sync Key.
+    /// Local history, snippets, bundles and secrets are not touched.
+    pub fn reset_relay(&self) -> Result<usize> {
+        let removed = self.with_immediate_tx(|| {
+            let removed = self
+                .conn
+                .execute("DELETE FROM sync_events WHERE ciphertext != ''", [])?;
+            self.conn.execute(
+                "DELETE FROM sync_watermarks WHERE host_id != ?1
+                 AND host_id NOT IN (SELECT host_id FROM sync_events)",
+                [&self.host_id],
+            )?;
+            Ok(removed)
+        })?;
+        if self.relay_blobs_dir.exists() {
+            fs::remove_dir_all(&self.relay_blobs_dir)?;
+        }
+        Ok(removed)
     }
 
     /// Mark events as synced to the hub.
@@ -633,7 +814,7 @@ impl Store {
 
         let mut stmt = self.conn.prepare(
             r#"
-            SELECT id, host_id, hostname, tag, seq, timestamp_ms, key_id, ciphertext
+            SELECT id, host_id, hostname, tag, seq, timestamp_ms, key_id, ciphertext, item_token, is_purge
             FROM sync_events
             WHERE host_id = ?1 AND seq > ?2 AND key_id IS NOT NULL AND ciphertext IS NOT NULL
             ORDER BY seq ASC
@@ -778,6 +959,24 @@ fn history_payload_target_id(payload: &SyncPayload) -> Option<Ulid> {
     }
 }
 
+fn enabled_tag_names(cfg: &SyncConfig) -> Vec<&'static str> {
+    let mut tags = Vec::with_capacity(5);
+    if cfg.sync_history {
+        tags.push("history");
+    }
+    if cfg.sync_snippets {
+        tags.push("snippet");
+        tags.push("folder");
+    }
+    if cfg.sync_bundles {
+        tags.push("bundle");
+    }
+    if cfg.sync_shell_history {
+        tags.push("shell");
+    }
+    tags
+}
+
 pub(super) fn tag_enabled(tag: SyncTag, cfg: &SyncConfig) -> bool {
     match tag {
         SyncTag::History => cfg.sync_history,
@@ -800,6 +999,8 @@ fn parse_encrypted_sync_event_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<E
     let timestamp_ms: i64 = row.get(5)?;
     let key_id: String = row.get(6)?;
     let ciphertext: String = row.get(7)?;
+    let item_token: Option<String> = row.get(8)?;
+    let is_purge: i64 = row.get(9)?;
 
     let id = Ulid::from_string(&id_str)
         .map_err(|e| rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, Box::new(e)))?;
@@ -822,6 +1023,8 @@ fn parse_encrypted_sync_event_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<E
         timestamp_ms,
         key_id,
         ciphertext,
+        item_token,
+        is_purge: is_purge != 0,
     })
 }
 

@@ -495,7 +495,7 @@ fn sync_worker_live_reloads_enable_token_port_role_and_disable() -> Result<()> {
     )?;
     assert_eq!(old_tok.status, 401);
 
-    // Moving to port_b and switching to relay_only stops port_a and serves zero-knowledge relay on port_b.
+    // Moving to port_b and switching to relay_only stops port_a and serves the relay on port_b.
     cfg.sync.port = port_b;
     cfg.sync.relay_only = true;
     state.apply_config(cfg.clone())?;
@@ -640,5 +640,32 @@ fn tailscale_mcp_worker_live_reloads_token_modes_port_and_disable() -> Result<()
 
     state.mcp_http_worker.stop();
     worker.join().expect("join mcp http worker");
+    Ok(())
+}
+
+#[test]
+fn unlocking_the_vault_leaves_the_store_available() -> Result<()> {
+    struct Probe<'a>(&'a DaemonState, kopipe_store::MemoryKeyring);
+    type Answer<T> = std::result::Result<T, kopipe_store::key_store::KeyringError>;
+    impl kopipe_store::KeyringBackend for Probe<'_> {
+        fn get(&self, service: &str, account: &str) -> Answer<Option<String>> {
+            assert!(self.0.store.try_lock().is_ok(), "the store is locked during a keyring prompt");
+            self.1.get(service, account)
+        }
+        fn set(&self, service: &str, account: &str, value: &str) -> Answer<()> {
+            assert!(self.0.store.try_lock().is_ok(), "the store is locked during a keyring prompt");
+            self.1.set(service, account, value)
+        }
+        fn delete(&self, service: &str, account: &str) -> Answer<()> {
+            self.1.delete(service, account)
+        }
+    }
+    let dir = std::env::temp_dir().join(format!("kopipe-unlock-{}", ulid::Ulid::new()));
+    let state = test_state(Store::open_in_dir_with_policy(&dir, kopipe_core::VaultKeyStorage::Auto)?);
+    let probe = Probe(&state, kopipe_store::MemoryKeyring::available());
+    state.ensure_vault_key_unlocked_with(&probe)?;
+    assert!(state.store()?.vault_unlock_plan()?.is_none());
+    drop(state);
+    std::fs::remove_dir_all(dir)?;
     Ok(())
 }

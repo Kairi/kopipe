@@ -421,8 +421,13 @@ fn main() -> Result<()> {
         }
         CommandArg::ShellRecord { shell, cwd, cmd } => {
             record_shell_command(&cmd, &shell, cwd.as_deref())?;
-            let cfg = KopipeConfig::load_or_default();
-            if cfg.sync.enabled && cfg.sync.sync_shell_history {
+            if kopipe_core::contains_private_command(&cmd) {
+                return Ok(());
+            }
+            if let Ok(cfg) = KopipeConfig::load()
+                && cfg.sync.enabled
+                && cfg.sync.sync_shell_history
+            {
                 let ts = std::time::SystemTime::now()
                     .duration_since(std::time::UNIX_EPOCH)
                     .map(|d| d.as_millis() as i64)

@@ -161,6 +161,16 @@ pub(super) fn dispatch_request(state: &Arc<DaemonState>, req: IpcRequest) -> Ipc
             value,
             source_app,
         } => {
+            if state.config_invalid() {
+                return IpcResponse::Error {
+                    message: "fix config.toml before adding secrets".to_string(),
+                };
+            }
+            if let Err(err) = state.ensure_vault_key_unlocked() {
+                return IpcResponse::Error {
+                    message: err.to_string(),
+                };
+            }
             let cfg = state.current_config();
             with_store(state, |store| {
                 let secret = store.record_secret(
@@ -187,6 +197,11 @@ pub(super) fn dispatch_request(state: &Arc<DaemonState>, req: IpcRequest) -> Ipc
             strategy,
             target,
         } => {
+            if let Err(err) = state.ensure_vault_key_unlocked() {
+                return IpcResponse::Error {
+                    message: err.to_string(),
+                };
+            }
             let item = {
                 let Ok(store) = state.store.lock() else {
                     return IpcResponse::Error {
@@ -394,7 +409,13 @@ pub(super) fn handle_write_clipboard(
         let cfg = state.current_config();
         let app = source_app.unwrap_or_else(|| "mcp-agent".to_string());
         let entry = NewHistoryEntry::text(app, PROGRAM_WRITE_TITLE, text);
-        if let Ok(store) = state.store.lock()
+        let vault_ok = if should_quarantine_entry(&cfg, &entry).is_some() {
+            state.ensure_vault_key_unlocked().is_ok()
+        } else {
+            true
+        };
+        if vault_ok
+            && let Ok(store) = state.store.lock()
             && let Ok(Some(_)) = record_entry(&store, &cfg, entry)
         {
             let _ = store.enforce_retention(cfg.history.max_history_items, cfg.history.retention_days);
@@ -514,6 +535,11 @@ pub(super) fn handle_request_secret_access(
     requester: String,
     reason: Option<String>,
 ) -> IpcResponse {
+    if let Err(err) = state.ensure_vault_key_unlocked() {
+        return IpcResponse::Error {
+            message: err.to_string(),
+        };
+    }
     let cfg = state.current_config();
     let item = {
         let Ok(store) = state.store.lock() else {

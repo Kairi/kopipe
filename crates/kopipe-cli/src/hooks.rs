@@ -73,7 +73,10 @@ pub fn handle_hook_event(
         HookKind::Prompt => kopipe_core::clean_agent_prompt_text(&extracted),
         HookKind::Response => extracted.trim().to_string(),
     };
-    if text.is_empty() || kopipe_core::contains_bundle_reference(&text) {
+    if text.is_empty()
+        || kopipe_core::contains_bundle_reference(&text)
+        || kopipe_core::contains_private_command(&text)
+    {
         print_empty_hook_ack();
         return Ok(());
     }

@@ -26,7 +26,14 @@ impl Store {
             let mut per_peer: BTreeMap<String, (String, u64)> = BTreeMap::new();
             for event in events {
                 // Defense-in-depth: never accept or persist secret content.
+                // Still advance max_seq (leaving compacted_seq untouched) so pull loops never
+                // re-fetch the same rejected page forever while Hub retries remain possible if
+                // policy is later relaxed.
                 if event.payload.contains_secret_content(privacy) {
+                    if event.host_id != self.host_id {
+                        self.record_sync_watermark(&event.host_id, event.seq, 0)?;
+                    }
+                    result.rejected_ids.push(event.id);
                     result.skipped += 1;
                     continue;
                 }
@@ -41,6 +48,7 @@ impl Store {
                     .optional()?
                     .unwrap_or(0);
                 if event.seq <= compacted_seq {
+                    result.duplicate_ids.push(event.id);
                     result.skipped += 1;
                     continue;
                 }
@@ -50,6 +58,11 @@ impl Store {
                     |row| row.get(0),
                 )?;
                 if exists {
+                    // The same event can come back under a newer number after a Hub was reset.
+                    if event.host_id != self.host_id {
+                        self.record_sync_watermark(&event.host_id, event.seq, 0)?;
+                    }
+                    result.duplicate_ids.push(event.id);
                     result.skipped += 1;
                     continue;
                 }
@@ -85,6 +98,7 @@ impl Store {
                     }
                     entry.1 += 1;
                 }
+                result.accepted_ids.push(event.id);
                 result.accepted += 1;
             }
             for (peer_host_id, (peer_hostname, count)) in per_peer {
@@ -103,8 +117,10 @@ impl Store {
         Ok(result)
     }
 
-    /// Zero-knowledge relay-only ingestion: stores opaque encrypted envelopes verbatim
-    /// without decrypting or writing to `history_items`, `snippets`, `bundles`, or `secrets`.
+    /// Relay-only ingestion: stores opaque encrypted envelopes verbatim without decrypting
+    /// or writing to `history_items`, `snippets`, `bundles`, or `secrets`.
+    /// When a purge tombstone arrives with a keyed `item_token`, deletes earlier encrypted
+    /// envelopes matching that `item_token` while preserving per-host sequence watermarks.
     pub fn ingest_relay_events(
         &self,
         events: &[EncryptedSyncEvent],
@@ -118,6 +134,7 @@ impl Store {
             let mut per_peer: BTreeMap<String, (String, u64)> = BTreeMap::new();
             for event in events {
                 if event.key_id.trim().is_empty() || event.ciphertext.trim().is_empty() {
+                    result.rejected_ids.push(event.id);
                     result.skipped += 1;
                     continue;
                 }
@@ -131,6 +148,7 @@ impl Store {
                     .optional()?
                     .unwrap_or(0);
                 if event.seq <= compacted_seq {
+                    result.duplicate_ids.push(event.id);
                     result.skipped += 1;
                     continue;
                 }
@@ -140,16 +158,46 @@ impl Store {
                     |row| row.get(0),
                 )?;
                 if exists {
+                    // The same event can come back under a newer number after a Hub was reset.
+                    if event.host_id != self.host_id {
+                        self.record_sync_watermark(&event.host_id, event.seq, 0)?;
+                    }
+                    result.duplicate_ids.push(event.id);
                     result.skipped += 1;
                     continue;
+                }
+
+                // If this envelope is a history purge tombstone carrying a keyed `item_token`,
+                // drop prior encrypted envelopes for the same item before inserting the tombstone.
+                if event.is_purge
+                    && let Some(tok) = event.item_token.as_deref().filter(|s| !s.is_empty())
+                {
+                    let doomed: Vec<(String, String, i64)> = {
+                        let mut stmt = self.conn.prepare(
+                            "SELECT id, host_id, seq FROM sync_events WHERE item_token = ?1 AND is_purge = 0",
+                        )?;
+                        let rows = stmt.query_map([tok], |row| {
+                            Ok((
+                                row.get::<_, String>(0)?,
+                                row.get::<_, String>(1)?,
+                                row.get::<_, i64>(2)?,
+                            ))
+                        })?;
+                        rows.collect::<rusqlite::Result<Vec<_>>>()?
+                    };
+                    for (old_id, old_host, old_seq) in doomed {
+                        self.record_sync_watermark(&old_host, old_seq, old_seq)?;
+                        self.conn
+                            .execute("DELETE FROM sync_events WHERE id = ?1", [&old_id])?;
+                    }
                 }
 
                 self.conn.execute(
                     r#"
                     INSERT INTO sync_events (
                         id, host_id, hostname, tag, seq, timestamp_ms,
-                        payload, synced_at_ms, key_id, ciphertext
-                    ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, '', ?7, ?8, ?9)
+                        payload, synced_at_ms, key_id, ciphertext, item_token, is_purge
+                    ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, '', ?7, ?8, ?9, ?10, ?11)
                     "#,
                     params![
                         event.id.to_string(),
@@ -161,6 +209,8 @@ impl Store {
                         now,
                         event.key_id,
                         event.ciphertext,
+                        event.item_token,
+                        if event.is_purge { 1i64 } else { 0i64 },
                     ],
                 )?;
                 self.record_sync_watermark(&event.host_id, event.seq, 0)?;
@@ -174,6 +224,7 @@ impl Store {
                     }
                     entry.1 += 1;
                 }
+                result.accepted_ids.push(event.id);
                 result.accepted += 1;
             }
             for (peer_host_id, (peer_hostname, count)) in per_peer {

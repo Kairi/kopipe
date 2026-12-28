@@ -13,9 +13,12 @@ pub mod sync_crypto;
 mod vault;
 
 pub use blob::BlobStore;
-pub use key_store::{KeyLocation, KeyPurpose, KeyStatus, KeyringBackend, MemoryKeyring, OsKeyring};
-pub use sync::{RemoteShellCommand, SyncIngestResult, SyncPeerUpdate};
+pub use key_store::{
+    KeyLocation, KeyPurpose, KeyStatus, KeyStoreError, KeyringBackend, MemoryKeyring, OsKeyring,
+};
+pub use sync::{PushBatch, RemoteShellCommand, SyncIngestResult, SyncPeerUpdate};
 pub use sync_crypto::SyncCipher;
+pub use vault::{VaultUnlockPlan, resolve_vault_key_bytes_unlocked};
 
 use anyhow::{Context, Result};
 use kopipe_core::{
@@ -44,9 +47,9 @@ const HISTORY_COLUMNS: &str = "id, host_id, hostname, source_app, source_title, 
     link_title, link_description, link_image";
 
 pub struct Store {
-    vault_key: std::sync::OnceLock<vault::VaultKey>,
+    vault_key: std::sync::Mutex<Option<std::sync::Arc<vault::VaultKey>>>,
     key_path: PathBuf,
-    key_storage: VaultKeyStorage,
+    key_storage: std::sync::Mutex<Option<VaultKeyStorage>>,
     db_path: Option<PathBuf>,
     mem_search_cache: std::sync::Mutex<Option<std::sync::Arc<history_search::SearchSnapshot>>>,
     conn: Connection,
@@ -67,10 +70,15 @@ impl Drop for Store {
 
 impl Store {
     pub fn open_default() -> Result<Self> {
+        // An invalid config.toml blocks Vault keys only. History must stay readable.
+        let config = kopipe_core::KopipeConfig::load().ok();
+        Self::open_default_with_policy(config.map(|c| c.privacy.vault_key_storage))
+    }
+
+    /// Open the default store with an explicitly loaded policy (`None` when config.toml failed to parse
+    /// so the daemon can stay paused and reject Vault key creation/migration until config.toml is fixed).
+    pub fn open_default_with_policy(policy: Option<VaultKeyStorage>) -> Result<Self> {
         let dir = kopipe_core::default_data_dir();
-        let policy = kopipe_core::KopipeConfig::load_or_default()
-            .privacy
-            .vault_key_storage;
         Self::open_with_key(
             &dir,
             kopipe_core::default_config_path().with_file_name("vault.key"),
@@ -82,7 +90,7 @@ impl Store {
         Self::open_with_key(
             dir.as_ref(),
             dir.as_ref().join("vault.key"),
-            VaultKeyStorage::File,
+            Some(VaultKeyStorage::File),
         )
     }
 
@@ -90,10 +98,18 @@ impl Store {
         dir: impl AsRef<Path>,
         key_storage: VaultKeyStorage,
     ) -> Result<Self> {
-        Self::open_with_key(dir.as_ref(), dir.as_ref().join("vault.key"), key_storage)
+        Self::open_with_key(
+            dir.as_ref(),
+            dir.as_ref().join("vault.key"),
+            Some(key_storage),
+        )
     }
 
-    fn open_with_key(dir: &Path, key_path: PathBuf, key_storage: VaultKeyStorage) -> Result<Self> {
+    fn open_with_key(
+        dir: &Path,
+        key_path: PathBuf,
+        key_storage: Option<VaultKeyStorage>,
+    ) -> Result<Self> {
         fs::create_dir_all(dir)?;
         #[cfg(unix)]
         fs::set_permissions(dir, fs::Permissions::from_mode(0o700))?;
@@ -119,9 +135,9 @@ impl Store {
             relay_blobs_dir,
             host_id,
             hostname,
-            vault_key: Default::default(),
+            vault_key: std::sync::Mutex::new(None),
             key_path,
-            key_storage,
+            key_storage: std::sync::Mutex::new(key_storage),
             db_path: Some(db_path),
             mem_search_cache: std::sync::Mutex::new(None),
             ephemeral_dir: None,
@@ -141,9 +157,9 @@ impl Store {
             relay_blobs_dir,
             host_id: Ulid::new().to_string(),
             hostname: detect_hostname(),
-            vault_key: vault::VaultKey::ephemeral()?.into(),
+            vault_key: std::sync::Mutex::new(Some(std::sync::Arc::new(vault::VaultKey::ephemeral()?))),
             key_path: PathBuf::new(),
-            key_storage: VaultKeyStorage::File,
+            key_storage: std::sync::Mutex::new(Some(VaultKeyStorage::File)),
             db_path: None,
             mem_search_cache: std::sync::Mutex::new(None),
             ephemeral_dir: Some(tmp_root),
@@ -182,8 +198,8 @@ impl Store {
         self.db_path.as_deref().and_then(Path::parent)
     }
 
-    pub fn key_storage(&self) -> VaultKeyStorage {
-        self.key_storage
+    pub fn key_storage(&self) -> Option<VaultKeyStorage> {
+        *self.key_storage.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     pub fn vault_key_path(&self) -> &Path {

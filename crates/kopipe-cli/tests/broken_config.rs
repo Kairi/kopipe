@@ -135,3 +135,28 @@ fn daemon_with_a_broken_config_stays_paused_until_it_is_reloaded() {
     assert!(home.run(&["config", "reload"]).status.success());
     assert_eq!(status()["paused"], false);
 }
+
+#[test]
+fn a_broken_config_keeps_history_readable_but_locks_keys_and_is_not_replaced() {
+    let home = Sandbox::new();
+    let dir = home.0.join("kopipe");
+    Store::open_in_dir(&dir)
+        .unwrap()
+        .record_history(kopipe_core::NewHistoryEntry::text("a", "b", "still here".into()))
+        .unwrap();
+    let raw = "[privacy]\nvault_key_storage = 'keyring'\nexcluded_apps = ['x']\n[sync]\nenabled = tru";
+    std::fs::write(dir.join("config.toml"), raw).unwrap();
+
+    let found = home.run(&["search", "still here", "--json"]);
+    assert!(String::from_utf8_lossy(&found.stdout).contains("still here"));
+    for args in [
+        &["secret", "add", "--label", "l", "--value", "v"][..],
+        &["secret", "migrate-key", "--to", "file"],
+        &["sync", "init", "--hub"],
+        &["sync", "key", "generate"],
+    ] {
+        assert!(!home.run(args).status.success(), "{args:?} accepted a broken config");
+    }
+    assert_eq!(std::fs::read_to_string(dir.join("config.toml")).unwrap(), raw);
+    assert!(!dir.join("vault.key").exists() && !dir.join("sync.key").exists());
+}
