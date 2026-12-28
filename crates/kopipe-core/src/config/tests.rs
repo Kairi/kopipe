@@ -48,6 +48,11 @@ fn config_roundtrip_save_load_and_key_get_set() {
     cfg.set_key("ui.font_size", "18").unwrap();
     cfg.set_key("mcp.secret_access_policy", "deny").unwrap();
     cfg.save_to(&tmp).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(fs::metadata(&tmp).unwrap().permissions().mode() & 0o777, 0o600);
+    }
 
     let loaded = KopipeConfig::load_from(&tmp).unwrap();
     assert!(!loaded.features.auto_paste);

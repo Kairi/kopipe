@@ -248,7 +248,8 @@ pub(super) fn dispatch_request(state: &Arc<DaemonState>, req: IpcRequest) -> Ipc
             id,
             requester,
             reason,
-        } => handle_request_secret_access(state, id, requester, reason),
+            session,
+        } => handle_request_secret_access(state, id, requester, reason, &session),
         IpcRequest::ListSecretAudits { limit } => with_store(state, |store| {
             Ok(IpcResponse::SecretAuditList { records: store.list_secret_audits(limit)? })
         }),
@@ -530,11 +531,35 @@ pub(crate) fn color_entry(hex: String) -> NewHistoryEntry {
     }
 }
 
+/// An approval given earlier for the session, for 15 minutes or for one command.
+pub(super) fn remembered_approval(
+    state: &DaemonState,
+    grantee: &str,
+    timed_key: &str,
+    command_key: Option<&str>,
+) -> Option<&'static str> {
+    if state.session_secret_grants.lock().is_ok_and(|grants| grants.contains(grantee)) {
+        return Some("approved_session");
+    }
+    if let Ok(mut timed) = state.timed_secret_grants.lock()
+        && let Some(&expires) = timed.get(timed_key)
+    {
+        if Instant::now() < expires {
+            return Some("approved_15m");
+        }
+        timed.remove(timed_key);
+    }
+    let command_key = command_key?;
+    (state.command_secret_grants.lock().is_ok_and(|grants| grants.contains(command_key)))
+        .then_some("approved_command")
+}
+
 pub(super) fn handle_request_secret_access(
     state: &DaemonState,
     id: ulid::Ulid,
     requester: String,
     reason: Option<String>,
+    session: &str,
 ) -> IpcResponse {
     if let Err(err) = state.ensure_vault_key_unlocked() {
         return IpcResponse::Error {
@@ -609,45 +634,21 @@ pub(super) fn handle_request_secret_access(
         };
     }
 
-    // Check active session grants
-    if let Ok(grants) = state.session_secret_grants.lock()
-        && grants.contains(&req_lower)
-    {
-        record_audit("approved_session");
-        return IpcResponse::SecretAccessGranted {
-            item,
-            decision: "approved_session".to_string(),
-        };
-    }
-
-    // Check active 15-minute timed grants (scoped by secret_id + requester)
-    let timed_key = format!("{}:{req_lower}", item.id);
-    if let Ok(mut timed) = state.timed_secret_grants.lock()
-        && let Some(&expires) = timed.get(&timed_key)
-    {
-        if Instant::now() < expires {
-            record_audit("approved_15m");
-            return IpcResponse::SecretAccessGranted {
-                item,
-                decision: "approved_15m".to_string(),
-            };
-        }
-        timed.remove(&timed_key);
-    }
-
-    // Check command-scoped grants (scoped by secret_id + requester + reason/command)
-    let cmd_scope = reason
+    // An agent chooses the name it gives, so a lasting approval also needs the same connection.
+    let grantee = format!("{req_lower}:{session}");
+    let timed_key = format!("{}:{grantee}", item.id);
+    let command_key = reason
         .as_deref()
         .map(|r| r.trim().to_ascii_lowercase())
-        .filter(|r| !r.is_empty());
-    if let Some(ref scope) = cmd_scope
-        && let Ok(cmd_grants) = state.command_secret_grants.lock()
-        && cmd_grants.contains(&format!("{}:{req_lower}:{scope}", item.id))
+        .filter(|r| !r.is_empty())
+        .map(|scope| format!("{}:{grantee}:{scope}", item.id));
+    if let Some(decision) =
+        remembered_approval(state, &grantee, &timed_key, command_key.as_deref())
     {
-        record_audit("approved_command");
+        record_audit(decision);
         return IpcResponse::SecretAccessGranted {
             item,
-            decision: "approved_command".to_string(),
+            decision: decision.to_string(),
         };
     }
 
@@ -705,10 +706,10 @@ pub(super) fn handle_request_secret_access(
             }
         }
         "command" => {
-            if let Some(scope) = cmd_scope
+            if let Some(key) = command_key
                 && let Ok(mut cmd_grants) = state.command_secret_grants.lock()
             {
-                cmd_grants.insert(format!("{}:{req_lower}:{scope}", item.id));
+                cmd_grants.insert(key);
             }
             record_audit("approved_command");
             IpcResponse::SecretAccessGranted {
@@ -718,7 +719,7 @@ pub(super) fn handle_request_secret_access(
         }
         "session" => {
             if let Ok(mut grants) = state.session_secret_grants.lock() {
-                grants.insert(req_lower);
+                grants.insert(grantee);
             }
             record_audit("approved_session");
             IpcResponse::SecretAccessGranted {

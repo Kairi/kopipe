@@ -671,3 +671,22 @@ fn unlocking_the_vault_leaves_the_store_available() -> Result<()> {
     std::fs::remove_dir_all(dir)?;
     Ok(())
 }
+
+#[test]
+fn a_lasting_secret_approval_stays_with_the_connection_that_got_it() {
+    use super::ipc::handle_request_secret_access;
+    let store = Store::open_in_memory().unwrap();
+    let id = store
+        .record_secret("token".into(), "manual".into(), "a-secret-value".into(), None, 1)
+        .unwrap()
+        .id;
+    let state = test_state(store);
+    state.session_secret_grants.lock().unwrap().insert("claude:first".into());
+    let granted = handle_request_secret_access(&state, id, "Claude".into(), None, "first");
+    assert!(matches!(granted, IpcResponse::SecretAccessGranted { .. }));
+    // Another agent that gives the same name has to ask again.
+    let key = |session: &str| format!("claude:{session}");
+    let remembered = |session| super::ipc::remembered_approval(&state, &key(session), "", None);
+    assert_eq!(remembered("first"), Some("approved_session"));
+    assert_eq!(remembered("second"), None);
+}

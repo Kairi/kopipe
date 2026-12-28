@@ -11,7 +11,7 @@ cat > "$work/stub/curl" <<'SH'
 #!/usr/bin/env bash
 set -eu
 case "$2" in
-  *.sha256) sha256sum "$ARCHIVE" > "$4" ;;
+  *.sha256) [ -z "${NO_CHECKSUM:-}" ] || exit 22; sha256sum "$ARCHIVE" > "$4" ;;
   *.tar.gz) cp "$ARCHIVE" "$4" ;;
   *) exit 22 ;;
 esac
@@ -48,6 +48,12 @@ bash install.sh --no-bindings --no-service
 printf '%s\n' "$KOPIPE_BIN_DIR/kopipe" 'setup --no-bindings --no-service' | diff -u - "$HOME/setup"
 installed=$(ls -A "$KOPIPE_BIN_DIR")
 test "$installed" = kopipe
+
+# A download that cannot be checked is not installed.
+rm "$HOME/setup"
+if NO_CHECKSUM=1 bash install.sh 2> "$work/error"; then exit 1; fi
+grep -q 'Could not download the checksum' "$work/error"
+test ! -e "$HOME/setup"
 
 # Missing archives can only fall back to a source tree beside the installer.
 export SOURCE_DIR="$work/source tree"

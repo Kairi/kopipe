@@ -1,5 +1,5 @@
 use crate::http_util::{
-    HttpRequest, check_bearer_auth, read_http_request, write_http_read_error,
+    HttpRequest, check_bearer_auth, read_http_request, take_connection_slot, write_http_read_error,
     write_http_response_with_headers, write_json_response, write_json_response_with_headers,
 };
 use crate::mcp::{LiveMcpBackend, McpBackend, McpOptions, McpServer};
@@ -61,13 +61,18 @@ pub fn serve_mcp_listener<B: McpBackend + Send + Sync + 'static>(
 ) -> Result<()> {
     listener.set_nonblocking(true)?;
     let auth_token = Arc::new(auth_token);
+    let slots = Arc::new(());
     while !shutdown.load(Ordering::Acquire) {
         match listener.accept() {
             Ok((stream, _peer)) => {
+                let Some(slot) = take_connection_slot(&slots) else {
+                    continue;
+                };
                 let _ = stream.set_nonblocking(false);
                 let srv = server.clone();
                 let tok = auth_token.clone();
                 thread::spawn(move || {
+                    let _slot = slot;
                     if let Err(err) = handle_mcp_http_connection(stream, &srv, &tok) {
                         tracing::debug!("MCP HTTP connection error: {err:#}");
                     }

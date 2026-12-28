@@ -1,4 +1,5 @@
 use anyhow::{Context, Result, bail};
+use std::sync::Arc;
 use std::collections::HashMap;
 use std::fmt;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -18,6 +19,8 @@ pub enum HttpReadError {
     BadRequest(String),
     HeaderTooLarge(String),
     PayloadTooLarge(String),
+    /// Sent by a web page.
+    FromBrowser,
 }
 
 impl fmt::Display for HttpReadError {
@@ -27,6 +30,7 @@ impl fmt::Display for HttpReadError {
             Self::BadRequest(msg) | Self::HeaderTooLarge(msg) | Self::PayloadTooLarge(msg) => {
                 f.write_str(msg)
             }
+            Self::FromBrowser => f.write_str("requests from web pages are not allowed"),
         }
     }
 }
@@ -204,6 +208,15 @@ fn read_chunked_body<R: BufRead>(reader: &mut R, max_body_bytes: usize) -> Resul
     Ok(body)
 }
 
+/// Requests one server handles at the same time. A client that is turned away tries again.
+const MAX_CONNECTIONS: usize = 32;
+
+/// A place among the running requests, free again when dropped. `None` when all are taken.
+pub fn take_connection_slot(slots: &Arc<()>) -> Option<Arc<()>> {
+    let slot = slots.clone();
+    (Arc::strong_count(slots) <= MAX_CONNECTIONS + 1).then_some(slot)
+}
+
 pub fn read_http_request(stream: &TcpStream, max_body_bytes: usize) -> Result<HttpRequest> {
     stream.set_read_timeout(Some(DEFAULT_IO_TIMEOUT))?;
     stream.set_write_timeout(Some(DEFAULT_IO_TIMEOUT))?;
@@ -287,6 +300,12 @@ pub fn read_http_request_from_reader<R: BufRead>(
         }
     }
 
+    // A page open in a browser on a trusted computer could otherwise reach the servers.
+    // Browsers add this header, and neither kopipe nor MCP clients do.
+    if headers.contains_key("origin") {
+        return Err(HttpReadError::FromBrowser.into());
+    }
+
     let body = if let Some(te) = headers.get("transfer-encoding") {
         if headers.contains_key("content-length") {
             return Err(HttpReadError::BadRequest(
@@ -347,6 +366,15 @@ pub fn write_http_read_error(stream: &mut TcpStream, err: &anyhow::Error) -> Res
     };
     match http_err {
         HttpReadError::Empty => Ok(true),
+        HttpReadError::FromBrowser => {
+            let _ = write_json_response(
+                stream,
+                403,
+                "Forbidden",
+                &serde_json::json!({ "error": http_err.to_string() }),
+            );
+            Ok(true)
+        }
         HttpReadError::BadRequest(msg) => {
             let _ = write_json_response(
                 stream,
@@ -629,6 +657,21 @@ fn resolve_socket_addr(host: &str, port: u16) -> Result<SocketAddr> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn web_pages_and_too_many_requests_are_turned_away() {
+        let page = b"POST /mcp HTTP/1.1\r\nOrigin: http://evil.example\r\nContent-Length: 2\r\n\r\n{}";
+        let err = read_http_request_from_reader(&mut Cursor::new(&page[..]), 1024).unwrap_err();
+        assert_eq!(err.downcast_ref(), Some(&HttpReadError::FromBrowser));
+
+        let slots = Arc::new(());
+        let mut taken: Vec<_> =
+            (0..MAX_CONNECTIONS).map(|_| take_connection_slot(&slots).unwrap()).collect();
+        assert!(take_connection_slot(&slots).is_none());
+        taken.pop();
+        assert!(take_connection_slot(&slots).is_some());
+    }
+
     use std::io::Cursor;
     use std::net::TcpListener;
     use std::thread;

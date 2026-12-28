@@ -75,6 +75,7 @@ pub fn request_or_local<T>(
 pub struct LiveMcpBackend {
     socket_path: PathBuf,
     blobs_dir: PathBuf,
+    session: String,
 }
 
 impl LiveMcpBackend {
@@ -82,6 +83,7 @@ impl LiveMcpBackend {
         Self {
             socket_path: default_socket_path(),
             blobs_dir: kopipe_core::default_data_dir().join("blobs"),
+            session: Ulid::new().to_string(),
         }
     }
 }
@@ -260,6 +262,7 @@ impl McpBackend for LiveMcpBackend {
                 id,
                 requester,
                 reason,
+                session: self.session.clone(),
             },
             std::time::Duration::from_secs(35),
         )?;

@@ -198,6 +198,7 @@ pub(crate) fn handle_secret_cli(sock: &std::path::Path, action: SecretAction, as
                     id: ulid,
                     requester,
                     reason,
+                    session: String::new(),
                 },
                 std::time::Duration::from_secs(35),
             )?;
@@ -249,6 +250,7 @@ pub(crate) fn handle_secret_cli(sock: &std::path::Path, action: SecretAction, as
                         id: ulid,
                         requester: requester.clone(),
                         reason: Some(exec_reason(env_key, &command, reason.as_deref())),
+                        session: String::new(),
                     },
                     std::time::Duration::from_secs(35),
                 )?;

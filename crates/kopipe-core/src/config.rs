@@ -10,10 +10,11 @@ use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fs;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
 #[cfg(unix)]
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::OpenOptionsExt;
 
 pub const ALL_TAB_IDS: [&str; 14] = [
     "all", "pinned", "snippets", "prompts", "later", "timeline", "trash",
@@ -665,13 +666,23 @@ impl KopipeConfig {
             ulid::Ulid::new()
         );
         let tmp_path = path.with_file_name(tmp_name);
-        fs::write(&tmp_path, content.as_bytes())
-            .with_context(|| format!("write temporary config {}", tmp_path.display()))?;
+        // The config can hold access tokens, so nobody else may read it even while it is written.
+        let mut options = fs::OpenOptions::new();
+        options.write(true).create_new(true);
         #[cfg(unix)]
-        fs::set_permissions(&tmp_path, fs::Permissions::from_mode(0o600))?;
-        fs::rename(&tmp_path, path)
-            .with_context(|| format!("atomically replace config at {}", path.display()))?;
-        Ok(())
+        options.mode(0o600);
+        let written = options
+            .open(&tmp_path)
+            .and_then(|mut file| file.write_all(content.as_bytes()))
+            .with_context(|| format!("write temporary config {}", tmp_path.display()))
+            .and_then(|()| {
+                fs::rename(&tmp_path, path)
+                    .with_context(|| format!("atomically replace config at {}", path.display()))
+            });
+        if written.is_err() {
+            let _ = fs::remove_file(&tmp_path);
+        }
+        written
     }
 
     pub fn to_toml_string(&self) -> Result<String> {

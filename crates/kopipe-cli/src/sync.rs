@@ -1,6 +1,6 @@
 use crate::http_util::{
     HttpClientRequest, HttpReadError, HttpRequest, check_bearer_auth, http_request,
-    read_http_request, write_http_read_error, write_http_response, write_json_bytes,
+    read_http_request, take_connection_slot, write_http_read_error, write_http_response, write_json_bytes,
     write_json_response, write_json_response_with_headers,
 };
 use anyhow::{Context, Result, bail};
@@ -161,12 +161,17 @@ pub fn serve_sync_listener_with_cipher(
         cipher,
     };
     listener.set_nonblocking(true)?;
+    let slots = Arc::new(());
     while !shutdown.load(Ordering::Acquire) {
         match listener.accept() {
             Ok((stream, _peer)) => {
+                let Some(slot) = take_connection_slot(&slots) else {
+                    continue;
+                };
                 let _ = stream.set_nonblocking(false);
                 let conn_ctx = ctx.clone();
                 thread::spawn(move || {
+                    let _slot = slot;
                     if let Err(err) = handle_hub_connection(stream, &conn_ctx) {
                         tracing::debug!("sync hub connection error: {err:#}");
                     }

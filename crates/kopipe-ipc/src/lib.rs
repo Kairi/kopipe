@@ -142,6 +142,9 @@ pub enum IpcRequest {
         id: Ulid,
         requester: String,
         reason: Option<String>,
+        /// Set by a `kopipe mcp` process, not by the agent. Lasting approvals apply only to it.
+        #[serde(default)]
+        session: String,
     },
     SubmitSecretApproval {
         request_id: String,
