@@ -135,10 +135,13 @@ pub fn page_thumbnail(bytes: &[u8]) -> Result<Vec<u8>> {
     Ok(out.into_inner())
 }
 
-/// Text on a screen is too small for OCR, which expects a 300 dpi scan.
-pub fn enlarge_for_ocr(bytes: &[u8]) -> Result<Vec<u8>> {
-    // shortcut: a very tall capture hits this limit and stays small, cut it into tiles if that matters.
-    const MAX_PIXELS: f64 = 16_000_000.0;
+const OCR_MAX_PIXELS: f64 = 16_000_000.0;
+// At 2.5 and above, tesseract starts to drop headings and side menus.
+const OCR_TARGET_SCALE: f64 = 2.0;
+const OCR_MAX_TILES: usize = 16;
+const OCR_GUTTER_SEARCH_PX: u32 = 48;
+
+fn prepare_ocr_luma(bytes: &[u8]) -> Result<image::GrayImage> {
     let mut image = decode_image(bytes, image::guess_format(bytes)?)?;
     if image.color().has_alpha() {
         // Without a background, black text on nothing turns into black on black.
@@ -146,15 +149,89 @@ pub fn enlarge_for_ocr(bytes: &[u8]) -> Result<Vec<u8>> {
         image::imageops::overlay(&mut white, &image, 0, 0);
         image = white.into();
     }
-    let image = image.into_luma8();
-    let (width, height) = image.dimensions();
-    // At 2.5 and above, tesseract starts to drop headings and side menus.
-    let scale = (MAX_PIXELS / (f64::from(width) * f64::from(height))).sqrt().clamp(1.0, 2.0);
-    let size = |length: u32| (f64::from(length) * scale) as u32;
-    let image = image::imageops::resize(&image, size(width), size(height), FilterType::Triangle);
+    Ok(image.into_luma8())
+}
+
+fn encode_ocr_tile(tile: &image::GrayImage) -> Result<Vec<u8>> {
+    let (width, height) = tile.dimensions();
+    let scale = (OCR_MAX_PIXELS / (f64::from(width) * f64::from(height)))
+        .sqrt()
+        .clamp(1.0, OCR_TARGET_SCALE);
+    let size = |length: u32| ((f64::from(length) * scale) as u32).max(1);
+    let resized = image::imageops::resize(tile, size(width), size(height), FilterType::Triangle);
     let mut out = Cursor::new(Vec::new());
-    image.write_to(&mut out, ImageFormat::Bmp)?;
+    resized.write_to(&mut out, ImageFormat::Bmp)?;
     Ok(out.into_inner())
+}
+
+/// Choose a horizontal split row within `[target - OCR_GUTTER_SEARCH_PX, target]` with the lowest
+/// horizontal contrast so vertical tiling cuts between lines of text instead of through glyphs.
+fn find_quiet_cut_row(luma: &image::GrayImage, target: u32, min_y: u32) -> u32 {
+    let (width, height) = luma.dimensions();
+    let hi = target.min(height.saturating_sub(1));
+    let lo = hi.saturating_sub(OCR_GUTTER_SEARCH_PX).max(min_y);
+    if width < 2 || lo >= hi {
+        return hi;
+    }
+    let mut best_y = hi;
+    let mut best_energy = u64::MAX;
+    for y in (lo..=hi).rev() {
+        let mut energy = 0u64;
+        let mut prev = luma.get_pixel(0, y).0[0];
+        for x in 1..width {
+            let cur = luma.get_pixel(x, y).0[0];
+            energy += u64::from(cur.abs_diff(prev));
+            prev = cur;
+        }
+        if energy < best_energy {
+            best_energy = energy;
+            best_y = y;
+            if energy == 0 {
+                break;
+            }
+        }
+    }
+    best_y
+}
+
+/// Text on a screen is too small for OCR, which expects a 300 dpi scan.
+/// Returns a single BMP image (scaled up to 2x within the pixel cap).
+pub fn enlarge_for_ocr(bytes: &[u8]) -> Result<Vec<u8>> {
+    let luma = prepare_ocr_luma(bytes)?;
+    encode_ocr_tile(&luma)
+}
+
+/// Prepare one or more 2x-upscaled BMP tiles for OCR.
+/// Tall scrolling captures that would otherwise be forced below 2x by the pixel cap are
+/// split vertically on quiet horizontal gutters so every tile keeps crisp 2x text resolution.
+pub fn enlarge_for_ocr_tiles(bytes: &[u8]) -> Result<Vec<Vec<u8>>> {
+    let luma = prepare_ocr_luma(bytes)?;
+    let (width, height) = luma.dimensions();
+    let single_scale = (OCR_MAX_PIXELS / (f64::from(width) * f64::from(height)))
+        .sqrt()
+        .clamp(1.0, OCR_TARGET_SCALE);
+    if single_scale >= OCR_TARGET_SCALE || width == 0 || height == 0 {
+        return Ok(vec![encode_ocr_tile(&luma)?]);
+    }
+    let max_tile_h = (OCR_MAX_PIXELS / (OCR_TARGET_SCALE * OCR_TARGET_SCALE * f64::from(width))).floor() as u32;
+    if max_tile_h < 128 || height <= max_tile_h {
+        return Ok(vec![encode_ocr_tile(&luma)?]);
+    }
+
+    let mut tiles = Vec::new();
+    let mut y = 0u32;
+    while y < height {
+        let remaining = height - y;
+        let cut = if remaining <= max_tile_h || tiles.len() + 1 >= OCR_MAX_TILES {
+            height
+        } else {
+            find_quiet_cut_row(&luma, y + max_tile_h, y + 64)
+        };
+        let sub = image::imageops::crop_imm(&luma, 0, y, width, cut - y).to_image();
+        tiles.push(encode_ocr_tile(&sub)?);
+        y = cut;
+    }
+    Ok(tiles)
 }
 
 #[derive(Debug, Clone)]
@@ -577,6 +654,38 @@ mod tests {
         let large = image::load_from_memory(&enlarge_for_ocr(png.get_ref()).unwrap()).unwrap().into_luma8();
         assert_eq!(large.dimensions(), (8, 8));
         assert_eq!((large.get_pixel(0, 0).0, large.get_pixel(7, 7).0), ([0], [255]));
+    }
+
+    #[test]
+    fn tall_captures_tile_at_full_2x_scale_and_cut_on_quiet_gutters() {
+        // 1200 x 5000 exceeds the 4M-pixel 2x single-tile threshold (max_tile_h = 3333).
+        let (w, h) = (1200u32, 5000u32);
+        let mut img = RgbaImage::from_pixel(w, h, Rgba([255, 255, 255, 255]));
+        // Draw simulated high-contrast text stripes around the naive cut (3333), leaving a clean gutter at y=3310.
+        for y in 3290..=3340 {
+            if (3308..=3314).contains(&y) {
+                continue;
+            }
+            for x in (0..w).step_by(4) {
+                img.put_pixel(x, y, Rgba([0, 0, 0, 255]));
+            }
+        }
+        let mut png = Cursor::new(Vec::new());
+        img.write_to(&mut png, ImageFormat::Png).unwrap();
+
+        let tiles = enlarge_for_ocr_tiles(png.get_ref()).unwrap();
+        assert_eq!(tiles.len(), 2);
+        let first = image::load_from_memory(&tiles[0]).unwrap().into_luma8();
+        let second = image::load_from_memory(&tiles[1]).unwrap().into_luma8();
+        assert_eq!(first.width(), w * 2);
+        assert_eq!(second.width(), w * 2);
+        assert_eq!(first.height() + second.height(), h * 2);
+        // The cut must land inside the blank gutter [3308..=3314], never on the noisy stripe at 3333.
+        let cut_y = first.height() / 2;
+        assert!(
+            (3308..=3314).contains(&cut_y),
+            "expected cut on quiet gutter 3308..=3314, got {cut_y}"
+        );
     }
 
     fn sample_png(w: u32, h: u32) -> Vec<u8> {

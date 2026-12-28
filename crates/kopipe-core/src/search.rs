@@ -1151,17 +1151,11 @@ impl NumericFilter {
     }
 }
 
-/// Convert a `YYYY-MM-DD` date string to the epoch milliseconds of local midnight,
-/// where local time is `utc_offset_ms` ahead of UTC.
+/// Convert a `YYYY-MM-DD` date string to epoch milliseconds using a fixed UTC offset (used in tests).
+#[cfg(test)]
 fn parse_ymd_ms(s: &str, end_of_day: bool, utc_offset_ms: i64) -> Option<i64> {
-    let mut parts = s.split('-');
-    let y: i64 = parts.next()?.parse().ok()?;
-    let m: i64 = parts.next()?.parse().ok()?;
-    let d: i64 = parts.next()?.parse().ok()?;
-    if parts.next().is_some() || !(1970..=9999).contains(&y) || !(1..=12).contains(&m) || !(1..=31).contains(&d) {
-        return None;
-    }
-    let base_ms = crate::snippet::days_from_civil(y, m, d) * 86_400_000 - utc_offset_ms;
+    let (y, m, d) = parse_ymd_parts(s)?;
+    let base_ms = crate::snippet::days_from_civil(y, m.into(), d.into()) * 86_400_000 - utc_offset_ms;
     if end_of_day {
         Some(base_ms.saturating_add(86_400_000 - 1))
     } else {
@@ -1169,12 +1163,29 @@ fn parse_ymd_ms(s: &str, end_of_day: bool, utc_offset_ms: i64) -> Option<i64> {
     }
 }
 
+fn parse_ymd_parts(s: &str) -> Option<(i64, u32, u32)> {
+    let mut parts = s.split('-');
+    let y: i64 = parts.next()?.parse().ok()?;
+    let m: u32 = parts.next()?.parse().ok()?;
+    let d: u32 = parts.next()?.parse().ok()?;
+    if parts.next().is_some() || !(1970..=9999).contains(&y) || !(1..=12).contains(&m) || !(1..=31).contains(&d) {
+        return None;
+    }
+    Some((y, m, d))
+}
+
+fn parse_ymd_local_ms(s: &str, end_of_day: bool) -> Option<i64> {
+    let (y, m, d) = parse_ymd_parts(s)?;
+    let (start_ms, end_ms) = crate::snippet::local_day_bounds_ms(y, m, d)?;
+    Some(if end_of_day { end_ms } else { start_ms })
+}
+
 fn parse_time_filter_ms(rest: &str, end_of_day: bool) -> Option<i64> {
     let low = rest.trim().to_ascii_lowercase();
     if low.is_empty() {
         return None;
     }
-    if let Some(abs_ms) = parse_ymd_ms(&low, end_of_day, crate::snippet::local_utc_offset_ms()) {
+    if let Some(abs_ms) = parse_ymd_local_ms(&low, end_of_day) {
         return Some(abs_ms);
     }
     let delta_ms: i64 = match low.as_str() {

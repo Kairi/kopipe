@@ -21,7 +21,12 @@ struct RawEntry {
     shell: String,
     cwd: Option<String>,
     timestamp_ms: Option<i64>,
+    frequency: u32,
     seq: usize,
+}
+
+fn is_default_count(count: &u32) -> bool {
+    *count <= 1
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -31,13 +36,15 @@ struct KopipeShellLogLine {
     #[serde(default)]
     cwd: Option<String>,
     ts: i64,
+    #[serde(default, skip_serializing_if = "is_default_count")]
+    count: u32,
 }
 
 pub fn kopipe_shell_history_log_path() -> PathBuf {
     kopipe_core::default_data_dir().join("shell_history.jsonl")
 }
 
-// shortcut: only the newest 4 MiB are scanned, rotate the log when older commands or full counts matter.
+/// Cap kopipe's shell log at 4 MiB by deduplicating and compacting it when it grows past this limit.
 const MAX_LOG_BYTES: u64 = 4 * 1024 * 1024;
 
 fn read_log_tail(path: &Path, max: u64) -> io::Result<Vec<u8>> {
@@ -54,6 +61,93 @@ fn read_log_tail(path: &Path, max: u64) -> io::Result<Vec<u8>> {
     Ok(bytes)
 }
 
+fn append_shell_log_line(path: &Path, line: &KopipeShellLogLine, max_bytes: u64) -> anyhow::Result<()> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let mut file = OpenOptions::new().create(true).append(true).open(path)?;
+    writeln!(file, "{}", serde_json::to_string(line)?)?;
+    let size = file.metadata().map(|m| m.len()).unwrap_or(0);
+    drop(file);
+    if size > max_bytes {
+        let _ = compact_shell_log(path, max_bytes);
+    }
+    Ok(())
+}
+
+/// Deduplicate and compact `shell_history.jsonl` so older unique commands and accurate
+/// frequencies survive past `max_bytes` while keeping disk size bounded.
+fn compact_shell_log(path: &Path, max_bytes: u64) -> anyhow::Result<()> {
+    let bytes = fs::read(path)?;
+    let text = String::from_utf8_lossy(&bytes);
+    let mut merged: HashMap<(String, String, Option<String>), (i64, u32)> = HashMap::new();
+    for raw in text.lines() {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let Ok(rec) = serde_json::from_str::<KopipeShellLogLine>(trimmed) else {
+            continue;
+        };
+        let cmd = rec.cmd.trim();
+        if cmd.is_empty() || kopipe_core::contains_private_command(cmd) {
+            continue;
+        }
+        let key = (cmd.to_string(), rec.shell, rec.cwd);
+        let inc = rec.count.max(1);
+        merged
+            .entry(key)
+            .and_modify(|(ts, count)| {
+                *ts = (*ts).max(rec.ts);
+                *count = count.saturating_add(inc);
+            })
+            .or_insert((rec.ts, inc));
+    }
+
+    let mut items: Vec<KopipeShellLogLine> = merged
+        .into_iter()
+        .map(|((cmd, shell, cwd), (ts, count))| KopipeShellLogLine {
+            cmd,
+            shell,
+            cwd,
+            ts,
+            count,
+        })
+        .collect();
+    // Keep newest entries within a 75% target budget so compaction does not re-trigger on the next command.
+    items.sort_by_key(|a| std::cmp::Reverse(a.ts));
+    let target_bytes = (max_bytes * 3 / 4).max(256) as usize;
+    let mut kept = Vec::new();
+    let mut used = 0usize;
+    for item in items {
+        let serialized = serde_json::to_string(&item)?;
+        let line_len = serialized.len() + 1;
+        if used + line_len > target_bytes && !kept.is_empty() {
+            break;
+        }
+        used += line_len;
+        kept.push(serialized);
+    }
+    kept.reverse();
+
+    let tmp_path = path.with_extension(format!("jsonl.{}.tmp", std::process::id()));
+    {
+        let mut out = File::create(&tmp_path)?;
+        for line in &kept {
+            writeln!(out, "{line}")?;
+        }
+        out.flush()?;
+    }
+    if fs::rename(&tmp_path, path).is_err() {
+        let _ = fs::remove_file(path);
+        if let Err(err) = fs::rename(&tmp_path, path) {
+            let _ = fs::remove_file(&tmp_path);
+            return Err(err.into());
+        }
+    }
+    Ok(())
+}
+
 /// Append a single shell command with its working directory to kopipe's local shell log.
 pub fn record_shell_command(command: &str, shell: &str, cwd: Option<&str>) -> anyhow::Result<()> {
     let trimmed = command.trim();
@@ -61,9 +155,6 @@ pub fn record_shell_command(command: &str, shell: &str, cwd: Option<&str>) -> an
         return Ok(());
     }
     let path = kopipe_shell_history_log_path();
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
-    }
     let ts = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_millis() as i64)
@@ -77,10 +168,9 @@ pub fn record_shell_command(command: &str, shell: &str, cwd: Option<&str>) -> an
         shell: shell.trim().to_ascii_lowercase(),
         cwd: clean_cwd,
         ts,
+        count: 1,
     };
-    let mut file = OpenOptions::new().create(true).append(true).open(&path)?;
-    writeln!(file, "{}", serde_json::to_string(&line)?)?;
-    Ok(())
+    append_shell_log_line(&path, &line, MAX_LOG_BYTES)
 }
 
 /// Append a shell command synced from another Tailscale machine into kopipe's local shell log.
@@ -95,9 +185,6 @@ pub fn record_remote_shell_command(
         return Ok(());
     }
     let path = kopipe_shell_history_log_path();
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
-    }
     let clean_cwd = cwd
         .map(str::trim)
         .filter(|s| !s.is_empty())
@@ -107,10 +194,9 @@ pub fn record_remote_shell_command(
         shell: shell.trim().to_ascii_lowercase(),
         cwd: clean_cwd,
         ts: timestamp_ms,
+        count: 1,
     };
-    let mut file = OpenOptions::new().create(true).append(true).open(&path)?;
-    writeln!(file, "{}", serde_json::to_string(&line)?)?;
-    Ok(())
+    append_shell_log_line(&path, &line, MAX_LOG_BYTES)
 }
 
 /// Generate a lightweight shell hook snippet that records executed commands along with `$PWD`.
@@ -281,7 +367,15 @@ fn parse_kopipe_shell_log(bytes: &[u8], out: &mut Vec<RawEntry>, seq: &mut usize
             } else {
                 rec.shell
             };
-            push_entry_with_cwd(out, seq, shell, rec.cwd, Some(rec.ts), rec.cmd);
+            push_entry_with_cwd_and_freq(
+                out,
+                seq,
+                shell,
+                rec.cwd,
+                Some(rec.ts),
+                rec.count.max(1),
+                rec.cmd,
+            );
         }
     }
 }
@@ -600,6 +694,18 @@ fn push_entry_with_cwd(
     timestamp_ms: Option<i64>,
     command: String,
 ) {
+    push_entry_with_cwd_and_freq(out, seq, shell, cwd, timestamp_ms, 1, command);
+}
+
+fn push_entry_with_cwd_and_freq(
+    out: &mut Vec<RawEntry>,
+    seq: &mut usize,
+    shell: String,
+    cwd: Option<String>,
+    timestamp_ms: Option<i64>,
+    frequency: u32,
+    command: String,
+) {
     let trimmed = command.trim();
     if trimmed.is_empty() || kopipe_core::contains_private_command(trimmed) {
         return;
@@ -610,6 +716,7 @@ fn push_entry_with_cwd(
         shell,
         cwd,
         timestamp_ms,
+        frequency: frequency.max(1),
         seq: *seq,
     });
 }
@@ -638,7 +745,7 @@ fn deduplicate_and_sort(raw: Vec<RawEntry>, limit: usize) -> Vec<ShellHistoryEnt
         }
         map.entry((entry.command, entry.cwd))
             .and_modify(|agg| {
-                agg.frequency = agg.frequency.saturating_add(1);
+                agg.frequency = agg.frequency.saturating_add(entry.frequency);
                 let newer = match (entry.timestamp_ms, agg.timestamp_ms) {
                     (Some(a), Some(b)) => a >= b,
                     (Some(_), None) => true,
@@ -655,7 +762,7 @@ fn deduplicate_and_sort(raw: Vec<RawEntry>, limit: usize) -> Vec<ShellHistoryEnt
                 shell: entry.shell,
                 timestamp_ms: entry.timestamp_ms,
                 last_seq: entry.seq,
-                frequency: 1,
+                frequency: entry.frequency,
             });
     }
 
@@ -882,5 +989,56 @@ other-tool add --value 'ordinary'
         assert_eq!(entries[1].cwd.as_deref(), Some("/home/kairi/kopipe"));
         assert_eq!(entries[2].command, "ls -la");
         assert_eq!(entries[2].cwd, None);
+    }
+
+    #[test]
+    fn compacts_shell_log_above_threshold_preserving_old_unique_commands_and_counts() {
+        let dir = std::env::temp_dir().join(format!("kopipe-shell-compact-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("shell_history.jsonl");
+
+        // Record an early rare command, followed by many repetitions of a common command.
+        append_shell_log_line(
+            &path,
+            &KopipeShellLogLine {
+                cmd: "cargo build --release --locked".into(),
+                shell: "zsh".into(),
+                cwd: Some("/home/kairi/kopipe".into()),
+                ts: 1_700_000_001_000,
+                count: 1,
+            },
+            1024,
+        )
+        .unwrap();
+        for i in 0..25 {
+            append_shell_log_line(
+                &path,
+                &KopipeShellLogLine {
+                    cmd: "git status".into(),
+                    shell: "zsh".into(),
+                    cwd: Some("/home/kairi/kopipe".into()),
+                    ts: 1_700_000_002_000 + i * 1_000,
+                    count: 1,
+                },
+                1024,
+            )
+            .unwrap();
+        }
+
+        // File must stay compact (< 1024 bytes) while keeping BOTH commands and exact count=25.
+        assert!(fs::metadata(&path).unwrap().len() <= 1024);
+        let bytes = fs::read(&path).unwrap();
+        let mut raw = Vec::new();
+        let mut seq = 0;
+        parse_kopipe_shell_log(&bytes, &mut raw, &mut seq);
+        let entries = deduplicate_and_sort(raw, 20);
+        assert_eq!(entries.len(), 2);
+        assert_eq!(entries[0].command, "git status");
+        assert_eq!(entries[0].frequency, 25);
+        assert_eq!(entries[1].command, "cargo build --release --locked");
+        assert_eq!(entries[1].frequency, 1);
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }

@@ -1,6 +1,6 @@
 //! Text inside images, read by the tesseract command. Blocking.
 use anyhow::{Context, Result, bail};
-use kopipe_core::{UiLanguage, enlarge_for_ocr};
+use kopipe_core::{UiLanguage, enlarge_for_ocr_tiles};
 use std::io::Write;
 use std::process::{Command, Stdio};
 
@@ -45,8 +45,22 @@ fn choose_languages(listed: &str, language: UiLanguage) -> Vec<&'static str> {
 
 pub fn read_image_text(image: &[u8], languages: &str) -> Result<String> {
     // Tesseract reads some damaged or very large files that kopipe can't decode.
-    let enlarged = enlarge_for_ocr(image);
-    let image = enlarged.as_deref().unwrap_or(image);
+    match enlarge_for_ocr_tiles(image) {
+        Ok(tiles) if !tiles.is_empty() => {
+            let mut parts = Vec::with_capacity(tiles.len());
+            for tile in &tiles {
+                let text = run_tesseract(tile, languages)?;
+                if !text.is_empty() {
+                    parts.push(text);
+                }
+            }
+            Ok(parts.join("\n"))
+        }
+        _ => run_tesseract(image, languages),
+    }
+}
+
+fn run_tesseract(image: &[u8], languages: &str) -> Result<String> {
     // Automatic layout (3) keeps columns apart, but takes large Korean letters for pictures and drops them.
     let layout = if languages.contains("kor") { "4" } else { "3" };
     let mut child = tesseract()

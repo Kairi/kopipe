@@ -26,8 +26,11 @@ impl KopipeWindow {
         let hover_row_bg = hex_alpha(self.palette.selection_bg, 0.42);
         let use_virtual_list = visible_len > kopipe_app::STATIC_ROWS;
         let t = self.l10n();
-        let offset = kopipe_core::local_utc_offset_ms();
-        let date_of = move |ts: i64| date_bucket(now + offset, ts + offset);
+        let now_local = now + kopipe_core::local_utc_offset_ms_for_timestamp(now);
+        let date_of = move |ts: i64| {
+            let ts_local = ts + kopipe_core::local_utc_offset_ms_for_timestamp(ts);
+            date_bucket(now_local, ts_local)
+        };
         let show_dates = visible_len > 1 && (!simple || self.app.query.trim().is_empty()) && match &rows {
             ListRows::History(indices) => {
                 let source = self.app.active_history_slice();

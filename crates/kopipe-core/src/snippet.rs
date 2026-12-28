@@ -166,43 +166,94 @@ fn resolve_token(token: &str, values: &BTreeMap<String, String>, ctx: &BuiltinCo
     }
 }
 
-fn local_civil_now() -> (i64, u32, u32, u32, u32, u32) {
+#[cfg(windows)]
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct SystemTimeWin {
+    year: u16,
+    month: u16,
+    day_of_week: u16,
+    day: u16,
+    hour: u16,
+    minute: u16,
+    second: u16,
+    milliseconds: u16,
+}
+
+#[cfg(windows)]
+unsafe extern "system" {
+    fn GetLocalTime(lp_system_time: *mut SystemTimeWin);
+    fn SystemTimeToTzSpecificLocalTime(
+        lp_time_zone_information: *const std::ffi::c_void,
+        lp_universal_time: *const SystemTimeWin,
+        lp_local_time: *mut SystemTimeWin,
+    ) -> i32;
+    fn TzSpecificLocalTimeToSystemTime(
+        lp_time_zone_information: *const std::ffi::c_void,
+        lp_local_time: *const SystemTimeWin,
+        lp_universal_time: *mut SystemTimeWin,
+    ) -> i32;
+}
+
+fn local_civil_for_unix_secs(epoch_secs: i64) -> (i64, u32, u32, u32, u32, u32) {
     #[cfg(unix)]
     {
-        let epoch_secs = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_secs() as libc::time_t)
-            .unwrap_or(0);
-        let mut tm = std::mem::MaybeUninit::<libc::tm>::zeroed();
-        let ptr = unsafe { libc::localtime_r(&epoch_secs, tm.as_mut_ptr()) };
-        if !ptr.is_null() {
-            let tm = unsafe { tm.assume_init() };
-            return (
-                (tm.tm_year as i64) + 1900,
-                (tm.tm_mon + 1) as u32,
-                tm.tm_mday as u32,
-                tm.tm_hour as u32,
-                tm.tm_min as u32,
-                tm.tm_sec.clamp(0, 59) as u32,
-            );
+        let t = epoch_secs as libc::time_t;
+        if t as i64 == epoch_secs {
+            let mut tm = std::mem::MaybeUninit::<libc::tm>::zeroed();
+            let ptr = unsafe { libc::localtime_r(&t, tm.as_mut_ptr()) };
+            if !ptr.is_null() {
+                let tm = unsafe { tm.assume_init() };
+                return (
+                    (tm.tm_year as i64) + 1900,
+                    (tm.tm_mon + 1) as u32,
+                    tm.tm_mday as u32,
+                    tm.tm_hour as u32,
+                    tm.tm_min as u32,
+                    tm.tm_sec.clamp(0, 59) as u32,
+                );
+            }
         }
     }
     #[cfg(windows)]
     {
-        #[repr(C)]
-        struct SystemTimeWin {
-            year: u16,
-            month: u16,
-            day_of_week: u16,
-            day: u16,
-            hour: u16,
-            minute: u16,
-            second: u16,
-            milliseconds: u16,
+        let (y, m, d, hh, mm, ss) = civil_from_unix_utc(epoch_secs);
+        if let Ok(year) = u16::try_from(y)
+            && year >= 1601
+        {
+            let utc = SystemTimeWin {
+                year,
+                month: m as u16,
+                day_of_week: 0,
+                day: d as u16,
+                hour: hh as u16,
+                minute: mm as u16,
+                second: ss as u16,
+                milliseconds: 0,
+            };
+            let mut local = std::mem::MaybeUninit::<SystemTimeWin>::zeroed();
+            let ok = unsafe {
+                SystemTimeToTzSpecificLocalTime(std::ptr::null(), &utc, local.as_mut_ptr())
+            };
+            if ok != 0 {
+                let st = unsafe { local.assume_init() };
+                return (
+                    st.year as i64,
+                    st.month as u32,
+                    st.day as u32,
+                    st.hour as u32,
+                    st.minute as u32,
+                    st.second as u32,
+                );
+            }
         }
-        unsafe extern "system" {
-            fn GetLocalTime(lp_system_time: *mut SystemTimeWin);
-        }
+    }
+    civil_from_unix_utc(epoch_secs)
+}
+
+fn local_civil_now() -> (i64, u32, u32, u32, u32, u32) {
+    #[cfg(windows)]
+    {
         let mut st = std::mem::MaybeUninit::<SystemTimeWin>::zeroed();
         unsafe { GetLocalTime(st.as_mut_ptr()) };
         let st = unsafe { st.assume_init() };
@@ -221,20 +272,112 @@ fn local_civil_now() -> (i64, u32, u32, u32, u32, u32) {
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs() as i64)
         .unwrap_or(0);
-    civil_from_unix_utc(epoch_secs)
+    local_civil_for_unix_secs(epoch_secs)
+}
+
+/// Milliseconds that local time is ahead of UTC at the given Unix timestamp (DST-aware).
+pub fn local_utc_offset_ms_for_timestamp(epoch_ms: i64) -> i64 {
+    let epoch_secs = epoch_ms.div_euclid(1_000);
+    let (y, m, d, hh, mm, ss) = local_civil_for_unix_secs(epoch_secs);
+    let local_secs = days_from_civil(y, m.into(), d.into()) * 86_400
+        + i64::from(hh * 3600 + mm * 60 + ss);
+    (local_secs - epoch_secs) * 1_000
 }
 
 /// Milliseconds that local time is currently ahead of UTC.
-// shortcut: uses today's offset, dates across a DST change are off by an hour
 pub fn local_utc_offset_ms() -> i64 {
-    let (y, m, d, hh, mm, ss) = local_civil_now();
-    let local = days_from_civil(y, m.into(), d.into()) * 86_400
-        + i64::from(hh * 3600 + mm * 60 + ss);
-    let utc = SystemTime::now()
+    let now_ms = SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map_or(local, |now| now.as_secs() as i64);
-    // Offsets are multiples of 15 minutes. Rounding hides the gap between both clock reads.
-    (local - utc + 450).div_euclid(900) * 900_000
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0);
+    local_utc_offset_ms_for_timestamp(now_ms)
+}
+
+fn is_leap_year(year: i64) -> bool {
+    (year % 4 == 0 && year % 100 != 0) || year % 400 == 0
+}
+
+fn days_in_month(year: i64, month: u32) -> u32 {
+    match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 => if is_leap_year(year) { 29 } else { 28 },
+        _ => 0,
+    }
+}
+
+fn local_midnight_epoch_ms(year: i64, month: u32, day: u32) -> Option<i64> {
+    #[cfg(unix)]
+    {
+        if let (Ok(tm_year), Ok(tm_mon), Ok(tm_mday)) = (
+            libc::c_int::try_from(year - 1900),
+            libc::c_int::try_from(month as i64 - 1),
+            libc::c_int::try_from(day as i64),
+        ) {
+            let mut tm: libc::tm = unsafe { std::mem::zeroed() };
+            tm.tm_year = tm_year;
+            tm.tm_mon = tm_mon;
+            tm.tm_mday = tm_mday;
+            tm.tm_hour = 0;
+            tm.tm_min = 0;
+            tm.tm_sec = 0;
+            tm.tm_isdst = -1;
+            let secs = unsafe { libc::mktime(&mut tm) };
+            if secs != -1 || (year == 1970 && month == 1 && day == 1) {
+                return Some((secs as i64).saturating_mul(1_000));
+            }
+        }
+    }
+    #[cfg(windows)]
+    {
+        if let Ok(win_year) = u16::try_from(year)
+            && win_year >= 1601
+        {
+            let local = SystemTimeWin {
+                year: win_year,
+                month: month as u16,
+                day_of_week: 0,
+                day: day as u16,
+                hour: 0,
+                minute: 0,
+                second: 0,
+                milliseconds: 0,
+            };
+            let mut utc = std::mem::MaybeUninit::<SystemTimeWin>::zeroed();
+            let ok = unsafe {
+                TzSpecificLocalTimeToSystemTime(std::ptr::null(), &local, utc.as_mut_ptr())
+            };
+            if ok != 0 {
+                let st = unsafe { utc.assume_init() };
+                let utc_secs = days_from_civil(st.year as i64, st.month as i64, st.day as i64)
+                    * 86_400
+                    + i64::from(st.hour as u32 * 3600 + st.minute as u32 * 60 + st.second as u32);
+                return Some(utc_secs.saturating_mul(1_000));
+            }
+        }
+    }
+    let approx_utc_ms = days_from_civil(year, month.into(), day.into()) * 86_400_000;
+    let offset = local_utc_offset_ms_for_timestamp(approx_utc_ms);
+    Some(approx_utc_ms - offset)
+}
+
+/// Start (`00:00:00.000`) and end (`23:59:59.999`) epoch milliseconds of a local calendar day,
+/// respecting DST transitions (including 23-hour and 25-hour days).
+pub fn local_day_bounds_ms(year: i64, month: u32, day: u32) -> Option<(i64, i64)> {
+    if !(1970..=9999).contains(&year)
+        || !(1..=12).contains(&month)
+        || day == 0
+        || day > days_in_month(year, month)
+    {
+        return None;
+    }
+    let start_ms = local_midnight_epoch_ms(year, month, day)?;
+    let next_days = days_from_civil(year, month.into(), day.into()) + 1;
+    let (ny, nm, nd, _, _, _) = civil_from_unix_utc(next_days * 86_400);
+    let end_ms = local_midnight_epoch_ms(ny, nm, nd)
+        .map(|next_start| next_start.saturating_sub(1))
+        .unwrap_or_else(|| start_ms.saturating_add(86_400_000 - 1));
+    Some((start_ms, end_ms))
 }
 
 /// Howard Hinnant's days-from-civil algorithm (days since 1970-01-01).
@@ -506,5 +649,28 @@ mod tests {
         assert_eq!(parsed[0].folder, "Work");
         assert_eq!(parsed[0].title, "Greeting");
         assert_eq!(parsed[0].body, "Hello & welcome, {{name}}!");
+    }
+
+    #[test]
+    fn local_day_bounds_validate_calendar_dates_and_align_with_timestamp_offset() {
+        assert!(local_day_bounds_ms(2026, 2, 30).is_none());
+        assert!(local_day_bounds_ms(2026, 13, 1).is_none());
+        assert!(local_day_bounds_ms(2024, 2, 29).is_some());
+        assert!(local_day_bounds_ms(2026, 2, 29).is_none());
+
+        for (y, m, d) in [(2026, 1, 15), (2026, 3, 8), (2026, 7, 15), (2026, 11, 1)] {
+            let (start, end) = local_day_bounds_ms(y, m, d).expect("valid day");
+            let span_ms = end - start + 1;
+            // Regular days are 24h; DST transition days are 23h or 25h.
+            assert!(
+                matches!(span_ms, 82_800_000 | 86_400_000 | 90_000_000),
+                "unexpected day span {span_ms}ms for {y}-{m:02}-{d:02}"
+            );
+            let midday = start + 12 * 3_600_000;
+            let offset = local_utc_offset_ms_for_timestamp(midday);
+            let local_start = start + local_utc_offset_ms_for_timestamp(start);
+            assert_eq!(local_start.rem_euclid(86_400_000), 0);
+            assert!(offset.abs() <= 14 * 3_600_000);
+        }
     }
 }
