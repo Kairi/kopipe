@@ -11,16 +11,23 @@ use kopipe_core::{
 use kopipe_platform::{
     query_tailscale_status, record_remote_shell_command, resolve_bind_addr, resolve_hub_endpoint,
 };
-use kopipe_store::{Store, SyncIngestResult};
+use kopipe_store::{Store, SyncIngestResult, SyncPeerUpdate};
 use serde_json::json;
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 #[cfg(test)]
 use std::net::SocketAddr;
 use std::net::{TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+fn now_ms() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
+}
 
 const MAX_JSON_BODY: usize = 32 * 1024 * 1024;
 const MAX_EVENTS_PER_BATCH: usize = 100;
@@ -188,6 +195,30 @@ fn handle_hub_push(
     let (ingest, host_seqs): (SyncIngestResult, _) = {
         let guard = store.lock().ok().context("store lock poisoned")?;
         let res = guard.ingest_remote_events(&push.events, &cfg.sync, &cfg.privacy)?;
+        let synced_at = now_ms();
+        let mut push_peers: BTreeMap<&str, (&str, u64)> = BTreeMap::new();
+        for ev in &push.events {
+            if ev.host_id != guard.host_id() {
+                let entry = push_peers
+                    .entry(ev.host_id.as_str())
+                    .or_insert((ev.hostname.as_str(), 0));
+                if !ev.hostname.trim().is_empty() {
+                    entry.0 = ev.hostname.as_str();
+                }
+                entry.1 += 1;
+            }
+        }
+        for (peer_host_id, (peer_hostname, count)) in push_peers {
+            let _ = guard.record_sync_peer(&SyncPeerUpdate {
+                host_id: peer_host_id,
+                hostname: peer_hostname,
+                role: "client",
+                synced_at_ms: synced_at,
+                last_pushed_events: 0,
+                last_pulled_events: count,
+                total_events_delta: 0,
+            });
+        }
         let _ = guard.compact_sync_events(
             cfg.sync.max_sync_events,
             cfg.sync.event_retention_days,
@@ -241,7 +272,29 @@ fn handle_hub_pull(
     };
     let (events, has_more) = {
         let guard = store.lock().ok().context("store lock poisoned")?;
-        guard.sync_events_since(&pull.since, limit)?
+        let (events, has_more) = guard.sync_events_since(&pull.since, limit)?;
+        if let Some(client_host_id) = pull.client_host_id.as_deref().map(str::trim)
+            && !client_host_id.is_empty()
+            && client_host_id != guard.host_id()
+        {
+            let client_hostname = pull
+                .client_hostname
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .unwrap_or(client_host_id);
+            let sent = events.len() as u64;
+            let _ = guard.record_sync_peer(&SyncPeerUpdate {
+                host_id: client_host_id,
+                hostname: client_hostname,
+                role: "client",
+                synced_at_ms: now_ms(),
+                last_pushed_events: sent,
+                last_pulled_events: 0,
+                total_events_delta: sent,
+            });
+        }
+        (events, has_more)
     };
     write_json_bytes(
         stream,
@@ -457,6 +510,8 @@ pub fn sync_once_to_endpoint(
         let req_body = serde_json::to_vec(&SyncPullRequest {
             since,
             limit: MAX_EVENTS_PER_BATCH,
+            client_host_id: Some(store.host_id().to_string()),
+            client_hostname: Some(store.hostname().to_string()),
         })?;
         let pull_resp = http_request(
             &HttpClientRequest::new(host, port, "POST", "/api/v1/sync/pull")
@@ -529,6 +584,16 @@ pub fn sync_once_to_endpoint(
             break;
         }
     }
+
+    let _ = store.record_sync_peer(&SyncPeerUpdate {
+        host_id: &hub_status.hub_host_id,
+        hostname: &hub_status.hub_hostname,
+        role: "hub",
+        synced_at_ms: now_ms(),
+        last_pushed_events: report.pushed_events as u64,
+        last_pulled_events: report.pulled_events as u64,
+        total_events_delta: report.pushed_events as u64,
+    });
 
     let _ = store.compact_sync_events(
         sync_cfg.max_sync_events,

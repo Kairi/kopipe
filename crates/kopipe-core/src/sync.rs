@@ -278,11 +278,28 @@ pub struct SyncPushResponse {
     pub host_seqs: BTreeMap<String, i64>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SyncPeerRecord {
+    pub host_id: String,
+    pub hostname: String,
+    /// `"hub"`, `"client"`, or `""` when inferred only from synced events.
+    #[serde(default)]
+    pub role: String,
+    pub last_synced_at_ms: i64,
+    pub last_pushed_events: u64,
+    pub last_pulled_events: u64,
+    pub total_events: u64,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SyncPullRequest {
     /// Map of `host_id -> last_seen_seq` on the requesting client.
     pub since: BTreeMap<String, i64>,
     pub limit: usize,
+    #[serde(default)]
+    pub client_host_id: Option<String>,
+    #[serde(default)]
+    pub client_hostname: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

@@ -257,6 +257,50 @@ pub struct SyncNowSummary {
     pub pulled_events: usize,
 }
 
+#[derive(Debug, Clone)]
+pub struct SyncDashboardSnapshot {
+    pub local_host_id: String,
+    pub local_hostname: String,
+    pub pending_local_events: u64,
+    pub total_sync_events: u64,
+    pub synced_peers: Vec<kopipe_core::SyncPeerRecord>,
+    pub tailscale: kopipe_core::TailscaleStatus,
+    pub refreshed_at_ms: i64,
+}
+
+pub fn load_sync_dashboard() -> SyncDashboardSnapshot {
+    let refreshed_at_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0);
+
+    #[cfg(any(test, feature = "test-support"))]
+    let tailscale = kopipe_core::TailscaleStatus::unavailable("test-support");
+    #[cfg(not(any(test, feature = "test-support")))]
+    let tailscale = kopipe_platform::query_tailscale_status();
+
+    match Store::open_default() {
+        Ok(store) => SyncDashboardSnapshot {
+            local_host_id: store.host_id().to_string(),
+            local_hostname: store.hostname().to_string(),
+            pending_local_events: store.sync_pending_count().unwrap_or(0),
+            total_sync_events: store.sync_total_count().unwrap_or(0),
+            synced_peers: store.list_sync_peers().unwrap_or_default(),
+            tailscale,
+            refreshed_at_ms,
+        },
+        Err(_) => SyncDashboardSnapshot {
+            local_host_id: String::new(),
+            local_hostname: "local".to_string(),
+            pending_local_events: 0,
+            total_sync_events: 0,
+            synced_peers: Vec::new(),
+            tailscale,
+            refreshed_at_ms,
+        },
+    }
+}
+
 pub fn trigger_sync_now() -> anyhow::Result<SyncNowSummary> {
     let sock = default_socket_path();
     match kopipe_ipc::send_request_with_timeout(

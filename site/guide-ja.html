@@ -499,7 +499,7 @@ kopipe sync now --backfill
 kopipe sync peers
 kopipe sync status</pre></div>
           <ul>
-            <li><strong>設定画面からの操作と即時反映</strong>　<kbd data-key="OpenSettings">Ctrl+,</kbd> の「同期」（<kbd>Ctrl+7</kbd>）で有効化・ロール（Hub / Client）・接続先ハブ・ポート・認証トークン・同期対象・自動コピーを設定できます。保存すると常駐デーモンのワーカーが自動で再起動します。</li>
+            <li><strong>設定画面での状態確認と即時反映</strong>　<kbd data-key="OpenSettings">Ctrl+,</kbd> の「同期」（<kbd>Ctrl+7</kbd>）先頭に同期ステータスが表示され、自分が Client か Hub か、どのマシンといつ同期できたか、Tailscale 上でどのマシンが見えているかを一覧で確認できます。「今すぐ同期」「再読込」ボタンや各種設定もここから操作でき、保存すると常駐デーモンのワーカーが自動で再起動します。</li>
             <li><strong>他マシンの項目を探す</strong>　他マシン由来の履歴には控えめな <code>@ホスト名</code> が表示され、検索欄で <code>host:laptop</code> のように絞り込めます。コマンドパレット（<kbd data-key="OpenCommandPalette">Ctrl+Shift+P</kbd>）から「今すぐ同期」を実行することもできます。</li>
             <li><strong>ログの肥大化防止と診断</strong>　同期済みイベントログは <code>sync.max_sync_events</code>（既定 10,000 件）と <code>sync.event_retention_days</code>（既定 30 日）に従って自動整理され、クライアント側の未送信イベントは保護されます。Tailscale の接続状態や同期・リモート MCP の設定ミスは <code>kopipe doctor</code> で確認できます。</li>
           </ul>

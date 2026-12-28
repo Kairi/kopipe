@@ -663,10 +663,15 @@ impl KopipeWindow {
         self.settings_section = section;
         let max_idx = self.settings_item_count().saturating_sub(1);
         self.settings_focus_idx = item_idx.min(max_idx);
-        self.settings_scroll.scroll_to_item(self.settings_focus_idx);
+        self.settings_scroll
+            .scroll_to_item(self.settings_scroll_index(self.settings_focus_idx));
         let focus = self.settings_focus.clone();
         window.focus(&focus, cx);
-        cx.notify();
+        if section == SettingsSection::Sync {
+            self.refresh_sync_dashboard(cx);
+        } else {
+            cx.notify();
+        }
     }
 
     pub(super) fn render_settings_search_results(&self, cx: &mut Context<Self>) -> AnyElement {

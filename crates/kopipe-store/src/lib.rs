@@ -9,7 +9,7 @@ mod sync;
 mod vault;
 
 pub use blob::BlobStore;
-pub use sync::{RemoteShellCommand, SyncIngestResult};
+pub use sync::{RemoteShellCommand, SyncIngestResult, SyncPeerUpdate};
 
 use anyhow::{Context, Result};
 use kopipe_core::{

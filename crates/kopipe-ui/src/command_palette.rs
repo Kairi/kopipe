@@ -807,7 +807,7 @@ impl KopipeWindow {
         }
     }
 
-    fn trigger_sync_now_action(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn trigger_sync_now_action(&mut self, cx: &mut Context<Self>) {
         let t = self.l10n();
         self.show_toast(
             t.pick(
@@ -860,6 +860,11 @@ impl KopipeWindow {
                             ),
                         };
                         this.show_toast(msg, cx);
+                        if this.settings_open
+                            && this.settings_section == crate::settings_view::SettingsSection::Sync
+                        {
+                            this.refresh_sync_dashboard(cx);
+                        }
                     }
                     (Err(err), _) => {
                         let prefix = t.pick(
@@ -869,6 +874,11 @@ impl KopipeWindow {
                             "동기화 실패",
                         );
                         this.show_toast(format!("{prefix}: {err}"), cx);
+                        if this.settings_open
+                            && this.settings_section == crate::settings_view::SettingsSection::Sync
+                        {
+                            this.refresh_sync_dashboard(cx);
+                        }
                     }
                 }
                 cx.notify();

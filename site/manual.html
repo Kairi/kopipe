@@ -499,8 +499,8 @@ kopipe sync now --backfill
 kopipe sync peers
 kopipe sync status</pre></div>
           <p>Clips synced from another machine show a subtle <code>@hostname</code> badge in the list and preview, and can be filtered with <code>host:&lt;name&gt;</code>.
-            Run <strong>Sync now</strong> from the Command Palette (<kbd data-key="OpenCommandPalette">Ctrl+Shift+P</kbd>) at any time.
-            Synced event logs compact automatically under <code>sync.max_sync_events</code> (default <code>10000</code>) and <code>sync.event_retention_days</code> (default <code>30</code>) while protecting unsynced local client events.</p>
+            Open Settings (<kbd>Ctrl+,</kbd> → <strong>Sync</strong> <kbd>Ctrl+7</kbd>) to check your live <strong>Sync Status</strong> panel (Client vs. Hub role, synced machines with last-sync times, visible Tailscale peers, and <strong>Sync Now</strong> / <strong>Refresh</strong> buttons), or run <strong>Sync now</strong> from the Command Palette (<kbd data-key="OpenCommandPalette">Ctrl+Shift+P</kbd>).
+            Synced event logs compact automatically under <code>sync.max_sync_events</code> (default <code>10000</code>) and <code>sync.event_retention_days</code> (default <code>30</code>) while protecting unsynced local client events and per-machine sync history.</p>
           <p>To expose MCP inside your tailnet over stateless Streamable HTTP (<code>POST /mcp</code>, <code>GET /mcp</code> returns <code>405</code>, <code>DELETE /mcp</code> returns <code>204</code>, chunked requests supported, and <strong>Secret Vault tools are always disabled</strong> on remote connections),
             run <code>kopipe mcp serve</code> or set <code>mcp.tailscale_enabled = true</code> and inspect the URL with
             <code>kopipe mcp print-config --tailscale</code>.

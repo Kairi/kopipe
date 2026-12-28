@@ -3,7 +3,7 @@ use anyhow::Result;
 use kopipe_core::{
     BundleContent, BundleDraft, BundleEntry, HistoryItem, PrivacyConfig, Snippet,
     SyncBundleContent, SyncBundleEntry, SyncBundleRecord, SyncConfig, SyncEvent, SyncHistoryItem,
-    SyncPayload, SyncTag,
+    SyncPayload, SyncPeerRecord, SyncTag,
 };
 use rusqlite::{OptionalExtension, params};
 use std::collections::BTreeMap;
@@ -23,6 +23,17 @@ pub struct SyncIngestResult {
     pub skipped: usize,
     pub newest_remote_history: Option<HistoryItem>,
     pub remote_shell_commands: Vec<RemoteShellCommand>,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct SyncPeerUpdate<'a> {
+    pub host_id: &'a str,
+    pub hostname: &'a str,
+    pub role: &'a str,
+    pub synced_at_ms: i64,
+    pub last_pushed_events: u64,
+    pub last_pulled_events: u64,
+    pub total_events_delta: u64,
 }
 
 impl Store {
@@ -53,9 +64,109 @@ impl Store {
             SELECT host_id, MAX(seq), 0 FROM sync_events GROUP BY host_id
             ON CONFLICT(host_id) DO UPDATE SET
                 max_seq = MAX(sync_watermarks.max_seq, excluded.max_seq);
+            CREATE TABLE IF NOT EXISTS sync_peers (
+                host_id TEXT PRIMARY KEY,
+                hostname TEXT NOT NULL,
+                role TEXT NOT NULL DEFAULT '',
+                last_synced_at_ms INTEGER NOT NULL,
+                last_pushed_events INTEGER NOT NULL DEFAULT 0,
+                last_pulled_events INTEGER NOT NULL DEFAULT 0,
+                total_events INTEGER NOT NULL DEFAULT 0
+            );
             "#,
         )?;
+        self.conn.execute(
+            r#"
+            INSERT OR IGNORE INTO sync_peers (
+                host_id, hostname, role, last_synced_at_ms, last_pushed_events, last_pulled_events, total_events
+            )
+            SELECT
+                host_id,
+                MAX(hostname),
+                '',
+                MAX(COALESCE(synced_at_ms, timestamp_ms)),
+                0,
+                COUNT(*),
+                COUNT(*)
+            FROM sync_events
+            WHERE host_id != ?1
+            GROUP BY host_id
+            "#,
+            [&self.host_id],
+        )?;
         Ok(())
+    }
+
+    fn record_sync_peer_in_tx(&self, update: &SyncPeerUpdate<'_>) -> Result<()> {
+        let host_id = update.host_id.trim();
+        if host_id.is_empty() || host_id == self.host_id {
+            return Ok(());
+        }
+        let hostname = update.hostname.trim();
+        let display_host = if hostname.is_empty() { host_id } else { hostname };
+        let role = update.role.trim();
+        self.conn.execute(
+            r#"
+            INSERT INTO sync_peers (
+                host_id, hostname, role, last_synced_at_ms,
+                last_pushed_events, last_pulled_events, total_events
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+            ON CONFLICT(host_id) DO UPDATE SET
+                hostname = CASE
+                    WHEN excluded.hostname != '' THEN excluded.hostname
+                    ELSE sync_peers.hostname
+                END,
+                role = CASE
+                    WHEN excluded.role != '' THEN excluded.role
+                    ELSE sync_peers.role
+                END,
+                last_synced_at_ms = MAX(sync_peers.last_synced_at_ms, excluded.last_synced_at_ms),
+                last_pushed_events = excluded.last_pushed_events,
+                last_pulled_events = excluded.last_pulled_events,
+                total_events = sync_peers.total_events + excluded.total_events
+            "#,
+            params![
+                host_id,
+                display_host,
+                role,
+                update.synced_at_ms,
+                update.last_pushed_events as i64,
+                update.last_pulled_events as i64,
+                update.total_events_delta as i64,
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// Record or refresh a remote machine's last sync timestamp and event counts.
+    /// Persisted independently of `sync_events` so compaction never erases peer sync history.
+    pub fn record_sync_peer(&self, update: &SyncPeerUpdate<'_>) -> Result<()> {
+        self.with_immediate_tx(|| self.record_sync_peer_in_tx(update))
+    }
+
+    /// List all remote machines that have synced with this store, newest first.
+    pub fn list_sync_peers(&self) -> Result<Vec<SyncPeerRecord>> {
+        let mut stmt = self.conn.prepare(
+            r#"
+            SELECT host_id, hostname, role, last_synced_at_ms,
+                   last_pushed_events, last_pulled_events, total_events
+            FROM sync_peers
+            WHERE host_id != ?1
+            ORDER BY last_synced_at_ms DESC, hostname ASC
+            "#,
+        )?;
+        let rows = stmt.query_map([&self.host_id], |row| {
+            Ok(SyncPeerRecord {
+                host_id: row.get(0)?,
+                hostname: row.get(1)?,
+                role: row.get(2)?,
+                last_synced_at_ms: row.get(3)?,
+                last_pushed_events: row.get::<_, i64>(4)?.max(0) as u64,
+                last_pulled_events: row.get::<_, i64>(5)?.max(0) as u64,
+                total_events: row.get::<_, i64>(6)?.max(0) as u64,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
     }
 
     fn record_sync_watermark(
@@ -496,6 +607,7 @@ impl Store {
         }
         let now = now_ms();
         self.with_immediate_tx(|| {
+            let mut per_peer: BTreeMap<String, (String, u64)> = BTreeMap::new();
             for event in events {
                 // Defense-in-depth: never accept or persist secret content.
                 if event.payload.contains_secret_content(privacy) {
@@ -548,7 +660,27 @@ impl Store {
                 if tag_enabled(event.tag, sync_cfg) {
                     self.apply_remote_payload(&event.payload, &mut result)?;
                 }
+                if event.host_id != self.host_id {
+                    let entry = per_peer
+                        .entry(event.host_id.clone())
+                        .or_insert_with(|| (event.hostname.clone(), 0));
+                    if !event.hostname.trim().is_empty() {
+                        entry.0 = event.hostname.clone();
+                    }
+                    entry.1 += 1;
+                }
                 result.accepted += 1;
+            }
+            for (peer_host_id, (peer_hostname, count)) in per_peer {
+                self.record_sync_peer_in_tx(&SyncPeerUpdate {
+                    host_id: &peer_host_id,
+                    hostname: &peer_hostname,
+                    role: "",
+                    synced_at_ms: now,
+                    last_pushed_events: 0,
+                    last_pulled_events: count,
+                    total_events_delta: count,
+                })?;
             }
             Ok(())
         })?;
@@ -1272,6 +1404,83 @@ mod tests {
         assert!(hub_pruned >= 1);
         assert_eq!(client.sync_total_count()?, 1);
         assert_eq!(client.sync_host_seqs()?, hub_seqs_before);
+        Ok(())
+    }
+
+    #[test]
+    fn sync_peers_tracks_remote_syncs_backfills_and_survives_compaction() -> Result<()> {
+        let client = Store::open_in_memory()?;
+        let hub = Store::open_in_memory()?;
+        let sync_cfg = SyncConfig {
+            enabled: true,
+            ..Default::default()
+        };
+        let privacy = PrivacyConfig::default();
+
+        hub.record_history(NewHistoryEntry::text(
+            "foot",
+            "hub",
+            "from-hub-1".into(),
+        ))?;
+        hub.record_history(NewHistoryEntry::text(
+            "foot",
+            "hub",
+            "from-hub-2".into(),
+        ))?;
+        let hub_events = hub.sync_events_to_push(&BTreeMap::new(), &sync_cfg, &privacy, 100)?;
+        assert_eq!(hub_events.len(), 2);
+
+        // Ingesting remote events records the remote peer automatically and ignores self.
+        client.ingest_remote_events(&hub_events, &sync_cfg, &privacy)?;
+        let peers = client.list_sync_peers()?;
+        assert_eq!(peers.len(), 1);
+        assert_eq!(peers[0].host_id, hub.host_id());
+        assert_eq!(peers[0].total_events, 2);
+
+        // Recording self host_id is a no-op; recording hub role + 0-event heartbeat preserves total_events and advances timestamp.
+        let later_ts = peers[0].last_synced_at_ms + 15_000;
+        client.record_sync_peer(&SyncPeerUpdate {
+            host_id: client.host_id(),
+            hostname: client.hostname(),
+            role: "client",
+            synced_at_ms: later_ts,
+            last_pushed_events: 5,
+            last_pulled_events: 5,
+            total_events_delta: 10,
+        })?;
+        client.record_sync_peer(&SyncPeerUpdate {
+            host_id: hub.host_id(),
+            hostname: "omarchy-hub",
+            role: "hub",
+            synced_at_ms: later_ts,
+            last_pushed_events: 0,
+            last_pulled_events: 0,
+            total_events_delta: 0,
+        })?;
+        let updated = client.list_sync_peers()?;
+        assert_eq!(updated.len(), 1);
+        assert_eq!(updated[0].hostname, "omarchy-hub");
+        assert_eq!(updated[0].role, "hub");
+        assert_eq!(updated[0].last_synced_at_ms, later_ts);
+        assert_eq!(updated[0].total_events, 2);
+
+        // Re-running migration backfills remote peers from sync_events when sync_peers is empty.
+        client.conn.execute("DELETE FROM sync_peers", [])?;
+        assert!(client.list_sync_peers()?.is_empty());
+        client.migrate_sync()?;
+        let backfilled = client.list_sync_peers()?;
+        assert_eq!(backfilled.len(), 1);
+        assert_eq!(backfilled[0].host_id, hub.host_id());
+        assert_eq!(backfilled[0].total_events, 2);
+
+        // Compaction removes old rows from sync_events without losing sync_peers history.
+        let future = now_ms() + 60 * 86_400_000;
+        let pruned = client.compact_sync_events_at(100, 30, true, future)?;
+        assert_eq!(pruned, 2);
+        assert_eq!(client.sync_total_count()?, 0);
+        let after_compact = client.list_sync_peers()?;
+        assert_eq!(after_compact.len(), 1);
+        assert_eq!(after_compact[0].host_id, hub.host_id());
         Ok(())
     }
 }

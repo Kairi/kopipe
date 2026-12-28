@@ -71,11 +71,38 @@ impl KopipeWindow {
         }
     }
 
+    pub(super) fn settings_scroll_index(&self, item_idx: usize) -> usize {
+        match self.settings_section {
+            SettingsSection::Sync if item_idx > 0 => item_idx + 1,
+            _ => item_idx,
+        }
+    }
+
+    pub(crate) fn refresh_sync_dashboard(&mut self, cx: &mut Context<Self>) {
+        self.sync_dashboard_loading = true;
+        cx.notify();
+        self.sync_dashboard_task = Some(cx.spawn(async move |this, cx| {
+            let snapshot = cx
+                .background_executor()
+                .spawn(async { backend::load_sync_dashboard() })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                this.sync_dashboard = Some(snapshot);
+                this.sync_dashboard_loading = false;
+                cx.notify();
+            });
+        }));
+    }
+
     pub(crate) fn settings_select_section(&mut self, section: SettingsSection, cx: &mut Context<Self>) {
         self.settings_section = section;
         self.settings_focus_idx = 0;
         self.settings_scroll.scroll_to_item(0);
-        cx.notify();
+        if section == SettingsSection::Sync {
+            self.refresh_sync_dashboard(cx);
+        } else {
+            cx.notify();
+        }
     }
 
     pub(crate) fn settings_move_section(&mut self, delta: isize, cx: &mut Context<Self>) {
@@ -90,7 +117,8 @@ impl KopipeWindow {
         }
         let next = step_index(self.settings_focus_idx.min(len - 1), len, delta);
         self.settings_focus_idx = next;
-        self.settings_scroll.scroll_to_item(next);
+        self.settings_scroll
+            .scroll_to_item(self.settings_scroll_index(next));
         cx.notify();
     }
 
@@ -453,6 +481,9 @@ impl KopipeWindow {
             Ok(()) => {
                 self.apply_config(self.settings_draft.clone(), window, cx);
                 self.settings_status = None;
+                if self.settings_section == SettingsSection::Sync {
+                    self.refresh_sync_dashboard(cx);
+                }
                 self.show_toast(
                     self.l10n().pick(
                         "Settings saved",

@@ -324,6 +324,37 @@ fn two_machine_sync_offline_accumulation_recovery_idempotency_and_secret_isolati
     assert_eq!(rep2["pushed_events"], 0, "{rep2}");
     assert_eq!(rep2["pulled_events"], 0, "{rep2}");
 
+    // 7b. Both Client and Hub record each other in `synced_peers` (including after 0-event idle sync).
+    let client_status = client_box
+        .kopipe()
+        .args(["sync", "status", "--json"])
+        .output()
+        .unwrap();
+    assert!(client_status.status.success(), "{client_status:?}");
+    let client_status_json: Value = serde_json::from_slice(&client_status.stdout).unwrap();
+    let client_peers = client_status_json["synced_peers"].as_array().unwrap();
+    assert_eq!(client_peers.len(), 1, "{client_status_json}");
+    assert_eq!(client_peers[0]["role"], "hub", "{client_status_json}");
+    assert!(
+        client_peers[0]["last_synced_at_ms"].as_i64().unwrap() > 0,
+        "{client_status_json}"
+    );
+
+    let hub_status = hub_box
+        .kopipe()
+        .args(["sync", "status", "--json"])
+        .output()
+        .unwrap();
+    assert!(hub_status.status.success(), "{hub_status:?}");
+    let hub_status_json: Value = serde_json::from_slice(&hub_status.stdout).unwrap();
+    let hub_peers = hub_status_json["synced_peers"].as_array().unwrap();
+    assert_eq!(hub_peers.len(), 1, "{hub_status_json}");
+    assert_eq!(hub_peers[0]["role"], "client", "{hub_status_json}");
+    assert!(
+        hub_peers[0]["last_synced_at_ms"].as_i64().unwrap() > 0,
+        "{hub_status_json}"
+    );
+
     // 8. Verify materialized data on Client: Hub's clip, snippet, notes-only bundle arrived.
     let client_search = client_box
         .kopipe()

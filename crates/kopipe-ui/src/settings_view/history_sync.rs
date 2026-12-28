@@ -238,6 +238,7 @@ impl KopipeWindow {
 
         self.settings_cards()
             .gap_2()
+            .child(self.render_sync_status_dashboard(cx))
             .child(self.setting_card(
                 0,
                 "sync-enabled",

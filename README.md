@@ -251,7 +251,7 @@ kopipe sync peers
 kopipe sync status
 ```
 
-Synced clips from another machine display a subtle `@hostname` badge in the list and preview, and can be filtered with `host:<name>`. Trigger an immediate sync from the Command Palette (`Ctrl+Shift+P` → **Sync now**), or adjust Sync (`Ctrl+7`) and Tailscale MCP (`Ctrl+5`) settings in Settings (`Ctrl+,`) with live daemon reload. Synced event logs compact automatically according to `sync.max_sync_events` (default `10000`) and `sync.event_retention_days` (default `30`) while protecting unsynced local client events. Run `kopipe doctor` to inspect Tailscale CLI detection, connection state, sync log health, and remote MCP settings.
+Synced clips from another machine display a subtle `@hostname` badge in the list and preview, and can be filtered with `host:<name>`. Open Settings (`Ctrl+,` → **Sync** `Ctrl+7`) to see a live **Sync Status** dashboard showing whether this machine is a **Client** or **Hub**, which machines synced and when, and which machines are currently visible on Tailscale, with **Sync Now** and **Refresh** buttons (also available from the Command Palette `Ctrl+Shift+P` → **Sync now**). Sync and Tailscale MCP (`Ctrl+5`) settings live-reload inside `kopipe daemon`. Synced event logs compact automatically according to `sync.max_sync_events` (default `10000`) and `sync.event_retention_days` (default `30`) while protecting unsynced local client events and per-machine sync history. Run `kopipe doctor` or `kopipe sync status` to inspect Tailscale CLI detection, connection state, synced peers, sync log health, and remote MCP settings.
 
 To expose kopipe's MCP server inside your tailnet over stateless Streamable HTTP (`POST /mcp`, Secret Vault tools always disabled on remote connections):
 

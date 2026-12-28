@@ -247,3 +247,232 @@ fn settings_sync_and_tailscale_mcp_support_i18n_search_keyboard_and_save(
     assert!(saved.mcp.tailscale_read_only);
     assert!(saved.mcp.tailscale_bundle_only);
 }
+
+#[gpui_kit::test]
+fn settings_sync_status_dashboard_visualizes_role_synced_peers_tailscale_and_sync_now(
+    cx: &mut TestAppContext,
+) {
+    let _env = TempKopipeEnv::new("settings-sync-dashboard");
+    let listener = bind_listener(&default_socket_path()).unwrap();
+    let server = std::thread::spawn(move || {
+        let mut saw_sync_now = false;
+        for _ in 0..6 {
+            let Ok(stream) = listener.accept() else {
+                break;
+            };
+            let _ = handle_connection(stream, |req| match req {
+                IpcRequest::SyncNow => {
+                    saw_sync_now = true;
+                    IpcResponse::SyncCompleted {
+                        hub: "omarchy:7384".into(),
+                        pushed_events: 1,
+                        pulled_events: 3,
+                    }
+                }
+                IpcRequest::Bootstrap { .. } => IpcResponse::Bootstrap {
+                    paused: false,
+                    recorder_error: None,
+                    host_id: "h-local".into(),
+                    hostname: "omatop".into(),
+                    items: Vec::new(),
+                    trashed_items: Vec::new(),
+                    snippets: kopipe_core::SnippetBundle {
+                        folders: Vec::new(),
+                        snippets: Vec::new(),
+                    },
+                },
+                IpcRequest::ListSecrets { .. } => IpcResponse::SecretList {
+                    secrets: Vec::new(),
+                },
+                _ => IpcResponse::Ok,
+            });
+            if saw_sync_now {
+                if let Ok(stream2) = listener.accept() {
+                    let _ = handle_connection(stream2, |_| IpcResponse::Bootstrap {
+                        paused: false,
+                        recorder_error: None,
+                        host_id: "h-local".into(),
+                        hostname: "omatop".into(),
+                        items: Vec::new(),
+                        trashed_items: Vec::new(),
+                        snippets: kopipe_core::SnippetBundle {
+                            folders: Vec::new(),
+                            snippets: Vec::new(),
+                        },
+                    });
+                }
+                break;
+            }
+        }
+        saw_sync_now
+    });
+
+    let (win, view) = open_window_at_size(
+        cx,
+        CategoryTab::All,
+        PopupLayoutDirection::TopToBottom,
+        1100.,
+        780.,
+    );
+    cx.run_until_parked();
+
+    let now_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as i64;
+    let snapshot = crate::backend::SyncDashboardSnapshot {
+        local_host_id: "h-local".into(),
+        local_hostname: "omatop".into(),
+        pending_local_events: 2,
+        total_sync_events: 42,
+        synced_peers: vec![
+            kopipe_core::SyncPeerRecord {
+                host_id: "h-hub".into(),
+                hostname: "omarchy".into(),
+                role: "hub".into(),
+                last_synced_at_ms: now_ms - 15_000,
+                last_pushed_events: 1,
+                last_pulled_events: 3,
+                total_events: 28,
+            },
+            kopipe_core::SyncPeerRecord {
+                host_id: "h-mac".into(),
+                hostname: "macbook".into(),
+                role: "client".into(),
+                last_synced_at_ms: now_ms - 600_000,
+                last_pushed_events: 0,
+                last_pulled_events: 2,
+                total_events: 14,
+            },
+        ],
+        tailscale: kopipe_core::TailscaleStatus {
+            available: true,
+            online: true,
+            backend_state: "Running".into(),
+            self_node: Some(kopipe_core::TailscalePeer {
+                host_name: "omatop".into(),
+                dns_name: "omatop.tail1234.ts.net.".into(),
+                tailscale_ips: vec!["100.64.0.2".into()],
+                os: "linux".into(),
+                online: true,
+                active: true,
+                is_self: true,
+            }),
+            peers: vec![
+                kopipe_core::TailscalePeer {
+                    host_name: "omarchy".into(),
+                    dns_name: "omarchy.tail1234.ts.net.".into(),
+                    tailscale_ips: vec!["100.64.0.1".into()],
+                    os: "linux".into(),
+                    online: true,
+                    active: true,
+                    is_self: false,
+                },
+                kopipe_core::TailscalePeer {
+                    host_name: "macbook".into(),
+                    dns_name: "macbook.tail1234.ts.net.".into(),
+                    tailscale_ips: vec!["100.64.0.3".into()],
+                    os: "macos".into(),
+                    online: true,
+                    active: true,
+                    is_self: false,
+                },
+                kopipe_core::TailscalePeer {
+                    host_name: "windows-box".into(),
+                    dns_name: "windows-box.tail1234.ts.net.".into(),
+                    tailscale_ips: vec!["100.64.0.9".into()],
+                    os: "windows".into(),
+                    online: false,
+                    active: false,
+                    is_self: false,
+                },
+            ],
+        },
+        refreshed_at_ms: now_ms,
+    };
+
+    // Open Settings -> Sync and let initial background refresh park before injecting snapshot.
+    interact(cx, win, |w, cx| {
+        w.press("ctrl-,", cx);
+        w.press("ctrl-7", cx);
+    });
+    cx.run_until_parked();
+
+    interact(cx, win, |w, cx| {
+        view.update(cx, |this, cx| {
+            this.app.config.sync.enabled = true;
+            this.app.config.sync.role = SyncRole::Client;
+            this.app.config.sync.hub = "omarchy".into();
+            this.settings_draft.sync = this.app.config.sync.clone();
+            this.sync_dashboard = Some(snapshot.clone());
+            this.sync_dashboard_loading = false;
+            cx.notify();
+        });
+        w.render_frame(cx);
+
+        // Client role shows dashboard, self summary, Sync Now + Refresh, 2 synced peers, and 4 Tailscale machines.
+        assert!(w.try_find("sync-status-dashboard").is_some());
+        assert!(w.try_find("sync-dashboard-self").is_some());
+        assert!(w.try_find("sync-dashboard-now-btn").is_some());
+        assert!(w.try_find("sync-dashboard-refresh-btn").is_some());
+        assert!(w.try_find("sync-synced-peers").is_some());
+        assert!(w.try_find(("sync-peer-row", 0usize)).is_some());
+        assert!(w.try_find(("sync-peer-row", 1usize)).is_some());
+        assert!(w.try_find(("sync-peer-row", 2usize)).is_none());
+        assert!(w.try_find("sync-tailscale-peers").is_some());
+        for idx in 0..4usize {
+            assert!(
+                w.try_find(("tailscale-peer-row", idx)).is_some(),
+                "expected tailscale-peer-row {idx}"
+            );
+        }
+        assert!(w.try_find(("tailscale-peer-row", 4usize)).is_none());
+
+        // Verify all 4 languages and both Light/Dark palettes render cleanly.
+        for (lang, preset) in [
+            ("en", "tokyo-night"),
+            ("ja", "paper"),
+            ("zh", "paper"),
+            ("ko", "tokyo-night"),
+        ] {
+            view.update(cx, |this, cx| {
+                this.settings_draft.ui.language = lang.into();
+                this.palette = crate::popup_palette(preset, this.palette.clone(), cx);
+                cx.notify();
+            });
+            w.render_frame(cx);
+            assert!(w.try_find("sync-status-dashboard").is_some());
+        }
+
+        // Hub role hides Sync Now button while preserving Refresh and machine lists.
+        view.update(cx, |this, cx| {
+            this.settings_draft.ui.language = "en".into();
+            this.app.config.sync.role = SyncRole::Hub;
+            this.settings_draft.sync.role = SyncRole::Hub;
+            cx.notify();
+        });
+        w.render_frame(cx);
+        assert!(w.try_find("sync-dashboard-now-btn").is_none());
+        assert!(w.try_find("sync-dashboard-refresh-btn").is_some());
+
+        // Switch back to Client and click Sync Now inside the dashboard.
+        view.update(cx, |this, cx| {
+            this.app.config.sync.role = SyncRole::Client;
+            this.settings_draft.sync.role = SyncRole::Client;
+            cx.notify();
+        });
+        w.render_frame(cx);
+        w.click("sync-dashboard-now-btn", cx);
+    });
+
+    cx.run_until_parked();
+    let toast = view.read_with(cx, |v, _| v.toast.clone()).unwrap_or_default();
+    assert!(
+        toast.contains("omarchy:7384") && toast.contains("↑1") && toast.contains("↓3"),
+        "unexpected dashboard sync toast: {toast}"
+    );
+    assert!(
+        server.join().unwrap(),
+        "daemon never received IpcRequest::SyncNow from Settings dashboard"
+    );
+}

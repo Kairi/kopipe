@@ -1637,6 +1637,7 @@ fn handle_sync_cli(action: SyncAction, as_json: bool) -> Result<()> {
             let pending = store.sync_pending_count()?;
             let total = store.sync_total_count()?;
             let host_seqs = store.sync_host_seqs()?;
+            let synced_peers = store.list_sync_peers()?;
             let hub_health = if cfg.sync.role == kopipe_core::SyncRole::Client
                 && !cfg.sync.hub.trim().is_empty()
             {
@@ -1661,6 +1662,7 @@ fn handle_sync_cli(action: SyncAction, as_json: bool) -> Result<()> {
                         "pending_events": pending,
                         "total_events": total,
                         "known_hosts": host_seqs,
+                        "synced_peers": synced_peers,
                         "tailscale": ts,
                         "hub_health": hub_health,
                     }))?
@@ -1700,6 +1702,20 @@ fn handle_sync_cli(action: SyncAction, as_json: bool) -> Result<()> {
                     total,
                     host_seqs.len()
                 );
+                if !synced_peers.is_empty() {
+                    println!("Synced peers:");
+                    for peer in &synced_peers {
+                        let role = if peer.role.is_empty() {
+                            "peer"
+                        } else {
+                            peer.role.as_str()
+                        };
+                        println!(
+                            "  - {} [{}] | last_synced_ms={} | total_events={}",
+                            peer.hostname, role, peer.last_synced_at_ms, peer.total_events
+                        );
+                    }
+                }
             }
         }
         SyncAction::Peers => {

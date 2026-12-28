@@ -5,6 +5,7 @@ mod controls;
 mod features_privacy;
 mod history_sync;
 mod navigation;
+mod sync_status;
 mod tabs;
 
 use crate::{KopipeWindow, backend, chrome, hex_alpha, icons};
