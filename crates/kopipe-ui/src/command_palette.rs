@@ -580,7 +580,11 @@ impl KopipeWindow {
     pub(crate) fn open_command_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.command_palette.is_some() {
             self.close_command_palette(window, cx);
-        } else {
+        } else if self.pending_discard.is_none()
+            && self.pending_purge.is_none()
+            && self.insert_picker.is_none()
+            && self.bundle_view.is_none()
+        {
             self.open_palette(None, String::new(), window, cx);
         }
     }

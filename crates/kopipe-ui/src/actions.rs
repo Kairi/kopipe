@@ -65,7 +65,14 @@ impl KopipeWindow {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.settings_open || !matches!(self.right_mode, RightPaneMode::Preview) {
+        if self.settings_open
+            || self.command_palette.is_some()
+            || self.pending_discard.is_some()
+            || self.pending_purge.is_some()
+            || self.bundle_view.is_some()
+            || self.insert_picker.is_some()
+            || !matches!(self.right_mode, RightPaneMode::Preview)
+        {
             return;
         }
         self.open_links(&self.targets(), cx);
@@ -196,6 +203,18 @@ impl KopipeWindow {
         if self.settings_open {
             self.close_settings_discard_preview(window, cx);
         } else {
+            if self.pending_discard.is_some()
+                || self.pending_purge.is_some()
+                || self.insert_picker.is_some()
+                || self.bundle_view.is_some()
+                || !matches!(self.right_mode, RightPaneMode::Preview)
+            {
+                return;
+            }
+            self.command_palette = None;
+            self.reader_view = None;
+            self.image_lightbox = None;
+            self.search_help_open = false;
             self.settings_draft = self.app.config.clone();
             self.settings_open = true;
             self.settings_status = None;
@@ -203,6 +222,7 @@ impl KopipeWindow {
             self.settings_select_section(self.settings_section, cx);
             let focus = self.settings_focus.clone();
             window.focus(&focus, cx);
+            cx.notify();
         }
     }
 
@@ -694,6 +714,14 @@ impl KopipeWindow {
             RightPaneMode::Preview => {}
         }
 
+        if self.command_palette.is_some()
+            || self.pending_discard.is_some()
+            || self.pending_purge.is_some()
+            || self.bundle_view.is_some()
+            || self.insert_picker.is_some()
+        {
+            return;
+        }
         match self.app.category {
             CategoryTab::Trash => return,
             CategoryTab::Secrets => self.app.toggle_secret_pin(),
@@ -877,6 +905,7 @@ impl KopipeWindow {
             self.close_keybind_help(cx);
         } else if self.image_lightbox.is_some() {
             self.image_lightbox = None;
+            window.focus(&self.search_input.focus_handle(cx), cx);
             cx.notify();
         } else if self.command_palette.is_some() {
             self.close_command_palette(window, cx);
@@ -926,6 +955,9 @@ impl KopipeWindow {
     }
 
     pub(crate) fn undo_last_delete(&mut self, _: &UndoDelete, _window: &mut Window, cx: &mut Context<Self>) {
+        if !self.is_browsing() {
+            return;
+        }
         match self.undo.clone() {
             Some(Undo::Trash(ids)) => self.restore_trashed(ids, cx),
             Some(Undo::Folder(id)) => self.restore_folder(id, cx),

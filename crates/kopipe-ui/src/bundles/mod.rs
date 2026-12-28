@@ -5,7 +5,7 @@ mod related;
 mod view;
 
 use crate::{
-    CreateBundle, KopipeWindow, OpenBundles, RightPaneMode, follow_composing, i18n::L10n, search_text,
+    CreateBundle, KopipeWindow, OpenBundles, follow_composing, i18n::L10n, search_text,
 };
 use gpui_kit::component::input::{InputEvent, InputState, TextareaState};
 use gpui_kit::*;
@@ -48,10 +48,7 @@ impl KopipeWindow {
     }
 
     fn show_bundles(&mut self, sources: Option<Vec<Source>>, window: &mut Window, cx: &mut Context<Self>) {
-        if !matches!(self.right_mode, RightPaneMode::Preview) || self.settings_open
-            || self.pending_approval.is_some() || self.command_palette.is_some()
-            || self.reader_view.is_some() || self.image_lightbox.is_some()
-        {
+        if !self.is_browsing() {
             return;
         }
         self.cancel_ctrl_hold(cx);

@@ -363,6 +363,9 @@ impl KopipeWindow {
                 this.close_when_left(window, cx);
             } else {
                 this.dragged_out = false;
+                if window.focused(cx).is_none() && this.is_browsing() {
+                    window.focus(&this.search_input.focus_handle(cx), cx);
+                }
                 if this.app.items.is_empty() {
                     this.refresh_recording(cx);
                 }
@@ -426,6 +429,7 @@ impl KopipeWindow {
                 if this.recording_refresh_pending {
                     this.refresh_recording(cx);
                 }
+                this.sync_search_input(window, cx);
                 this.refresh_history_search(cx);
                 let steps = std::mem::take(&mut this.app.steps_before_load);
                 if steps != 0 {

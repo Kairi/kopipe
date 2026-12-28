@@ -95,10 +95,16 @@ impl KopipeWindow {
             && matches!(self.right_mode, RightPaneMode::Preview)
     }
 
-    /// A prompt, the reader or an enlarged picture lies over the list. What it acts on
-    /// must not change unseen, so no key moves the list.
+    /// A prompt, the reader, an enlarged picture, or a modal view lies over the list.
+    /// What it acts on must not change unseen, so no key moves the list.
     pub(super) fn is_covered(&self) -> bool {
-        self.command_palette.is_some() || self.reader_view.is_some() || self.image_lightbox.is_some()
+        self.command_palette.is_some()
+            || self.reader_view.is_some()
+            || self.image_lightbox.is_some()
+            || self.pending_discard.is_some()
+            || self.pending_purge.is_some()
+            || self.bundle_view.is_some()
+            || self.insert_picker.is_some()
     }
 
     pub(super) fn select_row(&mut self, _: &SelectRow, window: &mut Window, cx: &mut Context<Self>) {

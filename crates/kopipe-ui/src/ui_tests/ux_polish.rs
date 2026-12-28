@@ -685,3 +685,99 @@ fn history_limit_presets_and_custom_values_render_and_step_cleanly(cx: &mut Test
         }
     });
 }
+
+#[gpui_kit::test]
+fn modal_conflicts_guard_background_actions_and_restore_focus(cx: &mut TestAppContext) {
+    let env = TempKopipeEnv::new("ux-modal-conflicts");
+    env.seed_sample_store();
+    let (win, view) = open_test_kopipe_window(cx, CategoryTab::All);
+
+    interact(cx, win, |w, cx| {
+        w.render_frame(cx);
+        let first_pinned_before = view.read(cx).app.visible_history()[0].pinned;
+
+        // Open Command Palette: Ctrl+S must not pin the hidden background item.
+        w.press("ctrl-space", cx);
+        w.render_frame(cx);
+        assert!(view.read(cx).command_palette.is_some());
+        w.press("ctrl-s", cx);
+        assert_eq!(
+            view.read(cx).app.visible_history()[0].pinned,
+            first_pinned_before,
+            "Ctrl+S inside Command Palette must not mutate background history pin state"
+        );
+        w.press("escape", cx);
+        w.render_frame(cx);
+
+        // Opening Settings while Reader is open must close Reader cleanly (never stack behind it).
+        w.press("ctrl-r", cx);
+        w.render_frame(cx);
+        assert!(view.read(cx).reader_view.is_some());
+        w.press("ctrl-,", cx);
+        w.render_frame(cx);
+        assert!(view.read(cx).settings_open);
+        assert!(
+            view.read(cx).reader_view.is_none(),
+            "Opening Settings must dismiss Reader instead of stacking behind it"
+        );
+        assert!(view.read(cx).settings_focus.is_focused(w));
+
+        // Closing Settings via Esc restores focus to search input.
+        w.press("escape", cx);
+        w.render_frame(cx);
+        assert!(!view.read(cx).settings_open);
+        assert!(view.read(cx).search_input.focus_handle(cx).is_focused(w));
+
+        // Opening Settings while editing inline text must not clobber the active editor.
+        w.press("ctrl-e", cx);
+        w.render_frame(cx);
+        assert!(matches!(view.read(cx).right_mode, RightPaneMode::InlineTextEdit { .. }));
+        w.press("ctrl-,", cx);
+        w.render_frame(cx);
+        assert!(
+            !view.read(cx).settings_open,
+            "Ctrl+, must not open Settings over an active inline editor"
+        );
+        w.press("escape", cx);
+        w.render_frame(cx);
+        assert!(matches!(view.read(cx).right_mode, RightPaneMode::Preview));
+
+        // Closing Image Lightbox via Esc must restore focus to search input.
+        let dummy_path = std::env::temp_dir().join("kopipe-lightbox-focus-test.png");
+        view.update(cx, |this, cx| {
+            this.image_lightbox = Some(dummy_path);
+            cx.notify();
+        });
+        w.render_frame(cx);
+        w.press("escape", cx);
+        w.render_frame(cx);
+        assert!(view.read(cx).image_lightbox.is_none());
+        assert!(
+            view.read(cx).search_input.focus_handle(cx).is_focused(w),
+            "Closing lightbox must restore focus to search input"
+        );
+    });
+}
+
+#[gpui_kit::test]
+fn startup_first_char_input_triggers_search_once_history_loads(cx: &mut TestAppContext) {
+    let _env = TempKopipeEnv::new("ux-startup-first-char");
+    let store = Store::open_default().unwrap();
+    record_test_clip(&store, "alpha common item");
+    record_test_clip(&store, "zebra unique match");
+
+    // Open window and type immediately before initial background load settles.
+    let (win, view) = open_first_view(cx, CategoryTab::All, 560., 460.);
+    interact(cx, win, |w, cx| {
+        w.input("z", cx);
+    });
+    cx.run_until_parked();
+    interact(cx, win, |w, cx| {
+        w.render_frame(cx);
+        let state = view.read(cx);
+        assert_eq!(state.app.query, "z");
+        let visible = state.app.visible_history();
+        assert_eq!(visible.len(), 1);
+        assert_eq!(visible[0].text_content.as_deref(), Some("zebra unique match"));
+    });
+}

@@ -50,6 +50,13 @@ impl Source {
         }
     }
 
+    pub fn cwd(&self) -> Option<&str> {
+        match self {
+            Self::Clip(_) => None,
+            Self::Command(entry) => entry.cwd.as_deref().filter(|s| !s.trim().is_empty()),
+        }
+    }
+
     pub fn image_label(&self, t: L10n) -> String {
         let label = t.pick("Image", "画像", "图片", "이미지");
         if let Self::Clip(item) = self
@@ -206,6 +213,7 @@ fn sensitive(text: &str, config: &KopipeConfig) -> bool {
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub(super) enum Reason {
     Path,
+    Directory,
     AppAndTime,
     Time,
 }
@@ -214,11 +222,15 @@ impl Reason {
     pub fn label(self, t: L10n) -> &'static str {
         match self {
             Self::Path => t.pick("Same file path", "同じファイルパス", "相同文件路径", "같은 파일 경로"),
+            Self::Directory => t.pick("Same folder", "同じフォルダ", "相同目录", "같은 폴더"),
             Self::AppAndTime => t.pick("Same app · within 5 min", "同じアプリ · 5分以内", "同一应用 · 5 分钟内", "같은 앱 · 5분 이내"),
             Self::Time => t.pick("Within 5 min", "5分以内", "5 分钟内", "5분 이내"),
         }
     }
 }
+
+const NEARBY_MS: u64 = 5 * 60 * 1000;
+const DIR_TIME_WINDOW_MS: u64 = 30 * 60 * 1000;
 
 fn file_references_in_text(text: &str) -> impl Iterator<Item = String> + '_ {
     text.split_whitespace().filter_map(|word| {
@@ -241,25 +253,121 @@ fn file_references_in_text(text: &str) -> impl Iterator<Item = String> + '_ {
     })
 }
 
+fn normalize_dir(path: &str) -> Option<String> {
+    let norm = path.trim().replace('\\', "/");
+    let norm = norm.trim_start_matches("./").trim_end_matches('/');
+    if norm.is_empty() || norm == "~" || norm == "." || norm == ".." {
+        return None;
+    }
+    // Skip bare drive letters (e.g. "C:") or single top-level root segments like "/tmp".
+    if norm.len() == 2 && norm.ends_with(':') {
+        return None;
+    }
+    Some(norm.to_owned())
+}
+
+fn parent_dir_of_file(path: &str) -> Option<String> {
+    let (dir, _) = path.rsplit_once('/')?;
+    normalize_dir(dir)
+}
+
+/// True when a candidate is low-signal navigation/housekeeping noise that should stay
+/// searchable manually but not crowd automatic bundle suggestions.
+fn is_suggestion_noise(source: &Source) -> bool {
+    let trimmed = source.text().trim();
+    if trimmed.is_empty() {
+        return true;
+    }
+    match source {
+        Source::Command(_) => {
+            // Single-line navigation / status commands add noise to task bundles.
+            if trimmed.contains('\n') {
+                return false;
+            }
+            let mut parts = trimmed.split_whitespace();
+            let Some(cmd) = parts.next() else { return true };
+            let rest = parts.next();
+            matches!(
+                cmd,
+                "ls" | "ll" | "la" | "l" | "pwd" | "clear" | "cls" | "exit" | "logout" | "history" | "whoami" | "date" | "true" | "false"
+            ) || (cmd == "cd" && rest.is_none_or(|arg| !arg.contains("&&") && !arg.contains(';')))
+        }
+        Source::Clip(item) => {
+            item.kind != ContentKind::Image && trimmed.chars().count() < 2
+        }
+    }
+}
+
 #[derive(Default)]
 struct Clues<'a> {
     paths: HashSet<String>,
+    dirs: HashSet<String>,
     times: Vec<(i64, &'a str)>,
 }
 
+struct MatchSignal {
+    reason: Reason,
+    bonus: u8,
+    min_diff_ms: u64,
+}
+
 impl Clues<'_> {
-    fn reason(&self, source: &Source) -> Option<Reason> {
-        if !self.paths.is_empty() && file_references_in_text(source.text()).any(|path| self.paths.contains(&path)) {
-            return Some(Reason::Path);
+    fn dir_matches(&self, candidate_dir: &str) -> bool {
+        self.dirs.iter().any(|seed_dir| {
+            seed_dir == candidate_dir
+                || seed_dir.ends_with(&format!("/{candidate_dir}"))
+                || candidate_dir.ends_with(&format!("/{seed_dir}"))
+        })
+    }
+
+    fn evaluate(&self, source: &Source) -> Option<MatchSignal> {
+        let mut min_diff_ms = u64::MAX;
+        let mut same_app_nearby = false;
+        let mut any_nearby = false;
+        let mut within_dir_window = self.times.is_empty();
+        if let Some(time) = source.time() {
+            for &(selected, app) in &self.times {
+                let diff = selected.abs_diff(time);
+                min_diff_ms = min_diff_ms.min(diff);
+                if diff <= DIR_TIME_WINDOW_MS {
+                    within_dir_window = true;
+                }
+                if diff <= NEARBY_MS {
+                    any_nearby = true;
+                    if !app.is_empty() && app == source.app() {
+                        same_app_nearby = true;
+                    }
+                }
+            }
         }
-        let time = source.time()?;
-        let mut reason = None;
-        for &(selected, app) in &self.times {
-            if selected.abs_diff(time) > 5 * 60 * 1000 { continue; }
-            if !app.is_empty() && app == source.app() { return Some(Reason::AppAndTime); }
-            reason = Some(Reason::Time);
+
+        let path_hit = !self.paths.is_empty()
+            && file_references_in_text(source.text()).any(|path| self.paths.contains(&path));
+        if path_hit {
+            let bonus = u8::from(any_nearby) + u8::from(same_app_nearby);
+            return Some(MatchSignal { reason: Reason::Path, bonus, min_diff_ms });
         }
-        reason
+
+        let dir_hit = !self.dirs.is_empty() && {
+            let text_dir_hit = file_references_in_text(source.text())
+                .filter_map(|path| parent_dir_of_file(&path))
+                .any(|dir| self.dir_matches(&dir));
+            let cwd_dir_hit = within_dir_window
+                && source.cwd().and_then(normalize_dir).is_some_and(|dir| self.dir_matches(&dir));
+            text_dir_hit || cwd_dir_hit
+        };
+        if dir_hit {
+            let bonus = u8::from(any_nearby) + u8::from(same_app_nearby);
+            return Some(MatchSignal { reason: Reason::Directory, bonus, min_diff_ms });
+        }
+
+        if same_app_nearby {
+            return Some(MatchSignal { reason: Reason::AppAndTime, bonus: 1, min_diff_ms });
+        }
+        if any_nearby {
+            return Some(MatchSignal { reason: Reason::Time, bonus: 0, min_diff_ms });
+        }
+        None
     }
 }
 
@@ -300,22 +408,73 @@ impl Catalog {
         }).collect();
         let mut clues = Clues::default();
         for text in &texts {
-            clues.paths.extend(file_references_in_text(text));
+            for path in file_references_in_text(text) {
+                if let Some(dir) = parent_dir_of_file(&path) {
+                    clues.dirs.insert(dir);
+                }
+                clues.paths.insert(path);
+            }
         }
         for source in &sources {
             let selected = match source.id() {
                 Some(id) => ids.contains(&id),
                 None => texts.contains(source.text()),
             };
-            if selected && let Some(time) = source.time() {
-                clues.times.push((time, source.app()));
+            if selected {
+                if let Some(dir) = source.cwd().and_then(normalize_dir) {
+                    clues.dirs.insert(dir);
+                }
+                if let Some(time) = source.time() {
+                    clues.times.push((time, source.app()));
+                }
             }
         }
-        let reasons: Vec<_> = sources.iter().map(|source| clues.reason(source)).collect();
-        let mut choices = sources.into_iter().zip(reasons)
-            .map(|(source, reason)| Choice { source, reason })
-            .collect::<Vec<_>>();
-        choices.sort_by_key(|c| (c.reason.map_or(usize::MAX, |r| r as usize), std::cmp::Reverse(c.source.time())));
+        let signals: Vec<_> = sources
+            .iter()
+            .map(|source| {
+                if is_suggestion_noise(source) {
+                    None
+                } else {
+                    clues.evaluate(source)
+                }
+            })
+            .collect();
+        let mut ranked: Vec<_> = sources
+            .into_iter()
+            .zip(signals)
+            .collect();
+        ranked.sort_by_key(|(source, sig)| match sig {
+            Some(s) => (
+                s.reason as usize,
+                std::cmp::Reverse(s.bonus),
+                s.min_diff_ms / 60_000,
+                std::cmp::Reverse(source.time()),
+            ),
+            None => (
+                usize::MAX,
+                std::cmp::Reverse(0),
+                u64::MAX,
+                std::cmp::Reverse(source.time()),
+            ),
+        });
+        // Suppress duplicate suggestion text so repeated copies don't crowd distinct candidates.
+        let mut seen_suggested: HashSet<String> = HashSet::new();
+        let mut choices: Vec<Choice> = ranked
+            .into_iter()
+            .map(|(source, sig)| {
+                let reason = sig.and_then(|s| {
+                    let key = source.text().trim();
+                    if key.is_empty() || seen_suggested.insert(key.to_owned()) {
+                        Some(s.reason)
+                    } else {
+                        None
+                    }
+                });
+                Choice { source, reason }
+            })
+            .collect();
+        // Keep suggested items grouped ahead of demoted duplicates while preserving relative rank.
+        choices.sort_by_key(|c| c.reason.is_none());
         Self { choices, has_exclusions: false }
     }
 
@@ -437,5 +596,56 @@ export API_TOKEN=0123456789abcdef".into();
         assert!(sensitive("deploy --key sk-demo-1234567890abcdef1234567890", &config));
         assert!(sensitive("cargo test\nexport BUILD_TOKEN=abcdef123456789", &config));
         assert!(!sensitive("cargo test -p kopipe-ui", &config));
+    }
+
+    #[test]
+    fn shared_directory_and_cwd_rank_between_path_and_app_while_suppressing_noise_and_duplicates() {
+        let seed = Source::Command(ShellHistoryEntry {
+            shell: "zsh".into(),
+            command: "cargo test crates/kopipe-ui/src/bundles/view.rs".into(),
+            cwd: Some("/home/kairi/kopipe/crates/kopipe-ui".into()),
+            frequency: 1,
+            timestamp_ms: Some(1_000_000),
+        });
+        let selected = vec![seed.snapshot(std::path::Path::new("")).unwrap()];
+        let catalog = Catalog::suggest(
+            vec![
+                command("ls -la", "zsh", 1_001_000),
+                command("pwd", "zsh", 1_001_500),
+                command("cd ..", "zsh", 1_002_000),
+                command("farther in window", "zsh", 1_250_000),
+                command("closer in window", "zsh", 1_005_000),
+                command("closer in window", "zsh", 1_006_000),
+                Source::Command(ShellHistoryEntry {
+                    shell: "bash".into(),
+                    command: "rg bundle".into(),
+                    cwd: Some("/home/kairi/kopipe/crates/kopipe-ui".into()),
+                    frequency: 1,
+                    timestamp_ms: Some(1_900_000),
+                }),
+                command("edit crates/kopipe-ui/src/bundles/related.rs", "fish", 9_000_000),
+                command("open crates/kopipe-ui/src/bundles/view.rs", "fish", 9_000_000),
+                seed,
+            ],
+            &selected,
+        );
+        let suggested: Vec<_> = catalog
+            .choices
+            .iter()
+            .filter(|c| !Catalog::contains(&selected, &c.source) && c.reason.is_some())
+            .map(|c| (c.source.text(), c.reason.unwrap()))
+            .collect();
+        assert_eq!(
+            suggested,
+            vec![
+                ("open crates/kopipe-ui/src/bundles/view.rs", Reason::Path),
+                ("rg bundle", Reason::Directory),
+                ("edit crates/kopipe-ui/src/bundles/related.rs", Reason::Directory),
+                ("closer in window", Reason::AppAndTime),
+                ("farther in window", Reason::AppAndTime),
+            ]
+        );
+        // Noise commands remain manually searchable even though they are not suggested.
+        assert_eq!(catalog.filter("pwd", false, || false).len(), 1);
     }
 }
