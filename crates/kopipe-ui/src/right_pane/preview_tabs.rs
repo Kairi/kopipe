@@ -191,7 +191,7 @@ impl KopipeWindow {
                             let primary_label = if copies {
                                 t.copy_btn()
                             } else {
-                                t.pick("Paste", "貼り付け", "粘贴", "붙여넣기")
+                                t.paste_label()
                             };
                             div()
                                 .h_flex()
@@ -376,7 +376,7 @@ impl KopipeWindow {
                             let primary_label = if copies {
                                 t.pick("Copy Path", "パスをコピー", "复制路径", "경로 복사")
                             } else {
-                                t.pick("Paste", "貼り付け", "粘贴", "붙여넣기")
+                                t.paste_label()
                             };
                             div()
                                 .h_flex()
@@ -440,7 +440,7 @@ impl KopipeWindow {
                     let primary_label = if copies {
                         self.l10n().copy_btn()
                     } else {
-                        self.l10n().pick("Paste", "貼り付け", "粘贴", "붙여넣기")
+                        self.l10n().paste_label()
                     };
                     div()
                         .v_flex()
@@ -873,7 +873,7 @@ impl KopipeWindow {
                             let primary_label = if copies {
                                 t.copy_btn()
                             } else {
-                                t.pick("Paste", "貼り付け", "粘贴", "붙여넣기")
+                                t.paste_label()
                             };
                             div()
                                 .h_flex()

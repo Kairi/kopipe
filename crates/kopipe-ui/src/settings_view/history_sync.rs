@@ -10,7 +10,7 @@ impl KopipeWindow {
         let t = self.l10n();
         let action_options = vec![
             (
-                t.pick("Paste", "貼り付け", "粘贴", "붙여넣기"),
+                t.paste_label(),
                 draft.paste.default_action == DefaultPasteAction::Paste,
             ),
             (
@@ -534,12 +534,7 @@ impl KopipeWindow {
                                         PasteStrategy::CopyOnly,
                                         None,
                                     );
-                                    let msg = this.l10n().pick(
-                                        "Command copied",
-                                        "コマンドをコピーしました",
-                                        "已复制命令",
-                                        "명령어를 복사했습니다",
-                                    );
+                                    let msg = this.l10n().command_copied();
                                     this.show_copy_result(write, msg, cx);
                                 })),
                             )

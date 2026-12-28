@@ -170,7 +170,7 @@ impl Render for KopipeWindow {
                                         (icons::SYNC, t.pick("Loading Bin…", "ゴミ箱を読み込み中…", "正在加载回收站…", "휴지통을 불러오는 중…"), true)
                                     }
                                     _ if self.app.history_pending() => {
-                                        (icons::SYNC, t.pick("Searching…", "検索中…", "搜索中…", "검색 중…"), true)
+                                        (icons::SYNC, t.searching(), true)
                                     }
                                     CategoryTab::Files if !self.app.files_loaded => {
                                         (icons::SYNC, t.loading_files(), true)
@@ -196,7 +196,7 @@ impl Render for KopipeWindow {
                                         (icons::HISTORY, t.empty_timeline(), false)
                                     }
                                     CategoryTab::Trash if self.app.query.trim().is_empty() =>
-                                        (icons::TRASH, t.pick("Bin is empty", "ゴミ箱は空です", "回收站为空", "휴지통이 비어 있습니다"), false),
+                                        (icons::TRASH, t.bin_empty(), false),
                                     _ => (icons::SEARCH, t.empty_no_match(), false),
                                 };
                                 el.items_center().justify_center().child(

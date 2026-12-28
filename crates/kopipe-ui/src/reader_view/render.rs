@@ -494,7 +494,7 @@ impl KopipeWindow {
                                         crate::chrome::button(
                                             "reader-edit-btn",
                                             icons::PENCIL,
-                                            t.pick("Edit", "編集", "编辑", "편집"),
+                                            t.edit_label(),
                                             Some("e"),
                                             crate::chrome::ButtonTone::Ghost,
                                             palette,
@@ -527,7 +527,7 @@ impl KopipeWindow {
                                         crate::chrome::button(
                                             "reader-paste-btn",
                                             icons::PASTE,
-                                            t.pick("Paste", "貼り付け", "粘贴", "붙여넣기"),
+                                            t.paste_label(),
                                             Some("Enter"),
                                             crate::chrome::ButtonTone::Primary,
                                             palette,
@@ -548,7 +548,7 @@ impl KopipeWindow {
                             crate::chrome::button(
                                 "reader-help-btn",
                                 icons::KEYBOARD,
-                                t.pick("Hold Ctrl", "Ctrl 長押し", "按住 Ctrl", "Ctrl 길게"),
+                                t.hold_ctrl(),
                                 None,
                                 crate::chrome::ButtonTone::Ghost,
                                 palette,

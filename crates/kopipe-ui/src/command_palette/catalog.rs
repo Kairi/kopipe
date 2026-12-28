@@ -69,7 +69,7 @@ impl KopipeWindow {
         let t = self.l10n();
         let view = t.pick("View", "表示", "视图", "보기");
         let action = t.pick("Action", "操作", "操作", "동작");
-        let edit = t.pick("Edit", "編集", "编辑", "편집");
+        let edit = t.edit_label();
         let create = t.pick("Create", "作成", "新建", "만들기");
         let agent = t.pick("Agent", "AI 連携", "AI 助手", "AI 연동");
         let tool = t.pick("Tool", "ツール", "工具", "도구");
@@ -343,7 +343,7 @@ impl KopipeWindow {
                 category: app,
                 title: t.cmd_keyboard_guide().to_string(),
                 keywords: "help shortcuts keybindings guide ヘルプ ショートカット",
-                shortcut: t.pick("Hold Ctrl", "Ctrl 長押し", "长按 Ctrl", "Ctrl 길게 누르기"),
+                shortcut: t.hold_ctrl(),
             },
             PaletteCommand {
                 id: PaletteCommandId::AdjustFontSize(1),

@@ -17,14 +17,46 @@ def key_label(chord):
     return "+".join(names.get(part, part.capitalize()) for part in chord.split("-"))
 
 
+def read_module_sources(crate_rel):
+    """Read a Rust module file plus any sibling submodule files (`foo.rs` + `foo/*.rs` or `foo/mod.rs`)."""
+    base = ROOT / "crates" / crate_rel
+    sources = []
+    if base.is_file():
+        sources.append(base)
+        sibling_dir = base.with_suffix("")
+        if sibling_dir.is_dir():
+            sources.extend(sorted(p for p in sibling_dir.rglob("*.rs") if p.name != "tests.rs"))
+    else:
+        mod_file = base.with_suffix("") / "mod.rs"
+        if mod_file.is_file():
+            sources.append(mod_file)
+            sources.extend(sorted(p for p in mod_file.parent.rglob("*.rs") if p != mod_file and p.name != "tests.rs"))
+    if not sources:
+        raise ValueError(f"Expected Rust source module at crates/{crate_rel}")
+    return "\n".join(p.read_text(encoding="utf-8") for p in sources)
+
+
+def extract_section(text, start_marker, end_marker, label):
+    if start_marker not in text:
+        raise ValueError(f"Could not find {start_marker!r} while reading {label}")
+    rest = text.split(start_marker, 1)[1]
+    if end_marker not in rest:
+        raise ValueError(f"Could not find closing {end_marker!r} after {start_marker!r} in {label}")
+    return rest.split(end_marker, 1)[0]
+
+
 def bindings():
     # shortcut: read literal bindings for docs-only CI. Export from Rust if they're computed at runtime.
-    def source(path):
-        return (ROOT / "crates" / path).read_text(encoding="utf-8")
-
-    app = source("kopipe-app/src/tabs.rs")
+    app = read_module_sources("kopipe-app/src/tabs.rs")
     ids = dict(re.findall(r'Self::(\w+)\s*=>\s*"(\w+)"', app))
-    labels = source("kopipe-app/src/i18n.rs").split("pub fn tab_label(")[1].split("\n    }")[0]
+    if not ids:
+        raise ValueError("Could not parse CategoryTab IDs from kopipe-app/src/tabs.rs")
+    labels = extract_section(
+        read_module_sources("kopipe-app/src/i18n.rs"),
+        "pub fn tab_label(",
+        "\n    }",
+        "kopipe-app/src/i18n.rs",
+    )
     titles = {key: (en or shared, ja or shared) for key, en, ja, shared in re.findall(
         r'"(\w+)"\s*=>\s*(?:self\.pick\(\s*"([^"]+)",\s*"([^"]+)"|"([^"]+)")', labels)}
     keys = {}
@@ -33,10 +65,15 @@ def bindings():
             raise ValueError(f"Check {tab} in CategoryTab::mnemonic")
         keys["tab." + ids[tab]] = display
 
-    order = source("kopipe-core/src/config.rs").split("pub const ALL_TAB_IDS:")[1].split("];")[0]
+    order = extract_section(
+        read_module_sources("kopipe-core/src/config.rs"),
+        "pub const ALL_TAB_IDS:",
+        "];",
+        "kopipe-core/src/config.rs",
+    )
     tabs = [(key, *titles[key], keys["tab." + key]) for key in re.findall(r'"(\w+)"', order)]
-    ui_tabs = source("kopipe-ui/src/tabs.rs")
-    positions = ui_tabs.split("const POSITIONS:")[1].split("];")[0]
+    ui_tabs = read_module_sources("kopipe-ui/src/tabs.rs")
+    positions = extract_section(ui_tabs, "const POSITIONS:", "];", "kopipe-ui/src/tabs.rs")
     chords = re.findall(r'\("([^"]+)",\s*"([^"]+)"\)', positions)
     columns = len(tabs) // 2
     expected = [f"{prefix}-{n}" for prefix in ("ctrl", "ctrl-shift") for n in range(1, columns + 1)]
@@ -48,7 +85,7 @@ def bindings():
     for chord, tab in re.findall(r'KeyBinding::new\(\s*"([^"]+)",\s*JumpTab::Named\(CategoryTab::(\w+)\)', ui_tabs):
         keys["jump." + ids[tab]] = key_label(chord)
 
-    popup = source("kopipe-ui/src/lib.rs") + source("kopipe-ui/src/insert_history.rs")
+    popup = read_module_sources("kopipe-ui/src/lib.rs") + read_module_sources("kopipe-ui/src/insert_history.rs")
     pattern = r'KeyBinding::new\(\s*"([^"]+)",\s*(\w+),\s*Some\("([^"]+)"\)'
     for chord, action, context in re.findall(pattern, popup):
         if (context == "KopipePopup" or action in {"SaveOnly", "SelectQuery", "ConfirmPurge", "InsertFromHistory"}
@@ -59,6 +96,8 @@ def bindings():
             if action in keys and keys[action] != key:
                 raise ValueError(f"Check the alternate keys for {action}")
             keys[action] = key
+    if not keys:
+        raise ValueError("No keyboard bindings were extracted from Rust sources")
     return keys, tabs
 
 

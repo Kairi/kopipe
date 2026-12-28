@@ -1,3 +1,5 @@
+mod common;
+
 use kopipe_core::UiLanguage;
 
 /// Lightweight, zero-overhead 4-language (EN / JA / ZH / KO) localization helper.

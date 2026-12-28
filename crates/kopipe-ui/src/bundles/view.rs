@@ -127,7 +127,7 @@ impl BundleView {
                     .text_xs()
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(rgb(self.palette.accent))
-                    .child(t.pick("● Unsaved", "● 未保存", "● 未保存", "● 저장 안 됨")),
+                    .child(t.unsaved_badge()),
             ))
             .child(self.key_btn(
                 "bundle-back",
@@ -363,7 +363,7 @@ impl BundleView {
         let library = matches!(self.screen, Screen::Library);
         let n = self.result_count();
         let empty = if self.searching() {
-            t.pick("Searching…", "検索中…", "搜索中…", "검색 중…")
+            t.searching()
         } else if !library && self.catalog_failed {
             t.pick("Couldn't read history. Go back and try again.", "履歴を読み込めません。戻ってやり直してください。", "无法读取历史，请返回重试。", "기록을 읽지 못했습니다. 뒤로 가서 다시 시도하세요.")
         } else if library && self.library_query.is_empty() {
@@ -633,7 +633,7 @@ impl BundleView {
                 let (label, glyph) = match self.screen {
                     Screen::Confirm { action: Confirmation::Delete, .. } => (self.delete_label(), icons::TRASH),
                     Screen::Confirm { action: Confirmation::Revoke, .. } => (self.revoke_label(), icons::LOCK),
-                    Screen::Confirm { action: Confirmation::Discard, .. } => (t.pick("Discard", "保存せずに閉じる", "放弃更改", "변경 취소"), icons::CLOSE),
+                    Screen::Confirm { action: Confirmation::Discard, .. } => (t.discard_label(), icons::CLOSE),
                     _ => (t.pick("Save and share", "保存して共有", "保存并共享", "저장 후 공유"), icons::CHECK),
                 };
                 let footer = footer.when(!is_confirm, |el| el.child(
@@ -690,7 +690,7 @@ impl Render for BundleView {
             Screen::Shared(share) => self.share_content(share, cx),
             Screen::Confirm { action, library } => self.confirm_content(*action, *library),
         };
-        let progress = (self.busy || self.preparing).then(|| t.pick("Working…", "処理中…", "处理中…", "처리 중…"));
+        let progress = (self.busy || self.preparing).then(|| t.working());
         let message = self.error.or(progress).or(self.notice);
         self.root(cx).v_flex().size_full().overflow_hidden().rounded_xl()
             .bg(rgb(p.background)).text_color(rgb(p.foreground)).text_sm()

@@ -232,7 +232,7 @@ impl KopipeWindow {
                 t.pick("Copy cleaned text", "整形した本文をコピー", "复制整理后的正文", "정리된 본문 복사"),
             )
         } else {
-            (t.pick("Paste", "貼り付け", "粘贴", "붙여넣기"), t.copy_btn())
+            (t.paste_label(), t.copy_btn())
         };
         keys.extend(self.activation_keys(paste, copy));
         if trash && self.pending_approval.is_none() {
@@ -365,7 +365,7 @@ impl KopipeWindow {
             ));
         }
         if !self.app.query.is_empty() {
-            keys.push(("Ctrl+A", t.pick("Select search text", "検索語をすべて選択", "全选搜索词", "검색어 전체 선택")));
+            keys.push(("Ctrl+A", t.select_search_text()));
         }
         if self.app.category != CategoryTab::Later && matches!(rows, ListRows::History(_))
             && self.app.target_window.as_ref().is_some_and(|w| !w.app_class.is_empty())

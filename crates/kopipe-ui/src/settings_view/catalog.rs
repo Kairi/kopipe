@@ -713,7 +713,7 @@ impl KopipeWindow {
                     chrome::button(
                         "settings-clear-search-btn",
                         icons::CLOSE,
-                        t.pick("Clear search", "検索をクリア", "清除搜索", "검색 지우기"),
+                        t.clear_search(),
                         Some("Esc"),
                         chrome::ButtonTone::Secondary,
                         palette,

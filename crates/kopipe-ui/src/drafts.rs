@@ -161,12 +161,7 @@ impl KopipeWindow {
     pub(super) fn render_discard(&self, prompt: &DiscardPrompt, cx: &mut Context<Self>) -> AnyElement {
         let t = self.l10n();
         let p = &self.palette;
-        let keep = t.pick(
-            "Keep editing",
-            "編集を続ける",
-            "继续编辑",
-            "계속 편집",
-        );
+        let keep = t.keep_editing();
         let pastes_once = self.pastes_once();
         let (context, question, shortcut, label, id, tone, icon) = if pastes_once {
             let question = if self.app.default_copies() {
@@ -181,7 +176,7 @@ impl KopipeWindow {
                 "保存していない変更を破棄しますか？",
                 "放弃未保存的更改？",
                 "저장하지 않은 변경 사항을 버릴까요?",
-            ), "Ctrl+Shift+D", t.pick("Discard", "破棄する", "放弃更改", "변경 사항 버리기"), "draft-discard", chrome::ButtonTone::Danger, icons::WARN)
+            ), "Ctrl+Shift+D", t.discard_label(), "draft-discard", chrome::ButtonTone::Danger, icons::WARN)
         };
         chrome::modal_backdrop("discard-modal-backdrop")
             .track_focus(&prompt.focus)

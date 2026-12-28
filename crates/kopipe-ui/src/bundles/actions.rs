@@ -572,7 +572,7 @@ impl BundleView {
 
     pub(super) fn copy_command(&mut self, cx: &mut Context<Self>) {
         if let Screen::Shared(share) = &self.screen {
-            let success = self.t.pick("Command copied", "コマンドをコピーしました", "已复制命令", "명령어 복사됨");
+            let success = self.t.command_copied();
             self.copy_reference(Self::command(share), success, cx);
         }
     }

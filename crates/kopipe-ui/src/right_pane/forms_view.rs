@@ -26,7 +26,7 @@ impl KopipeWindow {
                 let (icon, submit_label) = if *strategy == PasteStrategy::CopyOnly {
                     (icons::COPY, t.copy_btn())
                 } else {
-                    (icons::PASTE, t.pick("Paste", "ペースト", "粘贴", "붙여넣기"))
+                    (icons::PASTE, t.paste_label())
                 };
                 let has_choices = fields.iter().any(|field| matches!(field, PlaceholderField::Choice { .. }));
                 let hint = if has_choices {
@@ -354,7 +354,7 @@ impl KopipeWindow {
                             chrome::button(
                                 "new-hist-save",
                                 icons::SAVE,
-                                t.pick("Save", "保存", "保存", "저장"),
+                                t.save_label(),
                                 (!compact_preview).then_some("Ctrl+Enter"),
                                 chrome::ButtonTone::Primary,
                                 palette,
@@ -430,7 +430,7 @@ impl KopipeWindow {
                             chrome::button(
                                 "new-sec-save",
                                 icons::SAVE,
-                                t.pick("Save", "保存", "保存", "저장"),
+                                t.save_label(),
                                 Some("Ctrl+Enter"),
                                 chrome::ButtonTone::Primary,
                                 palette,
@@ -540,7 +540,7 @@ impl KopipeWindow {
                             chrome::button(
                                 "new-snip-save",
                                 icons::SAVE,
-                                t.pick("Save", "保存", "保存", "저장"),
+                                t.save_label(),
                                 Some("Ctrl+Enter"),
                                 chrome::ButtonTone::Primary,
                                 palette,

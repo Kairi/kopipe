@@ -362,7 +362,7 @@ impl KopipeWindow {
                 let paste = if self.app.default_copies() {
                     t.copy_btn()
                 } else {
-                    t.pick("Paste", "貼り付け", "粘贴", "붙여넣기")
+                    t.paste_label()
                 };
                 el.child(hint("Enter", paste, "hint-paste", |this, window, cx| {
                     this.activate_selected(PasteStrategy::Auto, window, cx);
@@ -370,7 +370,7 @@ impl KopipeWindow {
                 .when(is_trash, |el| {
                     el.child(hint(
                         "Ctrl+Enter",
-                        t.pick("Restore", "復元", "恢复", "복원"),
+                        t.restore_label(),
                         "hint-restore",
                         |this, window, cx| {
                             this.confirm_edit_paste(&ConfirmEditPaste, window, cx);
@@ -389,7 +389,7 @@ impl KopipeWindow {
                     el.child(
                         selection::key_button(
                             "Ctrl+E",
-                            t.pick("Edit", "編集", "编辑", "편집"),
+                            t.edit_label(),
                             false,
                             p,
                             "hint-edit",
@@ -433,7 +433,7 @@ impl KopipeWindow {
                 let label = if is_link {
                     t.pick("Keys", "キー", "按键", "키")
                 } else if simple && can_edit {
-                    t.pick("Hold Ctrl", "Ctrl 長押し", "长按 Ctrl", "Ctrl 길게")
+                    t.hold_ctrl()
                 } else {
                     t.pick(
                         "Hold Ctrl for all keys",

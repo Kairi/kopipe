@@ -146,7 +146,7 @@ impl KopipeWindow {
                     )
                     .when(loading, |el| {
                         el.child(div().flex_shrink_0().text_xs().text_color(rgb(palette.muted)).child(
-                            t.pick("Loading…", "読み込み中…", "加载中…", "불러오는 중…"),
+                            t.loading_label(),
                         ))
                     })
                     .when(page.is_none() && !loading, |el| {

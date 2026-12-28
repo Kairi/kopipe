@@ -174,7 +174,7 @@ impl KopipeWindow {
         if trash && ready {
             actions.push(BatchAction {
                 key: "Ctrl+Enter",
-                label: t.pick("Restore", "復元", "恢复", "복원"),
+                label: t.restore_label(),
                 id: "selection-restore",
                 run: |this, window, cx| this.confirm_edit_paste(&ConfirmEditPaste, window, cx),
             });

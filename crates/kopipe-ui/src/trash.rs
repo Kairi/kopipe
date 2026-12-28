@@ -103,7 +103,7 @@ impl KopipeWindow {
                 chrome::button(
                     "trash-restore-btn",
                     icons::RESTORE,
-                    t.pick("Restore", "復元", "恢复", "복원"),
+                    t.restore_label(),
                     Some("Ctrl+Enter"),
                     chrome::ButtonTone::Primary,
                     p,

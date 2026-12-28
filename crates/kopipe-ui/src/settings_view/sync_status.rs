@@ -501,7 +501,7 @@ impl KopipeWindow {
             )
             .when(peers.is_empty(), |el| {
                 let empty_text = if self.sync_dashboard.is_none() && self.sync_dashboard_loading {
-                    t.pick("Loading…", "読み込み中…", "加载中…", "불러오는 중…")
+                    t.loading_label()
                 } else {
                     t.pick(
                         "No machines have synced yet. Click Sync Now or wait for the next sync cycle.",

@@ -105,11 +105,11 @@ impl KopipeWindow {
             icons::PENCIL,
             t.unsaved_changes(),
             vec![
-                ("Esc", t.pick("Keep editing", "編集を続ける", "继续编辑", "계속 편집")),
+                ("Esc", t.keep_editing()),
                 if self.pastes_once() {
                     ("Ctrl+Enter", self.paste_once_label())
                 } else {
-                    ("Ctrl+Shift+D", t.pick("Discard changes", "変更を破棄する", "放弃更改", "변경 사항 버리기"))
+                    ("Ctrl+Shift+D", t.discard_changes())
                 },
             ],
         )
@@ -198,7 +198,7 @@ impl KopipeWindow {
             "Tab / Shift+Tab",
             t.pick("Next / previous field", "次／前の入力欄へ", "下一项 / 上一项", "다음 / 이전 입력란"),
         );
-        let save = ("Ctrl+Enter / Ctrl+S", t.pick("Save", "保存", "保存", "저장"));
+        let save = ("Ctrl+Enter / Ctrl+S", t.save_label());
         let newline = ("Enter", t.pick("Insert line break", "改行", "换行", "줄 바꿈"));
         let (icon, title, mut keys) = match &self.right_mode {
             RightPaneMode::Preview => unreachable!(),
@@ -350,7 +350,7 @@ impl KopipeWindow {
 }
 
 pub(super) fn clear_search(t: i18n::L10n) -> &'static str {
-    t.pick("Clear search", "検索語を消す", "清空搜索", "검색어 지우기")
+    t.clear_search()
 }
 
 pub(super) fn edit_image(t: i18n::L10n) -> &'static str {

@@ -158,7 +158,7 @@ impl KopipeWindow {
                     .text_xs()
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(rgb(palette.accent))
-                    .child(t.pick("● Unsaved", "● 未保存", "● 未保存", "● 저장 안 됨"))
+                    .child(t.unsaved_badge())
                     .test_support()
             ), |el| el.child(
                 div()

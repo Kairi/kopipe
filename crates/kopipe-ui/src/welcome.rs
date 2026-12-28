@@ -146,7 +146,7 @@ impl KopipeWindow {
                     CategoryTab::Shell => t.empty_shell(),
                     CategoryTab::Secrets => t.empty_secrets(),
                     CategoryTab::Timeline => t.empty_timeline(),
-                    CategoryTab::Trash => t.pick("Bin is empty", "ゴミ箱は空です", "回收站为空", "휴지통이 비어 있습니다"),
+                    CategoryTab::Trash => t.bin_empty(),
                     _ => t.pick(
                         "Nothing here yet. New ones appear here automatically.",
                         "まだありません。見つかると自動でここに並びます。",
@@ -234,12 +234,7 @@ impl KopipeWindow {
                                     chrome::button(
                                         "clear-empty-search",
                                         "",
-                                        t.pick(
-                                            "Clear search",
-                                            "検索をクリア",
-                                            "清空搜索",
-                                            "검색어 지우기",
-                                        ),
+                                        t.clear_search(),
                                         Some("Esc"),
                                         if can_broaden { chrome::ButtonTone::Secondary } else { chrome::ButtonTone::Primary },
                                         p,

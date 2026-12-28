@@ -9,7 +9,7 @@ impl BundleView {
             return self.image_help();
         }
         if self.busy {
-            return Help::new(icons::SYNC, t.pick("Working…", "処理中…", "处理中…", "처리 중…"), vec![]).note(t.pick(
+            return Help::new(icons::SYNC, t.working(), vec![]).note(t.pick(
                 "Bundle shortcuts are paused.",
                 "処理中はショートカットを使えません。",
                 "上下文包快捷键暂不可用。",
@@ -23,7 +23,7 @@ impl BundleView {
             Screen::Review(_) | Screen::Shared(_) => self.review_help(),
             Screen::Confirm { action, .. } => {
                 let confirm = match action {
-                    Confirmation::Discard => t.pick("Discard changes", "変更を破棄", "放弃更改", "변경 사항 버리기"),
+                    Confirmation::Discard => t.discard_changes(),
                     Confirmation::Delete => self.delete_label(),
                     Confirmation::Revoke => self.revoke_label(),
                 };
@@ -45,13 +45,13 @@ impl BundleView {
             (icons::PLUS, t.pick("Add from history", "履歴から追加", "从历史中添加", "기록에서 추가"))
         };
         let mut rows =
-            vec![("Ctrl+A", t.pick("Select search text", "検索語を全選択", "全选搜索词", "검색어 전체 선택"))];
+            vec![("Ctrl+A", t.select_search_text())];
         if self.result_count() > 1 || self.result_count() == 1 && self.cursor.is_none() {
-            rows.push(("↑ / ↓ · Ctrl+P / N", t.pick("Select a result", "検索結果を選択", "选择结果", "검색 결과 선택")));
+            rows.push(("↑ / ↓ · Ctrl+P / N", t.select_result()));
         }
         let mut note = None;
         if self.searching() {
-            note = Some(t.pick("Searching…", "検索中…", "搜索中…", "검색 중…"));
+            note = Some(t.searching());
         } else if self.result_count() == 0 {
             note = Some(if !library && self.catalog_failed {
                 t.pick("History unavailable", "履歴を取得できません", "无法读取历史", "기록을 읽을 수 없습니다")

@@ -248,7 +248,7 @@ impl KopipeWindow {
         let len = picker.rows.len();
         let selection = picker.rows.get(picker.selected);
         let empty = if picker.pending.is_some() {
-            t.pick("Searching…", "検索中…", "搜索中…", "검색 중…")
+            t.searching()
         } else if picker.failed {
             t.pick(
                 "Unable to load history",
@@ -429,7 +429,7 @@ impl KopipeWindow {
             icons::HISTORY,
             t.insert_history(),
             vec![
-                ("↑ ↓ / Ctrl+P N", t.pick("Select a result", "検索結果を選択", "选择结果", "검색 결과 선택")),
+                ("↑ ↓ / Ctrl+P N", t.select_result()),
                 ("PageUp / PageDown", t.pick("Jump 8 rows", "8 行ずつ移動", "跳转 8 行", "8행씩 이동")),
                 ("Enter", t.pick("Insert at cursor", "カーソル位置に挿入", "插入光标处", "커서 위치에 삽입")),
                 ("Esc / Ctrl+Shift+I", t.cancel_btn()),

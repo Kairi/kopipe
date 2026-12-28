@@ -292,12 +292,7 @@ impl KopipeWindow {
                                         PasteStrategy::CopyOnly,
                                         None,
                                     );
-                                    let msg = this.l10n().pick(
-                                        "Command copied",
-                                        "コマンドをコピーしました",
-                                        "已复制命令",
-                                        "명령어를 복사했습니다",
-                                    );
+                                    let msg = this.l10n().command_copied();
                                     this.show_copy_result(write, msg, cx);
                                 })),
                             )
