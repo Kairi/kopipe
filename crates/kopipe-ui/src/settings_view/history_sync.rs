@@ -2,7 +2,7 @@ use super::SettingValue;
 use crate::{KopipeWindow, backend, chrome, hex_alpha, icons};
 use gpui_kit::component::*;
 use gpui_kit::*;
-use kopipe_core::{DefaultPasteAction, PasteStrategy, SyncRole};
+use kopipe_core::{DefaultPasteAction, HistoryConfig, PasteStrategy, SyncRole};
 
 impl KopipeWindow {
     pub(super) fn render_settings_history_section(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -19,12 +19,22 @@ impl KopipeWindow {
             ),
         ];
         let max_items = draft.history.max_history_items;
-        let max_options = vec![
-            ("500", max_items == 500),
-            ("1000", max_items == 1000),
-            ("2500", max_items == 2500),
-            ("5000", max_items == 5000),
-        ];
+        let max_value = if HistoryConfig::MAX_HISTORY_PRESETS.contains(&max_items) {
+            SettingValue::Segmented {
+                options: vec![
+                    ("5k", max_items == 5_000),
+                    ("10k", max_items == 10_000),
+                    ("25k", max_items == 25_000),
+                    ("50k", max_items == 50_000),
+                ],
+                on_pick: |this, oi| {
+                    this.settings_draft.history.max_history_items =
+                        HistoryConfig::MAX_HISTORY_PRESETS[oi.min(3)];
+                },
+            }
+        } else {
+            SettingValue::Choice(format!("{max_items}"))
+        };
         let retention = draft.history.retention_days;
         let retention_options = vec![
             (t.pick("7d", "7日", "7天", "7일"), retention == 7),
@@ -96,13 +106,7 @@ impl KopipeWindow {
                     "将超出上限的未置顶记录移至回收站。不影响「稍后粘贴」中的内容。",
                     "한도를 넘은 미고정 기록을 휴지통으로 옮깁니다. '나중에' 탭의 글에는 적용되지 않습니다.",
                 ),
-                SettingValue::Segmented {
-                    options: max_options,
-                    on_pick: |this, oi| {
-                        this.settings_draft.history.max_history_items =
-                            [500, 1000, 2500, 5000][oi.min(3)];
-                    },
-                },
+                max_value,
                 cx,
             ))
             .child(self.setting_card(

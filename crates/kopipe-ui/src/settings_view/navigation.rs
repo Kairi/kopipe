@@ -5,8 +5,8 @@ use super::{
 use crate::{KopipeWindow, backend};
 use gpui_kit::*;
 use kopipe_core::{
-    ALL_TAB_IDS, DefaultPasteAction, PasswordManagerPolicy, SecretAccessPolicy, SyncRole,
-    THEME_PRESETS, UiConfig,
+    ALL_TAB_IDS, DefaultPasteAction, HistoryConfig, PasswordManagerPolicy, SecretAccessPolicy,
+    SyncRole, THEME_PRESETS, UiConfig,
 };
 
 fn cycle_step<T: Copy + PartialEq>(current: T, choices: &[T], delta: isize) -> T {
@@ -346,11 +346,15 @@ impl KopipeWindow {
                 );
             }
             (SettingsSection::HistoryAndPaste, 1) => {
-                self.settings_draft.history.max_history_items = cycle_step(
-                    self.settings_draft.history.max_history_items,
-                    &[500, 1000, 2500, 5000],
-                    delta,
-                );
+                let current = self.settings_draft.history.max_history_items;
+                let presets = &HistoryConfig::MAX_HISTORY_PRESETS;
+                self.settings_draft.history.max_history_items = if presets.contains(&current) {
+                    cycle_step(current, presets, delta)
+                } else if delta >= 0 {
+                    presets.iter().copied().find(|&v| v > current).unwrap_or(presets[0])
+                } else {
+                    presets.iter().copied().rev().find(|&v| v < current).unwrap_or(*presets.last().unwrap())
+                };
             }
             (SettingsSection::HistoryAndPaste, 2) => {
                 self.settings_draft.history.retention_days = cycle_step(

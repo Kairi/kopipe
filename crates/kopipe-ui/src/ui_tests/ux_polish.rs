@@ -638,3 +638,50 @@ fn emacs_edit_kill_yank_and_conflict_reorganization_in_editors(cx: &mut TestAppC
         assert!(search_focused, "Ctrl+Shift+I in bundle editor must open picker and focus search");
     });
 }
+
+#[gpui_kit::test]
+fn history_limit_presets_and_custom_values_render_and_step_cleanly(cx: &mut TestAppContext) {
+    let _env = TempKopipeEnv::new("history-limit-presets");
+    let (win, view) = open_test_kopipe_window(cx, CategoryTab::All);
+
+    interact(cx, win, |w, cx| {
+        assert_eq!(
+            view.read(cx).app.config.history.max_history_items,
+            kopipe_core::HistoryConfig::DEFAULT_MAX_HISTORY_ITEMS
+        );
+        w.press("ctrl-,", cx);
+        w.press("ctrl-6", cx);
+        w.render_frame(cx);
+
+        // Default 10k shows the 4 segmented presets (5k / 10k / 25k / 50k).
+        for oi in 0..4usize {
+            let bounds = w.find(("hist-max-items", oi)).bounds();
+            assert!(bounds.right() <= w.viewport_size().width, "preset {oi} overflowed: {bounds:?}");
+        }
+
+        // Clicking 50k preset selects 50_000.
+        w.click(("hist-max-items", 3usize), cx);
+        assert_eq!(view.read(cx).settings_draft.history.max_history_items, 50_000);
+
+        // Legacy or custom values (e.g. 1000 or 120000) render gracefully as a Choice pill
+        // without overflow, and stepping moves predictably into the preset range.
+        for (custom, expected_next) in [(1_000usize, 5_000usize), (120_000, 5_000)] {
+            view.update(cx, |this, cx| {
+                this.settings_draft.history.max_history_items = custom;
+                this.settings_focus_idx = 1;
+                cx.notify();
+            });
+            w.render_frame(cx);
+            let card = w.find("hist-max-items").bounds();
+            assert!(card.right() <= w.viewport_size().width, "{custom} overflowed: {card:?}");
+            assert!(w.try_find(("hist-max-items", 0usize)).is_none());
+            view.update(cx, |this, cx| {
+                this.settings_step_focused_item(1, w, cx);
+            });
+            assert_eq!(
+                view.read(cx).settings_draft.history.max_history_items,
+                expected_next
+            );
+        }
+    });
+}

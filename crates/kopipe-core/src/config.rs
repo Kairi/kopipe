@@ -281,10 +281,15 @@ pub struct HistoryConfig {
     pub max_blob_bytes: usize,
 }
 
+impl HistoryConfig {
+    pub const DEFAULT_MAX_HISTORY_ITEMS: usize = 10_000;
+    pub const MAX_HISTORY_PRESETS: [usize; 4] = [5_000, 10_000, 25_000, 50_000];
+}
+
 impl Default for HistoryConfig {
     fn default() -> Self {
         Self {
-            max_history_items: 1000,
+            max_history_items: Self::DEFAULT_MAX_HISTORY_ITEMS,
             retention_days: 30,
             max_blob_bytes: 25 * 1024 * 1024,
         }
