@@ -19,7 +19,7 @@ jobs:
     outputs:
       build: ${{ steps.scope.outputs.build }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
           filter: blob:none
@@ -40,7 +40,7 @@ jobs:
     if: needs.checks.outputs.build == 'true'
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install Linux build and UI smoke dependencies
         run: |
           sudo apt-get update
@@ -123,7 +123,7 @@ jobs:
           SMOKE
       - name: Upload Linux UI screenshot & log
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ui-smoke-linux
           path: |
@@ -136,7 +136,7 @@ jobs:
     if: needs.checks.outputs.build == 'true'
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Run tests (macOS)
@@ -174,7 +174,7 @@ jobs:
           wait "$UI_PID" 2>/dev/null || true
       - name: Upload macOS UI screenshot & log
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ui-smoke-macos
           path: artifacts/
@@ -185,7 +185,7 @@ jobs:
     if: needs.checks.outputs.build == 'true'
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Run tests (Windows)
@@ -242,7 +242,7 @@ jobs:
           }
       - name: Upload Windows UI screenshot & log
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ui-smoke-windows
           path: artifacts/

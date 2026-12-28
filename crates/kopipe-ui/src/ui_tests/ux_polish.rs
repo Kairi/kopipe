@@ -764,20 +764,21 @@ fn startup_first_char_input_triggers_search_once_history_loads(cx: &mut TestAppC
     let _env = TempKopipeEnv::new("ux-startup-first-char");
     let store = Store::open_default().unwrap();
     record_test_clip(&store, "alpha common item");
-    record_test_clip(&store, "zebra unique match");
+    record_test_clip(&store, "%zebra unique match");
 
     // Open window and type immediately before initial background load settles.
+    // Use a non-hostname character so CI runner hostnames (e.g. `fv-az...`) never match the other row.
     let (win, view) = open_first_view(cx, CategoryTab::All, 560., 460.);
     interact(cx, win, |w, cx| {
-        w.input("z", cx);
+        w.input("%", cx);
     });
     cx.run_until_parked();
     interact(cx, win, |w, cx| {
         w.render_frame(cx);
         let state = view.read(cx);
-        assert_eq!(state.app.query, "z");
+        assert_eq!(state.app.query, "%");
         let visible = state.app.visible_history();
         assert_eq!(visible.len(), 1);
-        assert_eq!(visible[0].text_content.as_deref(), Some("zebra unique match"));
+        assert_eq!(visible[0].text_content.as_deref(), Some("%zebra unique match"));
     });
 }
