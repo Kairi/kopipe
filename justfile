@@ -54,9 +54,9 @@ screenshot:
 update-screenshots:
     bash scripts/screenshot.sh --update
 
-# Run the pre-commit checks and the standard Cargo suite.
+# Run the pre-commit checks and the full workspace suite using the shared fast profile.
 verify: docs lint
     {{ python }} .github/scripts/test-fast-runner.py
     {{ python }} .github/scripts/test-dev.py
-    cargo test --workspace --locked
+    {{ python }} scripts/test-fast.py
     {{ if os() == "linux" { "bash .github/scripts/test-install.sh && just screenshot" } else { "" } }}

@@ -71,12 +71,17 @@ def main():
         return build.returncode
 
     # --no-run emits test executables but leaves doctests to rustdoc.
-    jobs = [(root, [*cargo, "--doc"])]
+    # Start longer non-UI suites (e.g. E2E CLI/HTTP tests) alongside UI shards to cut tail latency.
+    suite_jobs = []
+    ui_jobs = []
     for line in build.stdout.splitlines():
         artifact = json.loads(line)
         if artifact.get("executable") and artifact["profile"]["test"]:
             cwd = Path(artifact["manifest_path"]).parent
-            jobs.extend((cwd, cmd) for cmd in test_commands(artifact["executable"]))
+            exe = artifact["executable"]
+            target_list = ui_jobs if Path(exe).name.startswith("kopipe_ui-") else suite_jobs
+            target_list.extend((cwd, cmd) for cmd in test_commands(exe))
+    jobs = [*suite_jobs, *ui_jobs, (root, [*cargo, "--doc"])]
     if len(jobs) == 1:
         return subprocess.call(cargo, cwd=root)
     return run_tests(jobs)

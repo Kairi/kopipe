@@ -71,7 +71,7 @@ jobs:
       - name: Lint Rust
         run: cargo clippy --workspace --all-targets --locked --profile fast -- -D warnings
       - name: Run workspace tests (Linux)
-        run: cargo test --workspace --locked --profile fast
+        run: python3 scripts/test-fast.py
       - name: Compare Linux UI screenshots
         run: bash scripts/screenshot.sh
       - name: Build release binary (Linux)
@@ -140,7 +140,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Run tests (macOS)
-        run: cargo test --workspace --locked --profile fast
+        run: python3 scripts/test-fast.py
       - name: Build release binary (macOS)
         run: cargo build --locked --release --bin kopipe
       - name: UI smoke test & screenshot (macOS)
@@ -189,7 +189,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Run tests (Windows)
-        run: cargo test --workspace --locked --profile fast
+        run: python scripts/test-fast.py
       - name: Build release binary (Windows)
         run: cargo build --locked --release --bin kopipe
       - name: UI smoke test & screenshot (Windows)
