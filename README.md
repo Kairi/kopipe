@@ -152,11 +152,11 @@ The detailed window shows all enabled tabs, with seven columns by default. Use t
 
 Type normally to search. Switch tabs to keep the same query. Numbers follow [your tab order](docs/configuration.md#tab-order-and-shortcuts), while letters stay with each tab. **AI** collects prompts and responses. **Events** combines clips and shell commands by time. **Palette** shows colors and **Keyring** opens the Secret Vault.
 
-If the popup would cross a screen edge at every corner of the caret or pointer, kopipe centers it and fits it to the available area.
+If the popup would cross a screen edge at every corner of the caret or pointer, kopipe centers it and fits it to the available area. Its layout and arrow keys always stay top-to-bottom regardless of screen edge placement.
 
 With an empty search, history shows the last used clip first. Find pinned clips in **Favorites**. To keep them at the top of the list, turn on **Show pinned clips first** in **Tabs & Layout** or set `ui.pins_first = true` in the [configuration](docs/configuration.md). This leaves search ranking unchanged.
 
-Hold `Ctrl` for half a second to see shortcuts for the current tab and selection (and press any `Ctrl` shortcut directly without releasing). Try it in URLs, then in Recent Files. The guide also follows the focused field, editor, reader, settings, folder prompt and bundle review. Release `Ctrl` to close it. To keep the guide open, click the keyboard icon in the toolbar or footer and press `Esc` when done.
+Hold `Ctrl` for 850 ms to see shortcuts for the current tab and selection (and press any `Ctrl` shortcut directly without releasing). Try it in URLs, then in Recent Files. The guide also follows the focused field, editor, reader, settings, folder prompt and bundle review. Release `Ctrl` to close it. To keep the guide open, click the keyboard icon in the toolbar or footer and press `Esc` when done. In the simple window, the footer also exposes <!--key:EditSelected-->`Ctrl+E` (Edit) directly for editable rows.
 
 | Action | Keys |
 | --- | --- |
@@ -264,7 +264,7 @@ kopipe mcp serve
 
 ## Where your data goes
 
-- The local data folder holds `kopipe.db` and image blobs. By default unpinned history beyond 1,000 items or 30 days since last use moves to Bin. Empty it item by item. Saved bundles keep independent copies.
+- The local data folder holds `kopipe.db` and image blobs. By default unpinned history beyond 10,000 items (configurable up to 50,000+ in Settings) or 30 days since last use moves to Bin. Empty it item by item. Saved bundles keep independent copies.
 - Later stores plain text in the same database. Clients with history search access can find it. Pasting, automatic history limits and clearing unpinned clips leave these notes in place. Remove a note explicitly to move it to Bin.
 - Recognized secrets can go into a separate Vault table. Its values are encrypted with AES-256-GCM. The first start of v1.2.0 also encrypts the values that v1.1.0 kept in plain text. Back up `vault.key` beside `config.toml` securely and separately from the database. Losing it prevents recovery. Access to both files permits decryption. Labels, masked previews, content hashes, ordinary history and old backups remain outside this protection. Labels are visible, values are masked in the list and unpinned entries expire after 24 hours by default. Detection can miss secrets.
 - An exact copy of an active manual Vault value stays out of ordinary clipboard history. Longer messages containing the value and existing clips are separate. Use the masked form or pipe UTF-8 into `kopipe secret add --label work --stdin`. A literal on a command line can appear in shell history or process listings. Kopipe skips recognized Vault input commands and leaves your shell’s own history untouched.
@@ -288,7 +288,7 @@ For a shorter development loop, install `just` and Python 3.9+ alongside Rust. R
 | `just screenshot` | Compare the simple window, detailed window and settings against [reference images](tests/screenshots) on Linux. |
 | `just docs` / `just sync` | Check local site links and documented shortcuts. `sync` also updates the tab tables and marked keys from Rust. |
 | `just lint` | Run ShellCheck on scripts and generated Bash, then Clippy on all targets with warnings treated as errors. |
-| `just verify` | Check docs, lint, development tools and the standard Cargo suite. Linux also runs installer and screenshot checks. |
+| `just verify` | Check docs, lint, development tools and the full workspace suite on the shared `fast` profile. Linux also runs installer and screenshot checks. |
 
 The commands use `sccache` from your PATH when available. Each worktree keeps its own `target` directory and can reuse cached compilations. An existing `RUSTC_WRAPPER` takes precedence. Set it to an empty string to disable the wrapper.
 
@@ -304,15 +304,15 @@ After a workspace run, `python3 scripts/test-fast.py --lib ui_tests::keybind_hel
 
 The default and fast profiles optimize GPUI, search dependencies and SQLite while keeping workspace crates incremental.
 
-On Linux, Cargo and the fast runner passed the same 558 tests, including 241 in the UI crate. The [history workflow tests](crates/kopipe-ui/src/ui_tests/history_workflows.rs) cover selecting across searches, rapid input, mixed image and text selections, reader navigation, 500 pinned clips and clearing a snippet search. On an isolated Wayland desktop, selected text and images reached another app in numbered order, without the note between them. Images dragged from the list, the preview, Recent Files and the image editor reached a GTK app.
+On Linux, Cargo and the fast runner pass all 580+ tests across 9 crates, including 250 headless GPUI tests in `kopipe-ui`. The [history workflow tests](crates/kopipe-ui/src/ui_tests/history_workflows.rs) cover selecting across searches, rapid input, mixed image and text selections, reader navigation, 500 pinned clips and clearing a snippet search. On an isolated Wayland desktop, selected text and images reached another app in numbered order, without the note between them. Images dragged from the list, the preview, Recent Files and the image editor reached a GTK app.
 
 The [tab tests](crates/kopipe-ui/src/ui_tests/layout.rs) check both rows, custom order, all four languages and search text across switches. On isolated Hyprland and X11 desktops, all 14 numeric shortcuts, 14 letters and the existing `Ctrl+Shift+L` worked with US and Japanese keyboard layouts.
 
 The [input method tests](crates/kopipe-ui/src/ui_tests/composing.rs) check that each search field follows text that is not confirmed yet. On an isolated Wayland desktop, Mozc, Pinyin, Chewing and Hangul in Fcitx 5 changed the list with each key.
 
-Other tests cover the [simple window](crates/kopipe-ui/src/ui_tests/simple_view.rs), [snippet folders](crates/kopipe-ui/src/ui_tests/folders.rs), [dragged images](crates/kopipe-ui/src/ui_tests/drag_out.rs), sample drafts, expanded previews, launcher creation, finding tabs in the command palette, Vault migration, tamper detection and missing keys. The [keyboard guide tests](crates/kopipe-ui/src/ui_tests/keybind_help.rs) cover all 14 tabs, the 500 ms hold, custom tab order, empty results, selections, editors and confirmation screens. Isolated Wayland checks exercised the guide in all four UI languages. The [editor tests](crates/kopipe-ui/src/ui_tests/drafts.rs) cover insert, undo and unsaved changes. Isolated Wayland checks used synthetic clipboard input and a private Emacs server. On Hyprland 0.57.2, synthetic Japanese text sent to the focused editor reached the original GTK app and foot only after an explicit paste. These checks reproduced Superwhisper’s focus checks and key delivery with test text. Live dictation and native desktop behavior on macOS and Windows still need hands-on checks.
+Other tests cover the [simple window](crates/kopipe-ui/src/ui_tests/simple_view.rs), [snippet folders](crates/kopipe-ui/src/ui_tests/folders.rs), [dragged images](crates/kopipe-ui/src/ui_tests/drag_out.rs), sample drafts, expanded previews, launcher creation, finding tabs in the command palette, Vault migration, tamper detection and missing keys. The [keyboard guide tests](crates/kopipe-ui/src/ui_tests/keybind_help.rs) cover all 14 tabs, the 850 ms hold, custom tab order, empty results, selections, editors and confirmation screens. Isolated Wayland checks exercised the guide in all four UI languages. The [editor tests](crates/kopipe-ui/src/ui_tests/drafts.rs) cover insert, undo and unsaved changes. Isolated Wayland checks used synthetic clipboard input and a private Emacs server. On Hyprland 0.57.2, synthetic Japanese text sent to the focused editor reached the original GTK app and foot only after an explicit paste. These checks reproduced Superwhisper’s focus checks and key delivery with test text. Live dictation and native desktop behavior on macOS and Windows still need hands-on checks.
 
-Run `cargo run --release -p kopipe-store --example history_bench` to measure capture, retention and search on a temporary database with 1,000, 10,000 and 50,000 synthetic entries. It reports the mean insert time per clip and the median of five timed reads per query after warmup. The popup measurement covers loading rows from SQLite. It excludes window creation and rendering.
+Run `cargo run --release -p kopipe-store --example history_bench` to measure capture, retention and search on a temporary database with 1,000, 5,000, 10,000 and 50,000 synthetic entries. It reports the mean insert time per clip, cold-reload time, and the median of five timed reads per query after warmup. The popup measurement covers loading rows from SQLite. It excludes window creation and rendering.
 
 - [Design and crate responsibilities](docs/design.md)
 - [Configuration](docs/configuration.md)

@@ -169,16 +169,16 @@ cargo build --release --locked --bin kopipe</pre>
 
         <section id="shortcuts">
           <h2>Popup shortcuts</h2>
-          <p class="section-sub">Hold <kbd>Ctrl</kbd> for half a second
+          <p class="section-sub">Hold <kbd>Ctrl</kbd> for 850 ms
             to see what you can do with the selected item. The guide follows all 14 tabs, selections,
             form fields, settings and confirmation screens. Release <kbd>Ctrl</kbd> to close it.</p>
           <p>To keep the guide open, click <strong>…</strong> and choose <strong>Open Keyboard Guide</strong>. Press <kbd>Esc</kbd> to return to your work.
             The <strong>…</strong> menu also lists every other action. Hold <kbd>Alt</kbd> to see the letters of the tabs and the numbers of the rows.</p>
           <h3 id="simple-window">Switch between the simple and the detailed window</h3>
-          <p>kopipe opens the simple window, which shows a search field and your newest copies. Press <kbd>Tab</kbd> or <kbd>Space</kbd> to <a href="functions.html#window">open the detailed window</a> with tabs, a preview and editing. Press <kbd>Space</kbd> again to go back.</p>
+          <p>kopipe opens the simple window, which shows a search field, your newest copies, and direct footer hints including <kbd data-key="EditSelected">Ctrl+E</kbd> (Edit). Press <kbd>Tab</kbd> or <kbd>Space</kbd> to <a href="functions.html#window">open the detailed window</a> with tabs, a preview and editing. Press <kbd>Space</kbd> again to go back.</p>
           <p>While you type a search, <kbd>Tab</kbd> still opens the detailed window, whereas <kbd>Space</kbd> adds a space to it (press <kbd>↓</kbd> or <kbd>↑</kbd> first to switch with <kbd>Space</kbd>). A space that an input method uses to convert text never switches the window.</p>
-          <p>From the newest copy, press <kbd>↑</kbd> to bring out Later and Favorites above it. If the newest copy is at the bottom, press <kbd>↓</kbd>. They go away again when you type a search or change tabs.</p>
-          <p>The selection slides between rows and the contents fade in after a switch. Turn on reduced motion in your system settings to stop both.</p>
+          <p>The list and arrow keys always stay top-to-bottom even when the popup opens near the bottom of the screen. From the newest copy at the top, press <kbd>↑</kbd> to bring out Later and Favorites above it. They go away again when you type a search or change tabs.</p>
+          <p>The selection slides between rows and the contents wait for the window resize to settle before fading in cleanly. Turn on reduced motion in your system settings to stop both.</p>
           <p id="focus">The popup closes when another window takes the focus. It stays open while you edit, change settings, build a bundle, answer a secret request or drag a picture to another app.</p>
           <h3 id="tabs">Jump to a tab</h3>
           <p>The detailed window shows all enabled tabs. In the default layout, press <kbd>Ctrl+1</kbd> through <kbd>Ctrl+7</kbd> for the top row. Add <kbd>Shift</kbd> for the bottom row. For example, <kbd data-key="position.later">Ctrl+5</kbd> opens Later and <kbd data-key="position.shell">Ctrl+Shift+5</kbd> opens Commands.</p>
@@ -239,7 +239,7 @@ cargo build --release --locked --bin kopipe</pre>
                 <td>Cycle through items with one hand and release <code>Alt</code> to paste</td>
               </tr>
               <tr>
-                <td><code>Hold Ctrl</code> (500ms)</td>
+                <td><code>Hold Ctrl</code> (850ms)</td>
                 <td>Show shortcuts for the active view (and press any <code>Ctrl</code> shortcut directly without releasing). Click the keyboard button in the toolbar or footer to pin the guide open; click any tab entry inside it to jump directly.</td>
               </tr>
               <tr>

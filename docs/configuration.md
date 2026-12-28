@@ -105,7 +105,8 @@ image_editor = true
 link_prefetch = true
 
 [history]
-max_history_items = 1000
+# Default 10,000 items (Settings presets: 5k / 10k / 25k / 50k; custom values supported)
+max_history_items = 10000
 retention_days = 30
 max_blob_bytes = 26214400 # 25 MiB
 

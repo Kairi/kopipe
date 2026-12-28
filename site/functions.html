@@ -112,7 +112,7 @@
 
         <section id="window">
           <h2>See your newest copies, then the details</h2>
-          <p>kopipe opens the simple window, which shows a search field and your newest copies.
+          <p>kopipe opens the simple window, which shows a search field, your newest copies, and direct footer actions including <kbd data-key="EditSelected">Ctrl+E</kbd> (Edit).
             Move with <kbd>↑</kbd> and <kbd>↓</kbd> and press <kbd>Enter</kbd> to paste.</p>
           <figure>
             <img src="assets/home-simple-en.webp" width="640" height="512" loading="lazy"
@@ -120,7 +120,7 @@
           </figure>
           <p>On Hyprland, you can also hold <kbd>Super+Ctrl</kbd> and press <kbd>V</kbd> again to select the next copy. Release the keys to paste it. The popup closes when you move to another window.
             If a search finds only a few copies, the text or picture of the selected one appears below them.</p>
-          <p>Press <kbd>Tab</kbd> or <kbd>Space</kbd> for the detailed window with tabs and a preview of the selected row. The contents fade in. Press <kbd>Space</kbd> again to go back. From the newest copy, <kbd>↑</kbd> brings out Later and Favorites.
+          <p>Press <kbd>Tab</kbd> or <kbd>Space</kbd> for the detailed window with tabs and a preview of the selected row. The window finishes resizing before fading in cleanly so intermediate frames never flicker. Press <kbd>Space</kbd> again to go back. From the newest copy, <kbd>↑</kbd> brings out Later and Favorites.
             On Hyprland, <kbd>Super+Ctrl+Shift+V</kbd> opens the detailed window at once. On other systems, <a href="manual.html#hotkey">bind a key</a> to <code>kopipe toggle --details</code>.</p>
           <figure class="wide">
             <img src="assets/home-detail-en.webp" width="920" height="600" loading="lazy"
@@ -308,7 +308,7 @@
             <a href="manual.html#bash-completion">Bash completion</a>. Type <code>kopipe export --output Pro</code>
             and press <kbd>Tab</kbd> to complete the folder name. Add a new filename such as
             <code>build.txt</code> before pressing <kbd>Enter</kbd>.</p>
-          <p>Hold <kbd>Ctrl</kbd> for half a second to check what you can do with the command.
+          <p>Hold <kbd>Ctrl</kbd> for 850 ms to check what you can do with the command.
             Release it, press <kbd data-key="tab.links">Alt+U</kbd> and select a URL. Hold <kbd>Ctrl</kbd> again to see
             <kbd data-key="OpenSelectedUrl">Ctrl+O</kbd> for <a href="#links">opening the link in your browser</a>.</p>
           <p>You can search Settings (<kbd>Ctrl+1</kbd>–<kbd>Ctrl+7</kbd>, including a live <strong>Sync</strong> status panel showing Client/Hub role, synced machines, and visible Tailscale peers, plus Tailscale HTTP MCP under <strong>AI &amp; MCP</strong>) with <kbd>/</kbd> and reorder tabs with <kbd>←</kbd> / <kbd>→</kbd> or arrows. Use <kbd data-key="OpenCommandPalette">Ctrl+Shift+P</kbd> or <kbd data-key="OpenCommandPalette.2">Ctrl+Space</kbd> to find any command, tab, or <strong>Sync now</strong> by name.</p>

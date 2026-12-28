@@ -10,9 +10,18 @@
 - **Notes-only bundle sharing.** Review and share bundles that contain task notes (`name`, `tried`, `next`) without requiring attached clips.
 - **Emacs editing keybindings.** Move and edit inside text editors and forms with Emacs shortcuts (`Ctrl+A`/`E`, `Ctrl+F`/`B`/`N`/`P`, `Alt+F`/`B`, `Alt+<`/`>`, `Ctrl+D`/`H`, `Ctrl+K`/`U`/`W`, `Alt+Backspace`/`Alt+D`, `Ctrl+Y`, `Ctrl+/`/`Ctrl+_`, `Ctrl+Shift+Z`) backed by an in-memory kill buffer that leaves the OS clipboard untouched.
 - **Sync log compaction and diagnostics.** Added `sync.max_sync_events` (default `10000`) and `sync.event_retention_days` (default `30`) with watermark-safe compaction that protects unsynced local client events, plus Tailscale, Sync, and Tailscale HTTP MCP checks in `kopipe doctor`.
+- **Direct Edit hint in Mini UI.** Surfaced a clickable `Ctrl+E` (Edit) hint in the Mini UI footer across all four languages without overflowing narrow windows.
 - **Development workflow commands.** Added `just` workflows (`just check`, `just test`, `just test-ui`, `just screenshot`, `just sync`, `just docs`, `just lint`, `just verify`), shortcut doc sync from Rust bindings, and Linux GPUI screenshot regression checks.
 
 ### Changed
+
+- **Higher default history capacity and presets.** Raised `history.max_history_items` default from `1,000` to `10,000` and updated Settings presets to `5k / 10k / 25k / 50k` (while preserving legacy or custom config values cleanly).
+- **Large-history search scaling (4–9× faster at 50k items).** Added SQLite `history_meta` revision/nonce triggers with a bounded handle-free in-memory search snapshot cache, zero-allocation ASCII fast paths, and SQL filter pushdown — cutting 50,000-row search latency from 34–60 ms down to 4.3–14.3 ms (10k rows in 1.0–3.0 ms; 5k rows in 0.6–1.6 ms) with zero change to CJK/Romaji/Pinyin/Zhuyin/Hangul ranking.
+- **Lock-free daemon Tailscale sync I/O.** Detached `Mutex<Store>` from sync HTTP and blob transfers so clipboard capture and IPC stay responsive during slow or stalled network sync cycles.
+- **Consistent top-to-bottom popup layout.** Removed bottom-edge layout and arrow-key inversion (`BottomToTop`) so search, tabs, list order, and `↑` / `↓` navigation always run top-to-bottom while keeping screen-edge coordinate placement.
+- **Extended Ctrl-hold Keyboard Guide delay.** Raised the hold threshold from `500 ms` to `850 ms` to prevent accidental guide popups before typing a `Ctrl+...` shortcut.
+- **Smarter bundle candidate suggestions.** Added shared directory / shell `cwd` matching (`Same folder`), 1-minute bucketed proximity & multi-signal ranking, and noise/duplicate suppression (keeping trivial shell commands like `ls`/`pwd` searchable without crowding suggestions).
+- **Modular codebase and shared fast test loop.** Split all 11 >1,000-line Rust files across `kopipe-core`, `kopipe-store`, `kopipe-cli`, and `kopipe-ui` into focused submodules, consolidated 50 duplicated UI `L10n` calls, hardened `scripts/docs.py`, and unified `just verify` and 3-OS CI onto the shared `fast` profile parallel runner.
 
 - **Settings UX overhaul.** Added `/` cross-section search across all seven Settings sections (`Ctrl+1`–`Ctrl+7`), `←` / `→` option stepping and tab reordering, 1-click segmented pills, and live reload of Sync Hub and Tailscale HTTP MCP workers inside `kopipe daemon` without restarting the daemon.
 - **Cross-OS Tailscale CLI lookup and timeouts.** `kopipe-platform` now falls back to standard Tailscale binary locations on macOS (`/Applications/Tailscale.app/Contents/MacOS/Tailscale`, Homebrew), Windows (`%ProgramFiles%\Tailscale\tailscale.exe`, `%LOCALAPPDATA%`), and Linux, with a 4-second timeout to prevent hangs.
@@ -20,6 +29,9 @@
 
 ### Fixed
 
+- **Mini ↔ Full transition layout glitch.** Concealed interim frames while asynchronous Wayland/Hyprland/X11 window resizes settle (with target-size breakpoints and a crisp fade-in honoring `reduce_motion`) so tabs and the 2-pane preview never flash crushed.
+- **Modal conflicts, focus restoration, and startup typing.** Prevented `Ctrl+,` from stacking Settings behind Reader or clobbering active editors, guarded Command Palette / confirmation modals against leaking background pin/URL/undo actions, restored search focus after closing Image Lightbox, and synced first-character input when initial history finishes loading.
+- **DST-safe date filters, tall-capture OCR tiling, and >4 MiB shell log compaction.** Used per-timestamp local timezone conversion (`localtime_r`/`mktime` on Unix, Win32 TZ APIs on Windows) for `after:`/`before:` dates and list date separators, split tall scrolling screenshots along quiet horizontal gutters to preserve full 2× OCR resolution, and compacted `shell_history.jsonl` past 4 MiB with deduplicated frequency counts.
 - **Exact history-event purging.** `purge_history_sync_events` now validates parsed JSON payloads instead of substring matching and preserves `sync_watermarks` so per-host sequence numbers never regress.
 - **Windows bundle test cleanup.** Dropped the SQLite store before removing the temporary directory in `notes_only_bundle_without_entries_can_be_shared_and_read` to fix Windows file-lock failures (`os error 32`).
 - **Non-Linux workspace builds and shell safety.** Kept Wayland dependencies out of non-Linux checks, fixed Bash completion quoting for spaces and globs, and enforced ShellCheck and Clippy (`-D warnings`) in CI.
