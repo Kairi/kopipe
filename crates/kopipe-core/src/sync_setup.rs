@@ -95,6 +95,7 @@ pub enum SyncProblemKind {
     Tailscale,
     Unreachable,
     KeyMismatch,
+    NoKey,
     Unauthorized,
     Other,
 }

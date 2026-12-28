@@ -38,6 +38,8 @@ impl KopipeWindow {
         let sync = &self.app.config.sync;
         sync.enabled
             && (sync.role == kopipe_core::SyncRole::Hub || !sync.hub.trim().is_empty())
+            // Turned on without a Sync Key, it is still to be set up.
+            && self.sync_setup.as_ref().is_none_or(|setup| setup.stage != SetupStage::New)
     }
 
     pub(super) fn plans_for(&self, machine: &NearbyMachine) -> Vec<SetupPlan> {
@@ -172,6 +174,18 @@ impl KopipeWindow {
                 }
             }
         };
+        // The computers would start with the saved settings, not with the ones on screen.
+        let starts = matches!(action, SyncSetupAction::Invite { .. } | SyncSetupAction::Confirm { .. });
+        if starts && self.settings_draft.sync != self.app.config.sync {
+            let text = self.l10n().pick(
+                "Save the changed sync settings first (Ctrl+S).",
+                "変更した同期の設定を先に保存してください（Ctrl+S）。",
+                "请先保存更改的同步设置（Ctrl+S）。",
+                "변경한 동기화 설정을 먼저 저장하세요 (Ctrl+S).",
+            );
+            self.show_toast(text.to_string(), cx);
+            return;
+        }
         self.sync_open_machine = None;
         self.sync_act_task = Some(cx.spawn(async move |this, cx| {
             let result =
@@ -214,7 +228,7 @@ impl KopipeWindow {
     /// Ask the daemon while the sync settings are open. That also makes this computer visible.
     pub(super) fn poll_sync_setup(&mut self, cx: &mut Context<Self>) {
         self.sync_poll_task = Some(cx.spawn(async move |this, cx| {
-            loop {
+            for polls in 1u64.. {
                 let result = cx
                     .background_executor()
                     .spawn(async { backend::sync_setup(SyncSetupAction::Poll) })
@@ -223,7 +237,13 @@ impl KopipeWindow {
                     let open = this.settings_open && this.settings_section == SettingsSection::Sync;
                     match result {
                         _ if !open => {}
-                        Ok(state) => this.show_sync_setup(state, cx),
+                        Ok(state) => {
+                            this.show_sync_setup(state, cx);
+                            // A hub only learns from its log that another computer has synced.
+                            if polls % 5 == 0 {
+                                this.refresh_sync_dashboard(cx);
+                            }
+                        }
                         Err(_) => {
                             this.sync_setup = None;
                             this.sync_setup_failed = true;

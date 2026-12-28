@@ -830,7 +830,7 @@ fn forgotten_changes_are_not_shared_but_later_ones_and_a_backfill_are() {
         store.record_history(NewHistoryEntry::text("foot", "terminal", title.into())).unwrap();
     };
     add("before");
-    assert_eq!(store.forget_own_sync_events().unwrap(), 1);
+    assert_eq!(store.forget_sync_events().unwrap(), 1);
     assert!(everything(&store).is_empty());
     assert_eq!(store.sync_pending_count().unwrap(), 0);
     add("after");

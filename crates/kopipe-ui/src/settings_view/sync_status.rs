@@ -282,6 +282,12 @@ fn problem_text(t: L10n, hub: &str, problem: &SyncProblem) -> String {
             "{} 使用不同的同步密钥，同步已停止。请在这台电脑上关闭同步并保存，然后重新连接。",
             "{}의 동기화 키가 달라 동기화를 중지했습니다. 이 컴퓨터에서 동기화를 끄고 저장한 뒤 다시 연결하세요.",
         ),
+        SyncProblemKind::NoKey => t.pick(
+            "This computer has no Sync Key yet. Connect a computer to create one.",
+            "このパソコンにはまだ同期鍵がありません。相手と接続すると作られます。",
+            "此电脑还没有同步密钥。连接另一台电脑后会自动创建。",
+            "이 컴퓨터에는 아직 동기화 키가 없습니다. 다른 컴퓨터와 연결하면 만들어집니다.",
+        ),
         SyncProblemKind::Unauthorized => t.pick(
             "{} refused this computer. Turn sync off here, save, and connect again.",
             "{} に接続を拒否されました。このパソコンの同期をオフにして保存し、接続し直してください。",
@@ -897,7 +903,7 @@ impl KopipeWindow {
                 palette.muted,
             ),
             NearbyState::Ready { .. } => (
-                t.pick("Syncs with others", "別の相手と同期中", "已与其他电脑同步", "다른 컴퓨터와 동기화 중"),
+                t.pick("Already set up", "同期を設定済み", "已设置同步", "동기화 설정됨"),
                 palette.muted,
             ),
             NearbyState::NoReply => (

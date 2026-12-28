@@ -42,6 +42,9 @@ pub struct Peer {
 pub trait PairingHost: Send + Sync + 'static {
     fn pairing(&self) -> &Pairing;
     fn sync_config(&self) -> SyncConfig;
+    fn stage(&self) -> SetupStage {
+        setup_stage(&self.sync_config())
+    }
     fn has_sync_key(&self) -> bool;
     /// Return the Sync Key for the other computer. Creates one only when none exists.
     fn shared_key(&self) -> Result<String>;
@@ -351,7 +354,7 @@ fn accept_one<H: PairingHost>(host: &Arc<H>, listener: &TcpListener) {
 
 /// List the computers of the tailnet at once, then fill in which of them are ready.
 fn scan<H: PairingHost>(host: &Arc<H>, status: TailscaleStatus) {
-    let own_stage = setup_stage(&host.sync_config());
+    let own_stage = host.stage();
     let nodes: Vec<&TailscalePeer> = status
         .peers
         .iter()
@@ -422,7 +425,7 @@ fn answer<H: PairingHost>(host: &Arc<H>, mut stream: TcpStream, from: IpAddr) ->
     };
     match (request.method.as_str(), request.path.as_str()) {
         ("GET", "/setup") => {
-            let stage = setup_stage(&host.sync_config());
+            let stage = host.stage();
             reply(&mut stream, &Hello { app: APP.into(), version: VERSION, stage })
         }
         ("POST", "/setup/start") => match serde_json::from_slice::<StartRequest>(&request.body) {
@@ -477,7 +480,7 @@ fn accept_start<H: PairingHost>(
     start: &StartRequest,
 ) -> Result<std::result::Result<Reveal, &'static str>> {
     if start.version != VERSION
-        || !plan_fits(start.plan, SetupStage::New, setup_stage(&host.sync_config()))
+        || !plan_fits(start.plan, SetupStage::New, host.stage())
     {
         return Ok(Err("changed"));
     }
@@ -585,7 +588,7 @@ fn accept_finish<H: PairingHost>(
     let result = (|| {
         let grant: Option<Grant> = serde_json::from_slice(&channel.open(&finish.sealed)?)?;
         ensure!(
-            plan_fits(plan, SetupStage::New, setup_stage(&host.sync_config())),
+            plan_fits(plan, SetupStage::New, host.stage()),
             "sync settings changed in the meantime"
         );
         let answer = if plan == SetupPlan::Join {
@@ -730,6 +733,8 @@ fn ask<H: PairingHost>(
     plan: SetupPlan,
 ) -> Asked<()> {
     let pairing = host.pairing();
+    let mut sync = host.sync_config();
+    let stage = host.stage();
     let secret = PairingSecret::generate().map_err(failed)?;
     let ours = secret.reveal();
     let start = StartRequest { version: VERSION, plan, commitment: ours.commitment() };
@@ -783,11 +788,11 @@ fn ask<H: PairingHost>(
             match post(address, "/setup/finish", &finish) {
                 Ok((200, body)) => return Ok(Some(body)),
                 // The answer may have been lost. The other computer repeats it.
-                Ok(_) => thread::sleep(Duration::from_millis(500)),
                 // Nobody can cancel the last step, so it has its own limit.
-                Err((SetupFailure::Unreachable, _)) if started.elapsed() < REQUEST_TTL => {
+                Ok(_) | Err((SetupFailure::Unreachable, _)) if started.elapsed() < REQUEST_TTL => {
                     thread::sleep(Duration::from_millis(500));
                 }
+                Ok(_) => return Err((SetupFailure::TimedOut, anyhow::anyhow!("no answer"))),
                 Err(err) => return Err(err),
             }
         }
@@ -797,10 +802,20 @@ fn ask<H: PairingHost>(
         return Ok(());
     }
 
-    // Both computers use the settings as they are now, even if somebody edits them meanwhile.
-    let mut sync = host.sync_config();
-    let stage = setup_stage(&sync);
-    if !plan_fits(plan, stage, if plan == SetupPlan::Join { SetupStage::Member } else { SetupStage::New }) {
+    // From here on both computers change, so nobody can cancel halfway.
+    let still_open = match pairing.lock().session.as_mut().filter(|session| session.id == id) {
+        Some(session) => {
+            session.applying = true;
+            true
+        }
+        None => false,
+    };
+    if !still_open {
+        let _ = post(address, "/setup/cancel", &Finish { id: theirs.id, sealed: vec![] });
+        return Ok(());
+    }
+    // People approved a plan for the settings from before.
+    if host.sync_config() != sync || host.stage() != stage {
         return Err((SetupFailure::Changed, anyhow::anyhow!("sync settings changed")));
     }
     host.check().map_err(failed)?;
@@ -825,18 +840,6 @@ fn ask<H: PairingHost>(
     let sealed = channel
         .seal(&serde_json::to_vec(&grant).map_err(failed)?)
         .map_err(failed)?;
-    // From here on the other computer may have changed its settings, so finish here as well.
-    let still_open = match pairing.lock().session.as_mut().filter(|session| session.id == id) {
-        Some(session) => {
-            session.applying = true;
-            true
-        }
-        None => false,
-    };
-    if !still_open {
-        let _ = post(address, "/setup/cancel", &Finish { id: theirs.id, sealed: vec![] });
-        return Ok(());
-    }
     let Some(answer) = send(sealed)? else { return Ok(()) };
     let answer: Finish = serde_json::from_slice(&answer).map_err(failed)?;
     let granted: Option<Grant> = channel

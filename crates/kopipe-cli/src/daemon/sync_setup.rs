@@ -17,6 +17,14 @@ impl PairingHost for DaemonState {
         self.current_config().sync
     }
 
+    fn stage(&self) -> SetupStage {
+        // Sync that was turned on without a key can't start, so let people connect a computer.
+        let no_key = self.sync_health.lock().is_ok_and(|health| {
+            health.problem.as_ref().is_some_and(|problem| problem.kind == SyncProblemKind::NoKey)
+        });
+        if no_key { SetupStage::New } else { pairing::setup_stage(&self.sync_config()) }
+    }
+
     fn has_sync_key(&self) -> bool {
         let policy = self.current_config().privacy.vault_key_storage;
         // Two different keys, or a keyring that can't be read, also count as a key.
@@ -37,11 +45,10 @@ impl PairingHost for DaemonState {
         // Start from the file: a broken one must fail here instead of being replaced by defaults.
         let config = KopipeConfig::load()?;
         let policy = config.privacy.vault_key_storage;
+        // Changes are recorded while sync is off too.
+        let forget = !send_existing && self.stage() == SetupStage::New && !sync.relay_only;
         if send_existing {
             self.store()?.backfill_sync_events(&config.privacy)?;
-        } else if pairing::setup_stage(&config.sync) == SetupStage::New && !sync.relay_only {
-            // Changes are recorded while sync is off too.
-            self.store()?.forget_own_sync_events()?;
         }
         let old_key = match key {
             Some(_) if self.has_sync_key() => {
@@ -49,20 +56,27 @@ impl PairingHost for DaemonState {
             }
             _ => None,
         };
-        if let Some(key) = key {
-            sync_crypto::import_sync_key(policy, &self.sync_key_path, key)?;
-        }
-        // Read again, because the settings window may have saved while history was prepared.
-        let saved = KopipeConfig::load().and_then(|mut config| {
+        // Sync can start as soon as the file changes, but not before this lets go of the store.
+        let store = self.store()?;
+        let saved = (|| {
+            if let Some(key) = key {
+                sync_crypto::import_sync_key(policy, &self.sync_key_path, key)?;
+            }
+            // Read again, because the settings window may have saved while history was prepared.
+            let mut config = KopipeConfig::load()?;
             config.sync = sync;
             config.save()
-        });
+        })();
         if let Err(err) = saved {
             if let Some(old_key) = old_key {
                 sync_crypto::import_sync_key(policy, &self.sync_key_path, &old_key)?;
             }
             return Err(err);
         }
+        if forget {
+            store.forget_sync_events()?;
+        }
+        drop(store);
         if let Ok(mut health) = self.sync_health.lock() {
             *health = Default::default();
         }
@@ -71,17 +85,23 @@ impl PairingHost for DaemonState {
 }
 
 pub(super) fn record_health(state: &DaemonState, result: std::result::Result<(), &anyhow::Error>) {
+    let no_key = !state.sync_config().relay_only && !state.has_sync_key();
     let Ok(mut health) = state.sync_health.lock() else {
         return;
     };
     match result {
+        // The hub reports before it starts.
+        Ok(()) if no_key => {}
         Ok(()) => {
             health.last_success_ms = Some(kopipe_store::now_ms());
             health.problem = None;
         }
         Err(err) => {
             let detail = format!("{err:#}");
-            health.problem = Some(SyncProblem { kind: problem_kind(err, &detail), detail });
+            health.problem = Some(SyncProblem {
+                kind: if no_key { SyncProblemKind::NoKey } else { problem_kind(err, &detail) },
+                detail,
+            });
         }
     }
 }
@@ -125,7 +145,7 @@ pub(super) fn handle(state: &Arc<DaemonState>, action: SyncSetupAction) -> IpcRe
     let view = state.pairing.view();
     IpcResponse::SyncSetup {
         state: Box::new(SyncSetupState {
-            stage: pairing::setup_stage(&state.sync_config()),
+            stage: state.stage(),
             visible: view.visible,
             machines: view.machines,
             request: view.request,
