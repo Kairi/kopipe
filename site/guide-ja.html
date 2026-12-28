@@ -239,7 +239,7 @@ kopipe doctor</pre></div>
           </table>
           <p>「お気に入り」にはピン留めした項目が、「AI」にはプロンプトと応答が並びます。「タイムライン」はコピーとコマンドを時系列で表示します。「パレット」には色、「シークレット」には機密情報が入ります。</p>
           <p>「設定」（<kbd data-key="OpenSettings">Ctrl+,</kbd>）は 7 つのセクション（<kbd>Ctrl+1</kbd>〜<kbd>Ctrl+7</kbd>）に分かれており、<kbd>/</kbd> で全項目を横断検索できます。「AI・MCP」（<kbd>Ctrl+5</kbd>）で Tailscale HTTP MCP、「同期」（<kbd>Ctrl+7</kbd>）で Tailscale 同期を設定でき、<kbd>Ctrl+S</kbd> で保存すると常駐デーモンへ即時反映されます。「タブ・レイアウト」では <kbd>←</kbd> / <kbd>→</kbd> やボタンで並べ替え・非表示にでき、数字は画面上の位置に合わせて変わります。<kbd data-key="OpenCommandPalette">Ctrl+Shift+P</kbd> や <kbd data-key="OpenCommandPalette.2">Ctrl+Space</kbd> のコマンドパレットでは、日本語名・英語名・設定名でタブを探せるほか、「今すぐ同期」も実行できます。</p>
-          <p>検索欄では <code>app:firefox</code> や <code>after:24h</code> に加え、<code>host:laptop</code> のようにコピー元のマシン名で絞り込めます。Tailscale 同期で届いた他マシン由来の項目には、一覧とプレビューに控えめな <code>@ホスト名</code> が表示されます。</p>
+          <p>検索欄では <code>app:firefox</code> や <code>after:24h</code>（直近 24 時間）、<code>after:today</code>（今日の 0 時以降）に加え、<code>host:laptop</code> のようにコピー元のマシン名で絞り込めます。Tailscale 同期で届いた他マシン由来の項目には、一覧とプレビューに控えめな <code>@ホスト名</code> が表示されます。</p>
           <h3>一覧の操作</h3>
           <table>
             <thead><tr><th>キー</th><th>できること</th></tr></thead>
@@ -504,7 +504,8 @@ kopipe sync peers
 kopipe sync status</pre></div>
           <ul>
             <li><strong>設定画面での状態確認と即時反映</strong>　<kbd data-key="OpenSettings">Ctrl+,</kbd> の「同期」（<kbd>Ctrl+7</kbd>）先頭に同期ステータスが表示され、自分が Client か Hub（またはリレー専用）か、E2EE 鍵の状態、どのマシンといつ同期できたか、Tailscale 上でどのマシンが見えているかを一覧で確認できます。「今すぐ同期」「再読込」ボタンや「暗号化リレー専用 Hub モード」などの設定もここから操作でき、保存すると常駐デーモンのワーカーが自動で再起動します。</li>
-            <li><strong>共有と削除の扱い</strong>　バンドルの下書きと公開した版は別々に同期します。下書きを直しても、共有 ID で読める内容は公開した版のままです。取り消した共有、削除したバンドル、完全に削除した履歴は、オフラインだった端末から戻ることはありません。</li>
+            <li><strong>共有と削除の扱い</strong>　バンドルの下書きと公開した版は別々に同期します。下書きを直しても、共有 ID で読める内容は公開した版のままです。取り消した共有、削除したスニペットやバンドル、完全に削除した履歴は、オフラインだった端末から戻ることはありません。</li>
+            <li><strong>同期する種類を選ぶ</strong>　設定の「同期」で種類をオフにすると、その端末からは送らず、届いても保存しません。ハブは、ほかの端末から届いたものを引き続き中継します。オンに戻したときは、項目がある端末で <code>kopipe sync now --backfill</code> を実行してください。</li>
             <li><strong>リレー専用ハブから見える情報</strong>　本文と画像は読めませんが、マシン名と ID、種類、時刻、サイズ、同じ項目に関するイベントかどうか、完全に削除された項目は分かります。項目を完全に削除すると、リレー上の暗号化イベントも消えます。暗号化画像は <code>kopipe sync reset-relay</code> を実行するまで残ります。</li>
             <li><strong>Sync Key を替える</strong>　1 台で <code>kopipe sync key generate --force</code> を実行し、鍵を持つほかのマシンで <code>kopipe sync key import --stdin</code> を実行します。リレー専用ハブでは <code>kopipe sync reset-relay</code> も必要です。最後に各クライアントで <code>kopipe sync now --backfill</code> を実行します。鍵が違うマシンはエラーを出して同期を止め、未送信の変更を残します。</li>
             <li><strong>他マシンの項目を探す</strong>　他マシン由来の履歴には控えめな <code>@ホスト名</code> が表示され、検索欄で <code>host:laptop</code> のように絞り込めます。コマンドパレット（<kbd data-key="OpenCommandPalette">Ctrl+Shift+P</kbd>）から「今すぐ同期」を実行することもできます。</li>

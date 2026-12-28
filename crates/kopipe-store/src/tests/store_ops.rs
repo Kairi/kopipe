@@ -275,3 +275,17 @@ fn concurrent_connections_record_every_copy() {
     assert_eq!(verify.history_count().unwrap(), 40);
     let _ = fs::remove_dir_all(&tmp_dir);
 }
+
+#[test]
+fn equal_times_rank_the_same_in_every_search() -> Result<()> {
+    let store = Store::open_in_memory()?;
+    for i in 1..=2 {
+        store.record_history(NewHistoryEntry::text("app", "", format!("example {i}")))?;
+    }
+    store.conn.execute("UPDATE history_items SET last_used_at_ms = 1", [])?;
+    for (query, source_app) in [("", None), ("example", None), ("example", Some("app".to_string()))] {
+        let query = HistoryQuery { query: query.into(), source_app, limit: 1, ..Default::default() };
+        assert_eq!(store.search_history(&query)?[0].text_content.as_deref(), Some("example 2"));
+    }
+    Ok(())
+}

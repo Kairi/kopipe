@@ -769,3 +769,14 @@ fn supports_date_range_and_dir_filters() {
     // The popup writes a folder with spaces this way.
     assert!(KopipeMatcher::new("dir:myproject").matches_dir(Some("/srv/my project")));
 }
+
+#[test]
+fn today_is_a_calendar_day() {
+    let day = |d| crate::snippet::local_day_bounds_ms(2026, 12, d).unwrap();
+    // One hour after midnight, 23:59 of the day before is within 24h but is not today.
+    let now = day(20).0 + 3_600_000;
+    assert_eq!(named_day_ms("today", now, false), Some(day(20).0));
+    assert_eq!(named_day_ms("yesterday", now, false), Some(day(19).0));
+    assert_eq!(named_day_ms("yesterday", now, true), Some(day(19).1));
+    assert_eq!(named_day_ms("24h", now, false), None);
+}

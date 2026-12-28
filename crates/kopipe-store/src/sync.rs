@@ -92,7 +92,7 @@ impl Store {
                 last_pulled_events INTEGER NOT NULL DEFAULT 0,
                 total_events INTEGER NOT NULL DEFAULT 0
             );
-            -- IDs of purged clips and deleted bundles, and relay tokens of purged clips.
+            -- IDs (relay: keyed tokens) of purged clips and deleted snippets and bundles.
             -- Kept after log compaction so that an old copy cannot come back.
             CREATE TABLE IF NOT EXISTS sync_tombstones (id TEXT PRIMARY KEY) WITHOUT ROWID;
             -- The newest share ID seen for each bundle. Older or equal IDs are never revived.
@@ -330,7 +330,7 @@ impl Store {
         Ok(())
     }
 
-    /// Permanently retire a purged clip or deleted bundle: remember its ID and remove its logged
+    /// Permanently retire a purged clip or a deleted snippet or bundle: remember its ID and remove its logged
     /// payloads, while preserving per-host sequence watermarks and ignoring unrelated clips whose
     /// text merely mentions the ULID. The events that announce the removal stay in the log.
     pub(super) fn retire_sync_item(&self, id: Ulid) -> Result<()> {
@@ -338,7 +338,7 @@ impl Store {
         let pattern = format!("%\"{id}\"%");
         let candidates: Vec<(String, String, i64, String)> = {
             let mut stmt = self.conn.prepare(
-                "SELECT id, host_id, seq, payload FROM sync_events WHERE tag IN ('history', 'bundle') AND payload LIKE ?1",
+                "SELECT id, host_id, seq, payload FROM sync_events WHERE tag IN ('history', 'snippet', 'bundle') AND payload LIKE ?1",
             )?;
             let rows = stmt.query_map([&pattern], |row| {
                 Ok((
@@ -805,44 +805,49 @@ impl Store {
     }
 
     /// Hub-side query: return events newer than the client's `since` map.
+    /// This machine's own events follow its sync switches and secret rules. Relayed ones pass through.
     pub fn sync_events_since(
         &self,
         since: &BTreeMap<String, i64>,
         limit: usize,
+        sync_cfg: &SyncConfig,
+        privacy: &PrivacyConfig,
     ) -> Result<(Vec<SyncEvent>, bool)> {
         let cap = limit.clamp(1, 500);
         let all_hosts = self.sync_host_seqs()?;
         let mut collected = Vec::new();
         let mut has_more = false;
 
-        let mut stmt = self.conn.prepare(
+        let own_tags = enabled_tag_names(sync_cfg)
+            .iter()
+            .map(|tag| format!("'{tag}'"))
+            .collect::<Vec<_>>()
+            .join(",");
+        let mut stmt = self.conn.prepare(&format!(
             r#"
             SELECT id, host_id, hostname, tag, seq, timestamp_ms, payload
             FROM sync_events
             WHERE host_id = ?1 AND seq > ?2 AND payload != ''
+              AND (host_id != ?3 OR tag IN ({own_tags}))
             ORDER BY seq ASC
-            LIMIT ?3
             "#,
-        )?;
+        ))?;
 
         for (host_id, max_seq) in all_hosts {
             let cursor = since.get(&host_id).copied().unwrap_or(0);
             if max_seq <= cursor {
                 continue;
             }
-            let remaining = cap.saturating_sub(collected.len());
-            if remaining == 0 {
-                has_more = true;
-                break;
-            }
-            // Fetch one extra row to detect whether more events remain.
             let rows = stmt.query_map(
-                params![host_id, cursor, (remaining + 1) as i64],
+                params![host_id, cursor, self.host_id],
                 parse_sync_event_row,
             )?;
-            for (count_for_host, row) in rows.enumerate() {
+            for row in rows {
                 let event = row?;
-                if count_for_host == remaining {
+                if event.host_id == self.host_id && event.payload.contains_secret_content(privacy) {
+                    continue;
+                }
+                if collected.len() == cap {
                     has_more = true;
                     break;
                 }
@@ -1003,15 +1008,11 @@ pub(super) fn draft_to_sync_record(draft: &BundleDraft, updated_at_ms: i64) -> S
     }
 }
 
-/// The clip or bundle an event belongs to, unless the event announces its permanent removal.
+/// The item an event belongs to, unless the event announces its permanent removal.
 fn retirable_target(payload: &SyncPayload) -> Option<Ulid> {
-    match payload {
-        SyncPayload::BundleUpsert { bundle } => Some(bundle.id),
-        SyncPayload::BundleRevoke { bundle_id, .. } => Some(*bundle_id),
-        _ => payload
-            .history_target()
-            .and_then(|(id, is_purge)| (!is_purge).then_some(id)),
-    }
+    payload
+        .item_target()
+        .and_then(|(id, removed)| (!removed).then_some(id))
 }
 
 fn enabled_tag_names(cfg: &SyncConfig) -> Vec<&'static str> {
@@ -1030,15 +1031,6 @@ fn enabled_tag_names(cfg: &SyncConfig) -> Vec<&'static str> {
         tags.push("shell");
     }
     tags
-}
-
-pub(super) fn tag_enabled(tag: SyncTag, cfg: &SyncConfig) -> bool {
-    match tag {
-        SyncTag::History => cfg.sync_history,
-        SyncTag::Snippet | SyncTag::Folder => cfg.sync_snippets,
-        SyncTag::Bundle => cfg.sync_bundles,
-        SyncTag::Shell => cfg.sync_shell_history,
-    }
 }
 
 fn is_valid_hex_id(raw: &str) -> bool {

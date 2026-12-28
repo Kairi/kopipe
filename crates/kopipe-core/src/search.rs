@@ -489,6 +489,18 @@ fn parse_ymd_local_ms(s: &str, end_of_day: bool) -> Option<i64> {
     Some(if end_of_day { end_ms } else { start_ms })
 }
 
+/// `today` and `yesterday` are calendar days, like a written date. `24h` is elapsed time.
+fn named_day_ms(name: &str, now_ms: i64, end_of_day: bool) -> Option<i64> {
+    let today = crate::snippet::local_day_start_ms(now_ms)?;
+    match (name, end_of_day) {
+        ("today", false) => Some(today),
+        ("today", true) => Some(now_ms),
+        ("yesterday", false) => crate::snippet::local_day_start_ms(today - 1),
+        ("yesterday", true) => Some(today - 1),
+        _ => None,
+    }
+}
+
 fn parse_time_filter_ms(rest: &str, end_of_day: bool) -> Option<i64> {
     let low = rest.trim().to_ascii_lowercase();
     if low.is_empty() {
@@ -497,9 +509,14 @@ fn parse_time_filter_ms(rest: &str, end_of_day: bool) -> Option<i64> {
     if let Some(abs_ms) = parse_ymd_local_ms(&low, end_of_day) {
         return Some(abs_ms);
     }
+    let now_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0);
+    if let Some(day_ms) = named_day_ms(&low, now_ms, end_of_day) {
+        return Some(day_ms);
+    }
     let delta_ms: i64 = match low.as_str() {
-        "today" => 24 * 3_600 * 1_000,
-        "yesterday" => 48 * 3_600 * 1_000,
         "week" => 7 * 24 * 3_600 * 1_000,
         "month" => 30 * 24 * 3_600 * 1_000,
         _ => {
@@ -516,10 +533,6 @@ fn parse_time_filter_ms(rest: &str, end_of_day: bool) -> Option<i64> {
             n.saturating_mul(mult_ms)
         }
     };
-    let now_ms = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis() as i64)
-        .unwrap_or(0);
     Some(now_ms.saturating_sub(delta_ms))
 }
 

@@ -497,7 +497,7 @@ fn push_scans_past_100_disabled_or_secret_events_and_pull_advances_cursor_past_r
 }
 
 fn send(from: &Store, to: &Store) -> Result<()> {
-    let (events, _) = from.sync_events_since(&to.sync_host_seqs()?, 500)?;
+    let (events, _) = from.sync_events_since(&to.sync_host_seqs()?, 500, &SyncConfig::default(), &PrivacyConfig::default())?;
     to.ingest_remote_events(&events, &SyncConfig::default(), &PrivacyConfig::default())?;
     Ok(())
 }
@@ -505,7 +505,7 @@ fn send(from: &Store, to: &Store) -> Result<()> {
 /// Every event of the given machines, in the given order.
 fn deliver(hosts: &[&Store], to: &Store) -> Result<()> {
     for host in hosts {
-        let (events, _) = host.sync_events_since(&BTreeMap::new(), 500)?;
+        let (events, _) = host.sync_events_since(&BTreeMap::new(), 500, &SyncConfig::default(), &PrivacyConfig::default())?;
         let own: Vec<_> = events.into_iter().filter(|ev| ev.host_id == host.host_id()).collect();
         to.ingest_remote_events(&own, &SyncConfig::default(), &PrivacyConfig::default())?;
     }
@@ -661,7 +661,7 @@ fn a_relay_refuses_an_old_copy_of_a_purged_clip() -> Result<()> {
     let (a, b) = (Store::open_in_memory()?, Store::open_in_memory()?);
     let cipher = crate::sync_crypto::SyncCipher::from_bytes(&[7; 32])?;
     let relay_from = |store: &Store| -> Result<SyncIngestResult> {
-        let (events, _) = store.sync_events_since(&BTreeMap::new(), 500)?;
+        let (events, _) = store.sync_events_since(&BTreeMap::new(), 500, &SyncConfig::default(), &PrivacyConfig::default())?;
         let own = events.iter().filter(|ev| ev.host_id == store.host_id());
         relay.ingest_relay_events(&own.map(|ev| cipher.encrypt_event(ev)).collect::<Result<Vec<_>>>()?)
     };
@@ -674,5 +674,145 @@ fn a_relay_refuses_an_old_copy_of_a_purged_clip() -> Result<()> {
     relay_from(&a)?;
     b.backfill_sync_events(&PrivacyConfig::default())?;
     assert_eq!(relay_from(&b)?.accepted, 0);
+    Ok(())
+}
+
+fn logged(store: &Store, text: &str) -> Result<i64> {
+    Ok(store.conn.query_row(
+        "SELECT COUNT(*) FROM sync_events WHERE payload LIKE '%' || ?1 || '%'",
+        [text],
+        |row| row.get(0),
+    )?)
+}
+
+fn pause() {
+    std::thread::sleep(std::time::Duration::from_millis(5));
+}
+
+#[test]
+fn deleted_snippets_and_bundles_leave_every_log_and_stay_deleted() -> Result<()> {
+    let (a, hub, b) = (Store::open_in_memory()?, Store::open_in_memory()?, Store::open_in_memory()?);
+    let snippet = a.upsert_snippet(None, None, "t".into(), "body-gone".into(), None)?;
+    let bundle = a.publish_bundle(&draft("bundle-gone"), 0)?;
+    send(&a, &hub)?;
+    send(&hub, &b)?;
+    assert!(a.delete_snippet(snippet.id)?);
+    a.delete_bundle(bundle.id, bundle.revision)?;
+    send(&a, &hub)?;
+    b.backfill_sync_events(&PrivacyConfig::default())?;
+    send(&b, &hub)?;
+    send(&b, &a)?;
+    for store in [&a, &hub] {
+        assert_eq!(logged(store, "body-gone")? + logged(store, "bundle-gone")?, 0);
+        assert!(store.list_snippets("")?.snippets.is_empty());
+        assert!(store.open_bundle(bundle.id)?.is_none());
+    }
+    // An editor that was still open saves a separate snippet, which syncs.
+    let again = a.upsert_snippet(Some(snippet.id), None, "t".into(), "kept".into(), None)?;
+    assert_ne!(again.id, snippet.id);
+    send(&a, &hub)?;
+    assert_eq!(hub.list_snippets("")?.snippets[0].body, "kept");
+    Ok(())
+}
+
+#[test]
+fn using_an_item_does_not_hide_an_edit_from_another_machine() -> Result<()> {
+    let (a, b) = (Store::open_in_memory()?, Store::open_in_memory()?);
+    let clip = a.record_history(kopipe_core::NewHistoryEntry::text("a", "b", "v1".into()))?.id;
+    let snippet = a.upsert_snippet(None, None, "t".into(), "v1".into(), None)?.id;
+    send(&a, &b)?;
+    pause();
+    a.update_history_text(clip, "v2".into())?;
+    a.upsert_snippet(Some(snippet), None, "t".into(), "v2".into(), None)?;
+    pause();
+    let used = b.mark_used(clip)?.unwrap();
+    b.mark_snippet_used(snippet)?;
+    send(&a, &b)?;
+    let after = b.get_history_item(clip)?.unwrap();
+    assert_eq!(after.text_content.as_deref(), Some("v2"));
+    assert_eq!((after.use_count, after.last_used_at_ms), (used.use_count, used.last_used_at_ms));
+    assert_eq!(b.list_snippets("")?.snippets[0].body, "v2");
+    Ok(())
+}
+
+#[test]
+fn moving_snippets_and_clearing_history_reach_other_machines() -> Result<()> {
+    let (a, b) = (Store::open_in_memory()?, Store::open_in_memory()?);
+    let clip = a.record_history(kopipe_core::NewHistoryEntry::text("a", "b", "clear me".into()))?.id;
+    let snippet = a.upsert_snippet(None, Some("Old"), "t".into(), "x".into(), None)?.id;
+    send(&a, &b)?;
+    pause();
+    a.edit_snippet_folders(&kopipe_core::FolderEdit::Move {
+        snippets: vec![snippet],
+        folder: Some("New".into()),
+    })?;
+    assert_eq!(a.clear_unpinned()?, 1);
+    send(&a, &b)?;
+    let list = b.list_snippets("")?;
+    let folder = list.folders.iter().find(|f| Some(f.id) == list.snippets[0].folder_id);
+    assert_eq!(folder.unwrap().name, "New");
+    assert!(b.list_trashed_history(10)?.iter().any(|item| item.id == clip));
+    Ok(())
+}
+
+#[test]
+fn a_changed_link_drops_the_old_page_details() -> Result<()> {
+    let (a, b) = (Store::open_in_memory()?, Store::open_in_memory()?);
+    let url = "https://example.com/old";
+    let id = a.record_history(kopipe_core::NewHistoryEntry::text("a", "b", url.into()))?.id;
+    send(&a, &b)?;
+    b.save_page(id, url, Some("Old page".into()), None, None)?;
+    pause();
+    a.toggle_pin(id)?;
+    send(&a, &b)?;
+    assert!(b.get_history_item(id)?.unwrap().link.is_some());
+    pause();
+    a.update_history_text(id, "https://example.com/new".into())?;
+    send(&a, &b)?;
+    assert!(b.get_history_item(id)?.unwrap().link.is_none());
+    Ok(())
+}
+
+#[test]
+fn a_hub_keeps_its_own_disabled_items_but_relays_those_of_others() -> Result<()> {
+    let (hub, client) = (Store::open_in_memory()?, Store::open_in_memory()?);
+    let (all, privacy) = (SyncConfig::default(), PrivacyConfig::default());
+    let off = SyncConfig { sync_history: false, ..Default::default() };
+    for i in 0..5 {
+        hub.record_history(kopipe_core::NewHistoryEntry::text("a", "b", format!("hub {i}")))?;
+    }
+    hub.upsert_snippet(None, None, "t".into(), "hub snippet".into(), None)?;
+    client.record_history(kopipe_core::NewHistoryEntry::text("a", "b", "client clip".into()))?;
+    let (events, _) = client.sync_events_since(&BTreeMap::new(), 500, &all, &privacy)?;
+    hub.ingest_remote_events(&events, &off, &privacy)?;
+    // A page smaller than the hidden events still reaches everything that is shared.
+    let (mut since, mut seen) = (BTreeMap::new(), Vec::new());
+    loop {
+        let (events, more) = hub.sync_events_since(&since, 1, &off, &privacy)?;
+        for ev in &events {
+            since.insert(ev.host_id.clone(), ev.seq);
+            seen.push(serde_json::to_string(&ev.payload)?);
+        }
+        if !more {
+            break;
+        }
+    }
+    assert_eq!(seen.len(), 2);
+    assert!(seen.iter().any(|p| p.contains("hub snippet")));
+    assert!(seen.iter().any(|p| p.contains("client clip")));
+    Ok(())
+}
+
+#[test]
+fn private_commands_never_enter_the_sync_log() -> Result<()> {
+    let store = Store::open_in_memory()?;
+    let privacy = PrivacyConfig { secret_detection: false, ..Default::default() };
+    for command in [
+        "kopipe secret add --label demo --value 'test-only'",
+        "kopipe bundle get 01J00000000000000000000000 --json",
+    ] {
+        assert!(!store.record_shell_sync_event(command.into(), "zsh".into(), None, 1, &privacy)?);
+    }
+    assert_eq!(store.sync_total_count()?, 0);
     Ok(())
 }

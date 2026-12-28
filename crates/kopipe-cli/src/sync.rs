@@ -571,7 +571,7 @@ fn handle_hub_pull(stream: &mut TcpStream, req: &HttpRequest, ctx: &HubContext) 
 
     let (plain_events, db_has_more) = {
         let guard = ctx.store.lock().ok().context("store lock poisoned")?;
-        guard.sync_events_since(&pull.since, limit)?
+        guard.sync_events_since(&pull.since, limit, &ctx.cfg.sync, &ctx.cfg.privacy)?
     };
 
     let encrypted_all: Vec<EncryptedSyncEvent> = plain_events
@@ -982,15 +982,6 @@ fn chunk_encrypted_push_batches(
     Ok((batches, skipped_oversized))
 }
 
-/// The clip or snippet an event changes. Later changes must not overtake a deferred one.
-fn event_target(payload: &SyncPayload) -> Option<Ulid> {
-    match payload {
-        SyncPayload::SnippetUpsert { snippet } => Some(snippet.id),
-        SyncPayload::SnippetDelete { id, .. } => Some(*id),
-        _ => payload.history_target().map(|(id, _)| id),
-    }
-}
-
 fn push_pending_events<S: SyncStoreAccess>(
     store: &S,
     ep: &ClientEndpoint<'_>,
@@ -1070,7 +1061,8 @@ fn push_pending_events<S: SyncStoreAccess>(
                 .filter(|h| is_valid_hex_hash(h))
                 .map(|h| blob_states.get(&h).copied().unwrap_or(BlobUploadState::Failed))
                 .collect();
-            let target = event_target(&ev.payload);
+            // Later changes must not overtake a deferred one.
+            let target = ev.payload.item_target().map(|(id, _)| id);
             if states.contains(&BlobUploadState::Gone) {
                 gone_ids.push(ev.id);
             } else if target.is_some_and(|id| deferred_targets.contains(&id))
@@ -1284,6 +1276,7 @@ fn pull_remote_events<S: SyncStoreAccess>(
 
         // Verify key_id BEFORE mutating local state or advancing cursors (W1 fail-closed).
         let mut decrypted_events = Vec::with_capacity(pulled.events.len());
+        let mut skipped_watermarks: Vec<(String, i64)> = Vec::new();
         for env in &pulled.events {
             if env.key_id != ep.cipher.key_id() {
                 return Err(SyncKeyMismatchError {
@@ -1296,7 +1289,13 @@ fn pull_remote_events<S: SyncStoreAccess>(
                 }
                 .into());
             }
-            decrypted_events.push(ep.cipher.decrypt_event(env)?);
+            let event = ep.cipher.decrypt_event(env)?;
+            if ep.sync_cfg.allows(event.tag) {
+                decrypted_events.push(event);
+            } else {
+                // Switched off here: move past it without storing it or fetching its image.
+                skipped_watermarks.push((event.host_id, event.seq));
+            }
         }
 
         // Resolve referenced blobs under brief lock, then fetch and verify outside lock.
@@ -1435,12 +1434,11 @@ fn pull_remote_events<S: SyncStoreAccess>(
         // - Oversized or deleted image -> skip event cleanly and advance watermark so subsequent clips arrive.
         // - Transient blob failure -> stop advancing that host so the image retries on next sync.
         let mut ready_events: Vec<SyncEvent> = Vec::with_capacity(decrypted_events.len());
-        let mut skipped_watermarks: Vec<(String, i64)> = Vec::new();
-        let mut blocked_hosts: HashSet<String> = HashSet::new();
+        let mut blocked_hosts: HashMap<String, i64> = HashMap::new();
         let mut transient_blob_failures = 0usize;
 
         for ev in decrypted_events {
-            if blocked_hosts.contains(&ev.host_id) {
+            if blocked_hosts.contains_key(&ev.host_id) {
                 continue;
             }
             let mut has_oversized = false;
@@ -1458,7 +1456,7 @@ fn pull_remote_events<S: SyncStoreAccess>(
                 }
             }
             if has_failed {
-                blocked_hosts.insert(ev.host_id);
+                blocked_hosts.insert(ev.host_id, ev.seq);
                 transient_blob_failures += 1;
                 continue;
             }
@@ -1476,6 +1474,9 @@ fn pull_remote_events<S: SyncStoreAccess>(
             }
             let ingest = s.ingest_remote_events(&ready_events, ep.sync_cfg, ep.privacy)?;
             for (host_id, seq) in &skipped_watermarks {
+                if blocked_hosts.get(host_id).is_some_and(|failed| failed < seq) {
+                    continue;
+                }
                 s.advance_remote_sync_watermark(host_id, *seq)?;
             }
             Ok(ingest)
@@ -2440,6 +2441,37 @@ mod tests {
             cap_encrypted_events_by_wire_bytes(page, false, MAX_BATCH_WIRE_BYTES)?;
         assert_eq!(kept.iter().map(|ev| ev.seq).collect::<Vec<_>>(), [2]);
         assert!(!has_more);
+        Ok(())
+    }
+
+    #[test]
+    fn switched_off_types_are_neither_served_nor_stored() -> Result<()> {
+        let cipher = test_cipher();
+        let source = Arc::new(Mutex::new(Store::open_in_memory()?));
+        {
+            let s = source.lock().unwrap();
+            s.record_history(test_image_entry(5000))?;
+            s.record_history(text("private to this machine"))?;
+            s.upsert_snippet(None, None, "t".into(), "shared".into(), None)?;
+        }
+        let off = SyncConfig { sync_history: false, ..Default::default() };
+        // Off on the Hub, then off on the client.
+        for (hub_off, client_cfg) in [(true, SyncConfig::default()), (false, off)] {
+            let port = serve_hub(&source, |c| c.sync.sync_history = !hub_off, Some(cipher.clone()))?;
+            let client = Store::open_in_memory()?;
+            let report = sync_once_to_endpoint_with_cipher(
+                &client,
+                &client_cfg,
+                &PrivacyConfig::default(),
+                &cipher,
+                "127.0.0.1",
+                port,
+            )?;
+            assert_eq!((report.pulled_events, report.pulled_blobs), (1, 0));
+            assert_eq!(client.sync_total_count()?, 1);
+            assert_eq!(client.history_count()?, 0);
+            assert_eq!(client.list_snippets("")?.snippets[0].body, "shared");
+        }
         Ok(())
     }
 }

@@ -172,6 +172,7 @@ port = 7384
 bind = "tailscale"
 auth_token = ""
 interval_secs = 5
+# A type that is off is neither sent nor kept here. A Hub still relays it for other machines
 sync_history = true
 sync_snippets = true
 sync_bundles = true

@@ -157,7 +157,7 @@ impl SyncCipher {
     }
 
     pub fn encrypt_event(&self, event: &SyncEvent) -> Result<EncryptedSyncEvent> {
-        let (item_token, is_purge) = match event.payload.history_target() {
+        let (item_token, is_purge) = match event.payload.item_target() {
             Some((target_id, purge)) => (Some(self.history_item_token(target_id)), purge),
             None => (None, false),
         };
@@ -239,7 +239,7 @@ impl SyncCipher {
             env.tag,
             payload.tag()
         );
-        let (expected_token, expected_purge) = match payload.history_target() {
+        let (expected_token, expected_purge) = match payload.item_target() {
             Some((target_id, purge)) => (Some(self.history_item_token(target_id)), purge),
             None => (None, false),
         };

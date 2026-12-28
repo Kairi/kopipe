@@ -79,9 +79,20 @@ impl Store {
                 };
                 let mut update = self
                     .conn
-                    .prepare("UPDATE snippets SET folder_id = ?1 WHERE id = ?2 AND deleted_at_ms IS NULL")?;
+                    .prepare(
+                        "UPDATE snippets SET folder_id = ?1, updated_at_ms = ?2
+                         WHERE id = ?3 AND deleted_at_ms IS NULL AND folder_id IS NOT ?1
+                         RETURNING id, folder_id, title, body, shortcut_keyword, image_blob_hash,
+                                   use_count, updated_at_ms, deleted_at_ms",
+                    )?;
+                let now = now_ms();
                 for id in snippets {
-                    update.execute(params![folder, id.to_string()])?;
+                    let moved = update
+                        .query_row(params![folder, now, id.to_string()], crate::snippets::row_to_snippet)
+                        .optional()?;
+                    if let Some(snippet) = moved {
+                        self.append_local_sync_event(kopipe_core::SyncPayload::SnippetUpsert { snippet })?;
+                    }
                 }
                 Ok(())
             }

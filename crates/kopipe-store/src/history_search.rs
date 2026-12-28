@@ -18,7 +18,7 @@ struct SnapshotRevision {
 
 pub(super) struct SearchSnapshot {
     rev: SnapshotRevision,
-    /// Active rows in canonical `(pinned DESC, last_used_at_ms DESC)` order.
+    /// Active rows in canonical `(pinned DESC, last_used_at_ms DESC, rowid DESC)` order.
     items: Vec<HistoryItem>,
 }
 
@@ -58,7 +58,7 @@ fn load_snapshot(
         let mut stmt = conn.prepare(&format!(
             "SELECT {HISTORY_COLUMNS} FROM history_items
              WHERE deleted_at_ms IS NULL
-             ORDER BY pinned DESC, last_used_at_ms DESC"
+             ORDER BY pinned DESC, last_used_at_ms DESC, rowid DESC"
         ))?;
         let mut rows = stmt.query([])?;
         let mut items = Vec::new();

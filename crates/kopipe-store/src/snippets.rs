@@ -48,8 +48,9 @@ impl Store {
             };
             let now = now_ms();
             let id = match id {
-                Some(id) => id,
-                None => Ulid::new(),
+                Some(id) if !self.has_tombstone(&id.to_string())? => id,
+                // A snippet deleted while its editor was open is saved as a new one.
+                _ => Ulid::new(),
             };
             let use_count = self.conn.query_row(
                 r#"
@@ -144,6 +145,7 @@ impl Store {
                 return Ok(false);
             }
             self.clear_sync_records()?;
+            self.retire_sync_item(id)?;
             self.append_local_sync_event(kopipe_core::SyncPayload::SnippetDelete {
                 id,
                 deleted_at_ms: now_ms(),
@@ -157,10 +159,10 @@ impl Store {
     }
 
     pub fn mark_snippet_used(&self, id: Ulid) -> Result<bool> {
-        let now = now_ms();
+        // The update time orders edits between machines. Using a snippet is not an edit.
         let affected = self.conn.execute(
-            "UPDATE snippets SET use_count = use_count + 1, updated_at_ms = ?1 WHERE id = ?2 AND deleted_at_ms IS NULL",
-            params![now, id.to_string()],
+            "UPDATE snippets SET use_count = use_count + 1 WHERE id = ?1 AND deleted_at_ms IS NULL",
+            [id.to_string()],
         )?;
         Ok(affected > 0)
     }

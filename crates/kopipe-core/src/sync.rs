@@ -216,6 +216,17 @@ pub enum SyncPayload {
     },
 }
 
+impl crate::SyncConfig {
+    pub fn allows(&self, tag: SyncTag) -> bool {
+        match tag {
+            SyncTag::History => self.sync_history,
+            SyncTag::Snippet | SyncTag::Folder => self.sync_snippets,
+            SyncTag::Bundle => self.sync_bundles,
+            SyncTag::Shell => self.sync_shell_history,
+        }
+    }
+}
+
 impl SyncPayload {
     pub fn tag(&self) -> SyncTag {
         match self {
@@ -256,16 +267,20 @@ impl SyncPayload {
         }
     }
 
-    /// Return `(history_id, is_purge)` for history events so v2 E2EE can attach a keyed
-    /// per-item correlation token allowing Relay-Only Hubs to erase purged ciphertexts.
-    pub fn history_target(&self) -> Option<(Ulid, bool)> {
+    /// The clip, snippet or bundle this event belongs to, and whether the event removes it for good.
+    /// Relay-Only Hubs get this as a keyed token, so they can drop the ciphertext of removed items.
+    pub fn item_target(&self) -> Option<(Ulid, bool)> {
         match self {
             Self::HistoryUpsert { item } => Some((item.id, false)),
             Self::HistoryPin { id, .. }
             | Self::HistoryDelete { id, .. }
             | Self::HistoryRestore { id, .. } => Some((*id, false)),
-            Self::HistoryPurge { id, .. } => Some((*id, true)),
-            _ => None,
+            Self::SnippetUpsert { snippet } => Some((snippet.id, false)),
+            Self::BundleUpsert { bundle } => Some((bundle.id, false)),
+            Self::BundleRevoke { bundle_id, .. } => Some((*bundle_id, false)),
+            Self::HistoryPurge { id, .. } | Self::SnippetDelete { id, .. } => Some((*id, true)),
+            Self::BundleDelete { bundle_id, .. } => Some((*bundle_id, true)),
+            Self::SnippetFolderUpsert { .. } | Self::ShellCommand { .. } => None,
         }
     }
 
@@ -318,7 +333,7 @@ pub struct EncryptedSyncEvent {
     /// prior encrypted envelopes when a purge tombstone arrives, without learning the ULID.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub item_token: Option<String>,
-    /// True only for `HistoryPurge` envelopes; authenticated inside AAD.
+    /// True only for events that remove an item for good; authenticated inside AAD.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub is_purge: bool,
 }

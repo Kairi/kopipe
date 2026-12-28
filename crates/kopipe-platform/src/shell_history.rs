@@ -65,40 +65,27 @@ fn append_shell_log_line(path: &Path, line: &KopipeShellLogLine, max_bytes: u64)
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
+    // Without a lock the command is still recorded, but the log is left uncompacted.
+    let lock = lock_shell_log(path).ok();
     let mut file = OpenOptions::new().create(true).append(true).open(path)?;
-    writeln!(file, "{}", serde_json::to_string(line)?)?;
+    file.write_all(format!("{}\n", serde_json::to_string(line)?).as_bytes())?;
     let size = file.metadata().map(|m| m.len()).unwrap_or(0);
     drop(file);
-    if size > max_bytes {
+    if size > max_bytes && lock.is_some() {
         let _ = compact_shell_log(path, max_bytes);
     }
     Ok(())
 }
 
-struct CompactionLock(PathBuf);
-
-impl CompactionLock {
-    fn try_acquire(log_path: &Path) -> Option<Self> {
-        let lock_path = log_path.with_extension("jsonl.lock");
-        if let Ok(meta) = fs::metadata(&lock_path)
-            && let Ok(age) = meta.modified().and_then(|m| m.elapsed().map_err(io::Error::other))
-            && age > std::time::Duration::from_secs(30)
-        {
-            let _ = fs::remove_file(&lock_path);
-        }
-        OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&lock_path)
-            .ok()?;
-        Some(Self(lock_path))
-    }
-}
-
-impl Drop for CompactionLock {
-    fn drop(&mut self) {
-        let _ = fs::remove_file(&self.0);
-    }
+/// Held while writing, so that compaction never replaces the log under another process's append.
+fn lock_shell_log(log_path: &Path) -> io::Result<File> {
+    let lock = OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(log_path.with_extension("jsonl.lock"))?;
+    lock.lock()?;
+    Ok(lock)
 }
 
 fn replace_file_atomic(tmp_path: &Path, target: &Path) -> io::Result<()> {
@@ -129,10 +116,8 @@ fn replace_file_atomic(tmp_path: &Path, target: &Path) -> io::Result<()> {
 
 /// Deduplicate and compact `shell_history.jsonl` so older unique commands and accurate
 /// frequencies survive past `max_bytes` while keeping disk size bounded.
+/// The caller holds the lock from [`lock_shell_log`].
 fn compact_shell_log(path: &Path, max_bytes: u64) -> anyhow::Result<()> {
-    let Some(_lock) = CompactionLock::try_acquire(path) else {
-        return Ok(());
-    };
     let bytes = fs::read(path)?;
     let text = String::from_utf8_lossy(&bytes);
     let mut merged: HashMap<(String, String, Option<String>), (i64, u32)> = HashMap::new();
@@ -1092,5 +1077,34 @@ other-tool add --value 'ordinary'
         assert_eq!(entries[1].frequency, 1);
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn concurrent_appends_survive_compaction() {
+        let dir = std::env::temp_dir().join(format!("kopipe-shell-race-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let path = dir.join("shell_history.jsonl");
+        std::thread::scope(|scope| {
+            for thread in 0..4 {
+                let path = &path;
+                scope.spawn(move || {
+                    for i in 0..200 {
+                        let line = KopipeShellLogLine {
+                            cmd: format!("command {thread}"),
+                            shell: "zsh".into(),
+                            cwd: None,
+                            ts: i,
+                            count: 1,
+                        };
+                        append_shell_log_line(path, &line, 1024).unwrap();
+                    }
+                });
+            }
+        });
+        let mut raw = Vec::new();
+        parse_kopipe_shell_log(&fs::read(&path).unwrap(), &mut raw, &mut 0);
+        let entries = deduplicate_and_sort(raw, 20);
+        assert_eq!(entries.iter().map(|e| e.frequency).collect::<Vec<_>>(), [200; 4]);
+        fs::remove_dir_all(&dir).unwrap();
     }
 }

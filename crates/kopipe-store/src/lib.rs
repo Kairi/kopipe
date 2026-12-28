@@ -516,7 +516,7 @@ impl Store {
                 sql.push_str(" AND host_id = ?");
                 bind_values.push(host_id.clone().into());
             }
-            sql.push_str(" ORDER BY pinned DESC, last_used_at_ms DESC LIMIT ?");
+            sql.push_str(" ORDER BY pinned DESC, last_used_at_ms DESC, rowid DESC LIMIT ?");
             bind_values.push(i64::try_from(limit).unwrap_or(i64::MAX).into());
             let mut stmt = self.conn.prepare(&sql)?;
             let rows = stmt.query(rusqlite::params_from_iter(bind_values))?;
@@ -646,10 +646,10 @@ impl Store {
             let now = now_ms();
             item.use_count += 1;
             item.last_used_at_ms = now;
-            item.updated_at_ms = now;
+            // The update time orders edits between machines. Using a clip is not an edit.
             self.conn.execute(
-                "UPDATE history_items SET use_count = ?1, last_used_at_ms = ?2, updated_at_ms = ?3 WHERE id = ?4",
-                params![item.use_count as i64, now, now, id.to_string()],
+                "UPDATE history_items SET use_count = ?1, last_used_at_ms = ?2 WHERE id = ?3",
+                params![item.use_count as i64, now, id.to_string()],
             )?;
             Ok(Some(item))
         })
@@ -775,11 +775,24 @@ impl Store {
     }
 
     pub fn clear_unpinned(&self) -> Result<usize> {
-        Ok(self.conn.execute(
-            "UPDATE history_items SET deleted_at_ms = ?1, updated_at_ms = ?1
-             WHERE deleted_at_ms IS NULL AND pinned = 0 AND paste_later = 0",
-            [now_ms()],
-        )?)
+        self.with_immediate_tx(|| {
+            let now = now_ms();
+            let ids = self
+                .conn
+                .prepare(
+                    "UPDATE history_items SET deleted_at_ms = ?1, updated_at_ms = ?1
+                     WHERE deleted_at_ms IS NULL AND pinned = 0 AND paste_later = 0 RETURNING id",
+                )?
+                .query_map([now], |row| ulid_at(row, 0))?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            for &id in &ids {
+                self.append_local_sync_event(kopipe_core::SyncPayload::HistoryDelete {
+                    id,
+                    deleted_at_ms: now,
+                })?;
+            }
+            Ok(ids.len())
+        })
     }
 
     pub fn enforce_retention(&self, max_items: usize, retention_days: u64) -> Result<usize> {

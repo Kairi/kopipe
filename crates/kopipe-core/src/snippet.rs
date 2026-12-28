@@ -380,6 +380,13 @@ pub fn local_day_bounds_ms(year: i64, month: u32, day: u32) -> Option<(i64, i64)
     Some((start_ms, end_ms))
 }
 
+/// Start of the local calendar day that contains `epoch_ms`.
+pub(crate) fn local_day_start_ms(epoch_ms: i64) -> Option<i64> {
+    let local_ms = epoch_ms + local_utc_offset_ms_for_timestamp(epoch_ms);
+    let (y, m, d, _, _, _) = civil_from_unix_utc(local_ms.div_euclid(1_000));
+    local_day_bounds_ms(y, m, d).map(|(start, _)| start)
+}
+
 /// Howard Hinnant's days-from-civil algorithm (days since 1970-01-01).
 pub(crate) fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
     let y = if m <= 2 { y - 1 } else { y };

@@ -1,5 +1,5 @@
 use super::{
-    RemoteShellCommand, SyncIngestResult, SyncPeerUpdate, retirable_target, tag_enabled,
+    RemoteShellCommand, SyncIngestResult, SyncPeerUpdate, retirable_target,
 };
 use crate::{Store, now_ms};
 use anyhow::Result;
@@ -98,7 +98,7 @@ impl Store {
                 )?;
                 self.record_sync_watermark(&event.host_id, event.seq, 0)?;
 
-                if tag_enabled(event.tag, sync_cfg) {
+                if sync_cfg.allows(event.tag) {
                     self.apply_remote_payload(&event.payload, &mut result)?;
                 }
                 if event.host_id != self.host_id {
@@ -350,6 +350,7 @@ impl Store {
             SyncPayload::SnippetDelete { id, .. } => {
                 self.conn
                     .execute("DELETE FROM snippets WHERE id = ?1", [id.to_string()])?;
+                self.retire_sync_item(*id)?;
             }
             SyncPayload::BundleUpsert { bundle } => {
                 self.apply_remote_bundle_upsert(bundle)?;
@@ -456,9 +457,9 @@ impl Store {
                 updated_at_ms = excluded.updated_at_ms,
                 deleted_at_ms = excluded.deleted_at_ms,
                 paste_later = excluded.paste_later,
-                link_title = COALESCE(excluded.link_title, history_items.link_title),
-                link_description = COALESCE(excluded.link_description, history_items.link_description),
-                link_image = COALESCE(excluded.link_image, history_items.link_image)
+                link_title = COALESCE(excluded.link_title, IIF(history_items.text_content IS excluded.text_content, history_items.link_title, NULL)),
+                link_description = COALESCE(excluded.link_description, IIF(history_items.text_content IS excluded.text_content, history_items.link_description, NULL)),
+                link_image = COALESCE(excluded.link_image, IIF(history_items.text_content IS excluded.text_content, history_items.link_image, NULL))
             "#,
             params![
                 item.id.to_string(),

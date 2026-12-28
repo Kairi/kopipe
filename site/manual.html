@@ -501,9 +501,9 @@ kopipe sync now --backfill
 kopipe sync key status
 kopipe sync peers
 kopipe sync status</pre></div>
-          <p>A relay-only Hub cannot read contents or images. It can see machine names and IDs, item types, times, sizes, which events concern the same clip, and which clips were permanently deleted. Permanently deleting a clip also drops its encrypted event from the relay, but encrypted images stay there until <code>kopipe sync reset-relay</code>.</p>
+          <p>A relay-only Hub cannot read contents or images. It can see machine names and IDs, item types, times, sizes, which events concern the same clip, snippet or bundle, and which of them were permanently deleted. Permanent deletion also drops the item's encrypted events from the relay, but encrypted images stay there until <code>kopipe sync reset-relay</code>.</p>
           <p>To replace the Sync Key, run <code>kopipe sync key generate --force</code> on one machine and <code>kopipe sync key import --stdin</code> on every other machine that holds it. With a relay-only Hub, also run <code>kopipe sync reset-relay</code> there. Then run <code>kopipe sync now --backfill</code> on each client. Machines with a different key stop syncing with an error and keep their unsent changes.</p>
-          <p>Other machines receive bundle drafts and published versions separately, so a shared ID keeps showing the version you published. A stopped share, a deleted bundle or a permanently deleted clip does not come back from a machine that was offline.</p>
+          <p>Other machines receive bundle drafts and published versions separately, so a shared ID keeps showing the version you published. A stopped share, a deleted snippet or bundle, or a permanently deleted clip does not come back from a machine that was offline. Turning off a type under Sync stops this machine from sending or keeping that type, while a Hub still passes on what other machines send. After turning it on again, run <code>kopipe sync now --backfill</code> on the machine that has the items.</p>
           <p>Clips synced from another machine show a subtle <code>@hostname</code> badge in the list and preview, and can be filtered with <code>host:&lt;name&gt;</code>.
             Open Settings (<kbd>Ctrl+,</kbd> → <strong>Sync</strong> <kbd>Ctrl+7</kbd>) to check your live <strong>Sync Status</strong> panel (Client/Hub/Relay-Only role, E2EE v2 key status, synced machines with last-sync times, visible Tailscale peers, and <strong>Sync Now</strong> / <strong>Refresh</strong> buttons), or run <strong>Sync now</strong> from the Command Palette (<kbd data-key="OpenCommandPalette">Ctrl+Shift+P</kbd>).
             Legacy plaintext <code>/api/v1/sync/*</code> requests are rejected with HTTP <code>426 Upgrade Required</code>.
@@ -604,7 +604,7 @@ kopipe sync status</pre></div>
               </tr>
               <tr>
                 <td><code>kopipe search &lt;query&gt; [--pinned] [-n N] [--json]</code></td>
-                <td>Bidirectional CJK ↔ EN search (Romaji/Yomigana, Pinyin/Zhuyin, Romaja/2-Beolsik/first consonants + reverse JA Kana, KO 2-Beolsik, ZH Pinyin/Zhuyin) &amp; filters (<code>after:24h|YYYY-MM-DD</code>, <code>before:</code>, <code>app:</code>, <code>host:</code>, <code>kind:</code>, <code>dir:</code>, <code>uses:&gt;N</code>, <code>len:&gt;N</code>). Dates use your local time.</td>
+                <td>Bidirectional CJK ↔ EN search (Romaji/Yomigana, Pinyin/Zhuyin, Romaja/2-Beolsik/first consonants + reverse JA Kana, KO 2-Beolsik, ZH Pinyin/Zhuyin) &amp; filters (<code>after:24h|today|yesterday|YYYY-MM-DD</code>, <code>before:</code>, <code>app:</code>, <code>host:</code>, <code>kind:</code>, <code>dir:</code>, <code>uses:&gt;N</code>, <code>len:&gt;N</code>). Dates use your local time.</td>
               </tr>
               <tr>
                 <td><code>kopipe get [ULID] [--json]</code></td>
