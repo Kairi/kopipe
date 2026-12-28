@@ -518,22 +518,20 @@ fn spawn_sync_worker(state: Arc<DaemonState>) -> thread::JoinHandle<()> {
                         } else {
                             kopipe_core::TailscaleStatus::unavailable("direct endpoint")
                         };
-                        let report = state.store.lock().ok().and_then(|store| {
-                            match crate::sync::sync_once_with_hub(
-                                &store,
-                                &spec.sync,
-                                &spec.privacy,
-                                &ts_status,
-                            ) {
-                                Ok(rep) => Some(rep),
-                                Err(err) => {
-                                    tracing::debug!(
-                                        "sync cycle skipped (offline or hub unreachable): {err:#}"
-                                    );
-                                    None
-                                }
+                        let report = match crate::sync::sync_once_with_hub_shared(
+                            &state.store,
+                            &spec.sync,
+                            &spec.privacy,
+                            &ts_status,
+                        ) {
+                            Ok(rep) => Some(rep),
+                            Err(err) => {
+                                tracing::debug!(
+                                    "sync cycle skipped (offline or hub unreachable): {err:#}"
+                                );
+                                None
                             }
-                        });
+                        };
                         if let Some(rep) = report {
                             if rep.pushed_events > 0 || rep.pulled_events > 0 {
                                 tracing::info!(
@@ -1048,19 +1046,17 @@ fn handle_sync_now(state: &DaemonState) -> IpcResponse {
     } else {
         kopipe_core::TailscaleStatus::unavailable("direct endpoint")
     };
-    let report = {
-        let Ok(store) = state.store.lock() else {
+    let report = match crate::sync::sync_once_with_hub_shared(
+        &state.store,
+        &cfg.sync,
+        &cfg.privacy,
+        &ts_status,
+    ) {
+        Ok(rep) => rep,
+        Err(err) => {
             return IpcResponse::Error {
-                message: "store lock poisoned".to_string(),
+                message: format!("sync failed: {err:#}"),
             };
-        };
-        match crate::sync::sync_once_with_hub(&store, &cfg.sync, &cfg.privacy, &ts_status) {
-            Ok(rep) => rep,
-            Err(err) => {
-                return IpcResponse::Error {
-                    message: format!("sync failed: {err:#}"),
-                };
-            }
         }
     };
     if cfg.sync.auto_copy_remote

@@ -387,6 +387,23 @@ fn handle_hub_blob(
     }
 }
 
+trait SyncStoreAccess {
+    fn with_store<R>(&self, f: impl FnOnce(&Store) -> Result<R>) -> Result<R>;
+}
+
+impl SyncStoreAccess for Store {
+    fn with_store<R>(&self, f: impl FnOnce(&Store) -> Result<R>) -> Result<R> {
+        f(self)
+    }
+}
+
+impl SyncStoreAccess for Mutex<Store> {
+    fn with_store<R>(&self, f: impl FnOnce(&Store) -> Result<R>) -> Result<R> {
+        let guard = self.lock().ok().context("store lock poisoned")?;
+        f(&guard)
+    }
+}
+
 /// Perform one full offline-safe push + pull cycle against the configured Tailscale sync hub.
 pub fn sync_once_with_hub(
     store: &Store,
@@ -398,8 +415,30 @@ pub fn sync_once_with_hub(
     sync_once_to_endpoint(store, sync_cfg, privacy, &host, port)
 }
 
+/// Same as `sync_once_with_hub`, acquiring `Mutex<Store>` only for brief DB reads/writes
+/// and never across network I/O so clipboard capture and IPC stay responsive.
+pub fn sync_once_with_hub_shared(
+    store: &Mutex<Store>,
+    sync_cfg: &SyncConfig,
+    privacy: &PrivacyConfig,
+    ts_status: &TailscaleStatus,
+) -> Result<SyncCycleReport> {
+    let (host, port) = resolve_hub_endpoint(&sync_cfg.hub, sync_cfg.port, ts_status)?;
+    sync_once_to_endpoint_inner(store, sync_cfg, privacy, &host, port)
+}
+
 pub fn sync_once_to_endpoint(
     store: &Store,
+    sync_cfg: &SyncConfig,
+    privacy: &PrivacyConfig,
+    host: &str,
+    port: u16,
+) -> Result<SyncCycleReport> {
+    sync_once_to_endpoint_inner(store, sync_cfg, privacy, host, port)
+}
+
+fn sync_once_to_endpoint_inner<S: SyncStoreAccess>(
+    store: &S,
     sync_cfg: &SyncConfig,
     privacy: &PrivacyConfig,
     host: &str,
@@ -410,7 +449,7 @@ pub fn sync_once_to_endpoint(
         ..Default::default()
     };
 
-    // 1. Fetch hub vector clock.
+    // 1. Fetch hub vector clock (zero store lock held during HTTP I/O).
     let status_resp = http_request(
         &HttpClientRequest::new(host, port, "GET", "/api/v1/sync/status")
             .auth_token(&sync_cfg.auth_token)
@@ -429,51 +468,57 @@ pub fn sync_once_to_endpoint(
     // 2. Push local pending events in batches (uploading missing image blobs first).
     let mut uploaded_blobs = HashSet::new();
     loop {
-        let batch = store.sync_events_to_push(
-            &hub_status.host_seqs,
-            sync_cfg,
-            privacy,
-            MAX_EVENTS_PER_BATCH,
-        )?;
+        let (batch, candidate_blobs) = store.with_store(|s| {
+            let batch = s.sync_events_to_push(
+                &hub_status.host_seqs,
+                sync_cfg,
+                privacy,
+                MAX_EVENTS_PER_BATCH,
+            )?;
+            let mut blobs = Vec::new();
+            for event in &batch {
+                for hash in event.payload.referenced_blob_hashes() {
+                    if !is_valid_hex_hash(&hash) || !uploaded_blobs.insert(hash.clone()) {
+                        continue;
+                    }
+                    if let Some(bytes) = s.blobs().get(&hash)?
+                        && bytes.len() <= sync_cfg.max_blob_bytes
+                    {
+                        blobs.push((hash, bytes));
+                    }
+                }
+            }
+            Ok((batch, blobs))
+        })?;
         if batch.is_empty() {
             break;
         }
-        for event in &batch {
-            for hash in event.payload.referenced_blob_hashes() {
-                if !is_valid_hex_hash(&hash) || !uploaded_blobs.insert(hash.clone()) {
-                    continue;
-                }
-                if let Some(bytes) = store.blobs().get(&hash)? {
-                    if bytes.len() > sync_cfg.max_blob_bytes {
-                        continue;
-                    }
-                    let head = http_request(
-                        &HttpClientRequest::new(
-                            host,
-                            port,
-                            "HEAD",
-                            &format!("/api/v1/sync/blobs/{hash}"),
-                        )
-                        .auth_token(&sync_cfg.auth_token)
-                        .max_response_bytes(1024),
-                    )?;
-                    if head.status == 404 {
-                        let put = http_request(
-                            &HttpClientRequest::new(
-                                host,
-                                port,
-                                "PUT",
-                                &format!("/api/v1/sync/blobs/{hash}"),
-                            )
-                            .auth_token(&sync_cfg.auth_token)
-                            .content_type(Some("application/octet-stream"))
-                            .body(&bytes)
-                            .max_response_bytes(4096),
-                        )?;
-                        if put.status == 200 {
-                            report.pushed_blobs += 1;
-                        }
-                    }
+        for (hash, bytes) in candidate_blobs {
+            let head = http_request(
+                &HttpClientRequest::new(
+                    host,
+                    port,
+                    "HEAD",
+                    &format!("/api/v1/sync/blobs/{hash}"),
+                )
+                .auth_token(&sync_cfg.auth_token)
+                .max_response_bytes(1024),
+            )?;
+            if head.status == 404 {
+                let put = http_request(
+                    &HttpClientRequest::new(
+                        host,
+                        port,
+                        "PUT",
+                        &format!("/api/v1/sync/blobs/{hash}"),
+                    )
+                    .auth_token(&sync_cfg.auth_token)
+                    .content_type(Some("application/octet-stream"))
+                    .body(&bytes)
+                    .max_response_bytes(4096),
+                )?;
+                if put.status == 200 {
+                    report.pushed_blobs += 1;
                 }
             }
         }
@@ -495,7 +540,7 @@ pub fn sync_once_to_endpoint(
             );
         }
         let parsed: SyncPushResponse = serde_json::from_slice(&push_resp.body)?;
-        store.mark_sync_events_pushed(&ids)?;
+        store.with_store(|s| s.mark_sync_events_pushed(&ids))?;
         report.pushed_events += parsed.accepted;
         hub_status.host_seqs = parsed.host_seqs;
         if ids.len() < MAX_EVENTS_PER_BATCH {
@@ -506,12 +551,14 @@ pub fn sync_once_to_endpoint(
     // 3. Pull remote events from the hub in batches.
     let mut downloaded_blobs = HashSet::new();
     loop {
-        let since = store.sync_host_seqs()?;
-        let req_body = serde_json::to_vec(&SyncPullRequest {
-            since,
-            limit: MAX_EVENTS_PER_BATCH,
-            client_host_id: Some(store.host_id().to_string()),
-            client_hostname: Some(store.hostname().to_string()),
+        let req_body = store.with_store(|s| {
+            let since = s.sync_host_seqs()?;
+            Ok(serde_json::to_vec(&SyncPullRequest {
+                since,
+                limit: MAX_EVENTS_PER_BATCH,
+                client_host_id: Some(s.host_id().to_string()),
+                client_hostname: Some(s.hostname().to_string()),
+            })?)
         })?;
         let pull_resp = http_request(
             &HttpClientRequest::new(host, port, "POST", "/api/v1/sync/pull")
@@ -532,35 +579,48 @@ pub fn sync_once_to_endpoint(
             break;
         }
 
-        // Fetch any referenced image blobs that are not yet present locally.
-        for event in &pulled.events {
-            for hash in event.payload.referenced_blob_hashes() {
-                if !is_valid_hex_hash(&hash) || !downloaded_blobs.insert(hash.clone()) {
-                    continue;
-                }
-                if store.blobs().get(&hash)?.is_none() {
-                    let blob_resp = http_request(
-                        &HttpClientRequest::new(
-                            host,
-                            port,
-                            "GET",
-                            &format!("/api/v1/sync/blobs/{hash}"),
-                        )
-                        .auth_token(&sync_cfg.auth_token)
-                        .max_response_bytes(sync_cfg.max_blob_bytes.max(1024)),
-                    )?;
-                    if blob_resp.status == 200 {
-                        let actual = blake3::hash(&blob_resp.body).to_hex().to_string();
-                        if actual.eq_ignore_ascii_case(&hash) {
-                            store.blobs().put(&blob_resp.body)?;
-                            report.pulled_blobs += 1;
-                        }
+        // Identify missing blobs under a brief lock, fetch over HTTP unlocked, then persist.
+        let missing_blobs = store.with_store(|s| {
+            let mut missing = Vec::new();
+            for event in &pulled.events {
+                for hash in event.payload.referenced_blob_hashes() {
+                    if !is_valid_hex_hash(&hash) || !downloaded_blobs.insert(hash.clone()) {
+                        continue;
                     }
+                    if s.blobs().get(&hash)?.is_none() {
+                        missing.push(hash);
+                    }
+                }
+            }
+            Ok(missing)
+        })?;
+        let mut verified_blobs = Vec::new();
+        for hash in missing_blobs {
+            let blob_resp = http_request(
+                &HttpClientRequest::new(
+                    host,
+                    port,
+                    "GET",
+                    &format!("/api/v1/sync/blobs/{hash}"),
+                )
+                .auth_token(&sync_cfg.auth_token)
+                .max_response_bytes(sync_cfg.max_blob_bytes.max(1024)),
+            )?;
+            if blob_resp.status == 200 {
+                let actual = blake3::hash(&blob_resp.body).to_hex().to_string();
+                if actual.eq_ignore_ascii_case(&hash) {
+                    verified_blobs.push(blob_resp.body);
                 }
             }
         }
 
-        let ingest = store.ingest_remote_events(&pulled.events, sync_cfg, privacy)?;
+        let ingest = store.with_store(|s| {
+            for body in &verified_blobs {
+                s.blobs().put(body)?;
+            }
+            s.ingest_remote_events(&pulled.events, sync_cfg, privacy)
+        })?;
+        report.pulled_blobs += verified_blobs.len();
         report.pulled_events += ingest.accepted;
         if let Some(newest) = ingest.newest_remote_history {
             let replace = report
@@ -585,21 +645,23 @@ pub fn sync_once_to_endpoint(
         }
     }
 
-    let _ = store.record_sync_peer(&SyncPeerUpdate {
-        host_id: &hub_status.hub_host_id,
-        hostname: &hub_status.hub_hostname,
-        role: "hub",
-        synced_at_ms: now_ms(),
-        last_pushed_events: report.pushed_events as u64,
-        last_pulled_events: report.pulled_events as u64,
-        total_events_delta: report.pushed_events as u64,
+    let _ = store.with_store(|s| {
+        let _ = s.record_sync_peer(&SyncPeerUpdate {
+            host_id: &hub_status.hub_host_id,
+            hostname: &hub_status.hub_hostname,
+            role: "hub",
+            synced_at_ms: now_ms(),
+            last_pushed_events: report.pushed_events as u64,
+            last_pulled_events: report.pulled_events as u64,
+            total_events_delta: report.pushed_events as u64,
+        });
+        let _ = s.compact_sync_events(
+            sync_cfg.max_sync_events,
+            sync_cfg.event_retention_days,
+            false,
+        );
+        Ok(())
     });
-
-    let _ = store.compact_sync_events(
-        sync_cfg.max_sync_events,
-        sync_cfg.event_retention_days,
-        false,
-    );
 
     Ok(report)
 }
@@ -743,6 +805,114 @@ mod tests {
 
         shutdown.store(true, Ordering::Relaxed);
         let _ = handle.join();
+        Ok(())
+    }
+
+    #[test]
+    fn shared_sync_does_not_hold_store_lock_during_slow_network_io() -> Result<()> {
+        use std::sync::mpsc;
+
+        let listener = TcpListener::bind("127.0.0.1:0")?;
+        let port = listener.local_addr()?.port();
+        let (seen_tx, seen_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel();
+
+        // Mock slow Hub that pauses on /api/v1/sync/status until released.
+        let hub_thread = thread::spawn(move || -> Result<()> {
+            let (mut s1, _) = listener.accept()?;
+            let _req1 = read_http_request(&s1, 64 * 1024)?;
+            let _ = seen_tx.send(());
+            let _ = release_rx.recv_timeout(Duration::from_secs(5));
+            write_json_bytes(
+                &mut s1,
+                200,
+                "OK",
+                &serde_json::to_vec(&SyncStatusResponse {
+                    protocol_version: SYNC_PROTOCOL_VERSION.into(),
+                    hub_host_id: "slow-hub".into(),
+                    hub_hostname: "slow-hub".into(),
+                    host_seqs: BTreeMap::new(),
+                    total_events: 0,
+                })?,
+            )?;
+            // Second request: /api/v1/sync/pull (client has no events to push before recording)
+            if let Ok((mut s2, _)) = listener.accept() {
+                let req2 = read_http_request(&s2, 64 * 1024)?;
+                if req2.path == "/api/v1/sync/push" {
+                    write_json_bytes(
+                        &mut s2,
+                        200,
+                        "OK",
+                        &serde_json::to_vec(&SyncPushResponse {
+                            accepted: 1,
+                            skipped: 0,
+                            host_seqs: BTreeMap::new(),
+                        })?,
+                    )?;
+                    if let Ok((mut s3, _)) = listener.accept() {
+                        let _ = read_http_request(&s3, 64 * 1024)?;
+                        write_json_bytes(
+                            &mut s3,
+                            200,
+                            "OK",
+                            &serde_json::to_vec(&SyncPullResponse::default())?,
+                        )?;
+                    }
+                } else {
+                    write_json_bytes(
+                        &mut s2,
+                        200,
+                        "OK",
+                        &serde_json::to_vec(&SyncPullResponse::default())?,
+                    )?;
+                }
+            }
+            Ok(())
+        });
+
+        let client_store = Arc::new(Mutex::new(Store::open_in_memory()?));
+        let mut sync_cfg = SyncConfig {
+            enabled: true,
+            role: SyncRole::Client,
+            hub: format!("127.0.0.1:{port}"),
+            ..Default::default()
+        };
+        sync_cfg.port = port;
+        let privacy = PrivacyConfig::default();
+
+        let store_for_sync = client_store.clone();
+        let sync_thread = thread::spawn(move || {
+            sync_once_with_hub_shared(
+                &store_for_sync,
+                &sync_cfg,
+                &privacy,
+                &TailscaleStatus::unavailable("direct"),
+            )
+        });
+
+        // Wait until the slow Hub has received the HTTP request (sync is blocked in network I/O).
+        seen_rx.recv_timeout(Duration::from_secs(3))?;
+
+        // Store lock MUST be immediately acquirable for clipboard capture / IPC while HTTP is stalled!
+        let lock_start = std::time::Instant::now();
+        let guard = client_store
+            .try_lock()
+            .expect("store lock must NOT be held during sync HTTP I/O");
+        guard.record_history(NewHistoryEntry::text(
+            "ghostty",
+            "term",
+            "captured while sync network stalled".into(),
+        ))?;
+        drop(guard);
+        assert!(
+            lock_start.elapsed() < Duration::from_millis(50),
+            "concurrent store access was delayed by sync I/O"
+        );
+
+        let _ = release_tx.send(());
+        let report = sync_thread.join().unwrap()?;
+        assert_eq!(report.pushed_events, 1);
+        hub_thread.join().unwrap()?;
         Ok(())
     }
 }
