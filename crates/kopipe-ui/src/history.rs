@@ -73,22 +73,17 @@ impl KopipeWindow {
             self.virtual_list.reset_with_uniform_height(len, px(est_row_h));
         }
         let idx = idx.min(len - 1);
-        let visual = if self.app.layout_direction.is_reversed() {
-            len - 1 - idx
-        } else {
-            idx
-        };
-        if visual + 1 == len {
+        if idx + 1 == len {
             self.virtual_list.scroll_to_end();
-        } else if self.virtual_list.bounds_for_item(visual).is_none() {
+        } else if self.virtual_list.bounds_for_item(idx).is_none() {
             // Unmeasured rows have no reliable height for scroll_to_reveal_item. A few rows
             // stay above, so it is still clear where in the list this one is.
             self.virtual_list.scroll_to(ListOffset {
-                item_ix: visual.saturating_sub(3),
+                item_ix: idx.saturating_sub(3),
                 offset_in_item: px(0.),
             });
         } else {
-            self.virtual_list.scroll_to_reveal_item(visual);
+            self.virtual_list.scroll_to_reveal_item(idx);
         }
     }
 }

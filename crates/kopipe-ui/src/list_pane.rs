@@ -24,7 +24,6 @@ impl KopipeWindow {
         let selecting =
             !self.selection().is_empty() && matches!(self.right_mode, RightPaneMode::Preview);
         let hover_row_bg = hex_alpha(self.palette.selection_bg, 0.42);
-        let is_reversed = self.app.layout_direction.is_reversed();
         let use_virtual_list = visible_len > kopipe_app::STATIC_ROWS;
         let t = self.l10n();
         let offset = kopipe_core::local_utc_offset_ms();
@@ -265,14 +264,10 @@ impl KopipeWindow {
                 ListRows::Timeline(timeline) => {
                     let entry = &timeline[idx];
                     let bucket = date_of(entry.timestamp_ms);
-                    let first_visual = if is_reversed { idx + 1 == visible_len } else { idx == 0 };
+                    let first_visual = idx == 0;
                     let sep_label = if show_dates {
-                        let neighbor_bucket = if is_reversed {
-                            (idx + 1 < visible_len)
-                                .then(|| date_of(timeline[idx + 1].timestamp_ms))
-                        } else {
-                            (idx > 0).then(|| date_of(timeline[idx - 1].timestamp_ms))
-                        };
+                        let neighbor_bucket =
+                            (idx > 0).then(|| date_of(timeline[idx - 1].timestamp_ms));
                         (neighbor_bucket != Some(bucket)).then(|| date_bucket_label(bucket, t))
                     } else {
                         None
@@ -522,9 +517,9 @@ impl KopipeWindow {
                             date_bucket_label(date_of(item.last_used_at_ms), t)
                         }
                     };
-                    let first_visual = if is_reversed { idx + 1 == visible_len } else { idx == 0 };
+                    let first_visual = idx == 0;
                     let sep_label = show_dates.then(|| heading(idx)).filter(|label| {
-                        let above = if is_reversed { Some(idx + 1).filter(|i| *i < visible_len) } else { idx.checked_sub(1) };
+                        let above = idx.checked_sub(1);
                         above.map_or(!simple || this.app.saved_above, |above| heading(above) != *label)
                     });
                     let title = this.history_row_title(item);
@@ -742,17 +737,14 @@ impl KopipeWindow {
                 }
             }
         };
-        let logical_index = move |visual| if is_reversed { visible_len - 1 - visual } else { visual };
         let left_rows: Vec<AnyElement> = if use_virtual_list {
             if self.virtual_list.item_count() != visible_len {
                 self.sync_virtual_list(self.app.selected_idx, visible_len);
             }
-            let render = cx.processor(move |this, visual: usize, _, cx| {
-                render_row(this, logical_index(visual), cx)
-            });
+            let render = cx.processor(move |this, idx: usize, _, cx| render_row(this, idx, cx));
             vec![gpui_kit::list(self.virtual_list.clone(), render).size_full().into_any_element()]
         } else {
-            (0..visible_len).map(|i| render_row(self, logical_index(i), cx)).collect()
+            (0..visible_len).map(|i| render_row(self, i, cx)).collect()
         };
         left_rows
     }

@@ -10,7 +10,6 @@ pub struct AppState {
     pub target_window: Option<WindowContext>,
     pub active_shell_cwd: Option<String>,
     pub hostname: String,
-    pub layout_direction: PopupLayoutDirection,
 
     pub query: String,
     pub category: CategoryTab,
@@ -71,7 +70,6 @@ impl AppState {
         target_window: Option<WindowContext>,
         active_shell_cwd: Option<String>,
         tab: CategoryTab,
-        layout_direction: PopupLayoutDirection,
     ) -> Self {
         let tabs = CategoryTab::visible_tabs_from_config(&config);
         let scope = match config.ui.default_scope.to_ascii_lowercase().as_str() {
@@ -82,7 +80,6 @@ impl AppState {
             target_window,
             active_shell_cwd,
             hostname: String::new(),
-            layout_direction,
             query: String::new(),
             category: if tabs.contains(&tab) { tab } else { tabs[0] },
             scope,

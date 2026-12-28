@@ -481,7 +481,6 @@ impl AppState {
     /// Moves down by `step` rows on the screen, and around at the ends. In the simple
     /// window, going past the newest copy brings out the saved ones.
     pub fn move_selection(&mut self, step: isize, simple: bool) {
-        let step = if self.layout_direction.is_reversed() { -step } else { step };
         if step < 0 && simple && self.show_saved_above() {
             return;
         }
@@ -496,7 +495,6 @@ impl AppState {
 
     /// Moves `step` rows on the screen and stops at the ends.
     pub fn move_page(&mut self, step: isize) {
-        let step = if self.layout_direction.is_reversed() { -step } else { step };
         let last = self.visible_len().saturating_sub(1);
         self.anchor_history_cursor();
         self.color_adjust = (0.0, 0.0, 0.0);

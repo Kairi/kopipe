@@ -20,7 +20,7 @@ pub use tailscale::{
 
 use anyhow::Result;
 use kopipe_core::{KopipeConfig, NewHistoryEntry, ThemePalette};
-pub use kopipe_core::{PopupAnchorCorner, PopupLayoutDirection, PopupPlacement, WorkAreaRect};
+pub use kopipe_core::{PopupAnchorCorner, PopupPlacement, WorkAreaRect};
 #[cfg(target_os = "linux")]
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;

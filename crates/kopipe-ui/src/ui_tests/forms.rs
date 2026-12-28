@@ -172,7 +172,7 @@ fn saving_before_startup_finishes_keeps_the_new_match_selected(cx: &mut TestAppC
     let store = Store::open_default().unwrap();
     let old = record_test_clip(&store, "Agenda");
     store.toggle_pin(old.id).unwrap();
-    let (win, view) = open_loading_window(cx, CategoryTab::All, PopupLayoutDirection::TopToBottom);
+    let (win, view) = open_loading_window(cx, CategoryTab::All);
     interact(cx, win, |w, cx| {
         view.update(cx, |state, cx| {
             assert!(!state.app.history_loaded);
@@ -425,7 +425,6 @@ fn tab_keeps_the_active_snippet_field_visible(cx: &mut TestAppContext) {
     let (handle, _) = open_window_at_size(
         cx,
         CategoryTab::Snippets,
-        PopupLayoutDirection::TopToBottom,
         640.,
         420.,
     );

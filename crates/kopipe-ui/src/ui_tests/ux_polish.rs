@@ -23,7 +23,7 @@ fn simple_view_saved_peek_and_clickable_help_controls(cx: &mut TestAppContext) {
     crate::backend::add_history_text("saved note above".into(), "kopipe-ui").unwrap();
 
     let (win, view) =
-        open_first_view(cx, CategoryTab::All, PopupLayoutDirection::TopToBottom, 520., 460.);
+        open_first_view(cx, CategoryTab::All, 520., 460.);
     cx.run_until_parked();
 
     interact(cx, win, |w, cx| {

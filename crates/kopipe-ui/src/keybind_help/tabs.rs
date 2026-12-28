@@ -324,7 +324,7 @@ impl KopipeWindow {
         }
         if self.is_simple() && self.app.has_saved_above() {
             keys.push((
-                if self.app.layout_direction.is_reversed() { "↓" } else { "↑" },
+                "↑",
                 t.pick(
                     "From the newest, Later and Favorites",
                     "最新の行から「後で貼る」とお気に入りへ",

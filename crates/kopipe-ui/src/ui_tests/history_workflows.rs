@@ -191,7 +191,6 @@ fn narrow_reader_keeps_the_close_button_visible_for_long_clip_titles(cx: &mut Te
     let (win, view) = open_window_at_size(
         cx,
         CategoryTab::All,
-        PopupLayoutDirection::TopToBottom,
         640.,
         420.,
     );

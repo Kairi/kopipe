@@ -20,7 +20,7 @@ pub(super) fn serve_once() -> std::thread::JoinHandle<IpcRequest> {
 #[gpui_kit::test]
 fn clicking_a_settings_card_does_the_same_as_enter(cx: &mut TestAppContext) {
     let _env = TempKopipeEnv::new("settings-cards");
-    let (win, view) = open_window_at_size(cx, CategoryTab::All, PopupLayoutDirection::TopToBottom, 1200., 1400.);
+    let (win, view) = open_window_at_size(cx, CategoryTab::All, 1200., 1400.);
     cx.run_until_parked();
     let sections: [(SettingsSection, &[&'static str]); 6] = [
         (SettingsSection::TabsAndLayout, &["layout-position", "layout-compact", "layout-pins-first"]),
@@ -97,7 +97,7 @@ fn clicking_a_settings_card_does_the_same_as_enter(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn the_arrow_keys_scroll_the_settings_to_the_selected_card(cx: &mut TestAppContext) {
     let _env = TempKopipeEnv::new("settings-scroll");
-    let (win, view) = open_window_at_size(cx, CategoryTab::All, PopupLayoutDirection::TopToBottom, 920., 600.);
+    let (win, view) = open_window_at_size(cx, CategoryTab::All, 920., 600.);
     interact(cx, win, |w, cx| w.press("ctrl-,", cx));
     interact(cx, win, |w, cx| w.press("ctrl-3", cx));
     let shown = |cx: &mut TestAppContext, card: &'static str| {

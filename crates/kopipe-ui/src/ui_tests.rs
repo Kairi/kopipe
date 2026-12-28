@@ -7,7 +7,7 @@ use gpui_kit::base::Root;
 use gpui_kit::test::TestWindowExt;
 use gpui_kit::{App, AppContext, Context, Entity, TestAppContext, WindowHandle, px, size};
 use kopipe_core::{
-    ContentKind, HistoryItem, NewHistoryEntry, PopupLayoutDirection, ThemePalette, WindowContext,
+    ContentKind, HistoryItem, NewHistoryEntry, ThemePalette, WindowContext,
 };
 use kopipe_store::{Store, now_ms};
 pub(crate) use kopipe_app::testing::{TempKopipeEnv, sample_history_item};
@@ -37,15 +37,7 @@ fn open_test_kopipe_window(
     cx: &mut TestAppContext,
     initial_tab: CategoryTab,
 ) -> (WindowHandle<Root>, Entity<KopipeWindow>) {
-    open_test_kopipe_window_with_layout(cx, initial_tab, PopupLayoutDirection::TopToBottom)
-}
-
-fn open_test_kopipe_window_with_layout(
-    cx: &mut TestAppContext,
-    initial_tab: CategoryTab,
-    layout_direction: PopupLayoutDirection,
-) -> (WindowHandle<Root>, Entity<KopipeWindow>) {
-    let opened = open_loading_window(cx, initial_tab, layout_direction);
+    let opened = open_loading_window(cx, initial_tab);
     cx.run_until_parked();
     opened
 }
@@ -53,20 +45,18 @@ fn open_test_kopipe_window_with_layout(
 fn open_loading_window(
     cx: &mut TestAppContext,
     initial_tab: CategoryTab,
-    layout_direction: PopupLayoutDirection,
 ) -> (WindowHandle<Root>, Entity<KopipeWindow>) {
-    open_window_at_size(cx, initial_tab, layout_direction, 960., 620.)
+    open_window_at_size(cx, initial_tab, 960., 620.)
 }
 
 /// Opens the detailed view. `simple_view` covers the window that people see first.
 fn open_window_at_size(
     cx: &mut TestAppContext,
     initial_tab: CategoryTab,
-    layout_direction: PopupLayoutDirection,
     width: f32,
     height: f32,
 ) -> (WindowHandle<Root>, Entity<KopipeWindow>) {
-    let (window, view) = open_first_view(cx, initial_tab, layout_direction, width, height);
+    let (window, view) = open_first_view(cx, initial_tab, width, height);
     view.update(cx, |state, _| {
         state.simple = false;
         state.fitted_size = state.view_size();
@@ -77,7 +67,6 @@ fn open_window_at_size(
 fn open_first_view(
     cx: &mut TestAppContext,
     initial_tab: CategoryTab,
-    layout_direction: PopupLayoutDirection,
     width: f32,
     height: f32,
 ) -> (WindowHandle<Root>, Entity<KopipeWindow>) {
@@ -94,7 +83,6 @@ fn open_first_view(
                 ThemePalette::default_dark(),
                 None,
                 initial_tab,
-                layout_direction,
                 true,
                 window,
                 cx,
@@ -1349,12 +1337,29 @@ fn keyboard_only_reader_view_and_command_palette_work(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn bottom_to_top_layout_renders_and_reverses_vertical_navigation(cx: &mut TestAppContext) {
-    let env = TempKopipeEnv::new("bottom-to-top");
+fn bottom_anchored_popup_keeps_top_to_bottom_layout_and_navigation(cx: &mut TestAppContext) {
+    let env = TempKopipeEnv::new("bottom-anchored-top-to-bottom");
     env.seed_sample_store();
 
-    let (handle, view) =
-        open_test_kopipe_window_with_layout(cx, CategoryTab::All, PopupLayoutDirection::BottomToTop);
+    let (handle, view) = open_test_kopipe_window(cx, CategoryTab::All);
+    let bottom_placement = kopipe_core::compute_popup_placement(
+        200.0,
+        920.0,
+        22.0,
+        960.0,
+        620.0,
+        kopipe_core::WorkAreaRect {
+            left: 0.0,
+            top: 0.0,
+            right: 1920.0,
+            bottom: 1080.0,
+        },
+    );
+    assert!(bottom_placement.corner.is_bottom());
+    view.update(cx, |this, cx| {
+        this.placement = Some(bottom_placement);
+        cx.notify();
+    });
 
     cx.update_window(handle.into(), |_, window, cx| {
         window.render_frame(cx);
@@ -1362,68 +1367,68 @@ fn bottom_to_top_layout_renders_and_reverses_vertical_navigation(cx: &mut TestAp
         let len = view.read(cx).app.visible_len();
         assert!(len >= 5);
         assert_eq!(view.read(cx).app.selected_idx, 0);
-        // Logical index 0 sits at the bottom child (after child 0 spacer); last item sits at child 1.
-        assert_eq!(view.read(cx).list_scroll_child_index(0, len), Some(len + 1));
-        assert_eq!(view.read(cx).list_scroll_child_index(len - 1, len), Some(2));
+        // Logical index 0 sits right after child 0 (the selection bar); last item sits at child len.
+        assert_eq!(view.read(cx).list_scroll_child_index(0, len), Some(1));
+        assert_eq!(view.read(cx).list_scroll_child_index(len - 1, len), Some(len));
 
-        // Rendered layout bounds confirm bottom-to-top reversal on screen:
-        // category tabs sit below the main list pane, and item 0 sits below the oldest item.
+        // Even when anchored above a bottom caret, category tabs stay above the list
+        // and the newest item stays at the top of the list.
         let list_bounds = view.read(cx).list_scroll.bounds();
         let tabs_bounds = window.find("category-tabs").bounds();
         assert!(
-            tabs_bounds.origin.y >= list_bounds.bottom(),
-            "expected category tabs ({:?}) below main list ({:?}) in BottomToTop layout",
+            tabs_bounds.bottom() <= list_bounds.origin.y + px(16.0),
+            "expected category tabs ({:?}) above main list ({:?})",
             tabs_bounds,
             list_bounds,
         );
         let item0_bounds = view
             .read(cx)
             .list_scroll
-            .bounds_for_item(len)
+            .bounds_for_item(1)
             .expect("item 0 rendered bounds");
         let oldest_bounds = view
             .read(cx)
             .list_scroll
-            .bounds_for_item(1)
+            .bounds_for_item(len)
             .expect("oldest item rendered bounds");
         assert!(
-            item0_bounds.origin.y > oldest_bounds.origin.y,
-            "expected newest item ({:?}) rendered below oldest item ({:?}) in BottomToTop layout",
+            item0_bounds.origin.y < oldest_bounds.origin.y,
+            "expected newest item ({:?}) rendered above oldest item ({:?})",
             item0_bounds,
             oldest_bounds,
         );
 
-        // Visual Up (SelectPrev) walks away from the bottom search bar: 0 -> 1 -> 2.
-        window.press("up", cx);
-        assert_eq!(view.read(cx).app.selected_idx, 1);
-        window.press("ctrl-p", cx);
-        assert_eq!(view.read(cx).app.selected_idx, 2);
-
-        // Visual Down (SelectNext) walks back toward the bottom search bar and wraps: 2 -> 1 -> 0 -> len-1.
+        // Down (SelectNext) moves forward through older items: 0 -> 1 -> 2.
         window.press("down", cx);
         assert_eq!(view.read(cx).app.selected_idx, 1);
         window.press("ctrl-n", cx);
-        assert_eq!(view.read(cx).app.selected_idx, 0);
-        window.press("down", cx);
-        assert_eq!(view.read(cx).app.selected_idx, len - 1);
+        assert_eq!(view.read(cx).app.selected_idx, 2);
+
+        // Up (SelectPrev) walks back to newest and wraps: 2 -> 1 -> 0 -> len-1.
         window.press("up", cx);
+        assert_eq!(view.read(cx).app.selected_idx, 1);
+        window.press("ctrl-p", cx);
+        assert_eq!(view.read(cx).app.selected_idx, 0);
+        window.press("up", cx);
+        assert_eq!(view.read(cx).app.selected_idx, len - 1);
+        window.press("down", cx);
         assert_eq!(view.read(cx).app.selected_idx, 0);
 
-        // Shift+Up extends multi-selection upward (0 -> 1 -> 2); Shift+Down walks back and clamps at 0.
-        window.press("shift-up", cx);
+        // Shift+Down extends multi-selection downward (0 -> 1 -> 2); Shift+Up walks back and clamps at 0.
+        window.press("shift-down", cx);
         assert_eq!(view.read(cx).app.selected_idx, 1);
         assert_eq!(picked_rows(view.read(cx)), [0, 1]);
-        window.press("shift-up", cx);
+        window.press("shift-down", cx);
         assert_eq!(view.read(cx).app.selected_idx, 2);
         assert_eq!(picked_rows(view.read(cx)), [0, 1, 2]);
-        window.press("shift-down", cx);
+        window.press("shift-up", cx);
         assert_eq!(view.read(cx).app.selected_idx, 1);
-        window.press("shift-down", cx);
+        window.press("shift-up", cx);
         assert_eq!(view.read(cx).app.selected_idx, 0);
-        window.press("shift-down", cx);
+        window.press("shift-up", cx);
         assert_eq!(view.read(cx).app.selected_idx, 0);
 
-        // Alt+V (OneHandCycle) preserves logical forward cycling 0 -> 1 -> 2.
+        // Alt+V (OneHandCycle) cycles forward 0 -> 1 -> 2.
         window.click("kopipe-search-input", cx);
         window.press("alt-v", cx);
         assert_eq!(view.read(cx).app.selected_idx, 1);
@@ -1431,7 +1436,7 @@ fn bottom_to_top_layout_renders_and_reverses_vertical_navigation(cx: &mut TestAp
         assert_eq!(view.read(cx).app.selected_idx, 2);
         view.update(cx, |this, _| this.app.one_hand_paste_armed = false);
 
-        // Render across visible tabs and Settings in BottomToTop layout without panic.
+        // Render across visible tabs and Settings without panic.
         let visible_tabs = CategoryTab::visible_tabs_from_config(&view.read(cx).app.config);
         for _ in 0..visible_tabs.len() {
             window.press("tab", cx);
@@ -1811,7 +1816,7 @@ fn finds_the_501st_clip_when_typing_immediately(cx: &mut TestAppContext) {
         store.toggle_pin(record(format!("entry {n}"))).unwrap();
     }
 
-    let (win, view) = open_loading_window(cx, CategoryTab::All, PopupLayoutDirection::TopToBottom);
+    let (win, view) = open_loading_window(cx, CategoryTab::All);
     cx.update_window(win.into(), |_, window, cx| {
         window.input("kensaku", cx);
     })
@@ -1854,123 +1859,97 @@ fn finds_the_501st_clip_when_typing_immediately(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn renders_the_keyboard_selection_beyond_120_in_both_directions(cx: &mut TestAppContext) {
+fn renders_the_keyboard_selection_beyond_120(cx: &mut TestAppContext) {
     let _env = TempKopipeEnv::new("long-list");
-    for direction in [
-        PopupLayoutDirection::TopToBottom,
-        PopupLayoutDirection::BottomToTop,
-    ] {
-        let (win, view) = open_test_kopipe_window_with_layout(cx, CategoryTab::All, direction);
-        cx.update_window(win.into(), |_, window, cx| {
-            view.update(cx, |state, cx| {
-                state.app.items = (0..150)
-                    .map(|i| sample_history_item(&format!("row {i}"), ContentKind::Text))
-                    .collect();
-                cx.notify();
-            });
-            window.render_frame(cx);
-            window.press(
-                if direction.is_reversed() {
-                    "down"
-                } else {
-                    "up"
-                },
-                cx,
-            );
-            window.render_frame(cx);
-            assert_eq!(view.read(cx).app.selected_idx, 149);
-            let list = &view.read(cx).virtual_list;
-            let idx = if direction.is_reversed() { 0 } else { 149 };
-            let row = list.bounds_for_item(idx).unwrap_or_else(|| {
-                panic!(
-                    "row {idx} missing in {:?}, top {:?}",
-                    list.viewport_bounds(),
-                    list.logical_scroll_top()
-                )
-            });
-            assert!(list.viewport_bounds().contains(&row.center()));
-            view.update(cx, |state, cx| {
-                state.app.selected_idx = 119;
-                state.scroll_list_to_selected();
-                cx.notify();
-            });
-            window.render_frame(cx);
-            window.press(
-                if direction.is_reversed() {
-                    "up"
-                } else {
-                    "down"
-                },
-                cx,
-            );
-            window.render_frame(cx);
-            assert_eq!(view.read(cx).app.selected_idx, 120);
-            let list = &view.read(cx).virtual_list;
-            let idx = if direction.is_reversed() { 29 } else { 120 };
-            let row = list.bounds_for_item(idx).expect("row 121 rendered");
-            assert!(list.viewport_bounds().contains(&row.center()));
-        })
-        .unwrap();
-    }
+    let (win, view) = open_test_kopipe_window(cx, CategoryTab::All);
+    cx.update_window(win.into(), |_, window, cx| {
+        view.update(cx, |state, cx| {
+            state.app.items = (0..150)
+                .map(|i| sample_history_item(&format!("row {i}"), ContentKind::Text))
+                .collect();
+            cx.notify();
+        });
+        window.render_frame(cx);
+        window.press("up", cx);
+        window.render_frame(cx);
+        assert_eq!(view.read(cx).app.selected_idx, 149);
+        let list = &view.read(cx).virtual_list;
+        let row = list.bounds_for_item(149).unwrap_or_else(|| {
+            panic!(
+                "row 149 missing in {:?}, top {:?}",
+                list.viewport_bounds(),
+                list.logical_scroll_top()
+            )
+        });
+        assert!(list.viewport_bounds().contains(&row.center()));
+        view.update(cx, |state, cx| {
+            state.app.selected_idx = 119;
+            state.scroll_list_to_selected();
+            cx.notify();
+        });
+        window.render_frame(cx);
+        window.press("down", cx);
+        window.render_frame(cx);
+        assert_eq!(view.read(cx).app.selected_idx, 120);
+        let list = &view.read(cx).virtual_list;
+        let row = list.bounds_for_item(120).expect("row 121 rendered");
+        assert!(list.viewport_bounds().contains(&row.center()));
+    })
+    .unwrap();
 }
 
 #[gpui_kit::test]
-fn secondary_lists_reveal_rows_beyond_120_in_both_directions(cx: &mut TestAppContext) {
+fn secondary_lists_reveal_rows_beyond_120(cx: &mut TestAppContext) {
     let env = TempKopipeEnv::new("long-tabs");
     env.seed_sample_store();
-    for direction in [
-        PopupLayoutDirection::TopToBottom,
-        PopupLayoutDirection::BottomToTop,
-    ] {
-        let (win, view) = open_test_kopipe_window_with_layout(cx, CategoryTab::Shell, direction);
-        interact(cx, win, |window, cx| {
-            view.update(cx, |state, _| {
-                state.app.items.clear();
-                state.app.shell_loaded = true;
-                state.app.shell_history = (0..260).map(|i| kopipe_platform::ShellHistoryEntry {
-                    command: if i % 2 == 0 { format!("command-{i}") } else { format!("skip-{i}") },
-                    shell: "bash".into(), timestamp_ms: Some(260 - i), cwd: None, frequency: 1,
-                }).collect();
-                state.app.snippets.snippets = vec![state.app.snippets.snippets[0].clone(); 130];
-                state.app.secrets = vec![state.app.secrets[0].clone(); 130];
-                state.app.recent_files = (0..130).map(|i| kopipe_platform::RecentFile {
-                    path: env.root.join(format!("file-{i}")), file_name: format!("file-{i}"),
-                    folder_label: "test".into(), byte_size: 10, modified_ms: 1,
-                    is_image: false, file_uri: format!("file:///file-{i}"),
-                }).collect();
-            });
-            for (tab, row_id) in [
-                (CategoryTab::Shell, "shell-row"),
-                (CategoryTab::Timeline, "timeline-row-body"),
-                (CategoryTab::Snippets, "snip-row"),
-                (CategoryTab::Secrets, "secret-row"),
-                (CategoryTab::Files, "file-row"),
-            ] {
-                view.update(cx, |state, cx| {
-                    state.app.category = tab;
-                    let query = match tab {
-                        CategoryTab::Shell | CategoryTab::Timeline => "command",
-                        _ => "",
-                    };
-                    state.set_search_query_text(query.into(), window, cx);
-                });
-                window.render_frame(cx);
-                assert_eq!(view.read(cx).app.visible_len(), 130, "{tab:?}");
-                window.press(if direction.is_reversed() { "down" } else { "up" }, cx);
-                assert_eq!(view.read(cx).app.selected_idx, 129, "{tab:?}");
-                let row = window.find((row_id, 129usize)).bounds();
-                assert!(view.read(cx).virtual_list.viewport_bounds().contains(&row.center()));
-                assert!(window.try_find((row_id, 0usize)).is_none());
-                window.click((row_id, 128usize), cx);
-                assert_eq!(view.read(cx).app.selected_idx, 128, "{tab:?}");
-                if matches!(tab, CategoryTab::Shell | CategoryTab::Timeline) {
-                    window.press("ctrl-r", cx);
-                    assert_eq!(view.read(cx).reader_view.as_ref().unwrap().text, "command-256");
-                    window.press("escape", cx);
-                }
-            }
+    let (win, view) = open_test_kopipe_window(cx, CategoryTab::Shell);
+    interact(cx, win, |window, cx| {
+        view.update(cx, |state, _| {
+            state.app.items.clear();
+            state.app.shell_loaded = true;
+            state.app.shell_history = (0..260).map(|i| kopipe_platform::ShellHistoryEntry {
+                command: if i % 2 == 0 { format!("command-{i}") } else { format!("skip-{i}") },
+                shell: "bash".into(), timestamp_ms: Some(260 - i), cwd: None, frequency: 1,
+            }).collect();
+            state.app.snippets.snippets = vec![state.app.snippets.snippets[0].clone(); 130];
+            state.app.secrets = vec![state.app.secrets[0].clone(); 130];
+            state.app.recent_files = (0..130).map(|i| kopipe_platform::RecentFile {
+                path: env.root.join(format!("file-{i}")), file_name: format!("file-{i}"),
+                folder_label: "test".into(), byte_size: 10, modified_ms: 1,
+                is_image: false, file_uri: format!("file:///file-{i}"),
+            }).collect();
         });
-    }
+        for (tab, row_id) in [
+            (CategoryTab::Shell, "shell-row"),
+            (CategoryTab::Timeline, "timeline-row-body"),
+            (CategoryTab::Snippets, "snip-row"),
+            (CategoryTab::Secrets, "secret-row"),
+            (CategoryTab::Files, "file-row"),
+        ] {
+            view.update(cx, |state, cx| {
+                state.app.category = tab;
+                let query = match tab {
+                    CategoryTab::Shell | CategoryTab::Timeline => "command",
+                    _ => "",
+                };
+                state.set_search_query_text(query.into(), window, cx);
+            });
+            window.render_frame(cx);
+            assert_eq!(view.read(cx).app.visible_len(), 130, "{tab:?}");
+            window.press("up", cx);
+            assert_eq!(view.read(cx).app.selected_idx, 129, "{tab:?}");
+            let row = window.find((row_id, 129usize)).bounds();
+            assert!(view.read(cx).virtual_list.viewport_bounds().contains(&row.center()));
+            assert!(window.try_find((row_id, 0usize)).is_none());
+            window.click((row_id, 128usize), cx);
+            assert_eq!(view.read(cx).app.selected_idx, 128, "{tab:?}");
+            if matches!(tab, CategoryTab::Shell | CategoryTab::Timeline) {
+                window.press("ctrl-r", cx);
+                assert_eq!(view.read(cx).reader_view.as_ref().unwrap().text, "command-256");
+                window.press("escape", cx);
+            }
+        }
+    });
 }
 
 #[gpui_kit::test]

@@ -11,7 +11,6 @@ fn remote_hostname_badge_shows_only_for_other_machines_and_host_filter_matches(
     let (win, view) = open_window_at_size(
         cx,
         CategoryTab::All,
-        PopupLayoutDirection::TopToBottom,
         1060.,
         680.,
     );
@@ -158,7 +157,6 @@ fn settings_sync_and_tailscale_mcp_support_i18n_search_keyboard_and_save(
     let (win, view) = open_window_at_size(
         cx,
         CategoryTab::All,
-        PopupLayoutDirection::TopToBottom,
         1100.,
         760.,
     );
@@ -310,7 +308,6 @@ fn settings_sync_status_dashboard_visualizes_role_synced_peers_tailscale_and_syn
     let (win, view) = open_window_at_size(
         cx,
         CategoryTab::All,
-        PopupLayoutDirection::TopToBottom,
         1100.,
         780.,
     );

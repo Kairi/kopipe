@@ -79,7 +79,6 @@ impl Render for KopipeWindow {
             self.render_right_pane(now, selected, entry, compact_preview, cx)
         });
 
-        let is_reversed = self.app.layout_direction.is_reversed();
         let use_virtual_list = visible_len > kopipe_app::STATIC_ROWS;
         let left_rows = self.build_left_rows(rows, now, alt_held, cx);
         let search_bar = self.render_search_bar(
@@ -195,18 +194,14 @@ impl Render for KopipeWindow {
                             })
                             .map(|el| {
                                 let room = simple.then(|| self.simple_preview(self.app.active_history_slice().get(history_idx?)?)).flatten();
-                                let el = el.child(self.selection_bar.paint(
+                                el.child(self.selection_bar.paint(
                                     motion::ListKey { category: self.app.category, simple, len: visible_len, query: self.app.query.clone() },
                                     selected_idx,
                                     simple_view::selected_row_bg(self.selection_alpha(), &palette),
                                     rgb(palette.accent),
-                                ));
-                                if !is_reversed {
-                                    return el.children(left_rows).children(room);
-                                }
-                                let spacer = visible_len > 0 && !use_virtual_list;
-                                el.children(room.or_else(|| spacer.then(|| div().flex_1().min_h_0().into_any_element())))
-                                    .children(left_rows)
+                                ))
+                                .children(left_rows)
+                                .children(room)
                             }),
                     )
                 })
@@ -237,49 +232,26 @@ impl Render for KopipeWindow {
             let active_filter_bar = self.render_active_filter_bar(hover_btn_bg, cx);
             let prompt_role_bar = self.render_prompt_role_bar(hover_btn_bg, cx);
 
-            if is_reversed {
-                body_sections.push(main_panes);
-                body_sections.extend(key_bar);
-                if let Some(bar) = prompt_role_bar {
-                    body_sections.push(bar);
-                }
-                if let Some(bar) = shell_dir_bar {
-                    body_sections.push(bar);
-                }
-                body_sections.extend(folder_bar);
-                body_sections.extend(category_tabs);
-                if let Some(bar) = active_filter_bar {
-                    body_sections.push(bar);
-                }
-                if let Some(bar) = search_help_bar {
-                    body_sections.push(bar);
-                }
-                if let Some(banner) = approval_banner {
-                    body_sections.push(banner);
-                }
-                body_sections.push(search_bar);
-            } else {
-                body_sections.push(search_bar);
-                if let Some(bar) = active_filter_bar {
-                    body_sections.push(bar);
-                }
-                if let Some(bar) = search_help_bar {
-                    body_sections.push(bar);
-                }
-                if let Some(banner) = approval_banner {
-                    body_sections.push(banner);
-                }
-                body_sections.extend(category_tabs);
-                if let Some(bar) = prompt_role_bar {
-                    body_sections.push(bar);
-                }
-                if let Some(bar) = shell_dir_bar {
-                    body_sections.push(bar);
-                }
-                body_sections.extend(folder_bar);
-                body_sections.push(main_panes);
-                body_sections.extend(key_bar);
+            body_sections.push(search_bar);
+            if let Some(bar) = active_filter_bar {
+                body_sections.push(bar);
             }
+            if let Some(bar) = search_help_bar {
+                body_sections.push(bar);
+            }
+            if let Some(banner) = approval_banner {
+                body_sections.push(banner);
+            }
+            body_sections.extend(category_tabs);
+            if let Some(bar) = prompt_role_bar {
+                body_sections.push(bar);
+            }
+            if let Some(bar) = shell_dir_bar {
+                body_sections.push(bar);
+            }
+            body_sections.extend(folder_bar);
+            body_sections.push(main_panes);
+            body_sections.extend(key_bar);
         }
 
         let root = div()
@@ -507,16 +479,14 @@ impl Render for KopipeWindow {
             .when_some(self.render_reader_overlay(window, cx), |el, overlay| {
                 el.child(overlay)
             })
-            // Floating toast notification (positioned clear of top/bottom action bars)
+            // Floating toast notification (positioned clear of bottom action bars)
             .when_some(self.toast.clone(), |el, msg| {
-                let toast_top = is_reversed && !self.settings_open;
                 let undo = self.undo.is_some();
                 el.child(
                     div()
                         .absolute()
-                        .when(toast_top, |el| el.top(px(54.0)))
                         // The selection bar takes up to three lines in the simple window.
-                        .when(!toast_top, |el| el.bottom(if selecting { rems(6.75).into() } else { Length::from(px(56.)) }))
+                        .bottom(if selecting { rems(6.75).into() } else { Length::from(px(56.)) })
                         .right_3()
                         .h_flex()
                         .items_center()

@@ -63,7 +63,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use image_editor::ImageEditorState;
 use kopipe_core::{
-    ContentKind, HistoryItem, KopipeConfig, KopipeMatcher, PasteStrategy, PopupLayoutDirection,
+    ContentKind, HistoryItem, KopipeConfig, KopipeMatcher, PasteStrategy,
     Snippet, ThemePalette, UiLanguage, WindowContext, WindowContextBackend,
     extract_custom_placeholders, is_first_guess, join_pinyin,
 };
@@ -323,7 +323,6 @@ impl KopipeWindow {
         palette: ThemePalette,
         target_window: Option<WindowContext>,
         initial_tab: CategoryTab,
-        layout_direction: PopupLayoutDirection,
         resident: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -477,7 +476,7 @@ impl KopipeWindow {
         apply_font_size_to_window(preview_font_size, window, cx);
         let compact_mode = config.ui.compact_mode;
         let active_shell_cwd = detect_active_terminal_cwd(target_window.as_ref());
-        let app = AppState::new(config.clone(), target_window, active_shell_cwd, initial_tab, layout_direction);
+        let app = AppState::new(config.clone(), target_window, active_shell_cwd, initial_tab);
         let view_sub = cx.observe_in(&cx.entity(), window, |this, _, window, cx| this.fit_window(window, cx));
         let mut window_state = Self {
             simple: app.category == CategoryTab::All,
@@ -492,15 +491,7 @@ impl KopipeWindow {
             text_preview: None,
             selection_bar: Default::default(),
             view_switched_at: None,
-            virtual_list: ListState::new(
-                0,
-                if layout_direction.is_reversed() {
-                    ListAlignment::Bottom
-                } else {
-                    ListAlignment::Top
-                },
-                px(80.),
-            ),
+            virtual_list: ListState::new(0, ListAlignment::Top, px(80.)),
             shell_scan,
             pending_approval: None,
             daemon_status: DaemonStatus::Offline,

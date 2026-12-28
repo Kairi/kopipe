@@ -3,7 +3,7 @@ use crate::simple_view::centered_start;
 use gpui_kit::{Bounds, ElementInputHandler, Rgba, rgb, test::TestInput};
 
 fn open_popup(cx: &mut TestAppContext) -> (WindowHandle<Root>, Entity<KopipeWindow>) {
-    let (window, view) = open_first_view(cx, CategoryTab::All, PopupLayoutDirection::TopToBottom, 640., 512.);
+    let (window, view) = open_first_view(cx, CategoryTab::All, 640., 512.);
     cx.run_until_parked();
     (window, view)
 }
@@ -525,25 +525,6 @@ fn going_past_the_newest_copy_brings_out_later_and_favorites(cx: &mut TestAppCon
         // Typing starts over from the newest copy.
         view.update(cx, |state, _| state.app.reset_search_selection());
         assert_eq!(rows(view.read(cx)), recent);
-    });
-}
-
-#[gpui_kit::test]
-fn a_list_that_grows_upwards_brings_out_saved_copies_below(cx: &mut TestAppContext) {
-    let _env = TempKopipeEnv::new("saved-below");
-    let store = Store::open_default().unwrap();
-    record_test_clip(&store, "copy");
-    record_test_clip(&store, "favorite");
-    let favorite = store.search_history(&Default::default()).unwrap()[0].id;
-    store.toggle_pin(favorite).unwrap();
-    record_test_clip(&store, "newest");
-    let (win, view) = open_first_view(cx, CategoryTab::All, PopupLayoutDirection::BottomToTop, 640., 512.);
-    cx.run_until_parked();
-    interact(cx, win, |w, cx| {
-        w.press("down", cx);
-        let state = view.read(cx);
-        assert!(state.app.saved_above);
-        assert_eq!(state.app.visible_history()[state.app.selected_idx].id, favorite);
     });
 }
 

@@ -338,14 +338,8 @@ impl KopipeWindow {
         if len == 0 {
             return None;
         }
-        let clamped = logical_idx.min(len - 1);
-        if self.app.layout_direction.is_reversed() {
-            // Child 0 is the selection bar and child 1 the flex-1 spacer that keeps short lists
-            // hugging the bottom edge.
-            Some(len - clamped + 1)
-        } else {
-            Some(clamped + 1)
-        }
+        // Child 0 is the selection bar.
+        Some(logical_idx.min(len - 1) + 1)
     }
 
     pub(crate) fn scroll_list_to_selected(&self) {

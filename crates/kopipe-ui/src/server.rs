@@ -4,7 +4,7 @@ use gpui_kit::component::Theme;
 use gpui_kit::layer_shell::{Anchor, KeyboardInteractivity, Layer, LayerShellOptions};
 use gpui_kit::*;
 use kopipe_app::CategoryTab;
-use kopipe_core::{KopipeConfig, PopupLayoutDirection, ThemePalette, UiConfig, WindowContext};
+use kopipe_core::{KopipeConfig, ThemePalette, UiConfig, WindowContext};
 use kopipe_ipc::{
     UiCommand, UiResponse, bind_ui_listener, default_ui_socket_path, handle_ui_connection,
     one_shot_socket_path,
@@ -98,9 +98,6 @@ pub(crate) fn open_kopipe_window(
     #[cfg(not(target_os = "linux"))]
     let kind = WindowKind::PopUp;
 
-    let layout_direction = placement
-        .map(|p| p.layout_direction())
-        .unwrap_or(PopupLayoutDirection::TopToBottom);
     let room = placement
         .map(|p| (p.width, p.height))
         .unwrap_or_else(|| fit_popup_size_to_display(full.0, full.1, display_size));
@@ -148,7 +145,6 @@ pub(crate) fn open_kopipe_window(
                 palette.clone(),
                 target_window.clone(),
                 initial_tab,
-                layout_direction,
                 resident,
                 window,
                 cx,
@@ -186,7 +182,6 @@ pub(crate) fn open_kopipe_window(
                                 fallback_palette.clone(),
                                 fallback_target.clone(),
                                 initial_tab,
-                                PopupLayoutDirection::TopToBottom,
                                 resident,
                                 window,
                                 cx,

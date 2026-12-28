@@ -39,28 +39,6 @@ impl PopupAnchorCorner {
     }
 }
 
-/// Vertical layout direction for the popup UI.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum PopupLayoutDirection {
-    #[default]
-    TopToBottom,
-    BottomToTop,
-}
-
-impl PopupLayoutDirection {
-    pub fn from_corner(corner: PopupAnchorCorner) -> Self {
-        if corner.is_bottom() {
-            Self::BottomToTop
-        } else {
-            Self::TopToBottom
-        }
-    }
-
-    pub fn is_reversed(self) -> bool {
-        matches!(self, Self::BottomToTop)
-    }
-}
-
 /// Usable monitor work area in logical pixels (excluding bars, docks, and taskbars).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct WorkAreaRect {
@@ -87,10 +65,6 @@ impl PopupPlacement {
             width.min((self.work_area.right - self.left - EDGE_PAD).max(1.)),
             height.min((self.work_area.bottom - self.top - EDGE_PAD).max(1.)),
         )
-    }
-
-    pub fn layout_direction(self) -> PopupLayoutDirection {
-        PopupLayoutDirection::from_corner(self.corner)
     }
 
     /// The same popup at another size. The corner beside the caret stays where it is
@@ -195,39 +169,33 @@ mod tests {
         // Top-left cursor: top-left corner sits cleanly below caret without overlapping it.
         let tl = compute_popup_placement(200.0, 150.0, 22.0, win_w, win_h, HD_WORK_AREA);
         assert_eq!(tl.corner, PopupAnchorCorner::TopLeft);
-        assert_eq!(tl.layout_direction(), PopupLayoutDirection::TopToBottom);
         assert!(!tl.corner.is_right());
         assert!(!tl.corner.is_bottom());
-        assert!(!tl.layout_direction().is_reversed());
         assert_eq!(tl.left, 200.0);
         assert_eq!(tl.top, 182.0);
         assert_eq!((tl.width, tl.height), (win_w, win_h));
 
-        // Top-right cursor: top-right corner attaches to cursor X, top-to-bottom layout.
+        // Top-right cursor: top-right corner attaches to cursor X.
         let tr = compute_popup_placement(1700.0, 150.0, 22.0, win_w, win_h, HD_WORK_AREA);
         assert_eq!(tr.corner, PopupAnchorCorner::TopRight);
-        assert_eq!(tr.layout_direction(), PopupLayoutDirection::TopToBottom);
         assert!(tr.corner.is_right());
         assert!(!tr.corner.is_bottom());
         assert_eq!(tr.left, 1700.0 - win_w);
         assert_eq!(tr.top, 182.0);
         assert_eq!((tr.width, tr.height), (win_w, win_h));
 
-        // Bottom-left cursor: bottom-left corner sits cleanly above caret, bottom-to-top layout.
+        // Bottom-left cursor: bottom-left corner sits cleanly above caret.
         let bl = compute_popup_placement(200.0, 920.0, 22.0, win_w, win_h, HD_WORK_AREA);
         assert_eq!(bl.corner, PopupAnchorCorner::BottomLeft);
-        assert_eq!(bl.layout_direction(), PopupLayoutDirection::BottomToTop);
         assert!(!bl.corner.is_right());
         assert!(bl.corner.is_bottom());
-        assert!(bl.layout_direction().is_reversed());
         assert_eq!(bl.left, 200.0);
         assert_eq!(bl.top, 920.0 - win_h - 10.0);
         assert_eq!((bl.width, bl.height), (win_w, win_h));
 
-        // Bottom-right cursor: bottom-right corner attaches cleanly above cursor, bottom-to-top layout.
+        // Bottom-right cursor: bottom-right corner attaches cleanly above cursor.
         let br = compute_popup_placement(1700.0, 920.0, 22.0, win_w, win_h, HD_WORK_AREA);
         assert_eq!(br.corner, PopupAnchorCorner::BottomRight);
-        assert_eq!(br.layout_direction(), PopupLayoutDirection::BottomToTop);
         assert!(br.corner.is_right());
         assert!(br.corner.is_bottom());
         assert_eq!(br.left, 1700.0 - win_w);
@@ -247,7 +215,7 @@ mod tests {
             let p = compute_popup_placement(x, y, 20., 800., 500., area);
             assert_eq!((p.width, p.height), (800., 500.));
             assert_eq!((p.left, p.top), (176., 170.), "anchor {x}, {y}");
-            assert_eq!(p.layout_direction(), PopupLayoutDirection::TopToBottom);
+            assert_eq!(p.corner, PopupAnchorCorner::Center);
         }
     }
 
@@ -262,7 +230,7 @@ mod tests {
         for x in [-1400., -1168., -500., -183., 0.] {
             for y in [-700., -315., 0., 315., 1200.] {
                 let p = compute_popup_placement(x, y, 20., 1600., 1200., area);
-                assert_eq!(p.layout_direction(), PopupLayoutDirection::TopToBottom);
+                assert_eq!(p.corner, PopupAnchorCorner::Center);
                 assert!(p.left >= area.left + 8. && p.left + p.width <= area.right - 8.);
                 assert!(p.top >= area.top + 8. && p.top + p.height <= area.bottom - 8.);
             }

@@ -266,10 +266,10 @@ impl AppState {
     pub fn extend_selection(&mut self, down: bool) {
         let rows = self.visible_rows();
         let current = self.selected_idx;
-        let next = if down == self.layout_direction.is_reversed() {
-            current.saturating_sub(1)
-        } else {
+        let next = if down {
             current + 1
+        } else {
+            current.saturating_sub(1)
         };
         if self.category == CategoryTab::Secrets || current >= rows.len() || next >= rows.len() || next == current {
             return;

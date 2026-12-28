@@ -1,13 +1,12 @@
 use super::*;
 use crate::testing::sample_history_item;
-use kopipe_core::PopupLayoutDirection;
 
 fn clip(text: &str, used: i64) -> HistoryItem {
     HistoryItem { last_used_at_ms: used, ..sample_history_item(text, kopipe_core::classify_text(text)) }
 }
 
 fn app(items: Vec<HistoryItem>) -> AppState {
-    let mut app = AppState::new(KopipeConfig::default(), None, None, CategoryTab::All, PopupLayoutDirection::default());
+    let mut app = AppState::new(KopipeConfig::default(), None, None, CategoryTab::All);
     app.load_history("here".into(), items, SnippetBundle { folders: Vec::new(), snippets: Vec::new() });
     app
 }
@@ -66,7 +65,7 @@ fn each_tab_lists_its_own_rows_newest_first() {
 
 #[test]
 fn a_save_before_the_first_read_stays_and_keeps_the_cursor() {
-    let mut app = AppState::new(KopipeConfig::default(), None, None, CategoryTab::All, PopupLayoutDirection::default());
+    let mut app = AppState::new(KopipeConfig::default(), None, None, CategoryTab::All);
     let saved = clip("saved early", 5);
     app.items.push(saved.clone());
     app.load_history("here".into(), vec![clip("newer", 9), saved.clone()], SnippetBundle {
@@ -146,29 +145,27 @@ fn picked_texts(app: &AppState) -> Vec<String> {
 }
 
 #[test]
-fn the_cursor_goes_around_and_follows_the_direction_on_the_screen() {
+fn the_cursor_goes_around_top_to_bottom() {
     let mut app = app(vec![clip("a", 3), clip("b", 2), clip("c", 1)]);
     app.move_selection(-1, false);
     assert_eq!((app.selected_idx, app.scroll.take()), (2, Some(2)));
     app.move_selection(1, false);
     assert_eq!(app.selected_idx, 0);
-    app.layout_direction = PopupLayoutDirection::BottomToTop;
-    app.move_selection(-1, false);
-    assert_eq!(app.selected_idx, 1, "up goes to older rows if the newest is at the bottom");
+    app.move_selection(1, false);
+    assert_eq!(app.selected_idx, 1);
 }
 
 #[test]
-fn a_page_stops_at_the_ends_and_follows_the_direction_on_the_screen() {
+fn a_page_stops_at_the_ends() {
     let mut app = app((0..25).map(|i| clip(&format!("row {i}"), 100 - i)).collect());
     app.move_page(10);
     app.move_page(10);
     assert_eq!(app.selected_idx, 20);
     app.move_page(10);
     assert_eq!((app.selected_idx, app.scroll.take()), (24, Some(24)));
-    app.layout_direction = PopupLayoutDirection::BottomToTop;
-    app.move_page(10);
-    assert_eq!(app.selected_idx, 14, "down goes to newer rows if the newest is at the bottom");
-    app.move_page(20);
+    app.move_page(-10);
+    assert_eq!(app.selected_idx, 14);
+    app.move_page(-20);
     assert_eq!(app.selected_idx, 0);
     app.items.clear();
     app.move_page(-10);
@@ -269,7 +266,7 @@ fn enter_pastes_neither_a_lost_row_nor_a_mix_that_one_copy_cannot_hold() {
 
 #[test]
 fn steps_during_startup_are_remembered() {
-    let mut app = AppState::new(KopipeConfig::default(), None, None, CategoryTab::All, PopupLayoutDirection::default());
+    let mut app = AppState::new(KopipeConfig::default(), None, None, CategoryTab::All);
     app.cycle_rows(1);
     app.cycle_rows(1);
     assert_eq!((app.steps_before_load, app.one_hand_paste_armed), (2, true));

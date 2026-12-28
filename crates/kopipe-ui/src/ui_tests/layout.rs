@@ -31,7 +31,7 @@ fn all_enabled_tabs_are_visible_and_stay_put_when_switching(cx: &mut TestAppCont
 fn tab_hints_stay_inside_their_cells_when_icons_appear(cx: &mut TestAppContext) {
     let _env = TempKopipeEnv::new("tab-hints");
     for width in [850., 880., 1040., 1060.] {
-        let (win, view) = open_window_at_size(cx, CategoryTab::All, PopupLayoutDirection::TopToBottom, width, 520.);
+        let (win, view) = open_window_at_size(cx, CategoryTab::All, width, 520.);
         cx.run_until_parked();
         interact(cx, win, |w, cx| {
             for language in ["en", "ja", "zh", "ko"] {
@@ -131,7 +131,7 @@ fn small_editor_keeps_the_draft_and_all_save_actions_in_view(cx: &mut TestAppCon
     let _env = TempKopipeEnv::new("editor-layout");
     record_test_clip(&Store::open_default().unwrap(), "Meeting");
     for (language, font_size) in [("ja", 16.), ("en", 16.), ("zh", 22.), ("ko", 22.), ("ja", 22.), ("en", 22.)] {
-        let (win, view) = open_window_at_size(cx, CategoryTab::All, PopupLayoutDirection::TopToBottom, 640., 420.);
+        let (win, view) = open_window_at_size(cx, CategoryTab::All, 640., 420.);
         cx.run_until_parked();
         interact(cx, win, |w, cx| {
             view.update(cx, |state, cx| {
@@ -179,7 +179,6 @@ fn narrow_multiline_preview_renders_without_duplicate_tooltips(cx: &mut TestAppC
     let (window, view) = open_window_at_size(
         cx,
         CategoryTab::All,
-        PopupLayoutDirection::TopToBottom,
         640.,
         420.,
     );
@@ -198,7 +197,6 @@ fn opening_a_late_tab_keeps_the_current_category_visible(cx: &mut TestAppContext
     let (window, view) = open_window_at_size(
         cx,
         CategoryTab::Secrets,
-        PopupLayoutDirection::TopToBottom,
         640.,
         420.,
     );
@@ -218,7 +216,6 @@ fn narrow_popup_keeps_the_query_selection_and_preview_readable(cx: &mut TestAppC
     let (window, view) = open_window_at_size(
         cx,
         CategoryTab::All,
-        PopupLayoutDirection::TopToBottom,
         608.,
         360.,
     );
@@ -316,7 +313,7 @@ fn expanded_preview_reveals_clip_details(cx: &mut TestAppContext) {
     let store = Store::open_default().unwrap();
     record_test_clip(&store, "Meeting at 14:00");
     let (handle, _) = open_window_at_size(
-        cx, CategoryTab::All, PopupLayoutDirection::TopToBottom, 1060., 680.,
+        cx, CategoryTab::All, 1060., 680.,
     );
     cx.run_until_parked();
     interact(cx, handle, |window, cx| {
