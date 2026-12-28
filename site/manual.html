@@ -491,16 +491,21 @@ cargo build --release --locked --bin kopipe</pre>
             <code>--read-only</code> permits history and Vault tools. The unrestricted server can also make changes.
             Avoid <code>setup --mcp</code> if the client should only read reviewed shares.</p>
           <h3 id="tailscale-sync">Tailscale sync &amp; remote MCP</h3>
-          <p>To sync clipboard history, snippets, bundles and shell history across machines in your Tailscale tailnet
-            (offline-first <strong>Sync Protocol v2 with application-layer E2EE</strong> via AES-256-GCM + HKDF-SHA256;
-            <strong>Secret Vault entries are never synced</strong>), initialize one hub and one or more clients with a shared Sync Key (stored in OS Keyring / <code>0600</code> <code>sync.key</code>, never in <code>config.toml</code>):</p>
-          <div class="code-box"><pre>kopipe sync init --hub                                 # generates kopipe-sk1:... Sync Key
-kopipe sync init --hub --relay-only                    # or a relay that cannot read contents or images
-printf '%s' '&lt;SYNC_KEY&gt;' | kopipe sync init --client omarchy --key-stdin
-kopipe sync now --backfill
+          <p><strong>Development build required.</strong> Sync is unavailable in v1.2.0. <a href="#build-source">Build from source</a> on each computer and replace <code>kopipe</code> in the examples with the path to that executable.</p>
+          <p>Each computer saves changes to SQLite first. Once online, it can sync clipboard history, snippets, bundles and shell history over Tailscale. <strong>Secret Vault entries never sync.</strong> <a href="index.html#tailscale-sync">Compare hub modes and see how Sync v2 encrypts text and images</a>.</p>
+          <p>Choose one setup. Replace <code>omarchy</code> with the hub’s Tailscale hostname. Keep <code>kopipe daemon</code> running on the hub.</p>
+          <ul>
+            <li><strong>Standard hub</strong> — Run <code>kopipe sync init --hub</code> on the hub. It creates the Sync Key and can read synced clips.</li>
+            <li><strong>Relay only</strong> — On a machine without a Sync Key, run <code>kopipe sync init --hub --relay-only</code>. On the first client, run <code>kopipe sync key generate</code> followed by <code>kopipe sync init --client omarchy</code>. Keep the key off the relay.</li>
+          </ul>
+          <p>For each remaining client, securely transfer only the <code>kopipe-sk1:...</code> line from <code>kopipe sync key export</code> on a device that holds the key. Use a pipe or a temporary file only you can read. Keep the key out of shell history and remove any temporary copy after import.</p>
+          <div class="code-box"><pre># Unix shell
+kopipe sync init --client omarchy --key-stdin &lt; /path/to/sync-key.txt
 kopipe sync key status
 kopipe sync peers
 kopipe sync status</pre></div>
+          <p>In PowerShell, use <code>Get-Content -Raw .\sync-key.txt | kopipe sync init --client omarchy --key-stdin</code>. Run <code>kopipe sync now --backfill</code> only on clients or a standard hub whose existing history you want to share.</p>
+          <p>By default, kopipe prefers the OS keyring (macOS Keychain, Windows Credential Manager or Linux Secret Service) and falls back to a separate <code>sync.key</code> file (<code>0600</code> on Unix). The Sync Key stays out of <code>config.toml</code>. It does not encrypt ordinary local history at rest.</p>
           <p>A relay-only Hub cannot read contents or images. It can see machine names and IDs, item types, times, sizes, which events concern the same clip, snippet or bundle, and which of them were permanently deleted. Permanent deletion also drops the item's encrypted events from the relay, but encrypted images stay there until <code>kopipe sync reset-relay</code>.</p>
           <p>To replace the Sync Key, run <code>kopipe sync key generate --force</code> on one machine and <code>kopipe sync key import --stdin</code> on every other machine that holds it. With a relay-only Hub, also run <code>kopipe sync reset-relay</code> there. Then run <code>kopipe sync now --backfill</code> on each client. Machines with a different key stop syncing with an error and keep their unsent changes.</p>
           <p>Other machines receive bundle drafts and published versions separately, so a shared ID keeps showing the version you published. A stopped share, a deleted snippet or bundle, or a permanently deleted clip does not come back from a machine that was offline. Turning off a type under Sync stops this machine from sending or keeping that type, while a Hub still passes on what other machines send. After turning it on again, run <code>kopipe sync now --backfill</code> on the machine that has the items.</p>

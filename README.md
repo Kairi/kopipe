@@ -239,23 +239,28 @@ This connection offers one tool. `--read-only` also exposes history and secret r
 
 ### Sync across Tailscale machines & expose MCP in your tailnet
 
-kopipe includes an Atuin-inspired, offline-first **Sync Protocol v2 (E2EE)** engine over Tailscale. All local actions write to SQLite first and stay 100% functional while offline; synced events and image blobs are end-to-end encrypted with AES-256-GCM + HKDF-SHA256 using a shared Sync Key (`kopipe-sk1:...`) stored in your OS Keyring (with `0600` file fallback, never in `config.toml`). Legacy plaintext v1 sync requests are rejected with HTTP `426 Upgrade Required`. **Secret Vault entries are never synced.**
+**Sync preview.** To try sync, [build from source](#build-from-source) on each computer and use that executable in the commands below. The v1.2.0 release does not include sync.
+
+Choose one computer in your Tailscale network as the hub. Clients save changes to SQLite first, then exchange them with the hub when online. [Compare the two hub modes](https://kairi.github.io/kopipe/#tailscale-sync).
+
+**Sync v2** encrypts events and images end to end with separate AES-256-GCM keys derived from a shared 32-byte Sync Key using HKDF-SHA256. By default, kopipe prefers the OS keyring and falls back to a separate `sync.key` file (`0600` on Unix). It keeps the key out of `config.toml`. The Sync Key does not encrypt ordinary local history at rest. Legacy plaintext v1 sync requests receive HTTP `426 Upgrade Required`. **Secret Vault entries never sync.**
+
+Start with one of these setups. Replace `omarchy` with the hub's Tailscale hostname and keep `kopipe daemon` running on the hub.
+
+- **Standard hub** — Run `kopipe sync init --hub` on the hub. It creates the Sync Key and can read synced clips.
+- **Relay only** — On a machine without a Sync Key, run `kopipe sync init --hub --relay-only`. On the first client, run `kopipe sync key generate` followed by `kopipe sync init --client omarchy`. Keep the key off the relay.
+
+For each additional client, securely transfer only the `kopipe-sk1:...` line from `kopipe sync key export` on a device that holds the key. Use a pipe or a temporary file only you can read. Keep the key out of shell history and remove any temporary copy after import.
 
 ```sh
-# On your central hub machine (e.g. Omarchy) — prints a kopipe-sk1:... Sync Key:
-kopipe sync init --hub
-kopipe sync now --backfill
-
-# Or run a Relay-Only Hub (holds no Sync Key, so it cannot read contents or images):
-kopipe sync init --hub --relay-only
-
-# On another machine in your tailnet (e.g. omatop):
-printf '%s' '<SYNC_KEY>' | kopipe sync init --client omarchy --key-stdin
-kopipe sync now --backfill
+# Unix shell
+kopipe sync init --client omarchy --key-stdin < /path/to/sync-key.txt
 kopipe sync key status
 kopipe sync peers
 kopipe sync status
 ```
+
+In PowerShell, use `Get-Content -Raw .\sync-key.txt | kopipe sync init --client omarchy --key-stdin`. Run `kopipe sync now --backfill` only on clients or a standard hub whose existing history you want to share.
 
 A relay-only Hub cannot read contents or images. It can see machine names and IDs, item types, times, sizes, which events concern the same clip, snippet or bundle, and which of them were permanently deleted. Permanent deletion also drops the item's encrypted events from the relay, but encrypted images stay there until `kopipe sync reset-relay`.
 

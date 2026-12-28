@@ -488,20 +488,21 @@ kopipe mcp serve --port 7385</pre></div>
 
         <section id="tailscale-sync">
           <h2>Tailscale で複数のパソコンを同期する</h2>
-          <p>Tailscale を使って、自分のパソコン間でクリップボード履歴・スニペット・バンドル・シェル履歴を同期できます。すべての操作はまず手元の SQLite に保存されるオフライン優先設計で、通信内容と画像データは共有の Sync Key（<code>kopipe-sk1:...</code>、OS キーリングまたは <code>0600</code> ファイルに保管し <code>config.toml</code> には書きません）でエンドツーエンド暗号化されます（<strong>Sync Protocol v2</strong>）。<strong>シークレットは同期の対象外です。</strong></p>
-          <div class="code-box"><pre># 中心となるハブ側（例: Omarchy）— 共有用の Sync Key を生成して表示します
-kopipe sync init --hub
-kopipe sync now --backfill
-
-# 本文と画像を読めないリレー専用ハブとして動かす場合:
-kopipe sync init --hub --relay-only
-
-# 同期したい別マシン側（例: omatop）— ハブの Sync Key を標準入力でインポート
-printf '%s' '&lt;SYNC_KEY&gt;' | kopipe sync init --client omarchy --key-stdin
-kopipe sync now --backfill
+          <p><strong>開発版の機能です。</strong> v1.2.0 には含まれていません。各端末で<a href="#build-source">ソースからビルド</a>し、以下の <code>kopipe</code> はビルドした実行ファイルのパスに置き換えてください。</p>
+          <p>各端末はまず手元の SQLite に変更を保存します。オンラインになると、Tailscale 経由でクリップボード履歴、スニペット、バンドル、シェル履歴を同期できます。<strong>シークレットは同期しません。</strong><a href="ja.html#tailscale-sync">ハブの違いと Sync v2 の暗号化を図で見る</a></p>
+          <p>次のどちらかを選びます。例の <code>omarchy</code> はハブの Tailscale ホスト名に置き換えてください。ハブでは <code>kopipe daemon</code> を起動しておきます。</p>
+          <ul>
+            <li><strong>通常のハブ</strong>　ハブで <code>kopipe sync init --hub</code> を実行します。同期鍵（Sync Key）が生成され、ハブでも履歴を読めます。</li>
+            <li><strong>リレー専用</strong>　同期鍵のない端末で <code>kopipe sync init --hub --relay-only</code> を実行します。最初のクライアントで <code>kopipe sync key generate</code>、続けて <code>kopipe sync init --client omarchy</code> を実行します。リレーに鍵は渡しません。</li>
+          </ul>
+          <p>残りのクライアントには、鍵を持つ端末で <code>kopipe sync key export</code> を実行し、出力の <code>kopipe-sk1:...</code> の行だけを安全な方法で渡します。シェル履歴に鍵が残らないよう、パイプか自分だけが読める一時ファイルを使います。取り込み後に一時ファイルは削除してください。</p>
+          <div class="code-box"><pre># Linux・macOS のシェル
+kopipe sync init --client omarchy --key-stdin &lt; /path/to/sync-key.txt
 kopipe sync key status
 kopipe sync peers
 kopipe sync status</pre></div>
+          <p>PowerShell では <code>Get-Content -Raw .\sync-key.txt | kopipe sync init --client omarchy --key-stdin</code> で取り込みます。過去の履歴も共有したい場合だけ、その履歴があるクライアントまたは通常のハブで <code>kopipe sync now --backfill</code> を実行します。</p>
+          <p>同期鍵の保管先は OS のキーリング（macOS のキーチェーン、Windows の資格情報マネージャー、Linux の Secret Service）を優先します。利用できない場合は専用ファイル <code>sync.key</code>（Unix では権限 <code>0600</code>）に保管します。<code>config.toml</code> には書き込みません。各端末に保存した通常の履歴は、同期鍵による暗号化の対象外です。</p>
           <ul>
             <li><strong>設定画面での状態確認と即時反映</strong>　<kbd data-key="OpenSettings">Ctrl+,</kbd> の「同期」（<kbd>Ctrl+7</kbd>）先頭に同期ステータスが表示され、自分が Client か Hub（またはリレー専用）か、E2EE 鍵の状態、どのマシンといつ同期できたか、Tailscale 上でどのマシンが見えているかを一覧で確認できます。「今すぐ同期」「再読込」ボタンや「暗号化リレー専用 Hub モード」などの設定もここから操作でき、保存すると常駐デーモンのワーカーが自動で再起動します。</li>
             <li><strong>共有と削除の扱い</strong>　バンドルの下書きと公開した版は別々に同期します。下書きを直しても、共有 ID で読める内容は公開した版のままです。取り消した共有、削除したスニペットやバンドル、完全に削除した履歴は、オフラインだった端末から戻ることはありません。</li>

@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 128" stroke="#1c2947" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">
+  <defs>
+    <linearGradient id="case" x2=".4" y2="1">
+      <stop stop-color="#d7e9ff"/>
+      <stop offset="1" stop-color="#9daeee"/>
+    </linearGradient>
+    <linearGradient id="glass" x2="1" y2=".65">
+      <stop stop-color="#f7fdff"/>
+      <stop offset="1" stop-color="#ceebfc"/>
+    </linearGradient>
+  </defs>
+  <path d="M16 96V25q0-13 13-13h102q13 0 13 13v71Z" fill="url(#case)"/>
+  <path d="M21 29v-3q0-9 9-9h10" fill="none" stroke="white" stroke-width="3"/>
+  <rect x="24" y="20" width="112" height="68" rx="6" fill="url(#glass)" stroke-width="3"/>
+  <path d="m29 47 19-22h11L29 60Zm0 21 13-15v7L29 75Z" fill="white" stroke="none"/>
+  <g stroke-width="3.5">
+    <rect x="58" y="34" width="48" height="48" rx="7" fill="#7d9fd2" opacity=".35" stroke="none"/>
+    <rect x="56" y="31" width="48" height="48" rx="7" fill="#a4e5d0"/>
+    <path d="M59 73q2 4 6 4h30q7 0 7-7V38l-4 28q-.7 6-7 6Z" fill="#78c9b3" stroke="none"/>
+    <path d="M68 39v-4q0-4 4-4h2a6 6 0 0 1 12 0h2q4 0 4 4v4Z" fill="#ffcc7f"/>
+    <path d="M67 49h26M67 58h26M67 67h15" fill="none" stroke-width="4"/>
+  </g>
+  <path d="M16 96h128l11 11q1 12-12 12H17q-13 0-12-12Z" fill="url(#case)"/>
+  <path d="M7 109h146q-1 8-10 8H17q-9 0-10-8Z" fill="#869bdc" stroke="none"/>
+  <path d="M6 108h148M62 108l3-6h30l3 6" fill="none" stroke-width="3"/>
+</svg>
