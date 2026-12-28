@@ -97,7 +97,7 @@ fn offline_sync_roundtrip_excludes_secrets_and_syncs_history_snippets_bundles() 
 }
 
 #[test]
-fn purge_history_sync_events_preserves_monotonic_seq_and_ignores_text_mentions() -> Result<()> {
+fn purging_history_preserves_monotonic_seq_and_ignores_text_mentions() -> Result<()> {
     let host_a = Store::open_in_memory()?;
     let host_b = Store::open_in_memory()?;
     let sync_cfg = SyncConfig {
@@ -493,5 +493,186 @@ fn push_scans_past_100_disabled_or_secret_events_and_pull_advances_cursor_past_r
     assert_eq!(res.rejected_ids.len(), 100);
     assert!(res.duplicate_ids.is_empty());
     assert_eq!(receiver.sync_host_seqs()?.get("peer"), Some(&100));
+    Ok(())
+}
+
+fn send(from: &Store, to: &Store) -> Result<()> {
+    let (events, _) = from.sync_events_since(&to.sync_host_seqs()?, 500)?;
+    to.ingest_remote_events(&events, &SyncConfig::default(), &PrivacyConfig::default())?;
+    Ok(())
+}
+
+/// Every event of the given machines, in the given order.
+fn deliver(hosts: &[&Store], to: &Store) -> Result<()> {
+    for host in hosts {
+        let (events, _) = host.sync_events_since(&BTreeMap::new(), 500)?;
+        let own: Vec<_> = events.into_iter().filter(|ev| ev.host_id == host.host_id()).collect();
+        to.ingest_remote_events(&own, &SyncConfig::default(), &PrivacyConfig::default())?;
+    }
+    Ok(())
+}
+
+fn draft(name: &str) -> BundleDraft {
+    let mut draft = BundleDraft::new(name.into());
+    draft.tried = "x".into();
+    draft
+}
+
+fn shared_name(store: &Store, id: Ulid) -> Result<Option<String>> {
+    Ok(store.get_shared_bundle(id)?.map(|bundle| bundle.name))
+}
+
+#[test]
+fn a_private_draft_never_replaces_the_published_version_on_other_machines() -> Result<()> {
+    let (a, b, c) = (Store::open_in_memory()?, Store::open_in_memory()?, Store::open_in_memory()?);
+    let mut saved = a.publish_bundle(&draft("public"), 0)?;
+    let share = saved.share_id.unwrap();
+    send(&a, &b)?;
+    std::thread::sleep(std::time::Duration::from_millis(5));
+    saved.name = "private".into();
+    a.save_bundle(&saved)?;
+    send(&a, &b)?;
+    // An edit on the other machine keeps the share too.
+    std::thread::sleep(std::time::Duration::from_millis(5));
+    let mut on_b = b.open_bundle(saved.id)?.unwrap();
+    assert_eq!(on_b.name, "private");
+    on_b.name = "newest".into();
+    b.save_bundle(&on_b)?;
+    send(&b, &a)?;
+    // The newest draft can arrive before the published version.
+    deliver(&[&b, &a], &c)?;
+    for store in [&a, &b, &c] {
+        assert_eq!(shared_name(store, share)?.as_deref(), Some("public"));
+        assert_eq!(store.open_bundle(saved.id)?.unwrap().name, "newest");
+    }
+
+    // A backfill alone carries both versions.
+    a.conn.execute("DELETE FROM sync_events", [])?;
+    a.backfill_sync_events(&PrivacyConfig::default())?;
+    let fresh = Store::open_in_memory()?;
+    send(&a, &fresh)?;
+    assert_eq!(shared_name(&fresh, share)?.as_deref(), Some("public"));
+    assert_eq!(fresh.open_bundle(saved.id)?.unwrap().name, "newest");
+    Ok(())
+}
+
+#[test]
+fn published_versions_older_than_the_draft_can_be_sent_on() -> Result<()> {
+    let (a, b, c) = (Store::open_in_memory()?, Store::open_in_memory()?, Store::open_in_memory()?);
+    let first = a.publish_bundle(&draft("one"), 0)?;
+    let second = a.publish_bundle(&BundleDraft { name: "two".into(), ..first }, 0)?;
+    send(&a, &b)?;
+    std::thread::sleep(std::time::Duration::from_millis(5));
+    b.save_bundle(&BundleDraft { name: "draft".into(), ..b.open_bundle(second.id)?.unwrap() })?;
+    deliver(&[&b, &a], &c)?;
+    c.backfill_sync_events(&PrivacyConfig::default())?;
+    let fresh = Store::open_in_memory()?;
+    deliver(&[&c], &fresh)?;
+    for store in [&c, &fresh] {
+        assert_eq!(shared_name(store, second.share_id.unwrap())?.as_deref(), Some("two"));
+        assert_eq!(store.open_bundle(second.id)?.unwrap().name, "draft");
+    }
+    Ok(())
+}
+
+#[test]
+fn a_stopped_share_stays_stopped_in_any_delivery_order() -> Result<()> {
+    let (a, b) = (Store::open_in_memory()?, Store::open_in_memory()?);
+    let first = a.publish_bundle(&draft("n"), 0)?;
+    send(&a, &b)?;
+    // B replaces the share, then stops it.
+    let second = b.publish_bundle(&b.open_bundle(first.id)?.unwrap(), 0)?;
+    b.revoke_bundle(second.id, second.revision)?;
+    send(&b, &a)?;
+    let shares = [first.share_id.unwrap(), second.share_id.unwrap()];
+    for order in [[&a, &b], [&b, &a]] {
+        let c = Store::open_in_memory()?;
+        deliver(&order, &c)?;
+        deliver(&order, &c)?;
+        a.backfill_sync_events(&PrivacyConfig::default())?;
+        deliver(&[&a], &c)?;
+        for share in shares {
+            assert_eq!(shared_name(&c, share)?, None);
+            assert_eq!(shared_name(&a, share)?, None);
+        }
+        assert!(c.open_bundle(first.id)?.is_some());
+    }
+
+    // Sharing again works, and the earlier stop does not reach the new share.
+    let again = a.publish_bundle(&a.open_bundle(first.id)?.unwrap(), 0)?.share_id.unwrap();
+    assert!(shares.iter().all(|old| *old < again));
+    for order in [[&a, &b], [&b, &a]] {
+        let c = Store::open_in_memory()?;
+        deliver(&order, &c)?;
+        assert!(c.get_shared_bundle(again)?.is_some());
+    }
+
+    // Deleting the bundle also wins over an old copy.
+    let current = a.open_bundle(first.id)?.unwrap();
+    a.delete_bundle(current.id, current.revision)?;
+    b.backfill_sync_events(&PrivacyConfig::default())?;
+    send(&b, &a)?;
+    let c = Store::open_in_memory()?;
+    deliver(&[&a, &b], &c)?;
+    for store in [&a, &c] {
+        assert!(store.open_bundle(first.id)?.is_none());
+        assert!(store.get_shared_bundle(again)?.is_none());
+    }
+    Ok(())
+}
+
+#[test]
+fn a_purged_clip_does_not_come_back_from_an_offline_machine() -> Result<()> {
+    let (a, hub, b) = (Store::open_in_memory()?, Store::open_in_memory()?, Store::open_in_memory()?);
+    let id = a
+        .record_history(kopipe_core::NewHistoryEntry::text("a", "b", "gone-for-good".into()))?
+        .id;
+    send(&a, &hub)?;
+    send(&hub, &b)?;
+    std::thread::sleep(std::time::Duration::from_millis(5));
+    a.soft_delete(id)?;
+    assert!(a.purge_history_item(id)?);
+    send(&a, &hub)?;
+    // The Hub forgets the purge event itself, but not the purge.
+    hub.compact_sync_events_at(0, 1, true, now_ms() + 2 * 86_400_000)?;
+
+    b.backfill_sync_events(&PrivacyConfig::default())?;
+    send(&b, &hub)?;
+    send(&b, &a)?;
+    let fresh = Store::open_in_memory()?;
+    send(&hub, &fresh)?;
+    for store in [&a, &hub, &fresh] {
+        assert!(store.get_history_item(id)?.is_none());
+        let logged: i64 = store.conn.query_row(
+            "SELECT COUNT(*) FROM sync_events WHERE payload LIKE '%gone-for-good%'",
+            [],
+            |row| row.get(0),
+        )?;
+        assert_eq!(logged, 0);
+    }
+    // The skipped event still moves the cursor, so it is not sent again.
+    assert_eq!(hub.sync_host_seqs()?[b.host_id()], b.sync_host_seqs()?[b.host_id()]);
+    Ok(())
+}
+
+#[test]
+fn a_relay_refuses_an_old_copy_of_a_purged_clip() -> Result<()> {
+    let relay = Store::open_in_memory()?;
+    let (a, b) = (Store::open_in_memory()?, Store::open_in_memory()?);
+    let cipher = crate::sync_crypto::SyncCipher::from_bytes(&[7; 32])?;
+    let relay_from = |store: &Store| -> Result<SyncIngestResult> {
+        let (events, _) = store.sync_events_since(&BTreeMap::new(), 500)?;
+        let own = events.iter().filter(|ev| ev.host_id == store.host_id());
+        relay.ingest_relay_events(&own.map(|ev| cipher.encrypt_event(ev)).collect::<Result<Vec<_>>>()?)
+    };
+    let id = a
+        .record_history(kopipe_core::NewHistoryEntry::text("a", "b", "gone".into()))?
+        .id;
+    send(&a, &b)?;
+    a.soft_delete(id)?;
+    a.purge_history_item(id)?;
+    relay_from(&a)?;
+    b.backfill_sync_events(&PrivacyConfig::default())?;
+    assert_eq!(relay_from(&b)?.accepted, 0);
     Ok(())
 }

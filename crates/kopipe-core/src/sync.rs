@@ -150,6 +150,7 @@ pub struct SyncBundleRecord {
     pub tried: String,
     pub next: String,
     pub entries: Vec<SyncBundleEntry>,
+    /// Set only when this record is the published version. Draft saves leave it empty.
     pub share_id: Option<Ulid>,
     pub updated_at_ms: i64,
 }
@@ -198,6 +199,8 @@ pub enum SyncPayload {
     },
     BundleRevoke {
         bundle_id: Ulid,
+        /// This share and every earlier share of the bundle stop working.
+        share_id: Ulid,
         revision: u64,
         updated_at_ms: i64,
     },

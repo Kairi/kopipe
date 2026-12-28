@@ -689,7 +689,11 @@ impl Store {
             }
 
             self.clear_sync_records()?;
-            self.purge_history_sync_events(id)?;
+            self.retire_sync_item(id)?;
+            self.append_local_sync_event(kopipe_core::SyncPayload::HistoryPurge {
+                id,
+                purged_at_ms: now_ms(),
+            })?;
             Ok(true)
         })?;
         if removed {

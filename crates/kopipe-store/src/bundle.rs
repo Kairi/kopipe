@@ -1,8 +1,8 @@
 use crate::{Store, now_ms};
-use anyhow::{Result, ensure};
+use anyhow::{Context, Result, ensure};
 use kopipe_core::{
     BundleContent, BundleDraft, BundleEntry, BundleSummary, ContentKind, ContextBundle,
-    KopipeMatcher, SharedBundle,
+    KopipeMatcher, SharedBundle, SyncBundleRecord,
 };
 use rusqlite::{Connection, OpenFlags, OptionalExtension, Row, params};
 use std::path::Path;
@@ -98,7 +98,7 @@ impl Store {
 
     pub fn save_bundle(&self, draft: &BundleDraft) -> Result<BundleDraft> {
         draft.validate_for_save()?;
-        self.write_bundle(draft, None)
+        self.write_bundle(draft, false)
     }
 
     pub fn publish_bundle(
@@ -107,10 +107,10 @@ impl Store {
         max_image_bytes: usize,
     ) -> Result<BundleDraft> {
         draft.validate_for_share(max_image_bytes)?;
-        self.write_bundle(draft, Some(Ulid::new()))
+        self.write_bundle(draft, true)
     }
 
-    fn write_bundle(&self, draft: &BundleDraft, publish: Option<Ulid>) -> Result<BundleDraft> {
+    fn write_bundle(&self, draft: &BundleDraft, publish: bool) -> Result<BundleDraft> {
         let id = draft.id.to_string();
         self.with_immediate_tx(|| {
             let previous = self
@@ -180,6 +180,19 @@ impl Store {
                     png
                 ])?;
             }
+            let publish = if publish {
+                let share = match self.bundle_share_floor(&id)? {
+                    // Share IDs order by time. Stay above the last one even if this clock is behind.
+                    Some(floor) if Ulid::new() <= floor => {
+                        Ulid::from_parts(floor.timestamp_ms() + 1, Ulid::new().random())
+                    }
+                    _ => Ulid::new(),
+                };
+                self.raise_bundle_share_floor(&id, share)?;
+                Some(share)
+            } else {
+                None
+            };
             if let Some(share) = publish {
                 self.conn.execute(
                     "INSERT INTO bundle_shares (id, bundle_id, snapshot) VALUES (?, ?, ?)
@@ -195,13 +208,16 @@ impl Store {
                 ..draft.clone()
             };
             self.append_local_sync_event(kopipe_core::SyncPayload::BundleUpsert {
-                bundle: crate::sync::draft_to_sync_record(&saved, now),
+                bundle: SyncBundleRecord {
+                    share_id: publish,
+                    ..crate::sync::draft_to_sync_record(&saved, now)
+                },
             })?;
             Ok(saved)
         })
     }
 
-    fn prune_bundle_versions(&self, id: &str) -> Result<()> {
+    pub(super) fn prune_bundle_versions(&self, id: &str) -> Result<()> {
         self.conn.execute(
             "DELETE FROM bundle_versions WHERE bundle_id = ?1
              AND revision < (SELECT MAX(revision) FROM bundle_versions WHERE bundle_id = ?1)
@@ -243,6 +259,40 @@ impl Store {
         }
         ensure!(draft.entries.len() == count, "Incomplete bundle");
         Ok(Some(draft))
+    }
+
+    /// The published version of a bundle and its update time, for sending to other machines.
+    pub(super) fn published_bundle(&self, id: Ulid) -> Result<Option<(BundleDraft, i64)>> {
+        let found = self
+            .conn
+            .query_row(
+                "SELECT s.id, v.revision, v.updated_at_ms
+                 FROM bundle_shares s JOIN bundle_versions v USING (snapshot)
+                 WHERE s.bundle_id = ?",
+                [id.to_string()],
+                |row| Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?, row.get(2)?)),
+            )
+            .optional()?;
+        let Some((share_id, revision, updated_at_ms)) = found else {
+            return Ok(None);
+        };
+        let share_id = share_id.parse()?;
+        Ok(load_share(&self.conn, share_id)?.map(|shared| {
+            let entries = shared.entries.into_iter();
+            let version = BundleDraft {
+                id,
+                // A version received after a newer draft is stored below zero.
+                revision: revision.max(0) as u64,
+                name: shared.name,
+                tried: shared.tried,
+                next: shared.next,
+                share_id: Some(share_id),
+                entries: entries
+                    .map(|content| BundleEntry { history_id: None, content })
+                    .collect(),
+            };
+            (version, updated_at_ms)
+        }))
     }
 
     pub fn get_shared_bundle(&self, id: Ulid) -> Result<Option<SharedBundle>> {
@@ -296,12 +346,20 @@ impl Store {
     pub fn revoke_bundle(&self, id: Ulid, revision: u64) -> Result<()> {
         let id = id.to_string();
         self.with_immediate_tx(|| {
-            let changed = self.conn.execute(
-                "DELETE FROM bundle_shares WHERE id =
-                 (SELECT share_id FROM bundle_drafts WHERE bundle_id = ? AND revision = ?)",
-                params![id, revision],
-            )?;
-            ensure!(changed == 1, "Bundle changed or is no longer shared");
+            let share_id: Option<String> = self
+                .conn
+                .query_row(
+                    "DELETE FROM bundle_shares WHERE id =
+                     (SELECT share_id FROM bundle_drafts WHERE bundle_id = ? AND revision = ?)
+                     RETURNING id",
+                    params![id, revision],
+                    |row| row.get(0),
+                )
+                .optional()?;
+            let share_id: Ulid = share_id
+                .context("Bundle changed or is no longer shared")?
+                .parse()?;
+            self.raise_bundle_share_floor(&id, share_id)?;
             let now = now_ms();
             self.conn.execute(
                 "UPDATE bundle_versions SET revision = revision + 1, updated_at_ms = ?
@@ -311,6 +369,7 @@ impl Store {
             self.prune_bundle_versions(&id)?;
             self.append_local_sync_event(kopipe_core::SyncPayload::BundleRevoke {
                 bundle_id: id.parse()?,
+                share_id,
                 revision: revision + 1,
                 updated_at_ms: now,
             })
@@ -325,6 +384,7 @@ impl Store {
                 params![id.to_string(), revision],
             )?;
             ensure!(changed > 0, "Bundle changed or was deleted");
+            self.retire_sync_item(id)?;
             self.append_local_sync_event(kopipe_core::SyncPayload::BundleDelete {
                 bundle_id: id,
                 deleted_at_ms: now_ms(),

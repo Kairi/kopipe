@@ -92,6 +92,16 @@ impl Store {
                 last_pulled_events INTEGER NOT NULL DEFAULT 0,
                 total_events INTEGER NOT NULL DEFAULT 0
             );
+            -- IDs of purged clips and deleted bundles, and relay tokens of purged clips.
+            -- Kept after log compaction so that an old copy cannot come back.
+            CREATE TABLE IF NOT EXISTS sync_tombstones (id TEXT PRIMARY KEY) WITHOUT ROWID;
+            -- The newest share ID seen for each bundle. Older or equal IDs are never revived.
+            CREATE TABLE IF NOT EXISTS bundle_share_floor (
+                bundle_id TEXT PRIMARY KEY,
+                share_id TEXT NOT NULL
+            );
+            INSERT OR IGNORE INTO bundle_share_floor (bundle_id, share_id)
+            SELECT bundle_id, id FROM bundle_shares;
             CREATE TABLE IF NOT EXISTS sync_blob_index (
                 wire_id TEXT PRIMARY KEY,
                 plain_hash TEXT NOT NULL
@@ -285,14 +295,50 @@ impl Store {
         Ok(true)
     }
 
-    /// Remove prior History payloads targeting a permanently purged clip so purged text
-    /// does not linger in the sync log, while preserving per-host sequence watermarks and
-    /// ignoring unrelated clips whose text merely mentions the ULID, then append a purge tombstone.
-    pub(super) fn purge_history_sync_events(&self, id: Ulid) -> Result<()> {
+    pub(super) fn add_tombstone(&self, id: &str) -> Result<()> {
+        self.conn
+            .execute("INSERT OR IGNORE INTO sync_tombstones (id) VALUES (?1)", [id])?;
+        Ok(())
+    }
+
+    pub(super) fn has_tombstone(&self, id: &str) -> Result<bool> {
+        Ok(self.conn.query_row(
+            "SELECT EXISTS (SELECT 1 FROM sync_tombstones WHERE id = ?1)",
+            [id],
+            |row| row.get(0),
+        )?)
+    }
+
+    pub(super) fn bundle_share_floor(&self, bundle_id: &str) -> Result<Option<Ulid>> {
+        let floor: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT share_id FROM bundle_share_floor WHERE bundle_id = ?1",
+                [bundle_id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        Ok(floor.map(|id| id.parse()).transpose()?)
+    }
+
+    pub(super) fn raise_bundle_share_floor(&self, bundle_id: &str, share_id: Ulid) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO bundle_share_floor (bundle_id, share_id) VALUES (?1, ?2)
+             ON CONFLICT (bundle_id) DO UPDATE SET share_id = MAX(share_id, excluded.share_id)",
+            params![bundle_id, share_id.to_string()],
+        )?;
+        Ok(())
+    }
+
+    /// Permanently retire a purged clip or deleted bundle: remember its ID and remove its logged
+    /// payloads, while preserving per-host sequence watermarks and ignoring unrelated clips whose
+    /// text merely mentions the ULID. The events that announce the removal stay in the log.
+    pub(super) fn retire_sync_item(&self, id: Ulid) -> Result<()> {
+        self.add_tombstone(&id.to_string())?;
         let pattern = format!("%\"{id}\"%");
         let candidates: Vec<(String, String, i64, String)> = {
             let mut stmt = self.conn.prepare(
-                "SELECT id, host_id, seq, payload FROM sync_events WHERE tag = 'history' AND payload LIKE ?1",
+                "SELECT id, host_id, seq, payload FROM sync_events WHERE tag IN ('history', 'bundle') AND payload LIKE ?1",
             )?;
             let rows = stmt.query_map([&pattern], |row| {
                 Ok((
@@ -309,16 +355,13 @@ impl Store {
             let Ok(payload) = serde_json::from_str::<SyncPayload>(&payload_str) else {
                 continue;
             };
-            if history_payload_target_id(&payload) == Some(id) {
+            if retirable_target(&payload) == Some(id) {
                 self.record_sync_watermark(&host_id, seq, seq)?;
                 self.conn
                     .execute("DELETE FROM sync_events WHERE id = ?1", [&event_id])?;
             }
         }
-        self.append_local_sync_event(SyncPayload::HistoryPurge {
-            id,
-            purged_at_ms: now_ms(),
-        })
+        Ok(())
     }
 
     /// Safely prune old or excess rows from `sync_events` while preserving per-host
@@ -462,8 +505,20 @@ impl Store {
 
             // 4. Bundles
             for summary in self.find_bundles("", false)? {
-                if let Some(draft) = self.open_bundle(summary.id)? {
-                    let record = draft_to_sync_record(&draft, summary.updated_at_ms);
+                let Some(mut draft) = self.open_bundle(summary.id)? else {
+                    continue;
+                };
+                let published = self.published_bundle(summary.id)?;
+                // Send the published version as well when the draft has moved past it.
+                draft.share_id = published
+                    .as_ref()
+                    .filter(|(version, _)| version.revision == draft.revision)
+                    .and_then(|(version, _)| version.share_id);
+                let published = published.filter(|_| draft.share_id.is_none());
+                for (version, updated_at_ms) in
+                    published.into_iter().chain([(draft, summary.updated_at_ms)])
+                {
+                    let record = draft_to_sync_record(&version, updated_at_ms);
                     let payload = SyncPayload::BundleUpsert { bundle: record };
                     if !payload.contains_secret_content(privacy) {
                         self.append_local_sync_event(payload)?;
@@ -948,14 +1003,14 @@ pub(super) fn draft_to_sync_record(draft: &BundleDraft, updated_at_ms: i64) -> S
     }
 }
 
-fn history_payload_target_id(payload: &SyncPayload) -> Option<Ulid> {
+/// The clip or bundle an event belongs to, unless the event announces its permanent removal.
+fn retirable_target(payload: &SyncPayload) -> Option<Ulid> {
     match payload {
-        SyncPayload::HistoryUpsert { item } => Some(item.id),
-        SyncPayload::HistoryPin { id, .. }
-        | SyncPayload::HistoryDelete { id, .. }
-        | SyncPayload::HistoryRestore { id, .. }
-        | SyncPayload::HistoryPurge { id, .. } => Some(*id),
-        _ => None,
+        SyncPayload::BundleUpsert { bundle } => Some(bundle.id),
+        SyncPayload::BundleRevoke { bundle_id, .. } => Some(*bundle_id),
+        _ => payload
+            .history_target()
+            .and_then(|(id, is_purge)| (!is_purge).then_some(id)),
     }
 }
 

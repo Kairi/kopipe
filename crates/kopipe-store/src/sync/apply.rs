@@ -1,4 +1,6 @@
-use super::{RemoteShellCommand, SyncIngestResult, SyncPeerUpdate, tag_enabled};
+use super::{
+    RemoteShellCommand, SyncIngestResult, SyncPeerUpdate, retirable_target, tag_enabled,
+};
 use crate::{Store, now_ms};
 use anyhow::Result;
 use kopipe_core::{
@@ -62,6 +64,16 @@ impl Store {
                     if event.host_id != self.host_id {
                         self.record_sync_watermark(&event.host_id, event.seq, 0)?;
                     }
+                    result.duplicate_ids.push(event.id);
+                    result.skipped += 1;
+                    continue;
+                }
+
+                // An old copy of something permanently removed. Do not store or pass it on.
+                if let Some(id) = retirable_target(&event.payload)
+                    && self.has_tombstone(&id.to_string())?
+                {
+                    self.record_sync_watermark(&event.host_id, event.seq, 0)?;
                     result.duplicate_ids.push(event.id);
                     result.skipped += 1;
                     continue;
@@ -167,11 +179,23 @@ impl Store {
                     continue;
                 }
 
+                let token = event.item_token.as_deref().filter(|s| !s.is_empty());
+                if !event.is_purge
+                    && let Some(tok) = token
+                    && self.has_tombstone(tok)?
+                {
+                    self.record_sync_watermark(&event.host_id, event.seq, 0)?;
+                    result.duplicate_ids.push(event.id);
+                    result.skipped += 1;
+                    continue;
+                }
+
                 // If this envelope is a history purge tombstone carrying a keyed `item_token`,
                 // drop prior encrypted envelopes for the same item before inserting the tombstone.
                 if event.is_purge
-                    && let Some(tok) = event.item_token.as_deref().filter(|s| !s.is_empty())
+                    && let Some(tok) = token
                 {
+                    self.add_tombstone(tok)?;
                     let doomed: Vec<(String, String, i64)> = {
                         let mut stmt = self.conn.prepare(
                             "SELECT id, host_id, seq FROM sync_events WHERE item_token = ?1 AND is_purge = 0",
@@ -282,6 +306,7 @@ impl Store {
                     "DELETE FROM history_items WHERE id = ?1",
                     [id.to_string()],
                 )?;
+                self.retire_sync_item(*id)?;
             }
             SyncPayload::SnippetFolderUpsert {
                 id,
@@ -331,23 +356,29 @@ impl Store {
             }
             SyncPayload::BundleRevoke {
                 bundle_id,
+                share_id,
                 updated_at_ms,
                 ..
             } => {
+                let id = bundle_id.to_string();
+                self.raise_bundle_share_floor(&id, *share_id)?;
+                // A share published after this one stays.
                 self.conn.execute(
-                    "DELETE FROM bundle_shares WHERE bundle_id = ?1",
-                    [bundle_id.to_string()],
+                    "DELETE FROM bundle_shares WHERE bundle_id = ?1 AND id <= ?2",
+                    params![id, share_id.to_string()],
                 )?;
                 self.conn.execute(
                     "UPDATE bundle_versions SET updated_at_ms = MAX(updated_at_ms, ?1) WHERE bundle_id = ?2",
-                    params![updated_at_ms, bundle_id.to_string()],
+                    params![updated_at_ms, id],
                 )?;
+                self.prune_bundle_versions(&id)?;
             }
             SyncPayload::BundleDelete { bundle_id, .. } => {
                 self.conn.execute(
                     "DELETE FROM bundle_versions WHERE bundle_id = ?1",
                     [bundle_id.to_string()],
                 )?;
+                self.retire_sync_item(*bundle_id)?;
             }
             SyncPayload::ShellCommand {
                 command,
@@ -542,12 +573,25 @@ impl Store {
                 |r| Ok((r.get(0)?, r.get(1)?)),
             )
             .optional()?;
-        if let Some((rev, updated)) = existing
-            && (updated > bundle.updated_at_ms || (updated == bundle.updated_at_ms && rev >= bundle.revision))
-        {
+        let stale_draft = existing.is_some_and(|(rev, updated)| {
+            updated > bundle.updated_at_ms
+                || (updated == bundle.updated_at_ms && rev >= bundle.revision)
+        });
+        let floor = self.bundle_share_floor(&id)?;
+        let new_share = bundle.share_id.filter(|share| Some(*share) > floor);
+        if stale_draft && new_share.is_none() {
             return Ok(());
         }
-        let next_rev = existing.map_or(bundle.revision.max(1), |(rev, _)| rev.max(bundle.revision) + 1);
+        let next_rev: i64 = if stale_draft {
+            // Keep the published version below the newer draft, which has the highest revision.
+            self.conn.query_row(
+                "SELECT MIN(revision) - 1 FROM bundle_versions WHERE bundle_id = ?1",
+                [&id],
+                |row| row.get(0),
+            )?
+        } else {
+            existing.map_or(bundle.revision.max(1), |(rev, _)| rev.max(bundle.revision) + 1) as i64
+        };
         let snapshot: i64 = self.conn.query_row(
             "INSERT INTO bundle_versions
              (bundle_id, revision, entry_count, name, tried, next,
@@ -593,7 +637,8 @@ impl Store {
                 }
             }
         }
-        if let Some(share_id) = bundle.share_id {
+        if let Some(share_id) = new_share {
+            self.raise_bundle_share_floor(&id, share_id)?;
             self.conn.execute(
                 "INSERT INTO bundle_shares (id, bundle_id, snapshot) VALUES (?1, ?2, ?3)
                  ON CONFLICT (bundle_id) DO UPDATE SET
@@ -601,12 +646,7 @@ impl Store {
                 params![share_id.to_string(), id, snapshot],
             )?;
         }
-        self.conn.execute(
-            "DELETE FROM bundle_versions WHERE bundle_id = ?1
-             AND revision < (SELECT MAX(revision) FROM bundle_versions WHERE bundle_id = ?1)
-             AND snapshot NOT IN (SELECT snapshot FROM bundle_shares WHERE bundle_id = ?1)",
-            [&id],
-        )?;
+        self.prune_bundle_versions(&id)?;
         Ok(())
     }
 }
