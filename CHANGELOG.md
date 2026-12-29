@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-29
+
 ### Added
 
 - **OS Keyring protection for Secret Vault keys.** Added `privacy.vault_key_storage = "auto" | "keyring" | "file"` (default `"auto"`, configurable in Settings `Ctrl+,` → **Privacy** `Ctrl+3`). Uses native macOS Keychain, Windows Credential Manager, and pure-Rust Linux Secret Service (zero `libdbus` C dependency), auto-migrating legacy `vault.key` with byte-for-byte readback verification while falling back to a `0600` file on headless Linux (`"keyring"` fails closed). Added `kopipe secret key-status`, `export-key`, `import-key --stdin|--value`, `migrate-key --to auto|keyring|file`, and Vault key diagnostics in `kopipe doctor`.
