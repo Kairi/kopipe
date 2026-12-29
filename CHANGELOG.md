@@ -4,7 +4,8 @@
 
 ### Added
 
-- **Choose the keys that open kopipe.** On Hyprland, set one key for the simple window and one for the detailed window under **Settings → Tabs & Layout**, or with `kopipe config set shortcuts.toggle` and `shortcuts.toggle_details`. kopipe refuses keys that something else uses and restores your Hyprland config if a reload fails.
+- **First-run interactive tutorial.** On a fresh installation (`kopipe setup` with no existing `config.toml` or `kopipe.db`), kopipe opens a skippable four-step walkthrough (`kopipe ui --welcome`, disabled in headless/CI or with `kopipe setup --no-ui`, never auto-opened on upgrades) covering language, theme, recording status, launch shortcuts, `Enter` behavior, fuzzy/CJK search, multi-select pasting into an in-window practice draft, and Simple ↔ Detailed layout preview without touching SQLite history or the OS clipboard.
+- **Dedicated Keybindings settings (`Ctrl+8`) and customizable UI shortcuts.** Moved launch shortcut configuration (`shortcuts.toggle`, `shortcuts.toggle_details`) into **Settings → Keybindings** alongside Sway support (`~/.config/sway/config` managed block with backup and reload rollback), live conflict details on Hyprland/Sway, copyable setup commands for GNOME/KDE/macOS/Windows, and customizable `[keybindings]` for 12 core popup actions reflected dynamically in footer hints, the Keyboard Guide, and the Command Palette.
 
 ### Changed
 
