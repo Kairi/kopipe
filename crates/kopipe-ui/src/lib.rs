@@ -36,10 +36,12 @@ mod ui_tests;
 
 use backend::{DaemonStatus, load_initial_data};
 pub use kopipe_app::CategoryTab;
-pub use server::{EMBEDDED_CJK_FONT_FAMILY, EMBEDDED_FONT_FAMILY, run_ui, run_ui_server};
+pub use server::{
+    EMBEDDED_CJK_FONT_FAMILY, EMBEDDED_FONT_FAMILY, run_ui, run_ui_server, run_ui_welcome,
+};
 pub(crate) use server::{
     ANNOTATION_FONTS, apply_font_size_to_window, detect_active_terminal_cwd,
-    fit_popup_size_to_display, open_kopipe_window, popup_palette,
+    fit_popup_size_to_display, popup_palette,
 };
 #[cfg(test)]
 pub(crate) use server::{EMBEDDED_FONTS, configure_system_fonts};

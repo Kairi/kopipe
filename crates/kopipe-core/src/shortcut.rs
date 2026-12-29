@@ -3,8 +3,8 @@ use serde::{Deserialize, Serialize};
 use std::fmt;
 use std::str::FromStr;
 
-/// Keys with a name of their own: as shown, as Hyprland writes it and as GPUI reports it.
-const NAMED_KEYS: [(&str, &str, &str); 28] = [
+/// Keys with a name of their own: as shown, as Hyprland/Sway writes it and as GPUI reports it.
+pub(crate) const NAMED_KEYS: [(&str, &str, &str); 28] = [
     ("Space", "space", "space"),
     ("Tab", "Tab", "tab"),
     ("Enter", "Return", "enter"),
@@ -34,6 +34,54 @@ const NAMED_KEYS: [(&str, &str, &str); 28] = [
     ("=", "equal", "="),
     ("`", "grave", "`"),
 ];
+
+/// Desktop environment detected for global shortcut setup and guidance.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DesktopKind {
+    Hyprland,
+    Sway,
+    Gnome,
+    Kde,
+    LinuxOther,
+    MacOs,
+    Windows,
+}
+
+impl DesktopKind {
+    pub fn display_name(self) -> &'static str {
+        match self {
+            Self::Hyprland => "Hyprland",
+            Self::Sway => "Sway",
+            Self::Gnome => "GNOME",
+            Self::Kde => "KDE Plasma",
+            Self::LinuxOther => "Linux",
+            Self::MacOs => "macOS",
+            Self::Windows => "Windows",
+        }
+    }
+}
+
+/// Live registration and conflict state for one global shortcut slot.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ShortcutSlotStatus {
+    pub bound: bool,
+    pub conflict: Option<String>,
+}
+
+/// Cross-platform inspection of global launch shortcuts (`toggle` and `toggle_details`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GlobalShortcutsInspection {
+    pub desktop: DesktopKind,
+    pub manages_shortcuts: bool,
+    pub toggle: ShortcutSlotStatus,
+    pub toggle_details: ShortcutSlotStatus,
+    /// Copyable command or config snippet for opening the simple window.
+    pub toggle_command: String,
+    /// Copyable command or config snippet for opening the detailed window.
+    pub details_command: String,
+    /// Optional platform-specific diagnostic note (e.g. symlink config or macOS Accessibility).
+    pub note: Option<String>,
+}
 
 /// A system-wide key combination such as `Super+Ctrl+V`. The default has no key and is off.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -74,9 +122,35 @@ impl Shortcut {
     pub fn hypr_key(&self) -> &str {
         NAMED_KEYS.iter().find(|(name, ..)| *name == self.key).map_or(&self.key, |(_, hypr, _)| hypr)
     }
+
+    /// Formats the shortcut in Sway `bindsym` notation (e.g. `Mod4+Control+v`, `Mod4+Shift+space`).
+    pub fn sway_keys(&self) -> String {
+        let mut parts: Vec<String> = Vec::with_capacity(5);
+        if self.logo {
+            parts.push("Mod4".to_owned());
+        }
+        if self.ctrl {
+            parts.push("Control".to_owned());
+        }
+        if self.alt {
+            parts.push("Mod1".to_owned());
+        }
+        if self.shift {
+            parts.push("Shift".to_owned());
+        }
+        let key_part = if let Some((_, sway, _)) = NAMED_KEYS.iter().find(|(name, ..)| *name == self.key) {
+            (*sway).to_owned()
+        } else if self.key.len() == 1 && self.key.as_bytes()[0].is_ascii_alphabetic() {
+            self.key.to_ascii_lowercase()
+        } else {
+            self.key.clone()
+        };
+        parts.push(key_part);
+        parts.join("+")
+    }
 }
 
-fn canonical_key(key: &str) -> Option<String> {
+pub(crate) fn canonical_key(key: &str) -> Option<String> {
     let named = NAMED_KEYS.iter().find(|(name, hypr, ui)| {
         [name, hypr, ui].iter().any(|known| known.eq_ignore_ascii_case(key))
     });
@@ -175,6 +249,21 @@ mod tests {
         }
         for text in ["V", "Shift+V", "Ctrl+V", "Super+", "Super+Ctrl", "Hyper+V", "Super+あ", "Super+F25", "Super+\""] {
             assert!(text.parse::<Shortcut>().is_err(), "{text}");
+        }
+    }
+
+    #[test]
+    fn shortcuts_format_for_sway_bindsym() {
+        for (input, sway) in [
+            ("Super+Ctrl+V", "Mod4+Control+v"),
+            ("Super+Ctrl+Shift+V", "Mod4+Control+Shift+v"),
+            ("Super+Shift+Space", "Mod4+Shift+space"),
+            ("Alt+PageUp", "Mod1+Page_Up"),
+            ("Super+,", "Mod4+comma"),
+            ("F12", "F12"),
+        ] {
+            let key: Shortcut = input.parse().unwrap();
+            assert_eq!(key.sway_keys(), sway, "{input}");
         }
     }
 

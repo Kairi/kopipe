@@ -164,7 +164,8 @@ pub(super) fn dispatch(
     }
     let mut approval = None;
     let mut previous_target = None;
-    let open_details = matches!(cmd, UiCommand::Toggle { details: true });
+    let open_details = matches!(cmd, UiCommand::Toggle { details: true } | UiCommand::OpenWelcome);
+    let open_welcome = matches!(cmd, UiCommand::OpenWelcome);
     let tab = match cmd {
         UiCommand::Ping => return None,
         UiCommand::DaemonStarted | UiCommand::RecorderStopped => {
@@ -220,7 +221,11 @@ pub(super) fn dispatch(
             approval = Some((prompt, received));
             CategoryTab::Secrets
         }
-        UiCommand::Quit | UiCommand::Close | UiCommand::Open { .. } | UiCommand::Toggle { .. } => {
+        UiCommand::Quit
+        | UiCommand::Close
+        | UiCommand::Open { .. }
+        | UiCommand::OpenWelcome
+        | UiCommand::Toggle { .. } => {
             if let Some(popup) = active {
                 let closed = popup.update(cx, |view, window, cx| {
                     if matches!(cmd, UiCommand::Toggle { .. }) && view.record_own_shortcut(open_details, cx) {
@@ -248,7 +253,7 @@ pub(super) fn dispatch(
                     return None;
                 }
                 *active = None;
-                if !matches!(cmd, UiCommand::Open { .. } | UiCommand::Quit) {
+                if !matches!(cmd, UiCommand::Open { .. } | UiCommand::OpenWelcome | UiCommand::Quit) {
                     return None;
                 }
             }
@@ -258,6 +263,7 @@ pub(super) fn dispatch(
                     return None;
                 }
                 UiCommand::Open { tab } => CategoryTab::from_str_name(&tab),
+                UiCommand::OpenWelcome => CategoryTab::All,
                 UiCommand::Toggle { .. } => {
                     CategoryTab::from_str_name(&KopipeConfig::load_or_default().ui.default_tab)
                 }
@@ -272,5 +278,14 @@ pub(super) fn dispatch(
             .flatten()
     });
     let palette = kopipe_platform::load_platform_theme();
-    Some(open_kopipe_window(palette, target, tab, open_details, true, approval, cx))
+    Some(server::open_kopipe_window_mode(
+        palette,
+        target,
+        tab,
+        open_details,
+        open_welcome,
+        true,
+        approval,
+        cx,
+    ))
 }

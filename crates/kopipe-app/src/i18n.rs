@@ -1,4 +1,5 @@
 mod common;
+mod onboarding;
 
 use kopipe_core::UiLanguage;
 
@@ -459,10 +460,10 @@ impl L10n {
 
     pub fn settings_kbd_hint(self) -> &'static str {
         self.pick(
-            "Tab / Ctrl+1–7 Sections · ↑↓ Item · ←→ Step · Space/Enter Toggle · / Search · Ctrl+S Save",
-            "Tab / Ctrl+1–7 カテゴリ · ↑↓ 項目 · ←→ 変更 · Space/Enter 切替 · / 検索 · Ctrl+S 保存",
-            "Tab / Ctrl+1–7 分区 · ↑↓ 选项 · ←→ 调整 · Space/Enter 切换 · / 搜索 · Ctrl+S 保存",
-            "Tab / Ctrl+1–7 섹션 · ↑↓ 항목 · ←→ 변경 · Space/Enter 전환 · / 검색 · Ctrl+S 저장",
+            "Tab / Ctrl+1–8 Sections · ↑↓ Item · ←→ Step · Space/Enter Toggle · / Search · Ctrl+S Save",
+            "Tab / Ctrl+1–8 カテゴリ · ↑↓ 項目 · ←→ 変更 · Space/Enter 切替 · / 検索 · Ctrl+S 保存",
+            "Tab / Ctrl+1–8 分区 · ↑↓ 选项 · ←→ 调整 · Space/Enter 切换 · / 搜索 · Ctrl+S 保存",
+            "Tab / Ctrl+1–8 섹션 · ↑↓ 항목 · ←→ 변경 · Space/Enter 전환 · / 검색 · Ctrl+S 저장",
         )
     }
 
@@ -523,10 +524,10 @@ impl L10n {
                 "언어, 글꼴 크기, 창 크기, 투명도 및 색상 테마를 실시간 미리보기로 설정합니다.",
             ),
             1 => self.pick(
-                "Choose which tabs appear, their order, the window layout and the keys that open kopipe.",
-                "表示するタブと並び順、ポップアップの配置、kopipe を開くキーを設定します。",
-                "选择显示的标签页、排序、弹窗布局以及打开 kopipe 的快捷键。",
-                "표시할 탭과 순서, 창 배치, kopipe를 여는 키를 설정합니다.",
+                "Choose which tabs appear, their order, and the window layout.",
+                "表示するタブと並び順、ポップアップの配置を設定します。",
+                "选择显示的标签页、排序和弹窗布局。",
+                "표시할 탭과 순서, 창 배치를 설정합니다.",
             ),
             2 => self.pick(
                 "Turn individual kopipe capabilities on or off.",
@@ -552,12 +553,13 @@ impl L10n {
                 "调整历史记录保留上限、保存天数与 Enter 默认行为。",
                 "기록 보관 한도, 보관 기간 및 기본 Enter 동작을 조정합니다.",
             ),
-            _ => self.pick(
+            6 => self.pick(
                 "Configure offline-first multi-machine sync over Tailscale. Secrets are never synced.",
                 "Tailscale 経由のオフライン対応マルチマシン同期を設定します。シークレットは同期されません。",
                 "配置基于 Tailscale 的离线优先多机同步。密钥永不同步。",
                 "Tailscale 기반 오프라인 우선 멀티머신 동기화를 설정합니다. 시크릿은 동기화되지 않습니다.",
             ),
+            _ => self.keybindings_section_subtitle(),
         }
     }
 
@@ -735,7 +737,8 @@ impl L10n {
             3 => self.pick("Privacy & Secrets", "プライバシー・機密", "隐私与密钥", "개인정보 및 시크릿"),
             4 => self.pick("Agent & MCP", "Agent・MCP", "Agent 与 MCP", "Agent 및 MCP"),
             5 => self.pick("History & Paste", "履歴・貼り付け", "历史与粘贴", "기록 및 붙여넣기"),
-            _ => self.pick("Sync", "同期", "同步", "동기화"),
+            6 => self.pick("Sync", "同期", "同步", "동기화"),
+            _ => self.keybindings_section_label(),
         }
     }
 

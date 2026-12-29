@@ -1,7 +1,8 @@
 use anyhow::Context as _;
 use kopipe_core::{
-    ClipboardBackend, ClipboardPayload, FolderEdit, HistoryItem, KopipeConfig, PasteStep,
-    PasteStrategy, SecretSummary, Snippet, SnippetBundle, UiLanguage, WindowContext,
+    ClipboardBackend, ClipboardPayload, FolderEdit, GlobalShortcutsInspection, HistoryItem,
+    KopipeConfig, PasteStep, PasteStrategy, SecretSummary, ShortcutsConfig, Snippet, SnippetBundle,
+    UiLanguage, WindowContext,
 };
 use kopipe_ipc::{
     ClipboardWriteError, IpcRequest, IpcResponse, RecorderError, default_socket_path, send_request,
@@ -190,8 +191,34 @@ pub fn submit_secret_approval(request_id: String, decision: &str) -> anyhow::Res
     send_request(&default_socket_path(), &IpcRequest::SubmitSecretApproval { request_id, decision }).map(drop)
 }
 
+pub fn inspect_global_shortcuts(keys: &ShortcutsConfig) -> GlobalShortcutsInspection {
+    #[cfg(any(test, feature = "test-support"))]
+    {
+        kopipe_core::GlobalShortcutsInspection {
+            desktop: kopipe_core::DesktopKind::Hyprland,
+            manages_shortcuts: false,
+            toggle: kopipe_core::ShortcutSlotStatus {
+                bound: !keys.toggle.is_off(),
+                conflict: None,
+            },
+            toggle_details: kopipe_core::ShortcutSlotStatus {
+                bound: !keys.toggle_details.is_off(),
+                conflict: None,
+            },
+            toggle_command: "kopipe toggle".to_owned(),
+            details_command: "kopipe toggle --details".to_owned(),
+            note: None,
+        }
+    }
+    #[cfg(not(any(test, feature = "test-support")))]
+    {
+        kopipe_platform::inspect_global_shortcuts(keys)
+    }
+}
+
 /// Saves `config`, which was made from `before`.
 pub fn save_and_reload_config(before: &KopipeConfig, config: &KopipeConfig) -> anyhow::Result<()> {
+    config.keybindings.validate()?;
     // The UI falls back to defaults when the file has a typo, and its copy is old after an edit
     // by hand. Never save over either.
     anyhow::ensure!(

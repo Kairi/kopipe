@@ -149,3 +149,20 @@ fn resolves_ui_language_codes() {
     assert_eq!(UiLanguage::resolve("ko"), UiLanguage::Ko);
     assert_eq!(UiLanguage::resolve("ko_KR.UTF-8"), UiLanguage::Ko);
 }
+
+#[test]
+fn onboarding_pending_marker_lifecycle_is_idempotent() {
+    let dir = std::env::temp_dir().join(format!("kopipe-onboarding-marker-{}", ulid::Ulid::new()));
+    assert!(!is_onboarding_pending_in(&dir));
+    // Clearing before marking is a no-op.
+    clear_onboarding_pending_in(&dir).unwrap();
+    mark_onboarding_pending_in(&dir).unwrap();
+    assert!(is_onboarding_pending_in(&dir));
+    // Marking twice stays valid.
+    mark_onboarding_pending_in(&dir).unwrap();
+    assert!(is_onboarding_pending_in(&dir));
+    clear_onboarding_pending_in(&dir).unwrap();
+    assert!(!is_onboarding_pending_in(&dir));
+    clear_onboarding_pending_in(&dir).unwrap();
+    let _ = fs::remove_dir_all(&dir);
+}

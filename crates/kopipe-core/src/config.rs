@@ -5,6 +5,7 @@ mod tests;
 pub use helpers::*;
 use helpers::is_registered_terminal;
 
+use crate::keybindings::UiKeybindingsConfig;
 use crate::model::PasteStrategy;
 use crate::shortcut::ShortcutsConfig;
 use anyhow::{Context, Result, bail};
@@ -588,6 +589,7 @@ impl Default for AgentCaptureConfig {
 pub struct KopipeConfig {
     pub ui: UiConfig,
     pub shortcuts: ShortcutsConfig,
+    pub keybindings: UiKeybindingsConfig,
     pub theme: ThemeConfig,
     pub features: FeaturesConfig,
     pub history: HistoryConfig,
@@ -616,6 +618,9 @@ impl KopipeConfig {
             .with_context(|| format!("read kopipe config from {}", path.display()))?;
         let mut cfg: Self = toml::from_str(&raw)
             .with_context(|| format!("parse kopipe config TOML at {}", path.display()))?;
+        cfg.keybindings
+            .validate()
+            .with_context(|| format!("invalid [keybindings] in {}", path.display()))?;
         cfg.migrate_legacy_tabs();
         Ok(cfg)
     }
@@ -738,6 +743,10 @@ impl KopipeConfig {
 
         let validated: Self = root
             .try_into()
+            .with_context(|| format!("validation failed for '{key} = {raw_value}'"))?;
+        validated
+            .keybindings
+            .validate()
             .with_context(|| format!("validation failed for '{key} = {raw_value}'"))?;
         *self = validated;
         Ok(())

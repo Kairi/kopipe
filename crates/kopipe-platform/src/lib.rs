@@ -19,7 +19,10 @@ pub use tailscale::{
 };
 
 use anyhow::Result;
-use kopipe_core::{KopipeConfig, NewHistoryEntry, ShortcutsConfig, ThemePalette};
+use kopipe_core::{
+    DesktopKind, GlobalShortcutsInspection, KopipeConfig, NewHistoryEntry, ShortcutSlotStatus,
+    ShortcutsConfig, ThemePalette,
+};
 pub use kopipe_core::{PopupAnchorCorner, PopupPlacement, WorkAreaRect};
 #[cfg(target_os = "linux")]
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -53,6 +56,58 @@ pub fn manages_shortcuts() -> bool {
     return shortcuts::is_hyprland();
     #[cfg(not(target_os = "linux"))]
     false
+}
+
+/// Returns the detected desktop environment, live shortcut registration/conflict status,
+/// and copyable launch commands for global shortcuts.
+pub fn inspect_global_shortcuts(keys: &ShortcutsConfig) -> GlobalShortcutsInspection {
+    let exe = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.to_str().map(str::to_owned))
+        .unwrap_or_else(|| "kopipe".to_owned());
+    let exe_clean = exe.strip_suffix(" (deleted)").unwrap_or(&exe);
+    let quoted_exe = if exe_clean.contains(' ') {
+        format!("\"{exe_clean}\"")
+    } else {
+        exe_clean.to_owned()
+    };
+    let toggle_command = format!("{quoted_exe} toggle");
+    let details_command = format!("{quoted_exe} toggle --details");
+    #[cfg(target_os = "macos")]
+    let desktop = DesktopKind::MacOs;
+    #[cfg(target_os = "windows")]
+    let desktop = DesktopKind::Windows;
+    #[cfg(target_os = "linux")]
+    let desktop = if shortcuts::is_hyprland() {
+        DesktopKind::Hyprland
+    } else if std::env::var("SWAYSOCK").is_ok_and(|s| !s.trim().is_empty()) {
+        DesktopKind::Sway
+    } else {
+        let cur = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default().to_ascii_uppercase();
+        if cur.contains("GNOME") {
+            DesktopKind::Gnome
+        } else if cur.contains("KDE") || cur.contains("PLASMA") {
+            DesktopKind::Kde
+        } else {
+            DesktopKind::LinuxOther
+        }
+    };
+    let manages = manages_shortcuts();
+    GlobalShortcutsInspection {
+        desktop,
+        manages_shortcuts: manages,
+        toggle: ShortcutSlotStatus {
+            bound: manages && !keys.toggle.is_off(),
+            conflict: None,
+        },
+        toggle_details: ShortcutSlotStatus {
+            bound: manages && !keys.toggle_details.is_off(),
+            conflict: None,
+        },
+        toggle_command,
+        details_command,
+        note: None,
+    }
 }
 
 /// Binds changed keys, or fails without a change. Returns false when the desktop has to do it.

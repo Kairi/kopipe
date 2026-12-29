@@ -258,6 +258,8 @@ pub enum UiCommand {
     Open {
         tab: String,
     },
+    /// Open the interactive first-run onboarding & tutorial window.
+    OpenWelcome,
     Close,
     ReloadConfig,
     DaemonStarted,
@@ -746,11 +748,12 @@ mod tests {
         let listener = bind_ui_listener(&sock).expect("bind ui socket");
 
         let server = thread::spawn(move || {
-            for _ in 0..2 {
+            for _ in 0..3 {
                 let stream = listener.accept().expect("accept");
                 handle_ui_connection(stream, |cmd| match cmd {
                     UiCommand::Toggle { details: true } => UiResponse::Ok,
                     UiCommand::Open { tab } if tab == "colors" => UiResponse::Ok,
+                    UiCommand::OpenWelcome => UiResponse::Ok,
                     _ => UiResponse::Error {
                         message: "unexpected".to_string(),
                     },
@@ -771,6 +774,10 @@ mod tests {
                 }
             )
             .expect("open"),
+            UiResponse::Ok
+        );
+        assert_eq!(
+            send_ui_command(&sock, &UiCommand::OpenWelcome).expect("open welcome"),
             UiResponse::Ok
         );
         server.join().expect("join server");
