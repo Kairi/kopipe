@@ -89,7 +89,23 @@ With an input method on, kopipe changes the list with each key, before you confi
 
 You can also type the same keys with the input method off. `rjator` finds 검색 and `5j/ jp6` finds 中文.
 
-## What is new in v1.2.0
+## What is new in v1.3.0
+
+- Tailscale sync for clipboard history, snippets, bundles and shell history. Set it up from Settings: choose a computer, choose its role and compare a number on both screens. It works offline, and secrets never sync.
+- End-to-end encryption for sync, and a relay-only hub that passes on data it cannot read.
+- Search by computer with `host:<name>`. Copies from another computer show its name.
+- An optional MCP server for other computers in your Tailscale network, without access to the Vault.
+- The Vault key is kept in your OS Keyring when one is available.
+- Settings that you can search and change with the keyboard, and Emacs keys in editors.
+- Faster search in large histories, and room for 10,000 copies by default.
+
+The [changelog](CHANGELOG.md) has the full list, including security fixes.
+
+### Upgrade from v1.2.0
+
+Quit kopipe, including the popup, and install v1.3.0. Your data and settings stay. On a desktop with an OS Keyring, kopipe moves `vault.key` into it, and v1.2.0 cannot read the Vault after that. Back up the key first with a copy of `vault.key`, or later with `kopipe secret export-key`.
+
+## What was new in v1.2.0
 
 - A simple window with a search field and your newest copies. `Tab` or `Space` opens the detailed window, and `kopipe toggle --details` starts there. From the newest copy, `↑` (or clicking **↑ Saved**) brings out Later and Favorites. The selection slides between rows, unless the system asks for reduced motion.
 - On Hyprland, hold `Super+Ctrl` and press `V` repeatedly to pick a recent copy. Release the keys to paste it.
@@ -98,22 +114,12 @@ You can also type the same keys with the input method off. `rjator` finds 검색
 - A numbered selection of any rows. Paste, delete, pin or move them together.
 - Folders for text and image snippets, draggable into other apps.
 - Images that you can mark up (`1`–`5` tools for crop, highlight, mosaic, arrow, and text labels, 5 annotation colors, `Ctrl+Z` / `Ctrl+Shift+Z` undo/redo) and drag into another app, also after an edit.
-- Searchable Settings (`Ctrl+,`, `Ctrl+1`–`Ctrl+7` including **Sync** and **AI & MCP** Tailscale HTTP options, `/` to search across all sections, `←` / `→` to step options or reorder tabs, 1-click segmented pills, and live reload inside `kopipe daemon`).
 - Private work bundles and reviewed sharing by ID (including notes-only bundles without attached clips).
-- Tailscale sync you can set up from Settings: choose a computer, choose its role and compare a number on both screens.
-- Offline-first Tailscale sync (Atuin-inspired hub/client event log with watermark-safe compaction via `sync.max_sync_events` / `sync.event_retention_days`) for clipboard history, snippets, bundles and shell history. Secrets/Vault are never synced, and offline use is unaffected.
-- Multi-machine search and UI: filter by origin machine with `host:<name>`, spot synced remote clips by their subtle `@hostname` badge, and trigger **Sync now** from the Command Palette (`Ctrl+Shift+P` / `Ctrl+Space`).
-- Optional Tailscale Streamable HTTP MCP server (`kopipe mcp serve` / `mcp.tailscale_enabled`) with chunked request support, Bearer auth, and Secret Vault tools unconditionally disabled for remote clients.
-- OS Keyring protection for the Secret Vault encryption key (`privacy.vault_key_storage = "auto" | "keyring" | "file"` — macOS Keychain, Windows Credential Manager, Linux Secret Service with automatic verified migration from legacy `vault.key` and `0600` file fallback on headless Linux) plus `kopipe secret key-status|export-key|import-key|migrate-key`.
-- Application-layer end-to-end encryption for Tailscale Sync (**Sync Protocol v2**, AES-256-GCM + HKDF-SHA256 + keyed BLAKE3 wire IDs) with a shared Sync Key (`kopipe-sk1:...`, stored in OS Keyring / `0600` file, never in `config.toml`) and optional **Relay-Only Hub** mode (`--relay-only` / `sync.relay_only = true`).
-- `kopipe doctor` diagnostics for Vault key storage, Tailscale CLI availability, tailnet status, Sync v2 E2EE / relay-only key state, event log counts, and Tailscale HTTP MCP settings.
-
-The [changelog](CHANGELOG.md) has the full list.
 
 ### Upgrade from v1.1.0
 
 1. Quit kopipe, including the popup. Make a private backup of the [data directory](https://kairi.github.io/kopipe/manual.html#privacy).
-2. Install v1.2.0 and start it. It encrypts the values in the Vault, turns older bundles into private drafts and removes what you deleted for good. Older versions cannot read the Vault after that.
+2. Install v1.3.0 and start it. It encrypts the values in the Vault, turns older bundles into private drafts and removes what you deleted for good. Older versions cannot read the Vault after that.
 3. Back up your Vault key separately from the database (`kopipe secret export-key` or `vault.key` beside `config.toml`). On desktop sessions with OS Keyring support, kopipe automatically migrates `vault.key` into your OS Keyring (`privacy.vault_key_storage = "auto"`). Without the key the Vault cannot be read.
 
 History, pins, snippets, folders and settings stay. <!--key:position.later-->`Ctrl+5`, <!--key:position.timeline-->`Ctrl+6` and <!--key:position.trash-->`Ctrl+7` now open Later, Events and Bin.
@@ -240,7 +246,7 @@ This connection offers one tool. `--read-only` also exposes history and secret r
 
 ### Sync across Tailscale machines & expose MCP in your tailnet
 
-**Sync preview.** To try sync, [build from source](#build-from-source) on each computer and use that executable in the commands below. The v1.2.0 release does not include sync.
+Every computer needs v1.3.0 or later.
 
 Choose one computer in your Tailscale network as the hub. Clients save changes to SQLite first, then exchange them with the hub when online. [Compare the two hub modes](https://kairi.github.io/kopipe/#tailscale-sync).
 

@@ -60,7 +60,7 @@
               <a class="btn try-handoff" href="#handoff">ここで試す <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></a>
               <a class="btn mobile-get" href="#install">PC で使う</a>
             </div>
-            <p class="facts">無料・オープンソース（MIT） · Linux・macOS・Windows<br />履歴は手元に保存 · <a href="#tailscale-sync">Tailscale で同期（開発版）</a></p>
+            <p class="facts">無料・オープンソース（MIT） · Linux・macOS・Windows<br />履歴は手元に保存 · <a href="#tailscale-sync">Tailscale で同期</a></p>
           </div>
 
           <div class="hero-visual">
@@ -272,7 +272,7 @@ const total = subtotal;</pre></noscript>
         </section>
 
         <section id="tailscale-sync" aria-labelledby="sync-title">
-          <p class="eyebrow">Tailscale 同期 · 開発版</p>
+          <p class="eyebrow">v1.3 の新機能 · Tailscale 同期</p>
           <h2 id="sync-title">ノート PC でコピー。デスクトップで貼り付け。</h2>
           <p class="lead">手持ちの 1 台をハブに選ぶと、ほかの端末は Tailscale 経由でハブと変更分をやり取りします。コピー履歴を外部のクラウドに預ける必要はありません。</p>
 
@@ -328,7 +328,7 @@ const total = subtotal;</pre></noscript>
             <p>同期鍵は <code>config.toml</code> に書き込みません。鍵の ID が一致しないときは同期を止め、未送信の変更を手元に残します。</p>
             <p><a href="https://github.com/Kairi/kopipe/blob/8b10532b126676f0960cbc3c7348ac7e5e00c29b/crates/kopipe-cli/src/sync.rs#L1712-L1816">中継の自動テスト</a>では、テキストと画像が相手に届くこと、リレーに平文が残らないこと、異なる鍵では読めないことを確認しています。<a href="https://github.com/Kairi/kopipe/actions/workflows/ci.yml">Linux、macOS、Windows のテスト結果を見る</a></p>
           </details>
-          <p class="note">配布版 v1.2.0 には同期機能が含まれていません。試すには各端末で<a href="guide-ja.html#build-source">開発版をソースからビルド</a>してください。</p>
+          <p class="note">すべてのパソコンに v1.3.0 以降が必要です。先に各端末で<a href="#install">インストールか更新</a>をしてください。</p>
           <a class="text-link" href="guide-ja.html#tailscale-sync">Tailscale 同期の設定手順を見る <span aria-hidden="true">→</span></a>
         </section>
 
@@ -555,7 +555,7 @@ const total = subtotal;</pre></noscript>
 
             <details>
               <summary>複数のパソコンで履歴を同期できますか？</summary>
-              <p>はい。開発版の<a href="#tailscale-sync">Tailscale 同期</a>を使うと、履歴、スニペット、バンドル、シェル履歴を同期できます。オフラインの間も手元に変更を保存し、再接続すると続きから同期します。別の端末でコピーした項目は、貼り付け先の履歴で <code>host:laptop</code> のように検索できます。</p>
+              <p>はい。<a href="#tailscale-sync">Tailscale 同期</a>を使うと、履歴、スニペット、バンドル、シェル履歴を同期できます。オフラインの間も手元に変更を保存し、再接続すると続きから同期します。別の端末でコピーした項目は、貼り付け先の履歴で <code>host:laptop</code> のように検索できます。</p>
             </details>
 
             <details>

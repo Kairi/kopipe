@@ -611,6 +611,12 @@ footer a:hover {
   box-shadow: var(--shadow-md);
 }
 
+@media (max-width: 780px) {
+  .guide header { gap: 10px; }
+  .guide header nav { gap: 0; }
+  .guide header nav a { padding: 0 9px; }
+}
+
 @media (max-width: 680px) {
   .guide header {
     flex-wrap: wrap;

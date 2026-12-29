@@ -4386,7 +4386,7 @@ checksum = "e2db585e1d738fc771bf08a151420d3ed193d9d895a36df7f6f8a9456b911ddc"
 
 [[package]]
 name = "kopipe-app"
-version = "1.2.0"
+version = "1.3.0"
 dependencies = [
  "anyhow",
  "kopipe-core",
@@ -4398,7 +4398,7 @@ dependencies = [
 
 [[package]]
 name = "kopipe-cli"
-version = "1.2.0"
+version = "1.3.0"
 dependencies = [
  "anyhow",
  "blake3",
@@ -4422,7 +4422,7 @@ dependencies = [
 
 [[package]]
 name = "kopipe-core"
-version = "1.2.0"
+version = "1.3.0"
 dependencies = [
  "anyhow",
  "blake3",
@@ -4441,7 +4441,7 @@ dependencies = [
 
 [[package]]
 name = "kopipe-ipc"
-version = "1.2.0"
+version = "1.3.0"
 dependencies = [
  "anyhow",
  "kopipe-core",
@@ -4452,7 +4452,7 @@ dependencies = [
 
 [[package]]
 name = "kopipe-platform"
-version = "1.2.0"
+version = "1.3.0"
 dependencies = [
  "anyhow",
  "encoding_rs",
@@ -4467,7 +4467,7 @@ dependencies = [
 
 [[package]]
 name = "kopipe-platform-linux"
-version = "1.2.0"
+version = "1.3.0"
 dependencies = [
  "anyhow",
  "blake3",
@@ -4487,7 +4487,7 @@ dependencies = [
 
 [[package]]
 name = "kopipe-platform-macos"
-version = "1.2.0"
+version = "1.3.0"
 dependencies = [
  "anyhow",
  "blake3",
@@ -4501,7 +4501,7 @@ dependencies = [
 
 [[package]]
 name = "kopipe-platform-windows"
-version = "1.2.0"
+version = "1.3.0"
 dependencies = [
  "anyhow",
  "blake3",
@@ -4514,7 +4514,7 @@ dependencies = [
 
 [[package]]
 name = "kopipe-store"
-version = "1.2.0"
+version = "1.3.0"
 dependencies = [
  "anyhow",
  "blake3",
@@ -4530,7 +4530,7 @@ dependencies = [
 
 [[package]]
 name = "kopipe-ui"
-version = "1.2.0"
+version = "1.3.0"
 dependencies = [
  "anyhow",
  "gpui-kit",
