@@ -65,6 +65,9 @@ pub(crate) enum CommandArg {
         /// Exit the process when the popup closes instead of staying resident
         #[arg(long)]
         one_shot: bool,
+        /// Open the welcome walkthrough
+        #[arg(long)]
+        welcome: bool,
         /// `toggle --details` starts the UI with this
         #[arg(long, hide = true)]
         details: bool,
@@ -217,9 +220,12 @@ pub(crate) enum CommandArg {
         /// Skip installing systemd / LaunchAgent background service
         #[arg(long)]
         no_service: bool,
-        /// Skip updating Hyprland keybindings
+        /// Skip updating Hyprland or Sway keybindings
         #[arg(long)]
         no_bindings: bool,
+        /// Keep the first-run walkthrough for later without opening a window
+        #[arg(long)]
+        no_ui: bool,
     },
     /// Diagnose kopipe installation, dependencies, daemon, and MCP registrations
     Doctor,

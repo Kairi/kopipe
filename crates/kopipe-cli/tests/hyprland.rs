@@ -36,6 +36,28 @@ impl Drop for Home {
 }
 
 #[test]
+fn doctor_reports_live_conflicts_for_both_shortcut_slots() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let home = Home::new();
+    fs::write(home.0.join(".config/hypr/hyprland.conf"), "# empty\n").unwrap();
+    let ctl = home.0.join("hyprctl");
+    fs::write(
+        &ctl,
+        r#"#!/bin/sh
+[ "$*" = "-j binds" ] || exit 1
+echo '[{"modmask":68,"key":"v","description":"Paste menu"},{"modmask":69,"key":"v","description":"History viewer"}]'
+"#,
+    ).unwrap();
+    fs::set_permissions(&ctl, fs::Permissions::from_mode(0o700)).unwrap();
+    let result = home.kopipe(&["doctor"]).env("HYPRLAND_INSTANCE_SIGNATURE", "test").output().unwrap();
+    let stdout = String::from_utf8_lossy(&result.stdout);
+    let status = stdout.lines().find(|line| line.contains("Global shortcuts (Hyprland)")).unwrap();
+    assert!(status.contains("Super+Ctrl+V") && status.contains("Paste menu"), "{status}");
+    assert!(status.contains("Super+Ctrl+Shift+V") && status.contains("History viewer"), "{status}");
+}
+
+#[test]
 fn fresh_hyprland_uses_native_lua_and_installed_binary_without_path() {
     let home = Home::new();
     let dir = home.0.join(".config/hypr");
