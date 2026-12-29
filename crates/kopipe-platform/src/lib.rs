@@ -33,7 +33,7 @@ use std::sync::{Arc, RwLock};
 pub use kopipe_platform_linux::{
     HyprlandBackend as PlatformWindowBackend, HyprpickerBackend as PlatformColorPickerBackend,
     WaylandClipboardBackend as PlatformClipboardBackend, clipboard::MissingDataControl,
-    hyprland::prepare_hyprland_popup, shortcuts,
+    hyprland::prepare_hyprland_popup, shortcuts, sway_shortcuts,
 };
 
 #[cfg(target_os = "macos")]
@@ -50,63 +50,111 @@ pub use kopipe_platform_windows::{
     WindowsWindowBackend as PlatformWindowBackend,
 };
 
-/// Whether kopipe can bind the keys that open it. Elsewhere, the desktop's own settings do.
+/// Fast session check. Inspection also checks the actual config file and bindings.
 pub fn manages_shortcuts() -> bool {
     #[cfg(target_os = "linux")]
-    return shortcuts::is_hyprland();
+    return shortcuts::is_hyprland() || sway_shortcuts::is_sway();
     #[cfg(not(target_os = "linux"))]
     false
 }
 
-/// Returns the detected desktop environment, live shortcut registration/conflict status,
-/// and copyable launch commands for global shortcuts.
-pub fn inspect_global_shortcuts(keys: &ShortcutsConfig) -> GlobalShortcutsInspection {
-    let exe = std::env::current_exe()
-        .ok()
-        .and_then(|p| p.to_str().map(str::to_owned))
-        .unwrap_or_else(|| "kopipe".to_owned());
-    let exe_clean = exe.strip_suffix(" (deleted)").unwrap_or(&exe);
-    let quoted_exe = if exe_clean.contains(' ') {
-        format!("\"{exe_clean}\"")
+#[cfg(target_os = "linux")]
+fn desktop() -> DesktopKind {
+    let current = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
+    let hyprland = shortcuts::is_hyprland();
+    // A nested Sway may inherit the outer Hyprland socket, as in the window backend.
+    if sway_shortcuts::is_sway()
+        && (!hyprland || current.split(':').any(|d| d.eq_ignore_ascii_case("sway")))
+    {
+        return DesktopKind::Sway;
+    }
+    if hyprland {
+        return DesktopKind::Hyprland;
+    }
+    let current = current.to_ascii_uppercase();
+    if current.contains("GNOME") {
+        DesktopKind::Gnome
+    } else if current.contains("KDE") || current.contains("PLASMA") {
+        DesktopKind::Kde
     } else {
-        exe_clean.to_owned()
+        DesktopKind::LinuxOther
+    }
+}
+
+fn shortcut_exe() -> std::io::Result<std::path::PathBuf> {
+    let exe = std::env::current_exe()?;
+    // An update can replace the file while the popup keeps running.
+    #[cfg(target_os = "linux")]
+    if let Some(path) = exe.to_str().and_then(|p| p.strip_suffix(" (deleted)")) {
+        return Ok(path.into());
+    }
+    Ok(exe)
+}
+
+/// Returns actual registration and conflict status, or commands for the desktop's settings.
+pub fn inspect_global_shortcuts(keys: &ShortcutsConfig) -> GlobalShortcutsInspection {
+    let exe = shortcut_exe().unwrap_or_else(|_| "kopipe".into());
+    #[cfg(target_os = "linux")]
+    let desktop = {
+        let home = kopipe_core::user_home_dir().unwrap_or_else(std::env::temp_dir);
+        match desktop() {
+            DesktopKind::Hyprland => return shortcuts::inspect(&home, &exe, keys),
+            DesktopKind::Sway => return sway_shortcuts::inspect(&home, &exe, keys),
+            other => other,
+        }
     };
-    let toggle_command = format!("{quoted_exe} toggle");
-    let details_command = format!("{quoted_exe} toggle --details");
+    #[cfg(not(target_os = "linux"))]
+    let _ = keys;
     #[cfg(target_os = "macos")]
     let desktop = DesktopKind::MacOs;
     #[cfg(target_os = "windows")]
     let desktop = DesktopKind::Windows;
-    #[cfg(target_os = "linux")]
-    let desktop = if shortcuts::is_hyprland() {
-        DesktopKind::Hyprland
-    } else if std::env::var("SWAYSOCK").is_ok_and(|s| !s.trim().is_empty()) {
-        DesktopKind::Sway
-    } else {
-        let cur = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default().to_ascii_uppercase();
-        if cur.contains("GNOME") {
-            DesktopKind::Gnome
-        } else if cur.contains("KDE") || cur.contains("PLASMA") {
-            DesktopKind::Kde
+    manual_shortcuts(desktop, exe.to_str().unwrap_or("kopipe"))
+}
+
+fn manual_shortcuts(desktop: DesktopKind, exe: &str) -> GlobalShortcutsInspection {
+    let command = if desktop == DesktopKind::Windows {
+        if exe.contains([' ', '&', '(', ')', '^']) {
+            format!("\"{exe}\"")
         } else {
-            DesktopKind::LinuxOther
+            exe.to_owned()
         }
+    } else if exe.bytes().all(|b| b.is_ascii_alphanumeric() || b"/._-".contains(&b)) {
+        exe.to_owned()
+    } else {
+        format!("'{}'", exe.replace('\'', "'\\''"))
     };
-    let manages = manages_shortcuts();
     GlobalShortcutsInspection {
         desktop,
-        manages_shortcuts: manages,
-        toggle: ShortcutSlotStatus {
-            bound: manages && !keys.toggle.is_off(),
-            conflict: None,
-        },
-        toggle_details: ShortcutSlotStatus {
-            bound: manages && !keys.toggle_details.is_off(),
-            conflict: None,
-        },
-        toggle_command,
-        details_command,
+        manages_shortcuts: false,
+        toggle: ShortcutSlotStatus::default(),
+        toggle_details: ShortcutSlotStatus::default(),
+        toggle_command: format!("{command} toggle"),
+        details_command: format!("{command} toggle --details"),
         note: None,
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn shortcut_target(home: &std::path::Path) -> DesktopKind {
+    match desktop() {
+        active @ (DesktopKind::Hyprland | DesktopKind::Sway) => active,
+        _ if shortcuts::has_config(home) => DesktopKind::Hyprland,
+        _ if sway_shortcuts::has_config(home) => DesktopKind::Sway,
+        other => other,
+    }
+}
+
+#[cfg(target_os = "linux")]
+pub fn install_shortcuts(
+    home: &std::path::Path,
+    exe: &std::path::Path,
+    keys: &ShortcutsConfig,
+) -> Result<()> {
+    match shortcut_target(home) {
+        DesktopKind::Hyprland => shortcuts::install(home, exe, keys),
+        DesktopKind::Sway => sway_shortcuts::install(home, exe, keys),
+        _ => Ok(()),
     }
 }
 
@@ -117,11 +165,13 @@ pub fn change_shortcuts(before: &ShortcutsConfig, keys: &ShortcutsConfig) -> Res
     }
     #[cfg(target_os = "linux")]
     {
-        let exe = std::env::current_exe()?;
-        // An update replaces the file while the popup keeps running.
-        let exe = exe.to_str().and_then(|path| path.strip_suffix(" (deleted)")).map_or(exe.clone(), Into::into);
+        let exe = shortcut_exe()?;
         let home = kopipe_core::user_home_dir().unwrap_or_else(std::env::temp_dir);
-        shortcuts::change(&home, &exe, before, keys)
+        match shortcut_target(&home) {
+            DesktopKind::Hyprland => shortcuts::change(&home, &exe, before, keys),
+            DesktopKind::Sway => sway_shortcuts::change(&home, &exe, before, keys),
+            _ => Ok(false),
+        }
     }
     #[cfg(not(target_os = "linux"))]
     Ok(false)
@@ -249,5 +299,27 @@ pub fn is_gui_session_available() -> bool {
     #[cfg(any(target_os = "macos", target_os = "windows"))]
     {
         true
+    }
+}
+
+#[cfg(test)]
+mod shortcut_tests {
+    use super::*;
+
+    #[test]
+    fn unmanaged_desktops_offer_commands_without_assuming_a_binding() {
+        for desktop in
+            [DesktopKind::Gnome, DesktopKind::Kde, DesktopKind::LinuxOther, DesktopKind::MacOs]
+        {
+            let status = manual_shortcuts(desktop, "/opt/My Kopipe/kopipe");
+            assert_eq!(status.desktop, desktop);
+            assert!(!status.manages_shortcuts && !status.toggle.bound && !status.toggle_details.bound);
+            assert_eq!(status.toggle_command, "'/opt/My Kopipe/kopipe' toggle");
+            assert_eq!(status.details_command, "'/opt/My Kopipe/kopipe' toggle --details");
+            assert_eq!(manual_shortcuts(desktop, "/bin/kopipe").toggle_command, "/bin/kopipe toggle");
+        }
+        let status = manual_shortcuts(DesktopKind::Windows, r"C:\Program Files\kopipe.exe");
+        assert_eq!(status.toggle_command, r#""C:\Program Files\kopipe.exe" toggle"#);
+        assert_eq!(status.details_command, r#""C:\Program Files\kopipe.exe" toggle --details"#);
     }
 }
