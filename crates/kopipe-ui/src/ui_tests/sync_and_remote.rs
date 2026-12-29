@@ -223,6 +223,9 @@ fn settings_sync_and_tailscale_mcp_support_i18n_search_keyboard_and_save(
             // Item 10: sync.max_sync_events (10000 -> 50000)
             this.settings_focus_idx = 10;
             this.settings_step_focused_item(1, w, cx);
+            // Item 11: sync.max_relay_bytes (5 GiB -> 20 GiB)
+            this.settings_focus_idx = 11;
+            this.settings_step_focused_item(1, w, cx);
 
             // Privacy -> Vault Encryption Key Storage (Auto -> Keyring)
             this.settings_select_section(SettingsSection::PrivacyAndSecrets, cx);
@@ -250,6 +253,7 @@ fn settings_sync_and_tailscale_mcp_support_i18n_search_keyboard_and_save(
     assert_eq!(saved.sync.interval_secs, 15);
     assert_eq!(saved.sync.event_retention_days, 90);
     assert_eq!(saved.sync.max_sync_events, 50_000);
+    assert_eq!(saved.sync.max_relay_bytes, 20 * 1024 * 1024 * 1024);
     assert_eq!(saved.privacy.vault_key_storage, VaultKeyStorage::Keyring);
     assert!(saved.mcp.tailscale_enabled);
     assert!(saved.mcp.tailscale_read_only);

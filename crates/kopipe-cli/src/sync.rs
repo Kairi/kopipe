@@ -641,7 +641,7 @@ fn handle_hub_blob(
             "HEAD" => {
                 let exists = {
                     let guard = ctx.store.lock().ok().context("store lock poisoned")?;
-                    guard.has_opaque_relay_blob(wire_id)
+                    guard.touch_opaque_relay_blob(wire_id)
                 };
                 if exists {
                     write_http_response(stream, 200, "OK", "application/octet-stream", &[])
@@ -675,6 +675,15 @@ fn handle_hub_blob(
                         &json!({ "error": "encrypted blob exceeds max_blob_bytes" }),
                     );
                 }
+                let max_total = ctx.cfg.sync.max_relay_bytes;
+                if max_total > 0 && req.body.len() as u64 > max_total {
+                    return write_json_response(
+                        stream,
+                        413,
+                        "Payload Too Large",
+                        &json!({ "error": "encrypted blob exceeds max_relay_bytes" }),
+                    );
+                }
                 if req.body.len() < BLOB_AEAD_OVERHEAD {
                     return write_json_response(
                         stream,
@@ -685,7 +694,7 @@ fn handle_hub_blob(
                 }
                 {
                     let guard = ctx.store.lock().ok().context("store lock poisoned")?;
-                    guard.put_opaque_relay_blob(wire_id, &req.body)?;
+                    guard.put_opaque_relay_blob(wire_id, &req.body, max_total)?;
                 }
                 write_json_response(stream, 200, "OK", &json!({ "ok": true, "wire_id": wire_id }))
             }
@@ -1226,7 +1235,7 @@ fn upload_blob_to_hub(
             tracing::warn!(
                 blob = %plain_hash,
                 bytes = plain_bytes.len(),
-                "sync hub rejected image blob (HTTP 413: exceeds hub max_blob_bytes); deferring referencing event"
+                "sync hub rejected image blob (HTTP 413: exceeds a size limit on the hub); deferring referencing event"
             );
             Ok(BlobUploadState::RejectedTooLarge)
         }
@@ -2416,6 +2425,35 @@ mod tests {
         let peer = Store::open_in_memory()?;
         sync_with(&peer, &cipher, port)?;
         assert!(peer.get_history_item(clip)?.is_some());
+        Ok(())
+    }
+
+    #[test]
+    fn a_full_relay_drops_old_images_and_keeps_syncing() -> Result<()> {
+        let relay = Arc::new(Mutex::new(Store::open_in_memory()?));
+        let port = serve_hub(
+            &relay,
+            |c| {
+                c.sync.relay_only = true;
+                c.sync.max_relay_bytes = 7000;
+            },
+            None,
+        )?;
+        let cipher = test_cipher();
+        let (a, b) = (Store::open_in_memory()?, Store::open_in_memory()?);
+        let old = a.record_history(test_image_entry(5000))?.id;
+        sync_with(&a, &cipher, port)?;
+        thread::sleep(Duration::from_millis(20));
+        let new = a.record_history(test_image_entry(6000))?.id;
+        let too_large = a.record_history(test_image_entry(9000))?.id;
+        let clip = a.record_history(text("newer"))?.id;
+        assert_eq!(sync_with(&a, &cipher, port)?.deferred_events, 1);
+
+        sync_with(&b, &cipher, port)?;
+        let arrived = |id| b.get_history_item(id).map(|item| item.is_some());
+        assert!(!arrived(old)? && arrived(new)? && !arrived(too_large)? && arrived(clip)?);
+        let kept = a.get_history_item(old)?.unwrap().blob_hash.unwrap();
+        assert!(a.blobs().get(&kept)?.is_some());
         Ok(())
     }
 

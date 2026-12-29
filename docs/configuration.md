@@ -147,7 +147,8 @@ app_paste_overrides = {}
 default_read_only = false
 # "ask" (Just-in-Time approval prompt) | "allow_session" | "deny"
 secret_access_policy = "ask"
-# Optional pre-approved requester/label/detector substrings (e.g. ["claude-code"])
+# Secrets that need no approval: parts of a label or type (e.g. ["staging"]). "*" allows all.
+# The name an agent gives is never matched, because any agent can give any name
 secret_allow_rules = []
 max_image_bytes = 4194304
 # Expose Streamable HTTP MCP on the machine's Tailscale IP (Secret Vault tools are always disabled)
@@ -181,6 +182,8 @@ sync_shell_history = true
 # Automatically copy newest remote clipboard item into the local OS clipboard
 auto_copy_remote = false
 max_blob_bytes = 10485760 # 10 MiB
+# Total size of the encrypted images a relay-only Hub keeps (0 = unlimited). When full, it deletes the oldest
+max_relay_bytes = 5368709120 # 5 GiB
 # Compact synced event log entries above this count or older than N days (0 = unlimited)
 max_sync_events = 10000
 event_retention_days = 30

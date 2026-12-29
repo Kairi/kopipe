@@ -68,6 +68,7 @@ fn clicking_a_settings_card_does_the_same_as_enter(cx: &mut TestAppContext) {
                 "sync-auto-copy",
                 "sync-retention",
                 "sync-max-events",
+                "sync-relay-max",
             ],
         ),
     ];

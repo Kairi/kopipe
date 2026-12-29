@@ -280,7 +280,7 @@ kopipe sync status
 
 In PowerShell, use `Get-Content -Raw .\sync-key.txt | kopipe sync init --client omarchy --key-stdin`. Setup from a terminal shares the changes this version has already recorded. To also share older items, run `kopipe sync now --backfill` on that client or standard hub.
 
-A relay-only Hub cannot read contents or images. It can see machine names and IDs, item types, times, sizes, which events concern the same clip, snippet or bundle, and which of them were permanently deleted. Permanent deletion also drops the item's encrypted events from the relay, but encrypted images stay there until `kopipe sync reset-relay`.
+A relay-only Hub cannot read contents or images. It can see machine names and IDs, item types, times, sizes, which events concern the same clip, snippet or bundle, and which of them were permanently deleted. Permanent deletion also drops the item's encrypted events from the relay, but its encrypted images stay until the relay needs the space or you run `kopipe sync reset-relay`. The relay keeps up to 5 GiB of encrypted images and deletes the oldest ones when full. A computer that has not received a deleted image yet will not get it, but the original stays on the computer that copied it. Change the limit in **Settings → Sync** on the relay or with `sync.max_relay_bytes`.
 
 To replace the Sync Key, run `kopipe sync key generate --force` on one machine and `kopipe sync key import --stdin` on every other machine that holds it. With a relay-only Hub, also run `kopipe sync reset-relay` there. Then run `kopipe sync now --backfill` on each client. Machines with a different key stop syncing with an error and keep their unsent changes.
 

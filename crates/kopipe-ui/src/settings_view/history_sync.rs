@@ -3,6 +3,10 @@ use crate::KopipeWindow;
 use gpui_kit::*;
 use kopipe_core::{DefaultPasteAction, HistoryConfig, SyncRole};
 
+const GIB: u64 = 1024 * 1024 * 1024;
+/// Choices for `sync.max_relay_bytes`, where 0 means no limit.
+pub(super) const RELAY_LIMITS: [u64; 4] = [GIB, 5 * GIB, 20 * GIB, 0];
+
 impl KopipeWindow {
     pub(super) fn render_settings_history_section(&self, cx: &mut Context<Self>) -> AnyElement {
         let draft = &self.settings_draft;
@@ -188,6 +192,14 @@ impl KopipeWindow {
             ("10000", max_ev == 10_000),
             ("50000", max_ev == 50_000),
             (t.off_label(), max_ev == 0),
+        ];
+
+        let relay_max = sync.max_relay_bytes;
+        let relay_max_options = vec![
+            ("1 GiB", relay_max == RELAY_LIMITS[0]),
+            ("5 GiB", relay_max == RELAY_LIMITS[1]),
+            ("20 GiB", relay_max == RELAY_LIMITS[2]),
+            (t.off_label(), relay_max == 0),
         ];
 
         self.settings_cards()
@@ -407,6 +419,29 @@ impl KopipeWindow {
                     on_pick: |this, oi| {
                         this.settings_draft.sync.max_sync_events =
                             [2_000, 10_000, 50_000, 0][oi.min(3)];
+                    },
+                },
+                cx,
+            ))
+            .child(self.setting_card(
+                11,
+                "sync-relay-max",
+                t.pick(
+                    "Relay Image Storage Limit",
+                    "リレーの画像の合計容量",
+                    "中继图片存储上限",
+                    "릴레이 이미지 저장 한도",
+                ),
+                t.pick(
+                    "Total size of the encrypted images a relay-only Hub keeps. When full, it deletes the oldest ones. A computer that has not received them yet will not get them.",
+                    "リレー専用 Hub が保管する暗号化画像の合計です。超えると古い画像から削除し、まだ受け取っていないパソコンには届きません。",
+                    "纯中继 Hub 保存的加密图片总大小。超出后会删除最旧的图片，尚未接收的电脑将无法收到。",
+                    "릴레이 전용 Hub가 보관하는 암호화 이미지의 총 크기입니다. 초과하면 오래된 이미지부터 삭제하며, 아직 받지 못한 컴퓨터에는 전달되지 않습니다.",
+                ),
+                SettingValue::Segmented {
+                    options: relay_max_options,
+                    on_pick: |this, oi| {
+                        this.settings_draft.sync.max_relay_bytes = RELAY_LIMITS[oi.min(3)];
                     },
                 },
                 cx,

@@ -2,6 +2,7 @@ use super::{
     APPEAR_FONT_SIZE, APPEAR_LANGUAGE, APPEAR_OPACITY, APPEAR_THEME, APPEAR_WINDOW_SIZE,
     SettingsSection,
 };
+use super::history_sync::RELAY_LIMITS;
 use crate::{KopipeWindow, backend};
 use gpui_kit::*;
 use kopipe_core::{
@@ -67,7 +68,7 @@ impl KopipeWindow {
             SettingsSection::PrivacyAndSecrets => 4,
             SettingsSection::AgentAndMcp => 8,
             SettingsSection::HistoryAndPaste => 4,
-            SettingsSection::Sync => 11,
+            SettingsSection::Sync => 12,
         }
     }
 
@@ -467,6 +468,10 @@ impl KopipeWindow {
                     &[2_000, 10_000, 50_000, 0],
                     delta,
                 );
+            }
+            (SettingsSection::Sync, 11) => {
+                self.settings_draft.sync.max_relay_bytes =
+                    cycle_step(self.settings_draft.sync.max_relay_bytes, &RELAY_LIMITS, delta);
             }
             _ => {}
         }

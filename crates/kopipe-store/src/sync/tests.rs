@@ -379,7 +379,7 @@ fn relay_only_store_preserves_opaque_envelopes_and_blobs_without_plaintext() -> 
     assert_eq!(second.accepted, 0);
     assert_eq!(second.skipped, encrypted.len());
 
-    relay_hub.put_opaque_relay_blob(&wire_id, &enc_blob)?;
+    relay_hub.put_opaque_relay_blob(&wire_id, &enc_blob, 0)?;
     assert!(relay_hub.has_opaque_relay_blob(&wire_id));
     // Plaintext gc_blobs must NOT remove relay blobs!
     relay_hub.gc_blobs()?;
@@ -652,6 +652,30 @@ fn a_purged_clip_does_not_come_back_from_an_offline_machine() -> Result<()> {
     }
     // The skipped event still moves the cursor, so it is not sent again.
     assert_eq!(hub.sync_host_seqs()?[b.host_id()], b.sync_host_seqs()?[b.host_id()]);
+    Ok(())
+}
+
+#[test]
+fn a_full_relay_deletes_its_oldest_images() -> Result<()> {
+    let relay = Store::open_in_memory()?;
+    let id = |digit: &str| digit.repeat(64);
+    let pause = || std::thread::sleep(std::time::Duration::from_millis(20));
+    for digit in ["a", "b", "c"] {
+        relay.put_opaque_relay_blob(&id(digit), &[0; 100], 300)?;
+        pause();
+    }
+    // Referred to again, so "b" is now the oldest.
+    assert!(relay.touch_opaque_relay_blob(&id("a")));
+    pause();
+    relay.put_opaque_relay_blob(&id("d"), &[0; 100], 300)?;
+    let held = |relay: &Store| ["a", "b", "c", "d", "e"].map(|digit| relay.has_opaque_relay_blob(&id(digit)));
+    assert_eq!(held(&relay), [true, false, true, true, false]);
+    // No limit keeps everything, and a lower limit applies to the next image.
+    relay.put_opaque_relay_blob(&id("b"), &[0; 100], 0)?;
+    assert_eq!(held(&relay), [true, true, true, true, false]);
+    pause();
+    relay.put_opaque_relay_blob(&id("e"), &[0; 100], 200)?;
+    assert_eq!(held(&relay), [false, true, false, false, true]);
     Ok(())
 }
 

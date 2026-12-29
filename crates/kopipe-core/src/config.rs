@@ -399,6 +399,7 @@ impl Default for PasteConfig {
 pub struct McpConfig {
     pub default_read_only: bool,
     pub secret_access_policy: SecretAccessPolicy,
+    /// Parts of a secret's label or type that need no approval. Never matches the requester's name.
     pub secret_allow_rules: Vec<String>,
     pub max_image_bytes: usize,
     /// Expose kopipe MCP over Streamable HTTP on Tailscale when daemon runs.
@@ -482,6 +483,9 @@ pub struct SyncConfig {
     pub auto_copy_remote: bool,
     /// Maximum single image blob size eligible for sync (default 10 MiB).
     pub max_blob_bytes: usize,
+    /// Total size of the encrypted images a relay-only Hub keeps (0 = unlimited).
+    /// Over it, the relay deletes the oldest ones.
+    pub max_relay_bytes: u64,
     /// Maximum number of synced events retained in `sync_events` before compaction (0 = unlimited).
     pub max_sync_events: usize,
     /// Number of days to retain synced events in `sync_events` before compaction (0 = unlimited).
@@ -505,6 +509,7 @@ impl Default for SyncConfig {
             sync_shell_history: true,
             auto_copy_remote: false,
             max_blob_bytes: 10 * 1024 * 1024,
+            max_relay_bytes: 5 * 1024 * 1024 * 1024,
             max_sync_events: 10_000,
             event_retention_days: 30,
         }

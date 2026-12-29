@@ -517,7 +517,7 @@ kopipe sync peers
 kopipe sync status</pre></div>
           <p>In PowerShell, use <code>Get-Content -Raw .\sync-key.txt | kopipe sync init --client omarchy --key-stdin</code>. Setup from a terminal shares the changes this version has already recorded. To also share older items, run <code>kopipe sync now --backfill</code> on that client or standard hub.</p>
           <p>By default, kopipe prefers the OS keyring (macOS Keychain, Windows Credential Manager or Linux Secret Service) and falls back to a separate <code>sync.key</code> file (<code>0600</code> on Unix). The Sync Key stays out of <code>config.toml</code>. It does not encrypt ordinary local history at rest.</p>
-          <p>A relay-only Hub cannot read contents or images. It can see machine names and IDs, item types, times, sizes, which events concern the same clip, snippet or bundle, and which of them were permanently deleted. Permanent deletion also drops the item's encrypted events from the relay, but encrypted images stay there until <code>kopipe sync reset-relay</code>.</p>
+          <p>A relay-only Hub cannot read contents or images. It can see machine names and IDs, item types, times, sizes, which events concern the same clip, snippet or bundle, and which of them were permanently deleted. Permanent deletion also drops the item's encrypted events from the relay, but its encrypted images stay until the relay needs the space or you run <code>kopipe sync reset-relay</code>. The relay keeps up to 5 GiB of encrypted images and deletes the oldest ones when full. A computer that has not received a deleted image yet will not get it, but the original stays on the computer that copied it. Change the limit in <strong>Settings → Sync</strong> on the relay or with <code>sync.max_relay_bytes</code>.</p>
           <p>To replace the Sync Key, run <code>kopipe sync key generate --force</code> on one machine and <code>kopipe sync key import --stdin</code> on every other machine that holds it. With a relay-only Hub, also run <code>kopipe sync reset-relay</code> there. Then run <code>kopipe sync now --backfill</code> on each client. Machines with a different key stop syncing with an error and keep their unsent changes.</p>
           <p>Other machines receive bundle drafts and published versions separately, so a shared ID keeps showing the version you published. A stopped share, a deleted snippet or bundle, or a permanently deleted clip does not come back from a machine that was offline. Turning off a type under Sync stops this machine from sending or keeping that type, while a Hub still passes on what other machines send. After turning it on again, run <code>kopipe sync now --backfill</code> on the machine that has the items.</p>
           <p>Clips synced from another machine show a subtle <code>@hostname</code> badge in the list and preview, and can be filtered with <code>host:&lt;name&gt;</code>.
@@ -759,7 +759,7 @@ secret_ttl_hours = 24             <span class="c-dim"># 0 = never expire</span>
 <span class="c-accent">[mcp]</span>
 default_read_only = <span class="c-green">false</span>
 secret_access_policy = <span class="c-amber">"ask"</span>      <span class="c-dim"># ask | allow_session | deny</span>
-secret_allow_rules = []
+secret_allow_rules = []           <span class="c-dim"># parts of a secret's label or type, never an agent's name</span>
 tailscale_enabled = <span class="c-green">false</span>         <span class="c-dim"># Streamable HTTP on Tailscale IP (no Secret tools)</span>
 tailscale_port = 7385
 tailscale_bind = <span class="c-amber">"tailscale"</span>
@@ -776,6 +776,7 @@ bind = <span class="c-amber">"tailscale"</span>
 auth_token = <span class="c-amber">""</span>
 interval_secs = 5
 auto_copy_remote = <span class="c-green">false</span>
+max_relay_bytes = 5368709120      <span class="c-dim"># images on a relay-only hub, 0 = unlimited</span>
 max_sync_events = 10000           <span class="c-dim"># 0 = unlimited</span>
 event_retention_days = 30         <span class="c-dim"># 0 = unlimited</span>
 

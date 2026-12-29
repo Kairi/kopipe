@@ -599,6 +599,23 @@ impl KopipeWindow {
                 ),
                 keywords: "sync compact max events limit cap 上限 最大 최대",
             },
+            SettingsSearchEntry {
+                section: SettingsSection::Sync,
+                item_idx: 11,
+                title: t.pick(
+                    "Relay Image Storage Limit",
+                    "リレーの画像の合計容量",
+                    "中继图片存储上限",
+                    "릴레이 이미지 저장 한도",
+                ),
+                description: t.pick(
+                    "Total size of the encrypted images a relay-only Hub keeps",
+                    "リレー専用 Hub が保管する暗号化画像の合計サイズ",
+                    "纯中继 Hub 保存的加密图片总大小",
+                    "릴레이 전용 Hub가 보관하는 암호화 이미지의 총 크기",
+                ),
+                keywords: "sync relay image storage disk size limit cap リレー 画像 容量 上限 中继 용량",
+            },
         ]
     }
 

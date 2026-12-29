@@ -516,7 +516,8 @@ kopipe sync status</pre></div>
           <ul>
             <li><strong>共有と削除の扱い</strong>　バンドルの下書きと公開した版は別々に同期します。下書きを直しても、共有 ID で読める内容は公開した版のままです。取り消した共有、削除したスニペットやバンドル、完全に削除した履歴は、オフラインだった端末から戻ることはありません。</li>
             <li><strong>同期する種類を選ぶ</strong>　設定の「同期」で種類をオフにすると、その端末からは送らず、届いても保存しません。ハブは、ほかの端末から届いたものを引き続き中継します。オンに戻したときは、項目がある端末で <code>kopipe sync now --backfill</code> を実行してください。</li>
-            <li><strong>リレー専用ハブから見える情報</strong>　本文と画像は読めませんが、マシン名と ID、種類、時刻、サイズ、同じ項目に関するイベントかどうか、完全に削除された項目は分かります。項目を完全に削除すると、リレー上の暗号化イベントも消えます。暗号化画像は <code>kopipe sync reset-relay</code> を実行するまで残ります。</li>
+            <li><strong>リレー専用ハブから見える情報</strong>　本文と画像は読めませんが、マシン名と ID、種類、時刻、サイズ、同じ項目に関するイベントかどうか、完全に削除された項目は分かります。項目を完全に削除すると、リレー上の暗号化イベントも消えます。暗号化画像は、容量の上限を超えて古い順に消されるか、<code>kopipe sync reset-relay</code> を実行するまで残ります。</li>
+            <li><strong>リレーの画像の合計容量</strong>　既定の上限は 5 GiB です。超えると古い画像から削除し、まだ受け取っていないパソコンには届きません。元の画像はコピーしたパソコンに残ります。上限はリレーの「設定 → 同期」か <code>sync.max_relay_bytes</code> で変えられます。</li>
             <li><strong>Sync Key を替える</strong>　1 台で <code>kopipe sync key generate --force</code> を実行し、鍵を持つほかのマシンで <code>kopipe sync key import --stdin</code> を実行します。リレー専用ハブでは <code>kopipe sync reset-relay</code> も必要です。最後に各クライアントで <code>kopipe sync now --backfill</code> を実行します。鍵が違うマシンはエラーを出して同期を止め、未送信の変更を残します。</li>
             <li><strong>他マシンの項目を探す</strong>　他マシン由来の履歴には控えめな <code>@ホスト名</code> が表示され、検索欄で <code>host:laptop</code> のように絞り込めます。コマンドパレット（<kbd data-key="OpenCommandPalette">Ctrl+Shift+P</kbd>）から「今すぐ同期」を実行することもできます。</li>
             <li><strong>ログの肥大化防止と診断</strong>　同期済みイベントログは <code>sync.max_sync_events</code>（既定 10,000 件）と <code>sync.event_retention_days</code>（既定 30 日）に従って自動整理され、クライアント側の未送信イベントは保護されます。Vault 鍵の保管場所、Tailscale の接続状態、Sync v2 の E2EE 鍵やリモート MCP の設定は <code>kopipe doctor</code> で確認できます。</li>

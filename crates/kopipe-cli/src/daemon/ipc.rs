@@ -614,15 +614,13 @@ pub(super) fn handle_request_secret_access(
         };
     }
 
-    // Check pre-configured allow rules
-    let req_lower = requester.to_lowercase();
+    // An agent chooses the name it gives, so rules only look at the secret itself.
     let label_lower = item.label.to_lowercase();
     let det_lower = item.detector.to_lowercase();
     let matches_rule = cfg.mcp.secret_allow_rules.iter().any(|rule| {
         let r = rule.trim().to_lowercase();
         !r.is_empty()
             && (r == "*"
-                || req_lower.contains(&r)
                 || label_lower.contains(&r)
                 || det_lower.contains(&r))
     });
@@ -634,8 +632,8 @@ pub(super) fn handle_request_secret_access(
         };
     }
 
-    // An agent chooses the name it gives, so a lasting approval also needs the same connection.
-    let grantee = format!("{req_lower}:{session}");
+    // A lasting approval also needs the same connection.
+    let grantee = format!("{}:{session}", requester.to_lowercase());
     let timed_key = format!("{}:{grantee}", item.id);
     let command_key = reason
         .as_deref()

@@ -955,10 +955,19 @@ impl Store {
     }
 
     /// Store an opaque encrypted blob on a Relay-Only Hub without decrypting it.
-    pub fn put_opaque_relay_blob(&self, wire_id: &str, encrypted_bytes: &[u8]) -> Result<()> {
+    /// Deletes the oldest blobs first when all of them would exceed `max_total` (0 = unlimited).
+    pub fn put_opaque_relay_blob(
+        &self,
+        wire_id: &str,
+        encrypted_bytes: &[u8],
+        max_total: u64,
+    ) -> Result<()> {
         let path = self.relay_blob_path(wire_id)?;
-        if path.exists() {
+        if self.touch_opaque_relay_blob(wire_id) {
             return Ok(());
+        }
+        if max_total > 0 {
+            self.trim_relay_blobs(max_total.saturating_sub(encrypted_bytes.len() as u64))?;
         }
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent)?;
@@ -982,6 +991,46 @@ impl Store {
             return Ok(None);
         }
         Ok(Some(fs::read(path)?))
+    }
+
+    fn trim_relay_blobs(&self, max_total: u64) -> Result<()> {
+        if !self.relay_blobs_dir.exists() {
+            return Ok(());
+        }
+        let mut blobs = Vec::new();
+        for dir in fs::read_dir(&self.relay_blobs_dir)? {
+            let dir = dir?.path();
+            if !dir.is_dir() {
+                continue;
+            }
+            for file in fs::read_dir(dir)? {
+                let file = file?;
+                let meta = file.metadata()?;
+                blobs.push((meta.modified()?, meta.len(), file.path()));
+            }
+        }
+        let mut total: u64 = blobs.iter().map(|(_, len, _)| len).sum();
+        blobs.sort();
+        for (_, len, path) in blobs {
+            if total <= max_total {
+                break;
+            }
+            fs::remove_file(path)?;
+            total -= len;
+        }
+        Ok(())
+    }
+
+    /// Whether the relay holds this blob. A computer that is about to refer to it asks this,
+    /// so the blob then counts as new.
+    pub fn touch_opaque_relay_blob(&self, wire_id: &str) -> bool {
+        let Ok(path) = self.relay_blob_path(wire_id) else {
+            return false;
+        };
+        if let Ok(file) = fs::OpenOptions::new().write(true).open(&path) {
+            let _ = file.set_modified(std::time::SystemTime::now());
+        }
+        path.is_file()
     }
 
     pub fn has_opaque_relay_blob(&self, wire_id: &str) -> bool {

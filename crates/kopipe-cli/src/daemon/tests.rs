@@ -690,3 +690,23 @@ fn a_lasting_secret_approval_stays_with_the_connection_that_got_it() {
     assert_eq!(remembered("first"), Some("approved_session"));
     assert_eq!(remembered("second"), None);
 }
+
+#[test]
+fn an_allow_rule_matches_the_secret_and_not_the_name_an_agent_gives() {
+    use super::ipc::handle_request_secret_access;
+    let ask = |rule: &str| {
+        let store = Store::open_in_memory().unwrap();
+        let id = store
+            .record_secret("Staging token".into(), "manual".into(), "a-secret-value".into(), None, 1)
+            .unwrap()
+            .id;
+        let state = test_state(store);
+        state.config.write().unwrap().mcp.secret_allow_rules = vec![rule.into()];
+        handle_request_secret_access(&state, id, "claude-code".into(), None, "first")
+    };
+    // Nobody can answer here, so a request that needs approval is refused.
+    assert!(matches!(ask("claude-code"), IpcResponse::SecretAccessDenied { .. }));
+    for rule in ["staging", "MANUAL", "*"] {
+        assert!(matches!(ask(rule), IpcResponse::SecretAccessGranted { .. }), "{rule}");
+    }
+}
