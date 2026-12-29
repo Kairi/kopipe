@@ -1,4 +1,4 @@
-/* Layout of the two manuals. Loaded after styles.css. */
+/* Layout of the manuals, functions and examples. Loaded after styles.css. */
 html {
   scroll-behavior: smooth;
   scroll-padding-top: 20px;
@@ -264,6 +264,10 @@ html {
 .docs .code-box { position: relative; margin: 14px 0 18px; border-radius: 12px; }
 .docs .code-box pre { padding-right: 88px; }
 .docs .code-box .copy-btn { position: absolute; right: 8px; bottom: 8px; padding: 5px 11px; }
+/* Sample text inside a step, one box per copy. */
+.steps .code-box { margin: 10px 0 4px; }
+.docs .walkthrough { max-width: 640px; }
+.docs .cta-row { margin: 8px 0 40px; }
 .docs .client-commands li { box-shadow: none; }
 
 @media (max-width: 1000px) {

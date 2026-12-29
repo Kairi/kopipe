@@ -11,8 +11,10 @@
     <link rel="icon" href="assets/kopipe.svg" type="image/svg+xml" />
     <meta name="theme-color" content="#faf8f5" />
     <link rel="stylesheet" href="styles.css" />
+    <link rel="stylesheet" href="docs.css" />
+    <script src="docs.js" defer></script>
   </head>
-  <body class="guide">
+  <body class="guide docs" data-copy="Copy" data-copied="Copied">
     <div class="glow" aria-hidden="true"></div>
     <div class="wrap">
       <a class="skip" href="#main">Skip to content</a>
@@ -33,236 +35,340 @@
       </header>
 
       <main id="main">
-        <div class="page-head">
-          <h1>From clipboard to AI chat</h1>
-          <p>Use the same shortcut to put two clips into a chat, an email or a note. Connect an agent when you want to pick up a task in another session.</p>
-        </div>
-        <nav class="fn-toc" aria-label="On this page">
-          <a href="#chat">AI chat</a>
-          <a href="#meeting">Email</a>
-          <a href="#window">Simple window</a>
-          <a href="#paste-later">Later</a>
-          <a href="#romaji-search">Search</a>
-          <a href="#links">Links</a>
-          <a href="#snippets">Snippets</a>
-          <a href="#context-bundles">Save a task</a>
-          <a href="#agent-mcp">Share with AI</a>
-          <a href="#timeline-guide">Events</a>
-          <a href="#image-ocr-guard">Images</a>
-          <a href="#jit-vault">Keyring</a>
-          <a href="#trash">Bin</a>
-        </nav>
-
-        <section id="chat">
-          <h2>Ask about a failing test</h2>
-          <p>Try the <a href="index.html#handoff">shipping fee demo</a> or use the same example on your computer.
-            Pasting text works without MCP or any connection between the two apps.</p>
-          <ol>
-            <li>Write “Why is the 300 yen shipping fee missing?” in your draft and leave a blank line below it.</li>
-            <li>Copy <code>const total = subtotal;</code> and then <code>FAIL  total: expected 1500, got 1200</code>.</li>
-            <li>Return to the blank line and <a href="manual.html#hotkey">open kopipe</a>.
-              With FAIL highlighted and the code directly below it, press <kbd data-key="ExtendSelectNext">Shift+↓</kbd> once.
-              Navigate with the arrow keys. Clicking the highlighted row pastes immediately.</li>
-            <li>Check both rows and press <kbd>Enter</kbd> in kopipe to paste.
-              If nothing appears, return to the draft and use your usual paste shortcut.
-              Review the draft before sending.</li>
-          </ol>
-          <p>To hand a task to a <a href="#context-bundles">new session</a>, you can
-            include notes and give a connected agent a reviewed copy <a href="manual.html#connect">via MCP</a>.</p>
-        </section>
-
-        <section id="meeting">
-          <h2>Paste the time before the link</h2>
-          <p>Try the <a href="index.html#try">interactive invitation</a> in your browser,
-            or use the same two lines with <a href="index.html#install">kopipe on your desktop</a>.</p>
-          <ol>
-            <li>Copy <code>Friday 8 January, 2:00 pm</code>, then <code>meet.example.com/design-review</code>.</li>
-            <li>Put your cursor in an email and <a href="manual.html#hotkey">open kopipe</a>.
-              Type <code>fri</code>. Check the date and press <kbd>Enter</kbd>.</li>
-            <li>Open kopipe again and type <code>design</code> to find the link.
-              Press <kbd>Enter</kbd> and keep writing. If you need to paste manually,
-              <kbd>Shift+Enter</kbd> puts the selected text on your clipboard.</li>
-          </ol>
-          <p><code>kopipe setup</code> checks the Hyprland shortcut in an active session.
-            If new copies don’t appear, check the popup and run <code>kopipe doctor</code>.
-            A recording failure needs a <a href="manual.html#install">working clipboard watcher</a>.</p>
-          <p>Need a saved address while the recorder is offline? Use a shortcut
-            for <a href="manual.html#standalone"><code>kopipe ui --one-shot</code></a> in your draft.
-            Choose the address and press <kbd>Enter</kbd>. Keep typing in the same draft.</p>
-          <h3 id="paste-in-order">Paste both in one go</h3>
-          <p>If you copied a note between the time and the link, skip it with two searches.</p>
-          <ol>
-            <li>Search for <code>fri</code>. Press <kbd data-key="SelectRow">Ctrl+X</kbd> to select the time. It gets the number 1.</li>
-            <li>Press <kbd>Ctrl+A</kbd>, type <code>design</code> and press <kbd data-key="SelectRow">Ctrl+X</kbd> to select the link. The time stays selected even though the list shows only the link.</li>
-            <li>Press <kbd>Esc</kbd> to clear the search and check the numbers. Press <kbd>Enter</kbd> to paste both or <kbd>Shift+Enter</kbd> to copy both.</li>
-          </ol>
-          <figure>
+<div class="page-head">
+<div>
+<h1>What you can do with kopipe</h1>
+<p>Follow one task at a time. Copy the sample text here and try each one in a blank message.</p>
+</div>
+<img src="assets/mascot-copy.webp" width="190" height="180" alt="" />
+</div>
+<ul class="quick">
+<li><a class="start" href="#chat"><b>Paste into an AI chat</b><span>Error and code, in one go</span></a></li>
+<li><a class="daily" href="#romaji-search"><b>Find an old copy</b><span>By word, reading, app or time</span></a></li>
+<li><a class="share" href="#context-bundles"><b>Save a task</b><span>And continue it tomorrow</span></a></li>
+<li><a class="ref" href="#image-ocr-guard"><b>Clean up a screenshot</b><span>Crop, cover, then paste</span></a></li>
+</ul>
+<div class="docs-grid">
+<details class="toc" open>
+<summary>On this page</summary>
+<nav aria-label="On this page">
+<p class="start">Paste</p>
+<ul>
+<li><a href="#chat">Ask about a failing test</a></li>
+<li><a href="#meeting">Paste the time before the link</a><ul><li><a href="#paste-in-order">Paste both in one go</a></li><li><a href="#batch">Do more with a selection</a></li></ul></li>
+<li><a href="#window">See your newest copies, then the details</a><ul><li><a href="#detailed-window">Open the detailed window</a></li></ul></li>
+</ul>
+<p class="daily">Find and write</p>
+<ul>
+<li><a href="#romaji-search">Find a clip with the keyboard you’re using</a><ul><li><a href="#cjk">Search in Japanese, Chinese and Korean</a></li><li><a href="#tabs">Keep your search while switching tabs</a></li><li><a href="#narrow">Narrow down similar copies</a></li><li><a href="#long-log">Jump to a line in a long log</a></li><li><a href="#search-more">More about the list</a></li></ul></li>
+<li><a href="#links">Find a link by its page title</a><ul><li><a href="#links-skipped">Links that kopipe leaves alone</a></li></ul></li>
+<li><a href="#paste-later">Write a reply with a link you copied earlier</a></li>
+<li><a href="#snippets">Fill in a message you send often</a><ul><li><a href="#folders">Sort snippets into folders</a></li></ul></li>
+<li><a href="#timeline-guide">Find the command next to a log</a><ul><li><a href="#find-action">See what you can do with a row</a></li></ul></li>
+</ul>
+<p class="share">Tasks and agents</p>
+<ul>
+<li><a href="#context-bundles">Save a task for tomorrow</a></li>
+<li><a href="#agent-mcp">Give an assistant the version you checked</a><ul><li><a href="#bundle-only">Limit the connection to bundles</a></li><li><a href="#stop-sharing">Change or stop a share</a></li></ul></li>
+</ul>
+<p class="ref">Images, secrets and Bin</p>
+<ul>
+<li><a href="#image-ocr-guard">Check a screenshot before pasting</a><ul><li><a href="#drag-out">Drag it into another app</a></li><li><a href="#image-text">Find the text in an image</a></li></ul></li>
+<li><a href="#jit-vault">Check what was saved as a secret</a></li>
+<li><a href="#trash">Use a deleted clip once</a></li>
+</ul>
+</nav>
+</details>
+<div class="docs-main">
+<section id="chat" class="start">
+<div class="sec-head">
+<h2>Ask about a failing test</h2>
+<p>Put the error and the code into an AI chat with one selection. It needs no MCP and no connection between the two apps.</p>
+</div>
+<div class="sec-body">
+<ol class="steps">
+<li><strong>Write your question.</strong> Type “Why is the 300 yen shipping fee missing?” in your draft and leave a blank line below it.</li>
+<li><strong>Copy the code, then the error.</strong> <div class="code-box"><pre>const total = subtotal;</pre></div><div class="code-box"><pre>FAIL  total: expected 1500, got 1200</pre></div></li>
+<li><strong>Select both.</strong> Return to the blank line and <a href="manual.html#hotkey">open kopipe</a>. With FAIL highlighted and the code directly below it, press <kbd data-key="ExtendSelectNext">Shift+↓</kbd> once.</li>
+<li><strong>Paste.</strong> Check both rows and press <kbd>Enter</kbd> in kopipe. Review the draft before sending.</li>
+</ol>
+<aside class="tip"><strong>Nothing pasted?</strong> Return to the draft and use your usual paste shortcut. Use the arrow keys to move in kopipe, because a click on the highlighted row pastes immediately.</aside>
+<p>No app installed yet? Try the <a href="index.html#handoff">shipping fee demo</a> in your browser. To hand a task to a <a href="#context-bundles">new session</a>, you can include notes and give a connected agent a reviewed copy <a href="manual.html#connect">via MCP</a>.</p>
+</div>
+</section>
+<section id="meeting" class="start">
+<div class="sec-head">
+<h2>Paste the time before the link</h2>
+<p>You copied the time first and the link last. Get both into an email in the right order.</p>
+</div>
+<div class="sec-body">
+<ol class="steps">
+<li><strong>Copy two lines.</strong> <div class="code-box"><pre>Friday 8 January, 2:00 pm</pre></div><div class="code-box"><pre>meet.example.com/design-review</pre></div></li>
+<li><strong>Paste the time.</strong> Put your cursor in an email and <a href="manual.html#hotkey">open kopipe</a>. Type <code>fri</code>, check the date and press <kbd>Enter</kbd>.</li>
+<li><strong>Paste the link.</strong> Open kopipe again, type <code>design</code> and press <kbd>Enter</kbd>. Keep writing.</li>
+</ol>
+<p>To paste by hand, press <kbd>Shift+Enter</kbd>. It only puts the selected text on your clipboard. You can also try the <a href="index.html#try">interactive invitation</a> in your browser before you <a href="index.html#install">install kopipe</a>.</p>
+<details class="fold">
+<summary>New copies don’t appear</summary>
+<div>
+<p>Check the popup and run <code>kopipe doctor</code>. A recording failure needs a <a href="manual.html#install">working clipboard watcher</a>. In an active Hyprland session, <code>kopipe setup</code> also checks the shortcut.</p>
+</div>
+</details>
+<details class="fold">
+<summary>Use a saved address while the recorder is offline</summary>
+<div>
+<p>Bind a shortcut to <a href="manual.html#standalone"><code>kopipe ui --one-shot</code></a> and press it in your draft. Choose the address, press <kbd>Enter</kbd> and keep typing.</p>
+</div>
+</details>
+<h3 id="paste-in-order">Paste both in one go</h3>
+<p>Did you copy a note between the time and the link? Skip it with two searches.</p>
+<div class="pair">
+<ol class="steps">
+<li><strong>Pick the time.</strong> Search for <code>fri</code> and press <kbd data-key="SelectRow">Ctrl+X</kbd>. It gets the number 1.</li>
+<li><strong>Pick the link.</strong> Press <kbd>Ctrl+A</kbd>, type <code>design</code> and press <kbd data-key="SelectRow">Ctrl+X</kbd>. The time stays selected even though the list shows only the link.</li>
+<li><strong>Check and paste.</strong> Press <kbd>Esc</kbd> to clear the search and check the numbers. Press <kbd>Enter</kbd> to paste both or <kbd>Shift+Enter</kbd> to copy both.</li>
+</ol>
+<figure>
             <img src="assets/meeting-order-en.webp" width="640" height="512" loading="lazy"
               alt="The time has the number 1 and the link the number 2. The email between them is not selected. The bar at the bottom offers Paste in order, Copy, Pin, Save File, Bundle, Delete and Clear." />
             <figcaption>The bar at the bottom shows what you can do with the selection.</figcaption>
           </figure>
-          <p>To remove a row, press <kbd data-key="SelectRow">Ctrl+X</kbd> on it again. <kbd>Ctrl</kbd> + click also selects a row, and after that a plain click adds or removes one. <kbd>Esc</kbd> clears the selection when the search is empty.</p>
-          <p>If the two clips are adjacent with the link on top, press <kbd>↓</kbd> for the time, then
-            <kbd data-key="ExtendSelectPrev">Shift+↑</kbd> to include the link.</p>
-          <h3 id="batch">Do more with a selection</h3>
-          <p>The same selection works for text, images, files, snippets and commands. kopipe pastes text, images and files one after another.
-            Press <kbd data-key="DeleteSelected">Ctrl+D</kbd> to delete the selected rows, <kbd>Ctrl+S</kbd> to pin them, <kbd data-key="OpenSelectedUrl">Ctrl+O</kbd> to open the selected links or <kbd data-key="CreateBundle">Ctrl+B</kbd> to start a <a href="#context-bundles">bundle</a>.
-            After a deletion from History, one <kbd data-key="UndoDelete">Ctrl+Z</kbd> brings all of them back.</p>
-        </section>
-
-        <section id="window">
-          <h2>See your newest copies, then the details</h2>
-          <p>kopipe opens the simple window, which shows a search field, your newest copies, and direct footer actions including <kbd data-key="EditSelected">Ctrl+E</kbd> (Edit).
-            Move with <kbd>↑</kbd> and <kbd>↓</kbd> and press <kbd>Enter</kbd> to paste.</p>
-          <figure>
+</div>
+<p>To remove a row, press <kbd data-key="SelectRow">Ctrl+X</kbd> on it again. <kbd>Ctrl</kbd> + click also selects a row, and after that a plain click adds or removes one. <kbd>Esc</kbd> clears the selection when the search is empty. If the two clips are adjacent with the link on top, press <kbd>↓</kbd> for the time, then <kbd data-key="ExtendSelectPrev">Shift+↑</kbd> to include the link.</p>
+<h3 id="batch">Do more with a selection</h3>
+<p>The same selection works for text, images, files, snippets and commands. kopipe pastes text, images and files one after another.</p>
+<ul class="essentials">
+<li><kbd>Enter</kbd><span>Paste in numbered order</span></li>
+<li><kbd data-key="DeleteSelected">Ctrl+D</kbd><span>Delete the selected rows</span></li>
+<li><kbd>Ctrl+S</kbd><span>Pin them</span></li>
+<li><kbd data-key="OpenSelectedUrl">Ctrl+O</kbd><span>Open the selected links</span></li>
+<li><kbd data-key="CreateBundle">Ctrl+B</kbd><span>Start a <a href="#context-bundles">bundle</a></span></li>
+<li><kbd data-key="UndoDelete">Ctrl+Z</kbd><span>Bring all of them back after a deletion from History</span></li>
+</ul>
+</div>
+</section>
+<section id="window" class="start">
+<div class="sec-head">
+<h2>See your newest copies, then the details</h2>
+<p>kopipe opens small. One key adds the tabs and a preview.</p>
+</div>
+<div class="sec-body">
+<div class="pair">
+<div>
+<p><strong>The simple window</strong> has a search field, your newest copies and the main keys at the bottom, such as <kbd data-key="EditSelected">Ctrl+E</kbd> to edit.</p>
+<p>Move with <kbd>↑</kbd> and <kbd>↓</kbd> and press <kbd>Enter</kbd> to paste. From the newest copy, <kbd>↑</kbd> brings out Later and Favorites.</p>
+<p>If a search finds only a few copies, the text or picture of the selected one appears below them. The popup closes when you move to another window.</p>
+</div>
+<figure>
             <img src="assets/home-simple-en.webp" width="640" height="512" loading="lazy"
               alt="The simple window. Each recent copy has one row with its age. The line at the bottom names Enter, Ctrl+X, Ctrl+O and Space." />
           </figure>
-          <p>On Hyprland, you can also hold <kbd>Super+Ctrl</kbd> and press <kbd>V</kbd> again to select the next copy. Release the keys to paste it. The popup closes when you move to another window.
-            If a search finds only a few copies, the text or picture of the selected one appears below them.</p>
-          <p>Press <kbd>Tab</kbd> or <kbd>Space</kbd> for the detailed window with tabs and a preview of the selected row. The window finishes resizing before fading in cleanly so intermediate frames never flicker. Press <kbd>Space</kbd> again to go back. From the newest copy, <kbd>↑</kbd> brings out Later and Favorites.
-            On Hyprland, <kbd>Super+Ctrl+Shift+V</kbd> opens the detailed window at once. On other systems, <a href="manual.html#hotkey">bind a key</a> to <code>kopipe toggle --details</code>.</p>
-          <figure class="wide">
+</div>
+<h3 id="detailed-window">Open the detailed window</h3>
+<p>Press <kbd>Tab</kbd> or <kbd>Space</kbd> for tabs and a preview of the selected row. Press <kbd>Space</kbd> again to go back.</p>
+<figure class="wide">
             <img src="assets/home-detail-en.webp" width="920" height="600" loading="lazy"
               alt="The detailed window. Two rows of tabs are at the top, the history is on the left and a card with the title, description and picture of the selected link is on the right." />
           </figure>
-          <p>While you type a search, <kbd>Tab</kbd> still opens the detailed window, while <kbd>Space</kbd> adds a space to your search (press <kbd>↓</kbd> first to switch with <kbd>Space</kbd>).
-            A <a href="#tabs">tab shortcut</a> such as <kbd data-key="tab.snippets">Alt+S</kbd> also opens the detailed window.</p>
-          <p>To start in the detailed window, choose another <a href="manual.html#config">start tab</a>.</p>
-        </section>
-
-        <section id="paste-later">
-          <h2>Write a reply with a link you copied earlier</h2>
-          <p>Copy the meeting link. You can leave another item on the clipboard while you write.</p>
-          <ol>
-            <li>In History, press <kbd data-key="NewSnippet.2">Ctrl+Shift+A</kbd>. Type “Join the Friday design review here” or <a href="manual.html#dictation">dictate it with Superwhisper on Hyprland</a>. Start a new line.</li>
-            <li>Press <kbd data-key="InsertFromHistory">Ctrl+Shift+I</kbd> and search for <code>meet.</code>. Check the link on the right.
-              Move with <kbd>Ctrl+N</kbd> or <kbd>Ctrl+P</kbd> and press <kbd>Enter</kbd> to insert it at the cursor.</li>
-            <li>Press <kbd>Ctrl+S</kbd> to save the reply in <strong>Later</strong>.
-              When you’re ready, open that tab with <kbd data-key="tab.later">Alt+L</kbd> and press <kbd>Enter</kbd> on the reply.</li>
-          </ol>
-          <figure>
+<p>While you type a search, <kbd>Tab</kbd> still opens the detailed window. <kbd>Space</kbd> adds a space to your search, so press <kbd>↓</kbd> first to switch with it. A <a href="#tabs">tab shortcut</a> such as <kbd data-key="tab.snippets">Alt+S</kbd> also opens the detailed window. To start there every time, choose another <a href="manual.html#config">start tab</a>.</p>
+<aside class="tip"><strong>On Hyprland</strong> Hold <kbd>Super+Ctrl</kbd> and press <kbd>V</kbd> again to select the next copy. Release the keys to paste it. <kbd>Super+Ctrl+Shift+V</kbd> opens the detailed window at once. On other systems, <a href="manual.html#hotkey">bind a key</a> to <code>kopipe toggle --details</code>.</aside>
+</div>
+</section>
+<section id="romaji-search" class="daily">
+<div class="sec-head">
+<h2>Find a clip with the keyboard you’re using</h2>
+<p>Type a few letters. Search covers your whole saved history.</p>
+</div>
+<div class="sec-body">
+<p>The most recently used clips come first, with the last-used time on the right of each row. Search for a word, or clear the search to see everything again.</p>
+<aside class="tip"><strong>Nothing copied yet?</strong> Open Kopipe from your desktop’s app menu and choose <strong>Try a sample</strong>. Edit the meeting time, press <kbd>Ctrl+Enter</kbd> to save to Later and <kbd>Shift+Enter</kbd> to copy. Press <kbd>Esc</kbd> before editing to leave without saving. Then search for the meeting time.</aside>
+<h3 id="cjk">Search in Japanese, Chinese and Korean</h3>
+<p>Type Latin letters or the word itself. kopipe changes the list with each key, even before you confirm a word in your input method.</p>
+<div class="table-wrap"><table>
+<thead><tr><th>Language</th><th>Type</th><th>To find</th></tr></thead>
+<tbody>
+<tr><td rowspan="3">Japanese</td><td><code>kensaku</code></td><td lang="ja">検索</td></tr>
+<tr><td><code lang="ja">ほぞん</code> (yomigana)</td><td lang="ja">保存</td></tr>
+<tr><td><code lang="ja">すまほ</code></td><td lang="ja">スマホ</td></tr>
+<tr><td rowspan="4">Chinese</td><td><code>zhongwen</code></td><td lang="zh">中文</td></tr>
+<tr><td><code lang="zh-TW">ㄓㄨㄥㄨㄣˊ</code> (Zhuyin)</td><td lang="zh-TW">中文</td></tr>
+<tr><td><code lang="zh-CN">剪贴簿</code> (the other script)</td><td lang="zh-TW">剪貼簿</td></tr>
+<tr><td><code>zhg</code> (first letters)</td><td lang="zh-CN">中国</td></tr>
+<tr><td rowspan="3">Korean</td><td><code>annyeong</code></td><td lang="ko">안녕하세요</td></tr>
+<tr><td><code lang="ko">검ㅅ</code> (incomplete)</td><td lang="ko">검색</td></tr>
+<tr><td><code lang="ko">ㄱㅅ</code> (first consonants)</td><td lang="ko">검색</td></tr>
+</tbody>
+</table></div>
+<p>Is the wrong input mode on? If a Japanese input method turns “hello” into <code lang="ja">へっぉ</code>, kopipe can still find “hello”. With the input method off, <code>rjator</code> finds <span lang="ko">검색</span> and <code>5j/ jp6</code> finds <span lang="zh-TW">中文</span>. These matches use local rules.</p>
+<h3 id="tabs">Keep your search while switching tabs</h3>
+<p>The detailed window shows all 14 tabs in two rows. With the default order, try the third column.</p>
+<ol class="steps">
+<li><strong>Search in History.</strong> Type <code>meet</code>. Press <kbd data-key="position.snippets">Ctrl+3</kbd> to find matching Snippets.</li>
+<li><strong>Go down a row.</strong> Add Shift and press <kbd data-key="position.links">Ctrl+Shift+3</kbd> to see meeting URLs in the same column.</li>
+<li><strong>Come back.</strong> Press <kbd data-key="tab.all">Alt+H</kbd> for History. The search still says <code>meet</code>.</li>
+</ol>
+<p><kbd data-key="tab.links">Alt+U</kbd> opens URLs even if you move that tab. The <a href="manual.html#tabs">English initials</a> work in every display language.</p>
+<h3 id="narrow">Narrow down similar copies</h3>
+<ul class="essentials">
+<li><code>app:firefox</code><span>From one app, when the source is available</span></li>
+<li><code>after:24h</code><span>From the last day</span></li>
+<li><code>host:laptop</code><span>From another computer, when you <a href="index.html#tailscale-sync">sync over Tailscale</a></span></li>
+</ul>
+<p>You can combine them. For similar links, compare the path and the end of each URL. Clips synced from another computer show a subtle <code>@hostname</code> badge in the list and preview.</p>
+<h3 id="long-log">Jump to a line in a long log</h3>
+<p>Search for <code>failed</code> and press <kbd data-key="OpenReaderView">Ctrl+R</kbd>. The reader opens at the first matching line. <kbd>n</kbd> and <kbd>N</kbd> move between matches, and <kbd>Esc</kbd> returns to the same search.</p>
+<h3 id="search-more">More about the list</h3>
+<details class="fold">
+<summary>Find your pins first</summary>
+<div>
+<p>Open <strong>Favorites</strong>, or turn on <strong>Show pinned clips first</strong> in <a href="manual.html#config">Tabs &amp; Layout</a>.</p>
+</div>
+</details>
+<details class="fold">
+<summary>See the size, type and usage count</summary>
+<div>
+<p>On larger windows, press <kbd data-key="ToggleExpandPreview">Ctrl+L</kbd> to see the file type, size, usage count and hash prefix. Press it again to return to the list.</p>
+</div>
+</details>
+<details class="fold">
+<summary>Write a sentence while looking at links</summary>
+<div>
+<p>Press <kbd data-key="NewSnippet.2">Ctrl+Shift+A</kbd>, replace the search text with your sentence and save with <kbd>Ctrl+Enter</kbd>. Later opens with the new sentence selected. Press <kbd>Enter</kbd> to paste it.</p>
+</div>
+</details>
+<details class="fold">
+<summary>Reach the end of a long list</summary>
+<div>
+<p>Even in a long list of snippets or commands, the arrow keys reach the last loaded row.</p>
+</div>
+</details>
+<details class="fold">
+<summary>Omarchy and Sway</summary>
+<div>
+<p>On Omarchy, kopipe opens without a title bar. With the default shortcut, <kbd>Super+Ctrl+V</kbd> opens the popup and closes it again. On Sway, kopipe can recognize a focused Firefox window and paste into a terminal such as foot.</p>
+</div>
+</details>
+</div>
+</section>
+<section id="links" class="daily">
+<div class="sec-head">
+<h2>Find a link by its page title</h2>
+<p>You remember what the page was about, not its address.</p>
+</div>
+<div class="sec-body">
+<ol class="steps">
+<li><strong>Copy a link.</strong> kopipe reads the title, description and picture of the page.</li>
+<li><strong>Search for a word from the title.</strong> The link appears with its card.</li>
+<li><strong>Open it.</strong> Press <kbd data-key="OpenSelectedUrl">Ctrl+O</kbd> to open it in your browser. Select several with <kbd data-key="SelectRow">Ctrl+X</kbd> to open all of them.</li>
+</ol>
+<h3 id="links-skipped">Links that kopipe leaves alone</h3>
+<p>Your computer contacts the site to read the page. kopipe does not do that for these links.</p>
+<ul>
+<li>Links that look like a sign-in, password reset, confirmation or unsubscribe link, because opening one can use it up or act on it</li>
+<li>Local names and private addresses</li>
+<li>Links in text that an AI tool wrote</li>
+</ul>
+<p>To look up one of them anyway, select it and press <kbd data-key="PreviewLink">Ctrl+I</kbd>.</p>
+<details class="fold">
+<summary>Turn the lookup off</summary>
+<div>
+<p>Press <kbd data-key="OpenSettings">Ctrl+,</kbd>, open <strong>Features</strong>, switch off <strong>Look Up Copied Links</strong> and press <kbd>Ctrl+S</kbd>. The lookup needs <code>curl</code>.</p>
+</div>
+</details>
+</div>
+</section>
+<section id="paste-later" class="daily">
+<div class="sec-head">
+<h2>Write a reply with a link you copied earlier</h2>
+<p>Your clipboard can hold something else while you write.</p>
+</div>
+<div class="sec-body">
+<ol class="steps">
+<li><strong>Start a reply.</strong> Copy the meeting link. In History, press <kbd data-key="NewSnippet.2">Ctrl+Shift+A</kbd>. Type “Join the Friday design review here” or <a href="manual.html#dictation">dictate it with Superwhisper on Hyprland</a>. Start a new line.</li>
+<li><strong>Insert the link.</strong> Press <kbd data-key="InsertFromHistory">Ctrl+Shift+I</kbd> and search for <code>meet.</code>. Check the link on the right. Move with <kbd>Ctrl+N</kbd> or <kbd>Ctrl+P</kbd> and press <kbd>Enter</kbd> to insert it at the cursor.</li>
+<li><strong>Save it for later.</strong> Press <kbd>Ctrl+S</kbd> to save the reply in <strong>Later</strong>. When you’re ready, open that tab with <kbd data-key="tab.later">Alt+L</kbd> and press <kbd>Enter</kbd> on the reply.</li>
+</ol>
+<figure>
             <img src="assets/paste-later-en.png" width="900" height="524" loading="lazy"
               alt="The editor finds four meeting links. The preview shows the full design review URL from Firefox." />
             <figcaption>Click a result to insert it, or press <kbd>Esc</kbd> to return to your text unchanged.</figcaption>
           </figure>
-          <p>History keeps copied clips and saved replies in separate lists. Search History to find both.
-            Text editors and form fields support <a href="manual.html#shortcuts">Emacs editing keys</a> with an in-memory kill buffer.
-            See <a href="manual.html#paste-later">how to edit a saved reply</a> and use an external editor.</p>
-        </section>
-
-        <section id="romaji-search">
-          <h2>Find a clip with the keyboard you’re using</h2>
-          <p>Open Kopipe from your desktop’s app menu. With an empty history, choose <strong>Try a sample</strong>. Edit the meeting time, press <kbd>Ctrl+Enter</kbd> to save to Later and <kbd>Shift+Enter</kbd> to copy. Press <kbd>Esc</kbd> before editing to leave without saving.</p>
-          <p>Search for the meeting time. The last-used time stays on the right of each row. On larger windows, press <kbd data-key="ToggleExpandPreview">Ctrl+L</kbd> to see the file type, size, usage count and hash prefix. Press it again to return to the list.</p>
-          <h3 id="cjk">Search in Japanese, Chinese and Korean</h3>
-          <p>Try <code>kensaku</code> for <span lang="ja">検索</span>, <code>zhongwen</code> for
-            <span lang="zh">中文</span> or <code>annyeong</code> for <span lang="ko">안녕하세요</span>.
-            If a Japanese input method turns “hello” into <code lang="ja">へっぉ</code>,
-            kopipe can still find “hello”. These matches use local rules.</p>
-          <p>With an input method on, kopipe changes the list with each key, before you confirm the word.
-            It also finds these spellings.</p>
-          <table>
-            <thead><tr><th>Language</th><th>Type</th><th>To find</th></tr></thead>
-            <tbody>
-              <tr><td rowspan="2">Japanese</td><td><code lang="ja">ほぞん</code> (yomigana)</td><td lang="ja">保存</td></tr>
-              <tr><td><code lang="ja">すまほ</code></td><td lang="ja">スマホ</td></tr>
-              <tr><td rowspan="3">Chinese</td><td><code lang="zh-TW">ㄓㄨㄥㄨㄣˊ</code> (Zhuyin)</td><td lang="zh-TW">中文</td></tr>
-              <tr><td><code lang="zh-CN">剪贴簿</code> (the other script)</td><td lang="zh-TW">剪貼簿</td></tr>
-              <tr><td><code>zhg</code> (first letters)</td><td lang="zh-CN">中国</td></tr>
-              <tr><td rowspan="2">Korean</td><td><code lang="ko">검ㅅ</code> (incomplete)</td><td lang="ko">검색</td></tr>
-              <tr><td><code lang="ko">ㄱㅅ</code> (first consonants)</td><td lang="ko">검색</td></tr>
-            </tbody>
-          </table>
-          <p>You can also type the same keys with the input method off.
-            <code>rjator</code> finds <span lang="ko">검색</span> and <code>5j/ jp6</code> finds <span lang="zh-TW">中文</span>.</p>
-          <h3 id="tabs">Keep your search while switching tabs</h3>
-          <p>The detailed window shows all 14 tabs in two rows. With the default order, try the third column.</p>
-          <ol>
-            <li>Type <code>meet</code> in History. Press <kbd data-key="position.snippets">Ctrl+3</kbd> to find matching Snippets.</li>
-            <li>Add Shift and press <kbd data-key="position.links">Ctrl+Shift+3</kbd> to see meeting URLs in the same column.</li>
-            <li>Use <kbd data-key="tab.all">Alt+H</kbd> to return to History. The search still says <code>meet</code>.</li>
-          </ol>
-          <p>Use <kbd data-key="tab.links">Alt+U</kbd> for URLs even if you move that tab. The <a href="manual.html#tabs">English initials</a> work in every display language.</p>
-          <p>Have several similar links? Try <code>app:firefox after:24h</code> when the source app
-            is available, or <code>host:laptop</code> when you <a href="index.html#tailscale-sync">sync over Tailscale</a>. Clips synced from another computer show a subtle <code>@hostname</code> badge in the list and preview. Compare the path and the end of each URL.</p>
-          <p>Search a long log for <code>failed</code> and press <kbd data-key="OpenReaderView">Ctrl+R</kbd>.
-            The reader opens at the first matching line. Use <kbd>n</kbd> and <kbd>N</kbd> to move between matches.
-            Press <kbd>Esc</kbd> to return to the same search.</p>
-          <p>Clear the search to see the most recently used clips first. Find your pins in <strong>Favorites</strong>
-            or turn on <strong>Show pinned clips first</strong> in <a href="manual.html#config">Tabs &amp; Layout</a>.</p>
-          <p>Search covers your whole saved history. Even in a long list of snippets or commands, use the arrow keys
-            to reach the last loaded row.</p>
-          <p>To add a sentence while looking at links, press <kbd data-key="NewSnippet.2">Ctrl+Shift+A</kbd>,
-            replace the search text with your sentence and save with <kbd>Ctrl+Enter</kbd>.
-            Later opens with the new sentence selected. Press <kbd>Enter</kbd> to paste it.</p>
-          <p>On Omarchy, kopipe opens without a title bar. With the default shortcut, press <kbd>Super+Ctrl+V</kbd> to open the popup and press it again to close it.</p>
-          <p>On Sway, kopipe can recognize a focused Firefox window and paste into a terminal
-            such as foot.</p>
-        </section>
-
-        <section id="links">
-          <h2>Find a link by its page title</h2>
-          <p>After you copy a link, kopipe reads the title, description and picture of the page. Search for a word
-            from the title to find the link again. Press <kbd data-key="OpenSelectedUrl">Ctrl+O</kbd> to open it in your browser.
-            If you select several links with <kbd data-key="SelectRow">Ctrl+X</kbd>, <kbd data-key="OpenSelectedUrl">Ctrl+O</kbd> opens all of them.</p>
-          <p>Your computer contacts the site to read the page. kopipe leaves these links alone.</p>
-          <ul>
-            <li>Links that look like a sign-in, password reset, confirmation or unsubscribe link, because opening one can use it up or act on it</li>
-            <li>Local names and private addresses</li>
-            <li>Links in text that an AI tool wrote</li>
-          </ul>
-          <p>To look up one of them anyway, select it and press <kbd data-key="PreviewLink">Ctrl+I</kbd>.
-            To turn the lookup off, press <kbd data-key="OpenSettings">Ctrl+,</kbd>, open <strong>Features</strong>, switch off <strong>Look Up Copied Links</strong> and press <kbd>Ctrl+S</kbd>.
-            The lookup needs <code>curl</code>.</p>
-        </section>
-
-        <section id="snippets">
-          <h2>Fill in a message you send often</h2>
-          <p>If a search finds no snippets, choose <strong>Clear search</strong> or press <kbd>Esc</kbd> to see the list again. <kbd>Ctrl+A</kbd> selects the query so you can replace it.</p>
-          <p>Open Snippets, press <kbd data-key="NewSnippet.2">Ctrl+Shift+A</kbd> and give the
-            snippet a title. Press <kbd>Tab</kbd> and type this in the body.</p>
-          <div class="code-box"><pre>Hello {{name}}, see you on {{day|Tuesday|Friday}}.</pre></div>
-          <p>Save with <kbd>Ctrl+Enter</kbd>. Press <kbd>Enter</kbd> on the newly selected snippet.
-            Type <code>Mina</code>, press <kbd>Tab</kbd>, then <kbd>→</kbd> to choose Friday.
-            Read the preview and press <kbd>Enter</kbd> to paste.</p>
-          <figure class="wide">
+<p>History keeps copied clips and saved replies in separate lists. Search History to find both. Text editors and form fields support <a href="manual.html#shortcuts">Emacs editing keys</a> with an in-memory kill buffer. See <a href="manual.html#paste-later">how to edit a saved reply</a> and use an external editor.</p>
+</div>
+</section>
+<section id="snippets" class="daily">
+<div class="sec-head">
+<h2>Fill in a message you send often</h2>
+<p>Save the message once with blanks. Fill them in each time you paste.</p>
+</div>
+<div class="sec-body">
+<ol class="steps">
+<li><strong>Create a snippet.</strong> Open Snippets, press <kbd data-key="NewSnippet.2">Ctrl+Shift+A</kbd> and give it a title. Press <kbd>Tab</kbd> and put this in the body.<div class="code-box"><pre>Hello {{name}}, see you on {{day|Tuesday|Friday}}.</pre></div></li>
+<li><strong>Save and use it.</strong> Press <kbd>Ctrl+Enter</kbd> to save, then <kbd>Enter</kbd> on the newly selected snippet.</li>
+<li><strong>Fill in the blanks.</strong> Type <code>Mina</code>, press <kbd>Tab</kbd>, then <kbd>→</kbd> to choose Friday. Read the preview and press <kbd>Enter</kbd> to paste.</li>
+</ol>
+<figure class="wide">
             <img src="assets/snippet-choice-en.webp" width="920" height="600" loading="lazy"
               alt="Friday is selected. The preview reads Hello Mina, see you on Friday." />
             <figcaption>Use <kbd>Shift+Tab</kbd> to go back and change a field.</figcaption>
           </figure>
-          <h3 id="folders">Sort snippets into folders</h3>
-          <p>In Snippets, the folders are above the list. Click a folder to see only its snippets,
-            or press <kbd>←</kbd> and <kbd>→</kbd> while the search is empty. A new snippet goes into the open folder.</p>
-          <ol>
-            <li>Press <kbd data-key="SelectRow">Ctrl+X</kbd> on each snippet that you want to move.</li>
-            <li>Press <kbd data-key="MoveToFolder">Ctrl+M</kbd> and choose a folder. To create one, type a new name.</li>
-          </ol>
-          <figure class="wide">
+<p>If a search finds no snippets, choose <strong>Clear search</strong> or press <kbd>Esc</kbd> to see the list again. <kbd>Ctrl+A</kbd> selects the query so you can replace it.</p>
+<h3 id="folders">Sort snippets into folders</h3>
+<p>The folders are above the list. Click one to see only its snippets, or press <kbd>←</kbd> and <kbd>→</kbd> while the search is empty. A new snippet goes into the open folder.</p>
+<ol class="steps">
+<li><strong>Select the snippets.</strong> Press <kbd data-key="SelectRow">Ctrl+X</kbd> on each one that you want to move.</li>
+<li><strong>Choose a folder.</strong> Press <kbd data-key="MoveToFolder">Ctrl+M</kbd> and choose one. To create a folder, type a new name.</li>
+</ol>
+<figure class="wide">
             <img src="assets/snippet-folders-en.webp" width="920" height="600" loading="lazy"
               alt="The Email folder is open and shows three snippets. The other folders are Support, Shell and Unfiled." />
             <figcaption>The buttons at the end of the folder row rename or delete the open folder and add a new one.</figcaption>
           </figure>
-          <p>If you delete a folder, its snippets stay and move to <strong>Unfiled</strong>. Press <kbd data-key="UndoDelete">Ctrl+Z</kbd> to bring the folder back.</p>
-        </section>
-
-        <section id="context-bundles">
-          <h2>Save a task for tomorrow</h2>
-          <p>A bundle keeps a working set of clips with a name, what you tried and what to do next.
-            You can find it again after closing the app.</p>
-          <ol>
-            <li>Select the two clips from the <a href="#chat">shipping example</a> with <kbd>Shift+↓</kbd>.
-              Press <kbd>Ctrl+B</kbd> to start a draft named “Shipping fee”.</li>
-            <li>Move between fields with <kbd>Tab</kbd>. Write “Pickup totals are correct”
-              and “Add 300 yen for delivery” in the notes.</li>
-            <li>Need another clip? <kbd data-key="InsertFromHistory">Ctrl+Shift+I</kbd> shows suggestions and why they match.
-              Use <kbd>Ctrl+A</kbd> to replace the search text. Press <kbd>Enter</kbd> to add the selected item.</li>
-            <li>In the item list, use <kbd>Alt+↑</kbd> or <kbd>Alt+↓</kbd> to reorder clips.
-              <kbd>Delete</kbd> removes a clip from the draft only. Save privately with <kbd>Ctrl+S</kbd>.</li>
-            <li>After switching tasks or restarting kopipe, press <kbd>Ctrl+Shift+B</kbd>.
-              Search for the name or a note. Use <kbd>Ctrl+N</kbd> and <kbd>Ctrl+P</kbd> to choose a bundle, then press <kbd>Enter</kbd> to continue.</li>
-          </ol>
-          <figure class="walkthrough">
+<p>If you delete a folder, its snippets stay and move to <strong>Unfiled</strong>. Press <kbd data-key="UndoDelete">Ctrl+Z</kbd> to bring the folder back.</p>
+</div>
+</section>
+<section id="timeline-guide" class="daily">
+<div class="sec-head">
+<h2>Find the command next to a log</h2>
+<p>Events shows your commands and copies together, in the order they happened.</p>
+</div>
+<div class="sec-body">
+<ol class="steps">
+<li><strong>Open Events.</strong> With shell history enabled, press <kbd data-key="tab.timeline">Alt+E</kbd>. For commands alone, press <kbd data-key="tab.shell">Alt+C</kbd>.</li>
+<li><strong>Find the command.</strong> Check its time and source.</li>
+<li><strong>Copy it.</strong> Press <kbd>Shift+Enter</kbd> to copy it, and inspect it before you run it.</li>
+</ol>
+<h3 id="find-action">See what you can do with a row</h3>
+<p>Hold <kbd>Ctrl</kbd> for 850 ms to see the keys for the selected row. On a command you see one set. Release it, press <kbd data-key="tab.links">Alt+U</kbd>, select a URL and hold <kbd>Ctrl</kbd> again to see <kbd data-key="OpenSelectedUrl">Ctrl+O</kbd> for <a href="#links">opening the link in your browser</a>.</p>
+<p><kbd data-key="OpenCommandPalette">Ctrl+Shift+P</kbd> or <kbd data-key="OpenCommandPalette.2">Ctrl+Space</kbd> finds any command, tab or <strong>Sync now</strong> by name.</p>
+<details class="fold">
+<summary>Search in Settings</summary>
+<div>
+<p>Press <kbd>/</kbd> in Settings to search all sections (<kbd>Ctrl+1</kbd>–<kbd>Ctrl+7</kbd>). <strong>Sync</strong> connects your computers and shows how each one syncs. Tailscale HTTP MCP is under <strong>AI &amp; MCP</strong>. Reorder tabs with <kbd>←</kbd> and <kbd>→</kbd>.</p>
+</div>
+</details>
+<details class="fold">
+<summary>Complete a folder name when you export</summary>
+<div>
+<p>To save the latest clip in a folder named <code>Project Notes</code>, enable <a href="manual.html#bash-completion">Bash completion</a>. Type <code>kopipe export --output Pro</code> and press <kbd>Tab</kbd> to complete the folder name. Add a new filename such as <code>build.txt</code> before pressing <kbd>Enter</kbd>.</p>
+</div>
+</details>
+</div>
+</section>
+<section id="context-bundles" class="share">
+<div class="sec-head">
+<h2>Save a task for tomorrow</h2>
+<p>A bundle keeps a set of copies with a name, what you tried and what to do next.</p>
+</div>
+<div class="sec-body">
+<ol class="steps">
+<li><strong>Start a draft.</strong> Select the two clips from the <a href="#chat">shipping example</a> with <kbd>Shift+↓</kbd>. Press <kbd>Ctrl+B</kbd> and name the draft “Shipping fee”.</li>
+<li><strong>Write down where you are.</strong> Move between fields with <kbd>Tab</kbd>. Write “Pickup totals are correct” and “Add 300 yen for delivery” in the notes.</li>
+<li><strong>Add another clip.</strong> <kbd data-key="InsertFromHistory">Ctrl+Shift+I</kbd> shows suggestions and why they match. Use <kbd>Ctrl+A</kbd> to replace the search text and <kbd>Enter</kbd> to add the selected item.</li>
+<li><strong>Tidy up and save.</strong> In the item list, <kbd>Alt+↑</kbd> and <kbd>Alt+↓</kbd> reorder clips. <kbd>Delete</kbd> removes a clip from the draft only. Save privately with <kbd>Ctrl+S</kbd>.</li>
+<li><strong>Pick it up again.</strong> After switching tasks or restarting kopipe, press <kbd>Ctrl+Shift+B</kbd>. Search for the name or a note, choose with <kbd>Ctrl+N</kbd> and <kbd>Ctrl+P</kbd>, and press <kbd>Enter</kbd> to continue.</li>
+</ol>
+<figure class="walkthrough">
             <video controls playsinline muted preload="none" poster="assets/home-bundle-small.webp"
               width="1060" height="752" aria-label="Reopen a private bundle, review, share and revoke">
               <source src="assets/fn-context-bundles.mp4" type="video/mp4" />
@@ -270,100 +376,109 @@
             </video>
             <figcaption>Another example, using a search test. Reopen the draft, share it and revoke access in 51 seconds. No audio.</figcaption>
           </figure>
-        </section>
-
-        <section id="agent-mcp">
-          <h2>Give an assistant the version you checked</h2>
-          <ol>
-            <li>In a bundle draft, press <kbd>Ctrl+Enter</kbd> (works with attached clips or notes alone). Read both notes and each
-              item in order. Use <kbd>I</kbd> to inspect images and <kbd>Space</kbd> to zoom.
-              Back out of review with <kbd>Esc</kbd> to change your selection without sharing.</li>
-            <li>When ready, press <kbd>Ctrl+Shift+Enter</kbd>. If a warning appears, return
-              and remove anything sensitive. Check the images yourself.</li>
-            <li>On the shared version, <kbd>Ctrl+C</kbd> copies a command for the terminal.
-              <kbd>Ctrl+Shift+C</kbd> copies a request for a connected MCP client.
-              Both identify this version by its share ID. Paste the one you need into your assistant.</li>
-          </ol>
-          <div class="code-box">
-            <div class="code-box-head">Preview an MCP configuration that offers only clipboard_get_bundle</div>
-            <pre>kopipe mcp --bundle-only print-config</pre>
-          </div>
-          <p>To enable the <a href="manual.html#connect">bundle-only connection</a>, run the install command for your agent.
-            This connection can retrieve a reviewed
-            version by ID. It cannot list history or request a secret. A separate terminal or other
-            MCP connections may give the same assistant more access. An assistant may send the content
-            it receives to its provider.</p>
-          <p>Saving changes privately leaves the shared version intact. Sharing again replaces the old ID.
-            To stop future reads, open the shared version with <kbd>Ctrl+G</kbd>, press <kbd>Ctrl+R</kbd>
-            and confirm with <kbd>Ctrl+Shift+Enter</kbd>. Files or messages already received remain.
-            For remote agents on your own machines, see <a href="manual.html#tailscale-sync">Tailscale sync and Streamable HTTP MCP</a> (Secret Vault tools are always disabled on remote connections).</p>
-        </section>
-
-        <section id="timeline-guide">
-          <h2>Find the command next to a log</h2>
-          <p>With shell history enabled, press <kbd data-key="tab.timeline">Alt+E</kbd> to see commands and clips together in Events. Use <kbd data-key="tab.shell">Alt+C</kbd> for Commands alone.
-            Check the time and source, then use <kbd>Shift+Enter</kbd> to copy the command for inspection
-            before running it.</p>
-          <p>To save the latest clip in a folder named <code>Project Notes</code>, enable
-            <a href="manual.html#bash-completion">Bash completion</a>. Type <code>kopipe export --output Pro</code>
-            and press <kbd>Tab</kbd> to complete the folder name. Add a new filename such as
-            <code>build.txt</code> before pressing <kbd>Enter</kbd>.</p>
-          <p>Hold <kbd>Ctrl</kbd> for 850 ms to check what you can do with the command.
-            Release it, press <kbd data-key="tab.links">Alt+U</kbd> and select a URL. Hold <kbd>Ctrl</kbd> again to see
-            <kbd data-key="OpenSelectedUrl">Ctrl+O</kbd> for <a href="#links">opening the link in your browser</a>.</p>
-          <p>You can search Settings (<kbd>Ctrl+1</kbd>–<kbd>Ctrl+7</kbd>, where <strong>Sync</strong> connects your computers and shows how each one syncs, plus Tailscale HTTP MCP under <strong>AI &amp; MCP</strong>) with <kbd>/</kbd> and reorder tabs with <kbd>←</kbd> / <kbd>→</kbd> or arrows. Use <kbd data-key="OpenCommandPalette">Ctrl+Shift+P</kbd> or <kbd data-key="OpenCommandPalette.2">Ctrl+Space</kbd> to find any command, tab, or <strong>Sync now</strong> by name.</p>
-        </section>
-
-        <section id="image-ocr-guard">
-          <h2>Check a screenshot before pasting</h2>
-          <p>On a desktop with image capture, open Images (<kbd data-key="tab.images">Alt+I</kbd>) and press <kbd data-key="OpenReaderView">Ctrl+R</kbd> to inspect
-            a screenshot. Return with <kbd>Esc</kbd> and press <kbd data-key="EditSelected">Ctrl+E</kbd> to crop, highlight, mosaic, draw arrows or place text labels (<kbd>1</kbd>–<kbd>5</kbd>, 5 colors, <kbd>Ctrl+Z</kbd> / <kbd>Ctrl+Shift+Z</kbd> undo/redo).
-            <kbd>Ctrl+Enter</kbd> asks before you paste unsaved changes. Press it again to paste once, or <kbd>Esc</kbd> to keep editing.</p>
-          <h3 id="drag-out">Drag it into another app</h3>
-          <p>Drag an image from the list or the preview into a chat or an email. If the row is part of a selection,
-            all selected images go along. After an edit, drag <strong>Drag to an app</strong> to hand over the edited image in the format you chose.</p>
-          <figure class="wide">
+</div>
+</section>
+<section id="agent-mcp" class="share">
+<div class="sec-head">
+<h2>Give an assistant the version you checked</h2>
+<p>You read everything first. The assistant gets that version and nothing else from this connection.</p>
+</div>
+<div class="sec-body">
+<ol class="steps">
+<li><strong>Review.</strong> In a bundle draft, press <kbd>Ctrl+Enter</kbd>. It works with attached clips or notes alone. Read both notes and each item in order. <kbd>I</kbd> inspects images and <kbd>Space</kbd> zooms. <kbd>Esc</kbd> goes back without sharing.</li>
+<li><strong>Share.</strong> Press <kbd>Ctrl+Shift+Enter</kbd>. If a warning appears, return and remove anything sensitive. Check the images yourself.</li>
+<li><strong>Hand it over.</strong> On the shared version, <kbd>Ctrl+C</kbd> copies a command for the terminal and <kbd>Ctrl+Shift+C</kbd> copies a request for a connected MCP client. Both identify this version by its share ID. Paste the one you need into your assistant.</li>
+</ol>
+<h3 id="bundle-only">Limit the connection to bundles</h3>
+<p>Run the install command for your agent to enable the <a href="manual.html#connect">bundle-only connection</a>. This prints the configuration first, which offers only <code>clipboard_get_bundle</code>.</p>
+<div class="code-box"><pre>kopipe mcp --bundle-only print-config</pre></div>
+<p>This connection can retrieve a reviewed version by ID. It cannot list history or request a secret.</p>
+<aside class="notice"><strong>This limits one connection, not the assistant.</strong> A separate terminal or other MCP connections may give the same assistant more access. An assistant may send the content it receives to its provider.</aside>
+<h3 id="stop-sharing">Change or stop a share</h3>
+<p>Saving changes privately leaves the shared version intact. Sharing again replaces the old ID. To stop future reads, open the shared version with <kbd>Ctrl+G</kbd>, press <kbd>Ctrl+R</kbd> and confirm with <kbd>Ctrl+Shift+Enter</kbd>. Files or messages already received remain.</p>
+<p>For agents on your other computers, see <a href="manual.html#tailscale-sync">Tailscale sync</a> and <a href="manual.html#remote-mcp">MCP from another computer</a>. Secret Vault tools are always disabled on remote connections.</p>
+</div>
+</section>
+<section id="image-ocr-guard" class="ref">
+<div class="sec-head">
+<h2>Check a screenshot before pasting</h2>
+<p>Look closely, cover what is private, then paste or drag it.</p>
+</div>
+<div class="sec-body">
+<ol class="steps">
+<li><strong>Look at it.</strong> On a desktop with image capture, open Images with <kbd data-key="tab.images">Alt+I</kbd> and press <kbd data-key="OpenReaderView">Ctrl+R</kbd> to inspect a screenshot. Return with <kbd>Esc</kbd>.</li>
+<li><strong>Edit it.</strong> Press <kbd data-key="EditSelected">Ctrl+E</kbd> to crop, highlight, mosaic, draw arrows or place text labels with <kbd>1</kbd>–<kbd>5</kbd> in five colors. <kbd>Ctrl+Z</kbd> undoes and <kbd>Ctrl+Shift+Z</kbd> redoes.</li>
+<li><strong>Paste it.</strong> <kbd>Ctrl+Enter</kbd> asks before you paste unsaved changes. Press it again to paste once, or <kbd>Esc</kbd> to keep editing.</li>
+</ol>
+<figure class="wide">
             <img src="assets/image-editor-en.webp" width="920" height="600" loading="lazy"
               alt="The image editor in the light theme with a highlighted total on an invoice, showing the five annotation tools, color swatches, Undo, and Reset." />
           </figure>
-          <p>This works on Wayland and macOS. On Windows and X11, press <kbd data-key="SaveToFile">Ctrl+Shift+S</kbd> to save the image to a file and use that file.</p>
-          <h3 id="image-text">Find the text in an image</h3>
-          <p>kopipe reads the text in each saved image. Search for a word that you see
-            in a screenshot to find it. This needs <a href="https://tesseract-ocr.github.io/tessdoc/Installation.html">Tesseract</a>.
-            Run <code>kopipe doctor</code> to check the installed languages. Depending on your display language, it shows the command that adds Japanese, Chinese or Korean. For Chinese, install <code>chi_sim</code> and <code>chi_tra</code> to read simplified and traditional text.
-            After you add one, kopipe reads your older images again.</p>
-          <p>Text recognition can make mistakes and can miss sensitive information.
-            Inspect the final image and remove private material before sharing.
-            macOS clipboard capture covers text and images (PNG, TIFF and JPEG).</p>
-        </section>
-
-        <section id="jit-vault">
-          <h2>Check what was saved as a secret</h2>
-          <p>Recognized keys and tokens can go to the Secret Vault. kopipe encrypts Vault values on disk with AES-256-GCM using a key stored in your OS Keyring (with automatic migration from legacy <code>vault.key</code> and <code>0600</code> file fallback on headless systems). Open Keyring with <kbd data-key="tab.secrets">Alt+K</kbd>. The list shows labels, so keep private values out of them.
-            The default expiry for an unpinned entry is 24 hours.</p>
-          <p>A new copy of the exact value you saved manually stays out of history
-            while the Vault entry is active. Older copies remain. For command-line input, use
-            <a href="manual.html#cli"><code>kopipe secret add --stdin</code></a> with a label and a file or pipe.</p>
-          <p>Detection can miss a password. Pause recording before a sensitive copy
-            and resume it afterward. See the <a href="manual.html#privacy">storage and access guide</a>
-            for the effects of hooks, backups and agent access.</p>
-        </section>
-
-        <section id="trash">
-          <h2>Use a deleted clip once</h2>
-          <p><kbd data-key="DeleteSelected">Ctrl+D</kbd> moves a clip to Bin. Use <kbd data-key="UndoDelete">Ctrl+Z</kbd>
-            to undo. In Bin (<kbd data-key="tab.trash">Alt+B</kbd>), <kbd>Enter</kbd> pastes a clip without restoring it.
-            <kbd>Ctrl+Enter</kbd> restores only the selected clip and leaves the clipboard untouched.</p>
-          <p>To delete, restore or pin several clips at once, <a href="#batch">select them</a> with <kbd data-key="SelectRow">Ctrl+X</kbd> first.</p>
-          <p>In Bin, Snippets or Keyring, <kbd data-key="DeleteSelected">Ctrl+D</kbd> opens a permanent deletion prompt.
-            Confirm with <kbd data-key="ConfirmPurge">Ctrl+Shift+D</kbd> or cancel with <kbd>Esc</kbd>.
-            Snippets and secrets skip the Bin. A separate copy saved in a bundle remains there.</p>
-        </section>
-        <div class="cta-row">
+<h3 id="drag-out">Drag it into another app</h3>
+<p>Drag an image from the list or the preview into a chat or an email. If the row is part of a selection, all selected images go along. After an edit, drag <strong>Drag to an app</strong> to hand over the edited image in the format you chose.</p>
+<p>This works on Wayland and macOS. On Windows and X11, press <kbd data-key="SaveToFile">Ctrl+Shift+S</kbd> to save the image to a file and use that file.</p>
+<h3 id="image-text">Find the text in an image</h3>
+<p>kopipe reads the text in each saved image. Search for a word that you see in a screenshot to find it. This needs <a href="https://tesseract-ocr.github.io/tessdoc/Installation.html">Tesseract</a>.</p>
+<aside class="notice"><strong>Check the image yourself before sharing.</strong> Text recognition can make mistakes and can miss sensitive information. Remove private material from the final image.</aside>
+<details class="fold">
+<summary>Add a language</summary>
+<div>
+<p>Run <code>kopipe doctor</code> to check the installed languages. Depending on your display language, it shows the command that adds Japanese, Chinese or Korean. For Chinese, install <code>chi_sim</code> and <code>chi_tra</code> to read simplified and traditional text. After you add one, kopipe reads your older images again.</p>
+</div>
+</details>
+<details class="fold">
+<summary>What macOS captures</summary>
+<div>
+<p>macOS clipboard capture covers text and images (PNG, TIFF and JPEG).</p>
+</div>
+</details>
+</div>
+</section>
+<section id="jit-vault" class="ref">
+<div class="sec-head">
+<h2>Check what was saved as a secret</h2>
+<p>Recognized keys and tokens can go to the Secret Vault instead of your history.</p>
+</div>
+<div class="sec-body">
+<p>Open Keyring with <kbd data-key="tab.secrets">Alt+K</kbd>. The list shows labels, so keep private values out of them. An unpinned entry expires after 24 hours by default.</p>
+<aside class="notice"><strong>Detection can miss a password.</strong> Pause recording before a sensitive copy and resume it afterward. See the <a href="manual.html#privacy">storage and access guide</a> for the effects of hooks, backups and agent access.</aside>
+<p>A new copy of the exact value you saved manually stays out of history while the Vault entry is active. Older copies remain. For command-line input, use <a href="manual.html#cli"><code>kopipe secret add --stdin</code></a> with a label and a file or pipe.</p>
+<details class="fold">
+<summary>How values are encrypted</summary>
+<div>
+<p>kopipe encrypts Vault values on disk with AES-256-GCM. The key is in your OS Keyring. An older <code>vault.key</code> file moves there automatically, and systems without a keyring use a file with <code>0600</code> permissions.</p>
+</div>
+</details>
+</div>
+</section>
+<section id="trash" class="ref">
+<div class="sec-head">
+<h2>Use a deleted clip once</h2>
+<p>A deleted clip waits in Bin. You can paste it without bringing it back.</p>
+</div>
+<div class="sec-body">
+<ul class="essentials">
+<li><kbd data-key="DeleteSelected">Ctrl+D</kbd><span>Move a clip to Bin</span></li>
+<li><kbd data-key="UndoDelete">Ctrl+Z</kbd><span>Undo</span></li>
+<li><kbd data-key="tab.trash">Alt+B</kbd><span>Open Bin</span></li>
+</ul>
+<h4>In Bin</h4>
+<ul class="essentials">
+<li><kbd>Enter</kbd><span>Paste a clip without restoring it</span></li>
+<li><kbd>Ctrl+Enter</kbd><span>Restore only the selected clip and leave the clipboard untouched</span></li>
+<li><kbd data-key="DeleteSelected">Ctrl+D</kbd><span>Delete it permanently, after a prompt</span></li>
+</ul>
+<p>To delete, restore or pin several clips at once, <a href="#batch">select them</a> with <kbd data-key="SelectRow">Ctrl+X</kbd> first.</p>
+<aside class="notice"><strong>Snippets and secrets skip the Bin.</strong> In Bin, Snippets or Keyring, <kbd data-key="DeleteSelected">Ctrl+D</kbd> opens a permanent deletion prompt. Confirm with <kbd data-key="ConfirmPurge">Ctrl+Shift+D</kbd> or cancel with <kbd>Esc</kbd>. A separate copy saved in a bundle remains there.</aside>
+</div>
+</section>
+<div class="cta-row">
           <a class="btn primary" href="index.html#try">Try the sample</a>
           <a class="btn" href="index.html#install">Install kopipe</a>
           <a class="btn" href="manual.html#shortcuts">See shortcuts</a>
         </div>
+</div>
+</div>
       </main>
 
       <footer>

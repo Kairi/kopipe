@@ -1,4 +1,4 @@
-// Shared by manual.html and guide-ja.html. Without it, everything stays readable.
+// Shared by the manuals, functions.html and examples.html. Without it, everything stays readable.
 const words = document.body.dataset;
 
 for (const box of document.querySelectorAll(".docs-main .code-box")) {
