@@ -24,6 +24,7 @@ impl KopipeWindow {
             && self.app.category == CategoryTab::All
             && matches!(self.right_mode, RightPaneMode::Preview)
             && !self.settings_open
+            && self.onboarding.is_none()
             && self.bundle_view.is_none()
             && self.reader_view.is_none()
             && self.image_lightbox.is_none()
@@ -77,8 +78,19 @@ impl KopipeWindow {
     }
 
     pub(super) fn toggle_detail(&mut self, _: &ToggleDetail, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(state) = &mut self.onboarding {
+            if state.step == kopipe_app::OnboardingStep::Explore {
+                state.toggle_details_preview();
+                cx.notify();
+            } else {
+                cx.propagate();
+            }
+            return;
+        }
         self.sync_search_input(window, cx);
-        if self.space_is_text(cx) {
+        let is_space_binding = self.app.config.keybindings.toggle_detail
+            == kopipe_core::UiKeyAction::ToggleDetail.default_chord();
+        if !self.is_browsing() || (is_space_binding && self.space_is_text(cx)) {
             cx.propagate();
         } else {
             self.switch_view(cx);
@@ -92,14 +104,18 @@ impl KopipeWindow {
     }
 
     /// The key that switches between the two views, and what it does now.
-    pub(super) fn view_key(&self) -> (&'static str, &'static str) {
+    pub(super) fn view_key(&self) -> (String, &'static str) {
         let t = self.l10n();
-        let key = if self.is_simple() {
-            "Tab"
+        let custom = self.app.config.keybindings.toggle_detail
+            != kopipe_core::UiKeyAction::ToggleDetail.default_chord();
+        let key = if custom {
+            self.key_label(kopipe_core::UiKeyAction::ToggleDetail)
+        } else if self.is_simple() {
+            "Tab".to_owned()
         } else if self.app.is_typing_search() {
-            "↓ Space"
+            "↓ Space".to_owned()
         } else {
-            "Space"
+            "Space".to_owned()
         };
         let label = if self.is_simple() {
             t.pick("Show details", "詳細画面を開く", "打开详细视图", "자세히 보기")
@@ -111,6 +127,11 @@ impl KopipeWindow {
 
     /// Input methods type a space themselves instead of passing the key on.
     pub(super) fn switched_by_typed_space(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.app.config.keybindings.toggle_detail
+            != kopipe_core::UiKeyAction::ToggleDetail.default_chord()
+        {
+            return false;
+        }
         let text = self.search_input.read(cx).value();
         if !matches!(text.strip_prefix(self.app.query.as_str()), Some(" " | "\u{3000}")) || self.space_is_text(cx) {
             return false;
@@ -333,7 +354,7 @@ impl KopipeWindow {
         let is_trash = self.app.category == CategoryTab::Trash;
         let can_edit = !is_trash && self.can_edit_selected();
         let hover = hex_alpha(p.selection_bg, 0.55);
-        let hint = |key, label, id, run: fn(&mut Self, &mut Window, &mut Context<Self>)| {
+        let hint = |key: &str, label, id, run: fn(&mut Self, &mut Window, &mut Context<Self>)| {
             selection::key_button(key, label, false, p, id)
                 .test_support()
                 .on_click(cx.listener(move |this, _, window, cx| {
@@ -341,6 +362,10 @@ impl KopipeWindow {
                     window.focus(&this.search_input.focus_handle(cx), cx);
                 }))
         };
+        let edit_key = self.key_label(kopipe_core::UiKeyAction::EditSelected);
+        let select_key = self.key_label(kopipe_core::UiKeyAction::SelectRow);
+        let delete_key = self.key_label(kopipe_core::UiKeyAction::DeleteSelected);
+        let detail_key = self.view_key().0;
         div()
             .id("key-hints")
             .test_support()
@@ -377,7 +402,7 @@ impl KopipeWindow {
                         },
                     ))
                     .child(hint(
-                        "Ctrl+D",
+                        &delete_key,
                         t.delete_forever_btn(),
                         "hint-purge",
                         |this, window, cx| {
@@ -388,7 +413,7 @@ impl KopipeWindow {
                 .when(can_edit, |el| {
                     el.child(
                         selection::key_button(
-                            "Ctrl+E",
+                            &edit_key,
                             t.edit_label(),
                             false,
                             p,
@@ -402,7 +427,7 @@ impl KopipeWindow {
                     )
                 })
                 .when(!is_trash && self.can_select(), |el| {
-                    el.child(hint("Ctrl+X", t.pick("Select", "選択", "选择", "선택"), "hint-select", |this, window, cx| {
+                    el.child(hint(&select_key, t.pick("Select", "選択", "选择", "선택"), "hint-select", |this, window, cx| {
                         this.select_current(window, cx);
                     }))
                 })
@@ -426,7 +451,7 @@ impl KopipeWindow {
                 } else {
                     t.pick("Simple window", "シンプルな画面", "简洁窗口", "간단한 창")
                 };
-                el.child(hint(self.view_key().0, details, "hint-details", |this, _, cx| this.switch_view(cx)))
+                el.child(hint(&detail_key, details, "hint-details", |this, _, cx| this.switch_view(cx)))
             })
             .child(div().flex_1())
             .when(!self.app.one_hand_paste_armed, |el| {

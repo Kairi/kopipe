@@ -179,3 +179,4 @@ mod views_and_settings;
 mod search_and_selection;
 mod bundle_workflows;
 mod bundle_picker;
+mod onboarding_and_keybindings;

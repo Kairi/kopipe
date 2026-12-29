@@ -3,12 +3,13 @@ use super::{
     SettingsSection,
 };
 use super::history_sync::RELAY_LIMITS;
-use super::shortcuts::{DETAILS_CARD, FIRST_TAB, TOGGLE_CARD};
+use super::shortcuts::{DETAILS_CARD, FIRST_UI_KEYBIND, TOGGLE_CARD};
+use super::tabs::FIRST_TAB;
 use crate::{KopipeWindow, backend};
 use gpui_kit::*;
 use kopipe_core::{
     ALL_TAB_IDS, DefaultPasteAction, HistoryConfig, PasswordManagerPolicy, SecretAccessPolicy,
-    SyncRole, THEME_PRESETS, UiConfig, VaultKeyStorage,
+    SyncRole, THEME_PRESETS, UiConfig, UiKeyAction, VaultKeyStorage,
 };
 
 fn cycle_step<T: Copy + PartialEq>(current: T, choices: &[T], delta: isize) -> T {
@@ -70,12 +71,20 @@ impl KopipeWindow {
             SettingsSection::AgentAndMcp => 8,
             SettingsSection::HistoryAndPaste => 4,
             SettingsSection::Sync => 12,
+            SettingsSection::Keybindings => FIRST_UI_KEYBIND + UiKeyAction::ALL.len(),
         }
     }
 
     pub(super) fn settings_scroll_index(&self, item_idx: usize) -> usize {
         match self.settings_section {
             SettingsSection::Sync if item_idx > 0 => item_idx + 1,
+            SettingsSection::Keybindings => {
+                if item_idx >= FIRST_UI_KEYBIND {
+                    item_idx + 2
+                } else {
+                    item_idx + 1
+                }
+            }
             _ => item_idx,
         }
     }
@@ -121,6 +130,9 @@ impl KopipeWindow {
             self.poll_sync_setup(cx);
         } else if section == SettingsSection::PrivacyAndSecrets {
             self.refresh_vault_key_status(cx);
+            cx.notify();
+        } else if section == SettingsSection::Keybindings {
+            self.refresh_shortcuts_inspection(cx);
             cx.notify();
         } else {
             cx.notify();
@@ -181,8 +193,13 @@ impl KopipeWindow {
             cx.notify();
             return;
         }
-        if self.settings_section == SettingsSection::TabsAndLayout && [TOGGLE_CARD, DETAILS_CARD].contains(&idx) {
-            self.record_shortcut(idx, window, cx);
+        if self.settings_section == SettingsSection::Keybindings {
+            if [TOGGLE_CARD, DETAILS_CARD].contains(&idx) {
+                self.record_shortcut(idx, window, cx);
+            } else if let Some(&action) = UiKeyAction::ALL.get(idx.saturating_sub(FIRST_UI_KEYBIND))
+            {
+                self.record_ui_keybind(idx, action, window, cx);
+            }
             return;
         }
         self.settings_step_focused_item(1, window, cx);
@@ -523,7 +540,6 @@ impl KopipeWindow {
                     || d.ui.position != c.ui.position
                     || d.ui.compact_mode != c.ui.compact_mode
                     || d.ui.pins_first != c.ui.pins_first
-                    || d.shortcuts != c.shortcuts
             }
             SettingsSection::Features => d.features != c.features,
             SettingsSection::PrivacyAndSecrets => d.privacy != c.privacy,
@@ -536,6 +552,9 @@ impl KopipeWindow {
                     || d.ui.export_dir != c.ui.export_dir
             }
             SettingsSection::Sync => d.sync != c.sync,
+            SettingsSection::Keybindings => {
+                d.shortcuts != c.shortcuts || d.keybindings != c.keybindings
+            }
         }
     }
 
@@ -549,6 +568,8 @@ impl KopipeWindow {
                     self.refresh_sync_dashboard(cx);
                 } else if self.settings_section == SettingsSection::PrivacyAndSecrets {
                     self.refresh_vault_key_status(cx);
+                } else if self.settings_section == SettingsSection::Keybindings {
+                    self.refresh_shortcuts_inspection(cx);
                 }
                 self.show_toast(
                     self.l10n().pick(

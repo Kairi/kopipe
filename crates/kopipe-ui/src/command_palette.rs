@@ -36,6 +36,8 @@ pub(crate) enum PaletteCommandId {
     ToggleIncognito,
     SyncNow,
     OpenSettings,
+    OpenKeybindings,
+    OpenOnboarding,
     OpenKeyboardGuide,
     AdjustFontSize(i8),
     ResetFontSize,
@@ -51,7 +53,7 @@ pub(crate) struct PaletteCommand {
     pub(crate) category: &'static str,
     pub(crate) title: String,
     pub(crate) keywords: &'static str,
-    pub(crate) shortcut: &'static str,
+    pub(crate) shortcut: std::borrow::Cow<'static, str>,
 }
 
 pub(crate) struct CommandPaletteState {
@@ -79,6 +81,7 @@ impl KopipeWindow {
             && self.pending_purge.is_none()
             && self.insert_picker.is_none()
             && self.bundle_view.is_none()
+            && self.onboarding.is_none()
         {
             self.open_palette(None, String::new(), window, cx);
         }
@@ -268,6 +271,12 @@ impl KopipeWindow {
             PaletteCommandId::SyncNow => self.trigger_sync_now_action(cx),
             PaletteCommandId::OpenSettings => {
                 self.toggle_settings(&crate::OpenSettings, window, cx);
+            }
+            PaletteCommandId::OpenKeybindings => {
+                self.open_keybindings_settings(window, cx);
+            }
+            PaletteCommandId::OpenOnboarding => {
+                self.open_onboarding(window, cx);
             }
             PaletteCommandId::OpenKeyboardGuide => {
                 self.toggle_keybind_overlay(cx);

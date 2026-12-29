@@ -102,7 +102,7 @@ impl UiKeyChord {
         {
             return Some("used for navigation, pasting, or switching tabs");
         }
-        // Only-Ctrl core input, navigation, and tab-jump shortcuts
+        // Only-Ctrl core input, navigation, tab-jump, and fixed popup shortcuts
         if self.ctrl && !self.alt && !self.logo && !self.shift {
             if matches!(k, "A" | "C" | "V" | "N" | "P" | "Z") {
                 return Some("used for search editing, navigation, or undo");
@@ -110,14 +110,20 @@ impl UiKeyChord {
             if matches!(k, "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8") {
                 return Some("used to jump to tabs and settings sections");
             }
+            if matches!(k, "B" | "I" | "K" | "M" | "O" | "T" | "Space") {
+                return Some("used by a fixed kopipe popup shortcut");
+            }
         }
-        // Ctrl+Shift tab jumps and destructive confirmations
+        // Ctrl+Shift tab jumps, destructive confirmations, and fixed popup shortcuts
         if self.ctrl && self.shift && !self.alt && !self.logo {
             if matches!(k, "1" | "2" | "3" | "4" | "5" | "6" | "7") {
                 return Some("used to jump to bottom-row tabs");
             }
             if k == "D" {
                 return Some("used to confirm discard or permanent deletion");
+            }
+            if matches!(k, "B" | "E" | "L" | "O" | "S") {
+                return Some("used by a fixed kopipe popup shortcut");
             }
         }
         // Alt quick-paste, one-hand cycle, and 14 tab mnemonics
@@ -420,8 +426,20 @@ mod tests {
             "Ctrl+Z",
             "Ctrl+1",
             "Ctrl+8",
+            "Ctrl+B",
+            "Ctrl+I",
+            "Ctrl+K",
+            "Ctrl+M",
+            "Ctrl+O",
+            "Ctrl+T",
+            "Ctrl+Space",
             "Ctrl+Shift+1",
             "Ctrl+Shift+D",
+            "Ctrl+Shift+B",
+            "Ctrl+Shift+E",
+            "Ctrl+Shift+L",
+            "Ctrl+Shift+O",
+            "Ctrl+Shift+S",
             "Alt+1",
             "Alt+V",
             "Alt+H",

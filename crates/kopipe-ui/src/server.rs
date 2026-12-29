@@ -76,7 +76,7 @@ pub(crate) fn open_kopipe_window_mode(
     cx: &mut App,
 ) -> Task<Option<popup::ResidentPopup>> {
     let cfg = KopipeConfig::load_or_default();
-    let open_welcome = welcome || kopipe_core::is_onboarding_pending();
+    let open_welcome = (welcome || kopipe_core::is_onboarding_pending()) && approval.is_none();
     // Wayland may expose outputs without designating a primary display.
     let display_size = cx.primary_display().map(|d| d.visible_bounds().size).or_else(|| {
         cx.displays().iter().map(|d| d.visible_bounds().size).reduce(|a, b| a.min(&b))
@@ -156,6 +156,9 @@ pub(crate) fn open_kopipe_window_mode(
             popup.placement = placement;
             popup.fitted_size = first;
             popup.opening_until = Some(std::time::Instant::now() + std::time::Duration::from_millis(150));
+            if open_welcome {
+                popup.open_onboarding(window, cx);
+            }
             popup
         })
     });
@@ -190,6 +193,9 @@ pub(crate) fn open_kopipe_window_mode(
                                 cx,
                             );
                             popup.simple &= !(details || open_welcome);
+                            if open_welcome {
+                                popup.open_onboarding(window, cx);
+                            }
                             popup
                         })
                     })

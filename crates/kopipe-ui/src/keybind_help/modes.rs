@@ -34,7 +34,9 @@ impl KopipeWindow {
                 keys.push(("Enter", t.pick("Run command", "実行する", "执行命令", "명령 실행")));
             }
             keys.push(("Esc", if palette.query.is_empty() { t.close() } else { clear_search(t) }));
-            keys.push(("Ctrl+Shift+P / Ctrl+Space", t.close()));
+            let close_palette = format!("{} / Ctrl+Space", self.key_label(kopipe_core::UiKeyAction::OpenCommandPalette));
+            let mut rows_cow: Vec<Row> = keys.into_iter().map(|(k, l)| (k.into(), l)).collect();
+            rows_cow.push((close_palette.into(), t.close()));
             let note = if count == 0 {
                 t.palette_no_match()
             } else {
@@ -45,7 +47,7 @@ impl KopipeWindow {
                     "입력하여 명령과 탭을 검색하세요.",
                 )
             };
-            return Help::new(icons::COMMAND, t.palette_title(), keys).note(note);
+            return Help::new(icons::COMMAND, t.palette_title(), rows_cow).note(note);
         }
         if self.image_lightbox.is_some() {
             return Help::new(
@@ -56,6 +58,35 @@ impl KopipeWindow {
         }
         if let Some(reader) = &self.reader_view {
             return self.reader_help(reader, rows, window, cx);
+        }
+        if let Some(onboarding) = &self.onboarding {
+            let select_key = self.key_label(kopipe_core::UiKeyAction::SelectRow);
+            let detail_key = self.key_label(kopipe_core::UiKeyAction::ToggleDetail);
+            let mut keys: Vec<Row> = match onboarding.step {
+                kopipe_app::OnboardingStep::Setup => vec![
+                    ("Enter".into(), t.pick("Continue to Search", "検索体験へ進む", "继续体验搜索", "검색 체험으로 이동")),
+                    ("Esc".into(), t.pick("Skip tutorial", "チュートリアルをスキップ", "跳过教程", "튜토리얼 건너뛰기")),
+                ],
+                kopipe_app::OnboardingStep::Search => vec![
+                    ("Enter".into(), t.pick("Continue after matching", "絞り込み後に次へ進む", "匹配后继续", "검색 후 다음으로")),
+                    ("Esc".into(), t.pick("Skip tutorial", "チュートリアルをスキップ", "跳过教程", "튜토리얼 건너뛰기")),
+                ],
+                kopipe_app::OnboardingStep::MultiPaste => vec![
+                    ("↑ ↓ / Ctrl+P / Ctrl+N".into(), t.pick("Move cursor", "行を移動", "移动光标", "커서 이동")),
+                    (select_key.into(), t.cmd_select_row()),
+                    ("Shift+↑ ↓".into(), t.pick("Extend selection", "範囲選択", "扩展选区", "선택 확장")),
+                    ("Enter".into(), t.pick("Paste into practice draft", "練習欄へ順番に貼る", "粘贴到模拟草稿", "연습란에 붙여넣기")),
+                    ("Esc".into(), t.pick("Skip tutorial", "チュートリアルをスキップ", "跳过教程", "튜토리얼 건너뛰기")),
+                ],
+                kopipe_app::OnboardingStep::Explore => vec![
+                    (detail_key.into(), t.pick("Toggle preview layout", "プレビュー表示を切替", "切换预览布局", "미리보기 전환")),
+                    ("Enter".into(), t.pick("Finish tutorial", "チュートリアルを完了", "完成教程", "튜토리얼 완료")),
+                    ("Esc".into(), t.pick("Skip tutorial", "チュートリアルをスキップ", "跳过教程", "튜토리얼 건너뛰기")),
+                ],
+            };
+            let _ = &mut keys;
+            return Help::new(icons::SPARKLE, t.onboarding_title(), keys)
+                .note(t.onboarding_step_label(onboarding.step));
         }
         if self.settings_open {
             if !self.settings_query.trim().is_empty() {
@@ -70,26 +101,24 @@ impl KopipeWindow {
                     ],
                 );
             }
-            return Help::new(
-                icons::SETTINGS,
-                t.settings_title(),
-                vec![
-                    (
-                        "Tab / Shift+Tab",
-                        t.pick("Next / previous section", "次／前のカテゴリへ", "下一栏 / 上一栏", "다음 / 이전 섹션"),
-                    ),
-                    ("Ctrl+1–7", t.pick("Jump to section", "カテゴリを指定", "跳到指定分区", "섹션으로 이동")),
-                    ("↑ ↓ / Ctrl+P / Ctrl+N", t.pick("Select setting", "項目を選ぶ", "选择设置项", "설정 항목 선택")),
-                    ("← →", t.pick("Step option / reorder tab", "選択肢を変更／タブ並べ替え", "切换选项 / 调整标签顺序", "옵션 변경 / 탭 순서 이동")),
-                    ("Enter", t.pick("Toggle or change setting", "設定を切替／変更", "切换或更改设置", "설정 전환 또는 변경")),
-                    ("/ / Ctrl+F", t.pick("Search all settings", "すべての設定を検索", "搜索所有设置", "모든 설정 검색")),
-                    ("Ctrl+S", t.save_and_apply()),
-                    (
-                        "Esc / Ctrl+,",
-                        t.pick("Close without saving", "保存せずに閉じる", "不保存并关闭", "저장하지 않고 닫기"),
-                    ),
-                ],
-            )
+            let close_settings = format!("Esc / {}", self.key_label(kopipe_core::UiKeyAction::OpenSettings));
+            let rows: Vec<Row> = vec![
+                (
+                    "Tab / Shift+Tab".into(),
+                    t.pick("Next / previous section", "次／前のカテゴリへ", "下一栏 / 上一栏", "다음 / 이전 섹션"),
+                ),
+                ("Ctrl+1–8".into(), t.pick("Jump to section", "カテゴリを指定", "跳到指定分区", "섹션으로 이동")),
+                ("↑ ↓ / Ctrl+P / Ctrl+N".into(), t.pick("Select setting", "項目を選ぶ", "选择设置项", "설정 항목 선택")),
+                ("← →".into(), t.pick("Step option / reorder tab", "選択肢を変更／タブ並べ替え", "切换选项 / 调整标签顺序", "옵션 변경 / 탭 순서 이동")),
+                ("Enter".into(), t.pick("Toggle or change setting", "設定を切替／変更", "切换或更改设置", "설정 전환 또는 변경")),
+                ("/ / Ctrl+F".into(), t.pick("Search all settings", "すべての設定を検索", "搜索所有设置", "모든 설정 검색")),
+                ("Ctrl+S".into(), t.save_and_apply()),
+                (
+                    close_settings.into(),
+                    t.pick("Close without saving", "保存せずに閉じる", "不保存并关闭", "저장하지 않고 닫기"),
+                ),
+            ];
+            return Help::new(icons::SETTINGS, t.settings_title(), rows)
             .note(t.settings_section_label(self.settings_section as usize));
         }
         if matches!(self.right_mode, RightPaneMode::Preview) {

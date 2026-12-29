@@ -66,6 +66,7 @@ impl KopipeWindow {
         cx: &mut Context<Self>,
     ) {
         if self.settings_open
+            || self.onboarding.is_some()
             || self.command_palette.is_some()
             || self.pending_discard.is_some()
             || self.pending_purge.is_some()
@@ -177,6 +178,8 @@ impl KopipeWindow {
         self.preview_height = cfg.ui.clamped_height();
         apply_font_size_to_window(self.preview_font_size, window, cx);
         self.palette = popup_palette(&cfg.theme.preset, kopipe_platform::load_platform_theme(), cx);
+        crate::keybindings::apply_ui_keybindings_diff(&self.applied_keybindings, &cfg.keybindings, cx);
+        self.applied_keybindings = cfg.keybindings.clone();
         if self.app.apply_config(cfg.clone()) {
             self.shell_scan = Self::scan_commands(&cfg, cx);
         }
@@ -218,6 +221,11 @@ impl KopipeWindow {
                 || !matches!(self.right_mode, RightPaneMode::Preview)
             {
                 return;
+            }
+            if self.onboarding.is_some() {
+                self.onboarding = None;
+                self.onboarding_recording = None;
+                self.shortcut_recorder = None;
             }
             self.command_palette = None;
             self.reader_view = None;
@@ -488,6 +496,9 @@ impl KopipeWindow {
     }
 
     pub(crate) fn save_current_to_file(&mut self, cx: &mut Context<Self>) {
+        if self.settings_open || self.onboarding.is_some() {
+            return;
+        }
         self.save_to_file(&self.targets(), cx);
     }
 
@@ -586,6 +597,13 @@ impl KopipeWindow {
             }
             return;
         }
+        if let Some(state) = &mut self.onboarding {
+            let lang = kopipe_core::UiLanguage::resolve(&self.app.config.ui.language);
+            let romaji = self.app.config.features.romaji_search;
+            state.move_cursor(1, lang, romaji);
+            cx.notify();
+            return;
+        }
         if !self.is_browsing() {
             return;
         }
@@ -621,6 +639,13 @@ impl KopipeWindow {
             }
             return;
         }
+        if let Some(state) = &mut self.onboarding {
+            let lang = kopipe_core::UiLanguage::resolve(&self.app.config.ui.language);
+            let romaji = self.app.config.features.romaji_search;
+            state.move_cursor(-1, lang, romaji);
+            cx.notify();
+            return;
+        }
         if !self.is_browsing() {
             return;
         }
@@ -638,6 +663,13 @@ impl KopipeWindow {
             self.settings_move_section(1, cx);
             let focus = self.settings_focus.clone();
             window.focus(&focus, cx);
+            return;
+        }
+        if let Some(state) = &mut self.onboarding {
+            if state.step == kopipe_app::OnboardingStep::Explore {
+                state.toggle_details_preview();
+                cx.notify();
+            }
             return;
         }
         if !matches!(self.right_mode, RightPaneMode::Preview) {
@@ -685,6 +717,9 @@ impl KopipeWindow {
     pub(crate) fn toggle_pin(&mut self, _: &TogglePin, window: &mut Window, cx: &mut Context<Self>) {
         if self.settings_open {
             self.save_settings_draft(window, cx);
+            return;
+        }
+        if self.onboarding.is_some() {
             return;
         }
         match &self.right_mode {
@@ -747,6 +782,7 @@ impl KopipeWindow {
         if !matches!(self.right_mode, RightPaneMode::Preview)
             || self.pending_approval.is_some()
             || self.settings_open
+            || self.onboarding.is_some()
             || self.command_palette.is_some()
             || self.reader_view.is_some()
             || self.image_lightbox.is_some()
@@ -883,6 +919,10 @@ impl KopipeWindow {
             }
             return;
         }
+        if self.onboarding.is_some() {
+            self.onboarding_handle_enter(window, cx);
+            return;
+        }
         if matches!(self.right_mode, RightPaneMode::Preview) {
             self.sync_search_input(window, cx);
             self.activate_selected(PasteStrategy::Auto, window, cx);
@@ -926,6 +966,8 @@ impl KopipeWindow {
             } else {
                 self.close_reader_view(window, cx);
             }
+        } else if self.onboarding.is_some() {
+            self.finish_onboarding(window, cx);
         } else if self.settings_open {
             if !self.settings_query.trim().is_empty() {
                 self.settings_clear_search(window, cx);

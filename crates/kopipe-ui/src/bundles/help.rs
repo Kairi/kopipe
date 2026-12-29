@@ -9,7 +9,7 @@ impl BundleView {
             return self.image_help();
         }
         if self.busy {
-            return Help::new(icons::SYNC, t.working(), vec![]).note(t.pick(
+            return Help::new(icons::SYNC, t.working(), Vec::<(&'static str, &'static str)>::new()).note(t.pick(
                 "Bundle shortcuts are paused.",
                 "処理中はショートカットを使えません。",
                 "上下文包快捷键暂不可用。",

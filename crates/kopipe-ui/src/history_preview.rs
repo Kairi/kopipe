@@ -68,7 +68,7 @@ impl KopipeWindow {
                             .gap_1()
                             .text_xs()
                             .text_color(rgb(p.muted))
-                            .child(chrome::kbd_chip(self.view_key().0, false, p))
+                            .child(chrome::kbd_chip(&self.view_key().0, false, p))
                             .child(t.pick("Full preview", "全文を見る", "查看全文", "전체 보기")),
                     )
                 })

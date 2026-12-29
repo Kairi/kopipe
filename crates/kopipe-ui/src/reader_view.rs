@@ -198,6 +198,9 @@ impl KopipeWindow {
 
     /// Fills the window with the selected picture, or opens the text in the reader.
     pub(crate) fn view_selected(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.settings_open || self.onboarding.is_some() {
+            return;
+        }
         if matches!(self.right_mode, crate::RightPaneMode::Preview) && self.reader_view.is_none() {
             let rows = self.app.visible_rows();
             let idx = self.app.selected_idx.min(self.app.visible_len().saturating_sub(1));

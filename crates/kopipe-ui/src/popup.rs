@@ -66,6 +66,7 @@ impl KopipeWindow {
                     || cx.has_active_drag()
                     || this.pending_approval.is_some()
                     || this.settings_open
+                    || this.onboarding.is_some()
                     || this.bundle_view.is_some()
                     || !matches!(this.right_mode, RightPaneMode::Preview);
                 if !window.is_window_active() && !busy {
@@ -228,7 +229,15 @@ pub(super) fn dispatch(
         | UiCommand::Toggle { .. } => {
             if let Some(popup) = active {
                 let closed = popup.update(cx, |view, window, cx| {
-                    if matches!(cmd, UiCommand::Toggle { .. }) && view.record_own_shortcut(open_details, cx) {
+                    if matches!(cmd, UiCommand::Toggle { .. })
+                        && (view.record_own_shortcut(open_details, cx)
+                            || view.record_own_onboarding_shortcut(open_details, window, cx))
+                    {
+                        return false;
+                    }
+                    if open_welcome {
+                        view.open_onboarding(window, cx);
+                        window.activate_window();
                         return false;
                     }
                     if matches!(cmd, UiCommand::Toggle { .. }) && view.cycle_held(open_details, received, window, cx) {

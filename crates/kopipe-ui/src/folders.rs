@@ -135,7 +135,7 @@ impl KopipeWindow {
             category: "",
             title,
             keywords: "",
-            shortcut: "",
+            shortcut: "".into(),
         };
         let mut choices = Vec::new();
         let unfiled_name = unfiled_label(t);
@@ -175,12 +175,12 @@ impl KopipeWindow {
         }
         let t = self.l10n();
         let folder_cat = t.pick("Folder", "フォルダー", "文件夹", "폴더");
-        let command = |step, title: String, shortcut| PaletteCommand {
+        let command = |step, title: String, shortcut: &'static str| PaletteCommand {
             id: PaletteCommandId::Folder(step),
             category: folder_cat,
             title,
             keywords: "snippet folder move new rename delete スニペット フォルダ フォルダー 移動 作成 名前 削除",
-            shortcut,
+            shortcut: shortcut.into(),
         };
         let mut commands = Vec::new();
         if self.app.visible_len() > 0 {

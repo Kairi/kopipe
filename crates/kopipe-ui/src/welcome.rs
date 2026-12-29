@@ -455,10 +455,38 @@ impl KopipeWindow {
                     )
                     .child(
                         chrome::button(
+                            "first-tutorial",
+                            icons::SPARKLE,
+                            t.start_tutorial_label(),
+                            None,
+                            chrome::ButtonTone::Secondary,
+                            p,
+                        )
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.open_onboarding(window, cx);
+                        }))
+                        .test_support(),
+                    )
+                    .child(
+                        chrome::button(
+                            "first-keybindings",
+                            icons::KEYBOARD,
+                            t.configure_keybindings_label(),
+                            None,
+                            chrome::ButtonTone::Secondary,
+                            p,
+                        )
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.open_keybindings_settings(window, cx);
+                        }))
+                        .test_support(),
+                    )
+                    .child(
+                        chrome::button(
                             "first-add",
                             icons::PLUS,
                             t.new_text_label(self.app.category),
-                            Some("Ctrl+Shift+A"),
+                            Some(&self.key_label(kopipe_core::UiKeyAction::NewItem)),
                             chrome::ButtonTone::Secondary,
                             p,
                         )

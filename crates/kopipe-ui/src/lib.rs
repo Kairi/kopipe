@@ -21,8 +21,10 @@ mod icons;
 mod image_editor;
 mod insert_history;
 mod keybind_help;
+mod keybindings;
 mod link_preview;
 mod motion;
+mod onboarding_view;
 mod popup;
 mod reader_view;
 mod selection;
@@ -253,7 +255,15 @@ pub struct KopipeWindow {
     pub(crate) settings_status: Option<String>,
     /// kopipe can change the keys that open it on this desktop.
     pub(crate) manages_shortcuts: bool,
+    pub(crate) shortcuts_inspection: kopipe_core::GlobalShortcutsInspection,
+    shortcuts_inspection_task: Option<Task<()>>,
     shortcut_recorder: Option<Subscription>,
+    pub(crate) onboarding: Option<kopipe_app::OnboardingState>,
+    onboarding_search_input: Entity<InputState>,
+    onboarding_focus: FocusHandle,
+    onboarding_recording: Option<onboarding_view::OnboardingShortcutSlot>,
+    pub(crate) onboarding_status: Option<String>,
+    applied_keybindings: kopipe_core::UiKeybindingsConfig,
     pub(crate) sync_dashboard: Option<backend::SyncDashboardSnapshot>,
     pub(crate) sync_dashboard_loading: bool,
     sync_dashboard_task: Option<Task<()>>,
@@ -365,6 +375,15 @@ impl KopipeWindow {
                     "설정 검색… (/)",
                 ))
         });
+        let onboarding_search_input = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder(init_l10n.pick(
+                    "Try typing a keyword (e.g. fri, shipping)…",
+                    "キーワードを入力（例: kaigi, kensaku）…",
+                    "试试输入关键词（如 huiyi、sousuo）…",
+                    "키워드를 입력해 보세요 (예: 검색, rjator)…",
+                ))
+        });
         window.focus(&search_input.focus_handle(cx), cx);
 
         let activation_sub = cx.observe_window_activation(window, |this, window, cx| {
@@ -434,6 +453,20 @@ impl KopipeWindow {
                 this.sync_settings_search(w, cx);
             }),
         );
+        let onboarding_search_sub = Subscription::join(
+            cx.subscribe_in(
+                &onboarding_search_input,
+                window,
+                |this, _, event: &InputEvent, window, cx| match event {
+                    InputEvent::Change => this.sync_onboarding_search(window, cx),
+                    InputEvent::PressEnter { .. } => this.onboarding_handle_enter(window, cx),
+                    _ => {}
+                },
+            ),
+            follow_composing(&onboarding_search_input, window, cx, |this, w, cx| {
+                this.sync_onboarding_search(w, cx);
+            }),
+        );
 
         cx.spawn(async move |this, cx| {
             let data = cx
@@ -498,6 +531,14 @@ impl KopipeWindow {
         apply_font_size_to_window(preview_font_size, window, cx);
         let compact_mode = config.ui.compact_mode;
         let active_shell_cwd = detect_active_terminal_cwd(target_window.as_ref());
+        let shortcuts_inspection = backend::inspect_global_shortcuts(&config.shortcuts);
+        let manages_shortcuts = shortcuts_inspection.manages_shortcuts;
+        let applied_keybindings = config.keybindings.clone();
+        keybindings::apply_ui_keybindings_diff(
+            &kopipe_core::UiKeybindingsConfig::default(),
+            &applied_keybindings,
+            cx,
+        );
         let app = AppState::new(config.clone(), target_window, active_shell_cwd, initial_tab);
         let view_sub = cx.observe_in(&cx.entity(), window, |this, _, window, cx| this.fit_window(window, cx));
         let mut window_state = Self {
@@ -533,8 +574,16 @@ impl KopipeWindow {
             settings_open: false,
             settings_section: settings_view::SettingsSection::default(),
             settings_focus_idx: 0,
-            manages_shortcuts: kopipe_platform::manages_shortcuts(),
+            manages_shortcuts,
+            shortcuts_inspection,
+            shortcuts_inspection_task: None,
             shortcut_recorder: None,
+            onboarding: None,
+            onboarding_search_input,
+            onboarding_focus: cx.focus_handle(),
+            onboarding_recording: None,
+            onboarding_status: None,
+            applied_keybindings,
             settings_focus: cx.focus_handle(),
             settings_search_input,
             settings_query: String::new(),
@@ -580,11 +629,22 @@ impl KopipeWindow {
             command_palette: None,
             recent_palette_commands: Vec::new(),
             bundle_view: None,
-            _subscriptions: vec![sub, settings_search_sub, keystroke_sub, activation_sub, view_sub],
+            _subscriptions: vec![
+                sub,
+                settings_search_sub,
+                onboarding_search_sub,
+                keystroke_sub,
+                activation_sub,
+                view_sub,
+            ],
         };
         window_state.fitted_size = window_state.view_size();
         window_state.scroll_list_to_selected();
         window_state
+    }
+
+    pub(crate) fn key_label(&self, action: kopipe_core::UiKeyAction) -> String {
+        self.app.config.keybindings.get(action).to_string()
     }
 
     /// The languages write some characters in different shapes. The embedded font has the Japanese ones.
@@ -942,8 +1002,15 @@ pub(crate) fn bind_kopipe_keys(cx: &mut App) {
         KeyBinding::new("escape", Quit, Some("KopipeSettingsSearch > Input")),
         KeyBinding::new("tab", NextCategory, Some("KopipeSettingsSearch > Input")),
         KeyBinding::new("shift-tab", PrevCategory, Some("KopipeSettingsSearch > Input")),
+        KeyBinding::new("ctrl-s", TogglePin, Some("KopipeSettings")),
+        KeyBinding::new("ctrl-s", TogglePin, Some("KopipeEditor")),
+        KeyBinding::new("ctrl-s", TogglePin, Some("KopipeFormInput")),
+        KeyBinding::new("ctrl-s", TogglePin, Some("KopipeSnippetForm")),
+        KeyBinding::new("ctrl-s", TogglePin, Some("KopipeImageEdit")),
         KeyBinding::new("ctrl-s", TogglePin, Some("KopipeSettingsSearch > Input")),
         KeyBinding::new("ctrl-,", OpenSettings, Some("KopipeSettingsSearch > Input")),
+        KeyBinding::new("escape", Quit, Some("KopipeOnboardingSearch > Input")),
+        KeyBinding::new("enter", PasteSelected, Some("KopipeOnboardingSearch > Input")),
     ]);
     emacs::bind_keys(cx);
 }

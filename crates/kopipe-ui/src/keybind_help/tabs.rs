@@ -13,7 +13,7 @@ impl KopipeWindow {
         let awaiting_approval = self.pending_approval.is_some();
         let selecting = !self.selection().is_empty();
         if selecting {
-            keys.extend(self.selection_actions().iter().map(|action| (action.key, action.label)));
+            keys.extend(self.selection_actions().into_iter().map(|action| (action.key, action.label)));
             note = self.app.selection_problem(self.app.default_copies()).map(|problem| problem.message(t));
         } else if len == 0 {
             note = Some(if self.app.query.trim().is_empty() {
@@ -25,13 +25,14 @@ impl KopipeWindow {
             self.item_keys(rows, &mut keys);
         }
         if !awaiting_approval && (len > 0 || self.app.query.trim().is_empty()) {
-            keys.push(self.view_key());
+            let (k, l) = self.view_key();
+            keys.push((k.into(), l));
         }
         if len > 0 && self.app.category != CategoryTab::Secrets && !awaiting_approval {
-            keys.push(("Ctrl+X", t.cmd_select_row()));
+            keys.push((self.key_label(kopipe_core::UiKeyAction::SelectRow).into(), t.cmd_select_row()));
             if len > 1 {
                 keys.push((
-                    "Shift+↑ ↓",
+                    "Shift+↑ ↓".into(),
                     t.pick(
                         "Extend or shrink selection",
                         "選択範囲を広げる・狭める",
@@ -42,13 +43,13 @@ impl KopipeWindow {
             }
         }
         if len > 0 && !selecting && self.app.category.can_bundle() && !awaiting_approval {
-            keys.push(("Ctrl+B", t.cmd_agent_bundle()));
+            keys.push(("Ctrl+B".into(), t.cmd_agent_bundle()));
         }
         if self.app.category == CategoryTab::Colors {
-            keys.push(("Ctrl+K", t.cmd_pick_color()));
+            keys.push(("Ctrl+K".into(), t.cmd_pick_color()));
         }
         if self.app.category == CategoryTab::Images {
-            keys.push(("Ctrl+Shift+O", t.cmd_screen_ocr()));
+            keys.push(("Ctrl+Shift+O".into(), t.cmd_screen_ocr()));
         }
         if awaiting_approval {
             note = Some(t.pick(
@@ -63,10 +64,11 @@ impl KopipeWindow {
             CategoryTab::Secrets => t.cmd_new_secret(),
             _ => t.new_text_label(self.app.category),
         };
+        let new_key = self.key_label(kopipe_core::UiKeyAction::NewItem);
         if self.app.query.is_empty() {
-            keys.push(("Ctrl+A / Ctrl+Shift+A", new));
+            keys.push((format!("Ctrl+A / {new_key}").into(), new));
         } else {
-            keys.push(("Ctrl+Shift+A", new));
+            keys.push((new_key.into(), new));
         }
         let mut help = Help::new(icons::category_icon(self.app.category), t.tab_label(self.app.category.as_str()), keys);
         if let Some(note) = note {
@@ -92,7 +94,10 @@ impl KopipeWindow {
     }
 
     fn activation_keys(&self, paste: &'static str, copy: &'static str) -> [Row; 2] {
-        [("Enter", if self.app.default_copies() { copy } else { paste }), ("Shift+Enter", copy)]
+        [
+            ("Enter".into(), if self.app.default_copies() { copy } else { paste }),
+            ("Shift+Enter".into(), copy),
+        ]
     }
 
     fn item_keys(&self, rows: &ListRows, keys: &mut Vec<Row>) {
@@ -124,9 +129,9 @@ impl KopipeWindow {
                     },
                 ));
                 keys.extend([
-                    ("Ctrl+R", t.pick("Read template", "テンプレートを読む", "阅读模板", "템플릿 읽기")),
+                    (self.key_label(kopipe_core::UiKeyAction::OpenReader).into(), t.pick("Read template", "テンプレートを読む", "阅读模板", "템플릿 읽기")),
                     (
-                        "Ctrl+Shift+S",
+                        "Ctrl+Shift+S".into(),
                         t.pick(
                             "Save template to file",
                             "テンプレートをファイルに保存",
@@ -134,16 +139,16 @@ impl KopipeWindow {
                             "템플릿을 파일로 저장",
                         ),
                     ),
-                    ("Ctrl+M", FolderPrompt::Move.title(t)),
+                    ("Ctrl+M".into(), FolderPrompt::Move.title(t)),
                 ]);
                 if self.pending_approval.is_none() {
-                    keys.push(("Ctrl+D", t.review_deletion()));
+                    keys.push((self.key_label(kopipe_core::UiKeyAction::DeleteSelected).into(), t.review_deletion()));
                 }
             }
             ListRows::Files(indices) => {
                 keys.extend([
                     (
-                        "Enter",
+                        "Enter".into(),
                         if self.app.default_copies() {
                             t.pick("Copy file URI", "ファイルの URI をコピー", "复制文件 URI", "파일 URI 복사")
                         } else {
@@ -151,18 +156,18 @@ impl KopipeWindow {
                         },
                     ),
                     (
-                        "Shift+Enter",
+                        "Shift+Enter".into(),
                         t.pick("Copy file path", "ファイルのパスをコピー", "复制文件路径", "파일 경로 복사"),
                     ),
                 ]);
                 let file = &self.app.recent_files[indices[idx]];
-                keys.push(("Ctrl+R", if file.is_image && file.path.is_file() {
+                keys.push((self.key_label(kopipe_core::UiKeyAction::OpenReader).into(), if file.is_image && file.path.is_file() {
                     t.pick("Enlarge image", "画像を拡大", "放大图片", "이미지 확대")
                 } else {
                     t.pick("Read file path", "パスを閲覧モードで開く", "阅读文件路径", "파일 경로 읽기")
                 }));
                 if file.is_image && self.app.config.features.image_editor && file.path.is_file() {
-                    keys.push(("Ctrl+E", edit_image(t)));
+                    keys.push((self.key_label(kopipe_core::UiKeyAction::EditSelected).into(), edit_image(t)));
                 }
             }
             ListRows::Secrets(indices) => {
@@ -172,7 +177,7 @@ impl KopipeWindow {
                 ));
                 keys.extend([
                     (
-                        "Ctrl+R",
+                        self.key_label(kopipe_core::UiKeyAction::OpenReader).into(),
                         t.pick(
                             "Read masked preview",
                             "伏せ字のプレビューを読む",
@@ -180,10 +185,10 @@ impl KopipeWindow {
                             "가려진 미리 보기 읽기",
                         ),
                     ),
-                    ("Ctrl+S", pin_label(t, self.app.secrets[indices[idx]].pinned)),
+                    (self.key_label(kopipe_core::UiKeyAction::TogglePin).into(), pin_label(t, self.app.secrets[indices[idx]].pinned)),
                 ]);
                 if self.pending_approval.is_none() {
-                    keys.push(("Ctrl+D", t.review_deletion()));
+                    keys.push((self.key_label(kopipe_core::UiKeyAction::DeleteSelected).into(), t.review_deletion()));
                 }
             }
             ListRows::Shell(_) => keys.extend(self.command_keys(t)),
@@ -201,17 +206,17 @@ impl KopipeWindow {
                     ));
                     let item = &self.app.items[entries[idx].index];
                     keys.push((
-                        "Ctrl+R",
+                        self.key_label(kopipe_core::UiKeyAction::OpenReader).into(),
                         t.pick("Read entry text", "履歴のテキストを読む", "阅读记录文本", "기록 텍스트 읽기"),
                     ));
                     if item.kind == ContentKind::Url {
-                        keys.push(("Ctrl+O", t.cmd_open_url()));
+                        keys.push(("Ctrl+O".into(), t.cmd_open_url()));
                     }
-                    keys.push(("Ctrl+S", pin_label(t, item.pinned)));
+                    keys.push((self.key_label(kopipe_core::UiKeyAction::TogglePin).into(), pin_label(t, item.pinned)));
                     if self.pending_approval.is_none() {
-                        keys.push(("Ctrl+D", t.cmd_delete_item()));
+                        keys.push((self.key_label(kopipe_core::UiKeyAction::DeleteSelected).into(), t.cmd_delete_item()));
                     }
-                    keys.push(("Ctrl+Shift+S", t.save_file()));
+                    keys.push(("Ctrl+Shift+S".into(), t.save_file()));
                 }
             },
         }
@@ -237,21 +242,21 @@ impl KopipeWindow {
         keys.extend(self.activation_keys(paste, copy));
         if trash && self.pending_approval.is_none() {
             keys.push((
-                "Ctrl+Enter",
+                "Ctrl+Enter".into(),
                 t.pick("Restore from Bin", "ゴミ箱から復元", "从回收站还原", "휴지통에서 복원"),
             ));
-            keys.push(("Ctrl+D", t.review_deletion()));
+            keys.push((self.key_label(kopipe_core::UiKeyAction::DeleteSelected).into(), t.review_deletion()));
         }
         if item.kind == ContentKind::Url && !text.is_empty() {
-            keys.push(("Ctrl+I", t.preview_link()));
-            keys.push(("Ctrl+O", t.cmd_open_url()));
+            keys.push(("Ctrl+I".into(), t.preview_link()));
+            keys.push(("Ctrl+O".into(), t.cmd_open_url()));
         }
         if !trash && item.pinned {
-            keys.push(("Ctrl+S", pin_label(t, true)));
+            keys.push((self.key_label(kopipe_core::UiKeyAction::TogglePin).into(), pin_label(t, true)));
         }
         if !text.trim().is_empty() {
             keys.push((
-                "Ctrl+T",
+                "Ctrl+T".into(),
                 if self.app.category == CategoryTab::Prompts {
                     t.cmd_promote_prompt()
                 } else {
@@ -266,27 +271,27 @@ impl KopipeWindow {
         }
         let image_available = self.image_preview_path(item).is_some();
         if image_available {
-            keys.push(("Ctrl+R", t.pick("Enlarge image", "画像を拡大", "放大图片", "이미지 확대")));
+            keys.push((self.key_label(kopipe_core::UiKeyAction::OpenReader).into(), t.pick("Enlarge image", "画像を拡大", "放大图片", "이미지 확대")));
             if self.app.config.features.image_editor {
-                keys.push(("Ctrl+E", edit_image(t)));
+                keys.push((self.key_label(kopipe_core::UiKeyAction::EditSelected).into(), edit_image(t)));
             }
         } else if !text.is_empty() {
-            keys.push(("Ctrl+R", t.pick("Open in reader", "閲覧モードで開く", "打开阅读模式", "읽기 모드 열기")));
+            keys.push((self.key_label(kopipe_core::UiKeyAction::OpenReader).into(), t.pick("Open in reader", "閲覧モードで開く", "打开阅读模式", "읽기 모드 열기")));
         }
         if item.kind != ContentKind::Image && item.text_content.is_some() {
-            keys.push(("Ctrl+E", t.inline_edit_title()));
-            keys.push(("Ctrl+Shift+E", t.cmd_external_editor()));
+            keys.push((self.key_label(kopipe_core::UiKeyAction::EditSelected).into(), t.inline_edit_title()));
+            keys.push(("Ctrl+Shift+E".into(), t.cmd_external_editor()));
         }
         if !trash {
             if !item.pinned {
-                keys.push(("Ctrl+S", pin_label(t, false)));
+                keys.push((self.key_label(kopipe_core::UiKeyAction::TogglePin).into(), pin_label(t, false)));
             }
             if self.pending_approval.is_none() {
-                keys.push(("Ctrl+D", t.cmd_delete_item()));
+                keys.push((self.key_label(kopipe_core::UiKeyAction::DeleteSelected).into(), t.cmd_delete_item()));
             }
         }
         if image_available || (item.blob_hash.is_none() && item.text_content.is_some()) {
-            keys.push(("Ctrl+Shift+S", t.save_file()));
+            keys.push(("Ctrl+Shift+S".into(), t.save_file()));
         }
     }
 
@@ -298,8 +303,8 @@ impl KopipeWindow {
         [
             enter,
             copy,
-            ("Ctrl+R", t.pick("Read command", "コマンドを読む", "阅读命令", "명령어 읽기")),
-            ("Ctrl+Shift+S", t.save_file()),
+            (self.key_label(kopipe_core::UiKeyAction::OpenReader).into(), t.pick("Read command", "コマンドを読む", "阅读命令", "명령어 읽기")),
+            ("Ctrl+Shift+S".into(), t.save_file()),
         ]
     }
 
@@ -308,23 +313,23 @@ impl KopipeWindow {
         let mut keys = Vec::new();
         if can_switch && !self.is_simple() {
             keys.push((
-                "Tab / Shift+Tab",
+                "Tab / Shift+Tab".into(),
                 t.pick("Next / previous tab", "次／前のタブへ", "下一标签 / 上一标签", "다음 / 이전 탭"),
             ));
         }
         if self.app.category == CategoryTab::Snippets && self.app.query.is_empty() && !self.app.snippets.folders.is_empty() {
-            keys.push(("← →", t.pick("Previous / next folder", "前／次のフォルダーへ", "上一个 / 下一个文件夹", "이전 / 다음 폴더")));
+            keys.push(("← →".into(), t.pick("Previous / next folder", "前／次のフォルダーへ", "上一个 / 下一个文件夹", "이전 / 다음 폴더")));
         }
         let len = rows.len();
         if len > 1 {
-            keys.push(("↑ ↓ / Ctrl+P / Ctrl+N", t.pick("Move selection", "選択を移動", "移动选择", "선택 이동")));
+            keys.push(("↑ ↓ / Ctrl+P / Ctrl+N".into(), t.pick("Move selection", "選択を移動", "移动选择", "선택 이동")));
         }
         if len > 10 {
-            keys.push(("PageUp / PageDown", t.pick("Move 10 rows", "10 行ずつ移動", "移动 10 行", "10행씩 이동")));
+            keys.push(("PageUp / PageDown".into(), t.pick("Move 10 rows", "10 行ずつ移動", "移动 10 行", "10행씩 이동")));
         }
         if self.is_simple() && self.app.has_saved_above() {
             keys.push((
-                "↑",
+                "↑".into(),
                 t.pick(
                     "From the newest, Later and Favorites",
                     "最新の行から「後で貼る」とお気に入りへ",
@@ -338,7 +343,7 @@ impl KopipeWindow {
                 ["", "Alt+1", "Alt+1–2", "Alt+1–3", "Alt+1–4", "Alt+1–5", "Alt+1–6", "Alt+1–7", "Alt+1–8", "Alt+1–9"];
             let copy = self.app.default_copies();
             keys.push((
-                range[len.min(9)],
+                range[len.min(9)].into(),
                 if copy {
                     t.pick("Copy by item number", "番号で直接コピー", "按编号复制", "번호로 복사")
                 } else {
@@ -346,7 +351,7 @@ impl KopipeWindow {
                 },
             ));
             keys.push((
-                "Alt+V",
+                "Alt+V".into(),
                 if copy {
                     t.pick(
                         "Cycle, release Alt to copy",
@@ -365,15 +370,16 @@ impl KopipeWindow {
             ));
         }
         if !self.app.query.is_empty() {
-            keys.push(("Ctrl+A", t.select_search_text()));
+            keys.push(("Ctrl+A".into(), t.select_search_text()));
         }
+        let scope_key = self.key_label(kopipe_core::UiKeyAction::CycleScope);
         if self.app.category != CategoryTab::Later && matches!(rows, ListRows::History(_))
             && self.app.target_window.as_ref().is_some_and(|w| !w.app_class.is_empty())
         {
-            keys.push(("Ctrl+F", t.cmd_cycle_scope()));
+            keys.push((scope_key.into(), t.cmd_cycle_scope()));
         } else if self.app.category == CategoryTab::Shell && self.app.active_shell_cwd.is_some() {
             keys.push((
-                "Ctrl+F",
+                scope_key.into(),
                 t.pick(
                     "Toggle current folder filter",
                     "現在のフォルダーで絞り込み・解除",
@@ -393,9 +399,9 @@ impl KopipeWindow {
         } else {
             t.close()
         };
-        keys.push(("Esc", esc));
+        keys.push(("Esc".into(), esc));
         keys.push((
-            t.pick("Search", "検索", "搜索", "검색"),
+            t.pick("Search", "検索", "搜索", "검색").into(),
             match self.app.category {
                 CategoryTab::Secrets => t.pick(
                     "Label, detector or source app",
@@ -428,22 +434,23 @@ impl KopipeWindow {
         let t = self.l10n();
         let mut keys = Vec::new();
         if self.undo.is_some() {
-            keys.push(("Ctrl+Z", t.pick("Undo the deletion", "直前の削除を取り消す", "撤销刚才的删除", "방금 삭제 취소")));
+            keys.push(("Ctrl+Z".into(), t.pick("Undo the deletion", "直前の削除を取り消す", "撤销刚才的删除", "방금 삭제 취소")));
         }
         if self.pending_approval.is_none() {
-            keys.push(("Ctrl+Shift+B", t.saved_bundles()));
+            keys.push(("Ctrl+Shift+B".into(), t.saved_bundles()));
         }
-        keys.push(("Ctrl+Shift+P / Ctrl+Space", t.palette_title()));
+        let palette_key = format!("{} / Ctrl+Space", self.key_label(kopipe_core::UiKeyAction::OpenCommandPalette));
+        keys.push((palette_key.into(), t.palette_title()));
         if self.app.category != CategoryTab::Colors {
-            keys.push(("Ctrl+K", t.cmd_pick_color()));
+            keys.push(("Ctrl+K".into(), t.cmd_pick_color()));
         }
         if self.app.category != CategoryTab::Images {
-            keys.push(("Ctrl+Shift+O", t.cmd_screen_ocr()));
+            keys.push(("Ctrl+Shift+O".into(), t.cmd_screen_ocr()));
         }
         keys.extend([
-            ("Ctrl+L", t.cmd_expand_preview()),
-            ("Ctrl+/", t.cmd_compact_mode()),
-            ("Ctrl+,", t.settings_title()),
+            (self.key_label(kopipe_core::UiKeyAction::ToggleExpandPreview).into(), t.cmd_expand_preview()),
+            (self.key_label(kopipe_core::UiKeyAction::ToggleCompact).into(), t.cmd_compact_mode()),
+            (self.key_label(kopipe_core::UiKeyAction::OpenSettings).into(), t.settings_title()),
         ]);
         keys
     }

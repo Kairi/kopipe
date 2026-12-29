@@ -105,7 +105,12 @@ impl Render for KopipeWindow {
         let approval_banner = self.render_secret_approval_banner(cx);
 
         let mut body_sections: Vec<AnyElement> = Vec::with_capacity(5);
-        if self.settings_open {
+        if self.onboarding.is_some() {
+            if let Some(banner) = approval_banner {
+                body_sections.push(banner);
+            }
+            body_sections.push(self.render_onboarding_view(cx));
+        } else if self.settings_open {
             if let Some(banner) = approval_banner {
                 body_sections.push(banner);
             }

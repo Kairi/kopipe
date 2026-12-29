@@ -624,7 +624,7 @@ fn settings_record_the_keys_that_open_kopipe_and_write_them_to_hyprland(cx: &mut
     let (win, view) = open_window_at_size(cx, CategoryTab::All, 1200., 1400.);
     interact(cx, win, |w, cx| {
         view.update(cx, |view, _| view.manages_shortcuts = true);
-        for key in ["ctrl-,", "ctrl-2", "down", "down", "down"] {
+        for key in ["ctrl-,", "ctrl-8"] {
             w.press(key, cx);
         }
         let keys = |cx: &App| {
