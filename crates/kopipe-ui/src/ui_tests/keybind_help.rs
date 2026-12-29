@@ -118,6 +118,9 @@ fn fixture(state: &mut KopipeWindow) {
         sample_history_item("#89B4FA", ContentKind::Color),
         sample_history_item("note", ContentKind::Text),
     ];
+    // Equal times keep the order above, even if the clock ticks while the rows are made.
+    let now = state.app.items[0].last_used_at_ms;
+    state.app.items.iter_mut().for_each(|item| item.last_used_at_ms = now);
     state.app.items[5].paste_later = true;
     state.app.items[1].pinned = true;
     let hash = "a".repeat(64);
