@@ -12,8 +12,10 @@
     <meta name="theme-color" content="#faf8f5" />
     <link rel="alternate" hreflang="ja" href="guide-ja.html" />
     <link rel="stylesheet" href="styles.css" />
+    <link rel="stylesheet" href="docs.css" />
+    <script src="docs.js" defer></script>
   </head>
-  <body class="guide">
+  <body class="guide docs" data-copy="Copy" data-copied="Copied">
     <div class="glow" aria-hidden="true"></div>
     <div class="wrap">
       <a class="skip" href="#main">Skip to content</a>
@@ -34,96 +36,64 @@
       </header>
 
       <main id="main">
-        <div class="page-head">
-          <h1>kopipe manual</h1>
-          <p>Get a previous copy back, save a task for later, or pass a reviewed copy to an AI assistant.</p>
-        </div>
-        <nav class="fn-toc" aria-label="On this page">
-          <a href="#install">First paste</a>
-          <a href="#build-source">Source build</a>
-          <a href="#shortcuts">Shortcuts</a>
-          <a href="#paste-later">Later</a>
-          <a href="#bundles">Bundles</a>
-          <a href="#connect">MCP setup</a>
-          <a href="#privacy">Local data</a>
-          <a href="#cli">Commands</a>
-          <a href="#config">Settings</a>
-        </nav>
-
-        <section id="install">
-          <h2>Get your first paste working</h2>
-          <p><code>kopipe setup</code> checks recording and adds a Kopipe launcher to your Linux app menu, macOS ~/Applications or Windows Start menu.</p>
-          <p>With an empty history, choose <strong>Try a sample</strong>. Edit the meeting time, press <kbd>Ctrl+Enter</kbd> to save in Later and <kbd>Shift+Enter</kbd> to copy. Press <kbd>Esc</kbd> before editing to leave without saving.</p>
-          <p>The detailed window shows <a href="#tabs">all enabled tabs</a> at once. <kbd>Tab</kbd> and <kbd>Shift+Tab</kbd> cycle through all enabled tabs in your configured order. The last-used time stays on the right of each row. On larger windows, press <kbd>Ctrl+L</kbd> to see the file type, size, usage count and hash prefix. Press it again to return to the list.</p>
-          <p>Start with the <a href="index.html#install">installer for your desktop</a> or the
-            <a href="ja.html#install" lang="ja">日本語の導入手順</a>. You can use history and search
-            without an AI account, an agent hook or an MCP server.</p>
-          <p>On Linux, check <code>getconf GNU_LIBC_VERSION</code> first. The release binaries need
-            glibc 2.39 or later, which Ubuntu 24.04 has. With an older version, <a href="#build-source">build from source</a>.
-            If the downloaded program cannot start, the shell installer keeps the existing program.</p>
-          <p>If the terminal can’t find <code>kopipe</code> on Linux or macOS, use
-            <code>~/.local/bin/kopipe</code> for the commands below. On Windows, reopen PowerShell after setup.</p>
-          <ol>
-            <li>Run <code>kopipe doctor</code> and <code>kopipe status</code>. If recording is paused,
-              run <code>kopipe resume</code>. If the daemon is offline, run <code>kopipe daemon</code>
-              and keep its terminal open while you test. Check that a new, ordinary copy actually appears in the list.</li>
-            <li>Copy <code>Friday 8 January, 2:00 pm</code> and then
-              <code>meet.example.com/design-review</code>. Put your cursor in a blank message.</li>
-            <li>Open kopipe, type <code>fri</code>, check the preview and press
-              <kbd>Enter</kbd>. Continue typing in your message. If automatic paste is unavailable,
-              use your app’s usual paste shortcut. <kbd>Shift+Enter</kbd> copies only.</li>
-          </ol>
-          <p><code>RECORDING FAILED</code> means the daemon is running but
-            the watcher stopped. Check <code>kopipe doctor</code> and restart the daemon in a supported session.
-            If <code>kopipe status --json</code> reports <code>missing_data_control</code>, use a Wayland
-            compositor with <code>ext-data-control-v1</code> or <code>zwlr-data-control-v1</code>.</p>
-          <p><strong>Sway.</strong> Install <code>wl-clipboard</code> and <code>wtype</code>.
-            kopipe uses the focused window for app filters, exclusions and terminal shortcuts.
-            It checks the original window again before sending keys. Start the daemon inside the Sway session
-            so it can use <code>SWAYSOCK</code>. Without app identification, pause before sensitive copies.</p>
-          <p id="terminals"><strong>Terminals.</strong> If nothing appears in a terminal, or if your next paste
-            has <code>^[[200~</code> in front of it and <code>~</code> after it, kopipe did not recognize the terminal
-            and sent <kbd>Ctrl+V</kbd>. Press <kbd>Ctrl+C</kbd> to clear the line. Then run <code>kopipe config edit</code>
-            and add the window class of the terminal to <code>terminal_apps</code>.
-            On Linux, kopipe recognizes installed terminals by their desktop files.</p>
-          <h3 id="keep-keys">Keep your Hyprland shortcuts</h3>
-          <p>Setup leaves shortcuts that you already use unchanged. On Omarchy, it replaces the default clipboard shortcut
-            on <kbd>Super+Ctrl+V</kbd>. To skip editing the bindings file, use this installer command in place of the default one.</p>
-          <div class="code-box"><pre>curl -fsSL https://raw.githubusercontent.com/Kairi/kopipe/main/install.sh | bash -s -- --no-bindings</pre></div>
-          <p>Then choose a shortcut below or <a href="index.html#omarchy">add the Omarchy plugin</a> and left-click the widget.</p>
-          <h3 id="hotkey">Choose how to open kopipe</h3>
-          <p>On Hyprland, setup can bind <kbd>Super+Ctrl+V</kbd>. Other desktops need a shortcut
-            for <code>kopipe toggle</code>. Use the full executable path if your shortcut launcher
-            cannot find it. On macOS, capture covers text and images (PNG, TIFF and JPEG). On Linux, use a Wayland
-            compositor with clipboard data control and install <code>wl-clipboard</code>.
-            Automatic paste also depends on the compositor or OS permissions.</p>
-          <table>
-            <thead><tr><th>System</th><th>Command for the shortcut</th></tr></thead>
-            <tbody>
-              <tr><td>Linux or macOS</td><td><code>~/.local/bin/kopipe toggle</code></td></tr>
-              <tr><td>Windows</td><td><code>%LOCALAPPDATA%\kopipe\bin\kopipe.exe toggle</code></td></tr>
-            </tbody>
-          </table>
-          <p>If the launcher cannot expand <code>~</code> or <code>%LOCALAPPDATA%</code>,
-            replace it with the full folder path. On macOS allow Accessibility access for automatic paste.</p>
-          <p><code>kopipe setup</code> checks the active Hyprland bindings after it adds its own. If your configuration is symlinked, generated, or uses a custom loader, check the file you actually load. Use <code>kopipe setup --no-bindings</code> to manage shortcuts yourself.</p>
-          <p><strong>Hyprland.</strong> Try <kbd>Super+Ctrl+V</kbd>. If it opens nothing,
-            check that the shortcut is free. With a stock <code>~/.config/hypr/hyprland.lua</code>,
-            add this line once and reload the configuration.</p>
-          <div class="code-box"><pre>hl.bind("SUPER + CTRL + V", hl.dsp.exec_cmd("~/.local/bin/kopipe toggle"))</pre></div>
-          <p><code>kopipe toggle --details</code> skips the simple window. <code>kopipe setup</code> binds it to <kbd>Super+Ctrl+Shift+V</kbd> on Hyprland if the key is free. To bind it yourself, add this line.</p>
-          <div class="code-box"><pre>hl.bind("SUPER + CTRL + SHIFT + V", hl.dsp.exec_cmd("~/.local/bin/kopipe toggle --details"))</pre></div>
-          <p><strong>macOS.</strong> Create a shortcut in Shortcuts. Add Run Shell Script with the
-            command above for macOS. In Details, <a href="https://support.apple.com/guide/shortcuts-mac/run-a-shortcut-from-another-app-apd163eb9f95/mac">add a keyboard shortcut</a>.
-            Avoid combinations used by your editor.</p>
-          <p><strong>Windows.</strong> One option is <a href="https://learn.microsoft.com/en-us/windows/powertoys/keyboard-manager">PowerToys Keyboard Manager</a>.
-            Remap an unused shortcut to open an app. Choose the installed <code>kopipe.exe</code>
-            as the program and enter <code>toggle</code> in Arguments. Choose Start another
-            if it’s already running and keep PowerToys running.</p>
-          <p>For automatic startup, <code>kopipe setup</code> installs a user service or login entry,
-            shell completions and, on supported Linux systems, bindings.
-            <code>--no-service</code> and <code>--no-bindings</code> skip those steps.</p>
-          <aside class="notice">
+<div class="page-head">
+<div>
+<h1>kopipe manual</h1>
+<p>Get a previous copy back, save a task for later, or pass a reviewed copy to an AI assistant.</p>
+</div>
+<img src="assets/mascot-search.webp" width="260" height="194" alt="" />
+</div>
+<ul class="quick">
+<li><a class="start" href="#install"><b>Get your first paste working</b><span>Three steps after installing</span></a></li>
+<li><a class="daily" href="#all-keys"><b>Look up a key</b><span>All shortcuts, with a filter</span></a></li>
+<li><a class="share" href="#sync-settings"><b>Sync two computers</b><span>Set up from the Settings window</span></a></li>
+<li><a class="start" href="#trouble"><b>Fix a problem</b><span>Recording, pasting and Linux setup</span></a></li>
+</ul>
+<div class="docs-grid">
+<details class="toc" open>
+<summary>On this page</summary>
+<nav aria-label="On this page">
+<p class="start">Start here</p>
+<ul>
+<li><a href="#install">Get your first paste working</a><ul><li><a href="#hotkey">Choose how to open kopipe</a></li><li><a href="#keep-keys">Keep your Hyprland shortcuts</a></li><li><a href="#startup">Start kopipe when you log in</a></li></ul></li>
+<li><a href="#trouble">Fix a problem</a></li>
+<li><a href="#build-source">Build from source</a></li>
+</ul>
+<p class="daily">Every day</p>
+<ul>
+<li><a href="#shortcuts">Popup shortcuts</a><ul><li><a href="#simple-window">Simple and detailed window</a></li><li><a href="#tabs">Jump to a tab</a></li><li><a href="#all-keys">All keys</a></li></ul></li>
+<li><a href="#paste-later">Write now, paste later</a><ul><li><a href="#save-or-paste">Keep an edit or paste once</a></li><li><a href="#dictation">Dictate into the editor</a></li><li><a href="#external-editor">Use your external editor</a></li></ul></li>
+</ul>
+<p class="share">Agents and sync</p>
+<ul>
+<li><a href="#bundles">Save a task and choose what to share</a></li>
+<li><a href="#connect">Connect your agent via MCP</a><ul><li><a href="#choose-client">Choose one client</a></li><li><a href="#mcp-access">What the agent can read</a></li><li><a href="#remote-mcp">Use MCP from another computer</a></li></ul></li>
+<li><a href="#tailscale-sync">Sync your computers</a><ul><li><a href="#sync-settings">Connect from Settings</a></li><li><a href="#sync-find">Find copies from another computer</a></li><li><a href="#sync-terminal">Set up sync from a terminal</a></li><li><a href="#sync-details">Keys, relays and storage</a></li></ul></li>
+</ul>
+<p class="ref">Reference</p>
+<ul>
+<li><a href="#privacy">Where your copies go</a><ul><li><a href="#data-folder">The data folder</a></li><li><a href="#pause">Pause recording</a></li><li><a href="#link-lookup">Link lookups</a></li><li><a href="#image-text">Text in images</a></li><li><a href="#keep-delete">What stays and what goes</a></li><li><a href="#vault">Secrets in the Vault</a></li><li><a href="#vault-key">Back up the Vault key</a></li></ul></li>
+<li><a href="#cli">Command reference</a></li>
+<li><a href="#config">Settings</a><ul><li><a href="#pins-first">Order of the list</a></li><li><a href="#window-size">Window, start tab and tab order</a></li><li><a href="#config-file">Example config.toml</a></li></ul></li>
+</ul>
+</nav>
+</details>
+<div class="docs-main">
+<section id="install" class="start">
+<div class="sec-head">
+<h2>Get your first paste working</h2>
+<p>Three steps. You need no AI account, agent hook or MCP server.</p>
+</div>
+<div class="sec-body">
+<p>Not installed yet? Start with the <a href="index.html#install">installer for your desktop</a>. <code>kopipe setup</code> checks recording and adds a Kopipe launcher to your Linux app menu, macOS ~/Applications or Windows Start menu.</p>
+<ol class="steps">
+<li><strong>Check that kopipe records.</strong> Run <code>kopipe doctor</code> and <code>kopipe status</code>. If recording is paused, run <code>kopipe resume</code>. If the daemon is offline, run <code>kopipe daemon</code> and keep its terminal open while you test. Check that a new, ordinary copy actually appears in the list.</li>
+<li><strong>Copy two things.</strong> Copy <code>Friday 8 January, 2:00 pm</code> and then <code>meet.example.com/design-review</code>. Put your cursor in a blank message.</li>
+<li><strong>Get the first one back.</strong> Open kopipe, type <code>fri</code>, check the preview and press <kbd>Enter</kbd>. Continue typing in your message. If automatic paste is unavailable, use your app’s usual paste shortcut. <kbd>Shift+Enter</kbd> copies only.</li>
+</ol>
+<aside class="tip"><strong>Nothing copied yet?</strong> With an empty history, choose <strong>Try a sample</strong>. Edit the meeting time, press <kbd>Ctrl+Enter</kbd> to save in Later and <kbd>Shift+Enter</kbd> to copy. Press <kbd>Esc</kbd> before editing to leave without saving.</aside>
+<p>The detailed window shows <a href="#tabs">all enabled tabs</a> at once. <kbd>Tab</kbd> and <kbd>Shift+Tab</kbd> cycle through them in your configured order. The last-used time stays on the right of each row. On larger windows, press <kbd>Ctrl+L</kbd> to see the file type, size, usage count and hash prefix. Press it again to return to the list.</p>
+<aside class="notice">
             <strong>Upgrading from v1.1.0?</strong>
             Quit the old kopipe first. Closing the popup can leave it running in the background.
             Vault values are encrypted when the new version first opens your data, and older versions cannot read them any more.
@@ -131,13 +101,95 @@
             Older bundles become private drafts.
             In the default layout, <kbd>Ctrl+5</kbd> to <kbd>Ctrl+7</kbd> now open Later, Events and Bin.
           </aside>
-        </section>
+<h3 id="hotkey">Choose how to open kopipe</h3>
+<p>On Hyprland, setup can bind <kbd>Super+Ctrl+V</kbd>. Other desktops need a shortcut for <code>kopipe toggle</code>. Use the full executable path if your shortcut launcher cannot find it.</p>
+<div class="table-wrap"><table>
+            <thead><tr><th>System</th><th>Command for the shortcut</th></tr></thead>
+            <tbody>
+              <tr><td>Linux or macOS</td><td><code>~/.local/bin/kopipe toggle</code></td></tr>
+              <tr><td>Windows</td><td><code>%LOCALAPPDATA%\kopipe\bin\kopipe.exe toggle</code></td></tr>
+            </tbody>
+          </table></div>
+<p>If the launcher cannot expand <code>~</code> or <code>%LOCALAPPDATA%</code>, replace it with the full folder path.</p>
+<details class="fold">
+<summary>Hyprland</summary>
+<div>
+<p>Try <kbd>Super+Ctrl+V</kbd>. If it opens nothing, check that the shortcut is free. With a stock <code>~/.config/hypr/hyprland.lua</code>, add this line once and reload the configuration.</p>
+<div class="code-box"><pre>hl.bind("SUPER + CTRL + V", hl.dsp.exec_cmd("~/.local/bin/kopipe toggle"))</pre></div>
+<p><code>kopipe toggle --details</code> skips the simple window. <code>kopipe setup</code> binds it to <kbd>Super+Ctrl+Shift+V</kbd> if the key is free. To bind it yourself, add this line.</p>
+<div class="code-box"><pre>hl.bind("SUPER + CTRL + SHIFT + V", hl.dsp.exec_cmd("~/.local/bin/kopipe toggle --details"))</pre></div>
+<p><code>kopipe setup</code> checks the active Hyprland bindings after it adds its own. If your configuration is symlinked, generated, or uses a custom loader, check the file you actually load. Use <code>kopipe setup --no-bindings</code> to manage shortcuts yourself.</p>
+</div>
+</details><details class="fold">
+<summary>macOS</summary>
+<div>
+<p>Create a shortcut in Shortcuts. Add Run Shell Script with the command above for macOS. In Details, <a href="https://support.apple.com/guide/shortcuts-mac/run-a-shortcut-from-another-app-apd163eb9f95/mac">add a keyboard shortcut</a>. Avoid combinations used by your editor.</p>
+<p>Allow Accessibility access for automatic paste. Capture covers text and images (PNG, TIFF and JPEG).</p>
+</div>
+</details><details class="fold">
+<summary>Windows</summary>
+<div>
+<p>One option is <a href="https://learn.microsoft.com/en-us/windows/powertoys/keyboard-manager">PowerToys Keyboard Manager</a>. Remap an unused shortcut to open an app. Choose the installed <code>kopipe.exe</code> as the program and enter <code>toggle</code> in Arguments. Choose Start another if it’s already running and keep PowerToys running.</p>
+</div>
+</details><details class="fold">
+<summary>Other Linux desktops</summary>
+<div>
+<p>Use a Wayland compositor with clipboard data control and install <code>wl-clipboard</code>. Automatic paste also depends on the compositor or OS permissions.</p>
+</div>
+</details>
+<h3 id="keep-keys">Keep your Hyprland shortcuts</h3>
+<p>Setup leaves shortcuts that you already use unchanged. On Omarchy, it replaces the default clipboard shortcut on <kbd>Super+Ctrl+V</kbd>. To skip editing the bindings file, use this installer command in place of the default one.</p>
+<div class="code-box"><pre>curl -fsSL https://raw.githubusercontent.com/Kairi/kopipe/main/install.sh | bash -s -- --no-bindings</pre></div>
+<p>Then choose a shortcut above or <a href="index.html#omarchy">add the Omarchy plugin</a> and left-click the widget.</p>
+<h3 id="startup">Start kopipe when you log in</h3>
+<p><code>kopipe setup</code> installs a user service or login entry, shell completions and, on supported Linux systems, bindings. <code>--no-service</code> and <code>--no-bindings</code> skip those steps.</p>
+</div>
+</section>
 
-        <section id="build-source">
-          <h2>Build from source</h2>
-          <p>The installer is enough for most people. Build kopipe yourself if you want the newest code
-            or if the release does not run on your system. Use the same build for the daemon, popup, CLI and any MCP client.</p>
-          <p>Install stable Rust and the native build tools for your platform. On Linux, install
+<section id="trouble" class="start">
+<div class="sec-head">
+<h2>Fix a problem</h2>
+<p>Run <code>kopipe doctor</code> first. It checks recording, paste and your setup.</p>
+</div>
+<div class="sec-body">
+<details class="fold">
+<summary>The terminal can’t find <code>kopipe</code></summary>
+<div>
+<p>On Linux or macOS, use <code>~/.local/bin/kopipe</code> for the commands on this page. On Windows, reopen PowerShell after setup.</p>
+</div>
+</details><details class="fold">
+<summary>The release does not start on Linux</summary>
+<div>
+<p>Check <code>getconf GNU_LIBC_VERSION</code>. The release binaries need glibc 2.39 or later, which Ubuntu 24.04 has. With an older version, <a href="#build-source">build from source</a>. If the downloaded program cannot start, the shell installer keeps the existing program.</p>
+</div>
+</details><details class="fold">
+<summary>Status shows <code>RECORDING FAILED</code></summary>
+<div>
+<p>The daemon is running but the watcher stopped. Check <code>kopipe doctor</code> and restart the daemon in a supported session. If <code>kopipe status --json</code> reports <code>missing_data_control</code>, use a Wayland compositor with <code>ext-data-control-v1</code> or <code>zwlr-data-control-v1</code>.</p>
+</div>
+</details><details class="fold" id="terminals">
+<summary>Nothing appears when I paste into a terminal</summary>
+<div>
+<p>If nothing appears, or if your next paste has <code>^[[200~</code> in front of it and <code>~</code> after it, kopipe did not recognize the terminal and sent <kbd>Ctrl+V</kbd>.</p>
+<p>Press <kbd>Ctrl+C</kbd> to clear the line. Then run <code>kopipe config edit</code> and add the window class of the terminal to <code>terminal_apps</code>. On Linux, kopipe recognizes installed terminals by their desktop files.</p>
+</div>
+</details><details class="fold">
+<summary>Use kopipe on Sway</summary>
+<div>
+<p>Install <code>wl-clipboard</code> and <code>wtype</code>. kopipe uses the focused window for app filters, exclusions and terminal shortcuts. It checks the original window again before sending keys. Start the daemon inside the Sway session so it can use <code>SWAYSOCK</code>. Without app identification, pause before sensitive copies.</p>
+</div>
+</details>
+</div>
+</section>
+
+<section id="build-source" class="start">
+<div class="sec-head">
+<h2>Build from source</h2>
+<p>For the newest code, or if the release does not run on your system. The installer is enough for most people.</p>
+</div>
+<div class="sec-body">
+<p>Use the same build for the daemon, popup, CLI and any MCP client.</p>
+<p>Install stable Rust and the native build tools for your platform. On Linux, install
             pkg-config and development headers for Wayland, XCB, xkbcommon, xkbcommon-x11,
             Fontconfig and Vulkan. On macOS use the Xcode command line tools. On Windows use
             the MSVC toolchain with the Windows SDK. The
@@ -165,25 +217,39 @@ cargo build --release --locked --bin kopipe</pre>
           </div>
           <p>Bind the full path to that build followed by <code>toggle</code> to open it
             while writing in another app. For the <a href="#connect">MCP setup commands</a>, use the full path in place of <code>kopipe</code>.</p>
-        </section>
+</div>
+</section>
 
-        <section id="shortcuts">
-          <h2>Popup shortcuts</h2>
-          <p class="section-sub">Hold <kbd>Ctrl</kbd> for 850 ms
-            to see what you can do with the selected item. The guide follows all 14 tabs, selections,
-            form fields, settings and confirmation screens. Release <kbd>Ctrl</kbd> to close it.</p>
-          <p>To keep the guide open, click <strong>…</strong> and choose <strong>Open Keyboard Guide</strong>. Press <kbd>Esc</kbd> to return to your work.
-            The <strong>…</strong> menu also lists every other action. Hold <kbd>Alt</kbd> to see the letters of the tabs and the numbers of the rows.</p>
-          <h3 id="simple-window">Switch between the simple and the detailed window</h3>
-          <p>kopipe opens the simple window, which shows a search field, your newest copies, and direct footer hints including <kbd data-key="EditSelected">Ctrl+E</kbd> (Edit). Press <kbd>Tab</kbd> or <kbd>Space</kbd> to <a href="functions.html#window">open the detailed window</a> with tabs, a preview and editing. Press <kbd>Space</kbd> again to go back.</p>
+<section id="shortcuts" class="daily">
+<div class="sec-head">
+<h2>Popup shortcuts</h2>
+<p>Start with these six. Type at any time to search.</p>
+</div>
+<div class="sec-body">
+<ul class="essentials">
+<li><kbd data-key="PasteSelected">Enter</kbd><span>Paste the selected copy</span></li>
+<li><kbd data-key="CopyOnlySelected">Shift+Enter</kbd><span>Copy without pasting</span></li>
+<li><kbd data-key="ToggleDetail">Space</kbd><span>Switch to the detailed window</span></li>
+<li><kbd data-key="SelectRow">Ctrl+X</kbd><span>Select several rows</span></li>
+<li><kbd data-key="EditSelected">Ctrl+E</kbd><span>Edit a text or an image</span></li>
+<li><kbd>Hold Ctrl</kbd><span>See every key for this screen</span></li>
+</ul>
+<p>Hold <kbd>Ctrl</kbd> for 850 ms to see what you can do with the selected item. The guide follows all 14 tabs, selections, form fields, settings and confirmation screens. Release <kbd>Ctrl</kbd> to close it.</p>
+<p>To keep the guide open, click <strong>…</strong> and choose <strong>Open Keyboard Guide</strong>. Press <kbd>Esc</kbd> to return to your work. The <strong>…</strong> menu also lists every other action. Hold <kbd>Alt</kbd> to see the letters of the tabs and the numbers of the rows.</p>
+<h3 id="simple-window">Simple and detailed window</h3>
+<div class="pair">
+<figure><img src="assets/home-simple-en.webp" width="640" height="512" loading="lazy" alt="The simple window with a search field and one line for each recent copy." /><figcaption>Simple window</figcaption></figure>
+<figure><img src="assets/home-detail-en.webp" width="920" height="600" loading="lazy" alt="The detailed window with two rows of tabs, the history on the left and a preview on the right." /><figcaption>Detailed window</figcaption></figure>
+</div>
+<p>kopipe opens the simple window, which shows a search field, your newest copies, and direct footer hints including <kbd data-key="EditSelected">Ctrl+E</kbd> (Edit). Press <kbd>Tab</kbd> or <kbd>Space</kbd> to <a href="functions.html#window">open the detailed window</a> with tabs, a preview and editing. Press <kbd>Space</kbd> again to go back.</p>
           <p>While you type a search, <kbd>Tab</kbd> still opens the detailed window, whereas <kbd>Space</kbd> adds a space to it (press <kbd>↓</kbd> or <kbd>↑</kbd> first to switch with <kbd>Space</kbd>). A space that an input method uses to convert text never switches the window.</p>
           <p>The list and arrow keys always stay top-to-bottom even when the popup opens near the bottom of the screen. From the newest copy at the top, press <kbd>↑</kbd> to bring out Later and Favorites above it. They go away again when you type a search or change tabs.</p>
           <p>The selection slides between rows and the contents wait for the window resize to settle before fading in cleanly. Turn on reduced motion in your system settings to stop both.</p>
           <p id="focus">The popup closes when another window takes the focus. It stays open while you edit, change settings, build a bundle, answer a secret request or drag a picture to another app.</p>
           <h3 id="tabs">Jump to a tab</h3>
-          <p>The detailed window shows all enabled tabs. In the default layout, press <kbd>Ctrl+1</kbd> through <kbd>Ctrl+7</kbd> for the top row. Add <kbd>Shift</kbd> for the bottom row. For example, <kbd data-key="position.later">Ctrl+5</kbd> opens Later and <kbd data-key="position.shell">Ctrl+Shift+5</kbd> opens Commands.</p>
+<p>The detailed window shows all enabled tabs. In the default layout, press <kbd>Ctrl+1</kbd> through <kbd>Ctrl+7</kbd> for the top row. Add <kbd>Shift</kbd> for the bottom row. For example, <kbd data-key="position.later">Ctrl+5</kbd> opens Later and <kbd data-key="position.shell">Ctrl+Shift+5</kbd> opens Commands.</p>
           <p>In the list, use <kbd>Alt</kbd> with the first letter of the English tab name. These shortcuts stay the same in every language. Type without a modifier to search. The query stays when you switch tabs.</p>
-          <table class="tab-shortcuts" aria-labelledby="tabs">
+          <div class="table-wrap"><table class="tab-shortcuts" aria-labelledby="tabs">
             <thead><tr><th scope="col" aria-label="Column">#</th><th scope="col">Top · Ctrl</th><th scope="col">Bottom · Ctrl+Shift</th></tr></thead>
             <tbody>
               <tr><th scope="row">1</th><td>History <kbd>Alt+H</kbd></td><td>Text <kbd>Alt+T</kbd></td></tr>
@@ -194,199 +260,246 @@ cargo build --release --locked --bin kopipe</pre>
               <tr><th scope="row">6</th><td>Events <kbd>Alt+E</kbd></td><td>Palette <kbd>Alt+P</kbd></td></tr>
               <tr><th scope="row">7</th><td>Bin <kbd>Alt+B</kbd></td><td>Keyring <kbd>Alt+K</kbd></td></tr>
             </tbody>
-          </table>
+          </table></div>
           <p>Favorites holds pins. AI shows prompts and responses. Events combines clipboard and shell history by time. Palette shows colors. Keyring opens the Secret Vault.</p>
           <p>Numbers follow the order you see after <a href="#config">changing settings</a>. Hover over a tab for both keys. Press <kbd data-key="OpenCommandPalette">Ctrl+Shift+P</kbd> to search by English name, translated name or configuration ID.</p>
-          <h3>List and editor shortcuts</h3>
-          <table>
-            <thead>
-              <tr>
-                <th>Shortcut</th>
-                <th>Action</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr>
-                <td><code>Super+Ctrl+V</code></td>
+          <h3 id="all-keys">All keys</h3>
+<div class="filter" hidden>
+<label for="key-filter">Find a key</label>
+<input id="key-filter" type="search" placeholder="For example, delete or Ctrl+E" autocomplete="off" />
+<p role="status" data-none="No key matches. Try another word."></p>
+</div>
+<div class="key-group">
+<h4>Open and look around</h4>
+<div class="table-wrap"><table class="keys">
+<thead><tr><th>Key</th><th>What it does</th></tr></thead>
+<tbody>
+<tr>
+                <td><kbd>Super+Ctrl+V</kbd></td>
                 <td>Toggle the popup after setting up the <a href="#hotkey">Hyprland binding</a>.</td>
               </tr>
-              <tr id="hold">
-                <td>Hold <code>Super+Ctrl</code>, press <code>V</code> repeatedly</td>
+<tr id="hold">
+                <td>Hold <kbd>Super+Ctrl</kbd>, press <kbd>V</kbd> repeatedly</td>
                 <td>Step through the newest copies. Release the keys to paste the selected one, or press <kbd>Esc</kbd> to cancel. Add <kbd>Shift</kbd> to step back. Works on Hyprland.</td>
               </tr>
-              <tr>
-                <td><code>Super+Ctrl+Shift+V</code></td>
+<tr>
+                <td><kbd>Super+Ctrl+Shift+V</kbd></td>
                 <td>Skip the simple window and open the <a href="#simple-window">detailed window</a>, after setting up the <a href="#hotkey">Hyprland binding</a>. If the simple window is open, this switches it.</td>
               </tr>
-              <tr>
-                <td><code data-key="NextCategory">Tab</code> / <code data-key="ToggleDetail">Space</code></td>
-                <td>Open the <a href="#simple-window">detailed window</a> from the simple window (<code>Tab</code> works even while typing a search). Press <code>Space</code> with an empty search or after moving to a row to switch back.</td>
+<tr>
+                <td><kbd data-key="NextCategory">Tab</kbd> / <kbd data-key="ToggleDetail">Space</kbd></td>
+                <td>Open the <a href="#simple-window">detailed window</a> from the simple window (<kbd>Tab</kbd> works even while typing a search). Press <kbd>Space</kbd> with an empty search or after moving to a row to switch back.</td>
               </tr>
-              <tr>
-                <td><code data-key="PasteSelected">Enter</code></td>
-                <td>Paste the row or the selection. On a write failure, the popup stays open. If the result is uncertain, check the destination before retrying.</td>
+<tr>
+                <td><kbd>Hold Ctrl</kbd> (850ms)</td>
+                <td>Show shortcuts for the active view (and press any <kbd>Ctrl</kbd> shortcut directly without releasing). Click the keyboard button in the toolbar or footer to pin the guide open; click any tab entry inside it to jump directly.</td>
               </tr>
-              <tr>
-                <td><code data-key="CopyOnlySelected">Shift+Enter</code></td>
-                <td>Copy to clipboard only without auto-pasting. A selection must hold only texts or only files.</td>
-              </tr>
-              <tr>
-                <td><code data-key="QuickPaste1">Alt+1</code> .. <code data-key="QuickPaste9">Alt+9</code></td>
-                <td>Quick paste item 1–9. This and <code>Alt+V</code> pause while rows are selected.</td>
-              </tr>
-              <tr>
-                <td><code data-key="OneHandCycle">Alt+V</code> (hold <code>Alt</code>)</td>
-                <td>Cycle through items with one hand and release <code>Alt</code> to paste</td>
-              </tr>
-              <tr>
-                <td><code>Hold Ctrl</code> (850ms)</td>
-                <td>Show shortcuts for the active view (and press any <code>Ctrl</code> shortcut directly without releasing). Click the keyboard button in the toolbar or footer to pin the guide open; click any tab entry inside it to jump directly.</td>
-              </tr>
-              <tr>
-                <td><code data-key="SelectNext.2">↓</code> / <code data-key="SelectPrev.2">↑</code> or <code data-key="SelectNext">Ctrl+N</code> / <code data-key="SelectPrev">Ctrl+P</code></td>
+<tr>
+                <td><kbd data-key="SelectNext.2">↓</kbd> / <kbd data-key="SelectPrev.2">↑</kbd> or <kbd data-key="SelectNext">Ctrl+N</kbd> / <kbd data-key="SelectPrev">Ctrl+P</kbd></td>
                 <td>Move to the row above or below. The keys reach every loaded row, including those past row 120 in Snippets, Commands, Recent Files, Events and Keyring.</td>
               </tr>
-              <tr>
-                <td><code data-key="PageUp">PageUp</code> / <code data-key="PageDown">PageDown</code></td>
+<tr>
+                <td><kbd data-key="PageUp">PageUp</kbd> / <kbd data-key="PageDown">PageDown</kbd></td>
                 <td>Move 10 rows and stop at the ends of the list.</td>
               </tr>
-              <tr>
-                <td><code data-key="SelectRow">Ctrl+X</code> or <code>Ctrl</code> + click</td>
-                <td><a href="functions.html#paste-in-order">Select a row</a> in any tab except Keyring. <code data-key="SelectRow">Ctrl+X</code> also moves to the next row. Press it on a selected row to remove that row. Search again to add rows from other results. While rows are selected, a plain click adds or removes one. If text in the search field is highlighted, <code>Ctrl+X</code> cuts it instead (Linux and Windows). In the search field, <code>Alt+Enter</code> also selects.</td>
-              </tr>
-              <tr>
-                <td>With a selection</td>
-                <td>The bar below the list shows the keys that work. <code>Enter</code> pastes text, images and files one after another in numbered order. <code data-key="DeleteSelected">Ctrl+D</code> deletes, <code data-key="TogglePin">Ctrl+S</code> pins or unpins, <code data-key="OpenSelectedUrl">Ctrl+O</code> opens links, <code data-key="CreateBundle">Ctrl+B</code> starts a private bundle, <code data-key="MoveToFolder">Ctrl+M</code> moves snippets and <code data-key="SaveToFile">Ctrl+Shift+S</code> saves each row to a file. In Reader View and on an enlarged image, the keys act on the item you see instead. A tab that can’t show the selected rows hides the selection until you return. If you select a row there, a new selection starts.</td>
-              </tr>
-              <tr>
-                <td><code data-key="ExtendSelectNext">Shift+↓</code> / <code data-key="ExtendSelectPrev">Shift+↑</code></td>
-                <td>Extend or shrink the selection. <code>Enter</code> pastes the full text in numbered order with a newline between clips. In the detailed window, the preview tray lists selected rows; use the up/down arrows to reorder or click a row to remove it. Paste snippets with input fields one at a time. Time fields update when you paste.</td>
-              </tr>
-              <tr>
-                <td><code data-key="NextCategory">Tab</code> / <code data-key="PrevCategory">Shift+Tab</code></td>
+<tr>
+                <td><kbd data-key="NextCategory">Tab</kbd> / <kbd data-key="PrevCategory">Shift+Tab</kbd></td>
                 <td>Switch categories in the list. Move between fields in snippet and Vault forms. Use arrows to change a focused snippet choice.</td>
               </tr>
-              <tr>
-                <td><code>Ctrl+1</code> to <code>Ctrl+7</code>, or add <code>Shift</code></td>
+<tr>
+                <td><kbd>Ctrl+1</kbd> to <kbd>Ctrl+7</kbd>, or add <kbd>Shift</kbd></td>
                 <td>Choose a column in the top or bottom row. See the <a href="#tabs">tab shortcuts</a> for each English initial.</td>
               </tr>
-              <tr>
-                <td><code data-key="CycleScope">Ctrl+F</code></td>
+<tr>
+                <td><kbd data-key="jump.later">Ctrl+Shift+L</kbd></td>
+                <td>Open Later. You can also use <kbd data-key="tab.later">Alt+L</kbd> and return to History with <kbd data-key="tab.all">Alt+H</kbd>.</td>
+              </tr>
+<tr>
+                <td><kbd data-key="CycleScope">Ctrl+F</kbd></td>
                 <td>Toggle the current app filter in history when the app is known. In Commands, toggle the current directory filter when available.</td>
               </tr>
-              <tr>
-                <td><code data-key="CreateBundle">Ctrl+B</code></td>
-                <td>Start a <a href="#bundles">private bundle</a> from the selection. <code data-key="OpenBundles">Ctrl+Shift+B</code> opens saved bundles.</td>
+<tr>
+                <td><kbd data-key="OpenReaderView">Ctrl+R</kbd></td>
+                <td>Open <strong>Reader View</strong> at the first matching line of a text clip, or enlarge an image, also in Recent Files. Use <kbd>n</kbd>/<kbd>N</kbd> for the next or previous hit and <kbd>/</kbd> for a separate search. Move with <kbd>j</kbd>/<kbd>k</kbd>, <kbd>Space</kbd>/<kbd>b</kbd> or <kbd>g</kbd>/<kbd>G</kbd>. Use <kbd>w</kbd> to wrap, <kbd>l</kbd> for line numbers, <kbd>+/-</kbd> for size, <kbd>y</kbd> to copy, <kbd>Enter</kbd> to paste and <kbd>e</kbd> to edit a text clip. <kbd>q</kbd> or <kbd>Esc</kbd> returns to the original search. In Keyring the reader shows and copies only the masked preview.</td>
               </tr>
-              <tr>
-                <td><code data-key="PromotePrompt">Ctrl+T</code></td>
-                <td>Promote selected prompt/text to a reusable snippet with auto-extracted <code>{{url}}</code> / <code>{{file}}</code> placeholders</td>
+<tr>
+                <td><kbd data-key="ToggleExpandPreview">Ctrl+L</kbd></td>
+                <td>Toggle Expanded Preview mode</td>
               </tr>
-              <tr>
-                <td><code data-key="GrabScreenText">Ctrl+Shift+O</code></td>
-                <td>Grab unselectable text from any screen region via OCR</td>
+<tr>
+                <td><kbd data-key="ToggleCompactMode">Ctrl+/</kbd></td>
+                <td>Toggle Compact single-pane mode</td>
               </tr>
-              <tr>
-                <td><code data-key="TogglePin">Ctrl+S</code></td>
-                <td>Pin or unpin a clip or secret. Save changes in a form. In the inline editor, save and then paste or copy according to your settings.</td>
+<tr>
+                <td><kbd data-key="OpenCommandPalette">Ctrl+Shift+P</kbd> / <kbd data-key="OpenCommandPalette.2">Ctrl+Space</kbd></td>
+                <td>Open searchable <strong>Command Palette</strong> (actions, <strong>Sync now</strong>, tabs, &amp; instant EN/JA/ZH/KO language switch)</td>
               </tr>
-              <tr>
-                <td><code data-key="EditSelected">Ctrl+E</code></td>
-                <td>Edit selected text or an available image. In the image editor, press <code>1</code> to crop, <code>2</code> to highlight, <code>3</code> for mosaic, <code>4</code> for an arrow or <code>5</code> for text labels (with 5 color swatches; press <code>Enter</code> or <code>Esc</code> after typing to return to tool shortcuts). Drag or click on the image to apply the tool. <code>Ctrl+Z</code> undoes and <code>Ctrl+Shift+Z</code> redoes an edit. <code>Ctrl+Shift+S</code> saves in the selected format and <code>Esc</code> asks before discarding edits.</td>
+<tr>
+                <td><kbd data-key="OpenSettings">Ctrl+,</kbd></td>
+                <td>Open Settings. Press <kbd>/</kbd> to search across all 7 sections, <kbd>Tab</kbd> or <kbd>Ctrl+1</kbd> through <kbd>Ctrl+7</kbd> to switch sections (including <strong>AI &amp; MCP</strong> and <strong>Sync</strong>), <kbd>↑</kbd>/<kbd>↓</kbd> to select an item, <kbd>←</kbd>/<kbd>→</kbd> to step options or reorder tabs, <kbd>Space</kbd>/<kbd>Enter</kbd> to toggle, and <kbd>Ctrl+S</kbd> to save and live-reload daemon workers.</td>
               </tr>
-              <tr>
-                <td><code data-key="SelectQuery">Ctrl+A</code></td>
-                <td>Select the text in history or bundle search. With an empty History search, start a note for <a href="#paste-later">Later</a>. <code data-key="NewSnippet.2">Ctrl+Shift+A</code> works even while searching. In Snippets, AI or Keyring, it creates the corresponding item. <code>Ctrl+Enter</code> saves and selects it.</td>
+<tr>
+                <td><kbd data-key="Quit">Esc</kbd></td>
+                <td>Clear a search, including one with no matches, then press again to clear the selection. In a discard prompt, <kbd>Esc</kbd> returns to the draft. <kbd data-key="ConfirmDiscard">Ctrl+Shift+D</kbd> confirms discarding.</td>
               </tr>
-              <tr>
-                <td><code data-key="jump.later">Ctrl+Shift+L</code></td>
-                <td>Open Later. You can also use <code data-key="tab.later">Alt+L</code> and return to History with <code data-key="tab.all">Alt+H</code>.</td>
+</tbody>
+</table></div>
+</div>
+<div class="key-group">
+<h4>Paste and copy</h4>
+<div class="table-wrap"><table class="keys">
+<thead><tr><th>Key</th><th>What it does</th></tr></thead>
+<tbody>
+<tr>
+                <td><kbd data-key="PasteSelected">Enter</kbd></td>
+                <td>Paste the row or the selection. On a write failure, the popup stays open. If the result is uncertain, check the destination before retrying.</td>
               </tr>
-              <tr>
-                <td><code data-key="SaveOnly">Ctrl+Alt+S</code></td>
-                <td>Save an edit to an existing text clip and return to the list without copying or pasting.</td>
+<tr>
+                <td><kbd data-key="CopyOnlySelected">Shift+Enter</kbd></td>
+                <td>Copy to clipboard only without auto-pasting. A selection must hold only texts or only files.</td>
               </tr>
-              <tr>
-                <td>Emacs editing keys</td>
-                <td>In text editors and form inputs: <code>Ctrl+A</code> / <code>Ctrl+E</code> (line start / end), <code>Ctrl+F</code> / <code>Ctrl+B</code> / <code>Ctrl+N</code> / <code>Ctrl+P</code>, <code>Alt+F</code> / <code>Alt+B</code>, <code>Alt+&lt;</code> / <code>Alt+&gt;</code>; <code>Ctrl+D</code> / <code>Ctrl+H</code>; kill to an in-memory buffer with <code>Ctrl+K</code> / <code>Ctrl+U</code> / <code>Ctrl+W</code> / <code>Alt+Backspace</code> / <code>Alt+D</code> and yank with <code>Ctrl+Y</code> (falls back to OS paste when empty); undo with <code>Ctrl+/</code> or <code>Ctrl+_</code> and redo with <code>Ctrl+Shift+Z</code>. <code>Ctrl+Space</code> and bundle <code>Ctrl+G</code> are suppressed while typing in fields. Search bars keep their normal shortcuts.</td>
+<tr>
+                <td><kbd data-key="QuickPaste1">Alt+1</kbd> .. <kbd data-key="QuickPaste9">Alt+9</kbd></td>
+                <td>Quick paste item 1–9. This and <kbd>Alt+V</kbd> pause while rows are selected.</td>
               </tr>
-              <tr>
-                <td><code data-key="OpenExternalEditor">Ctrl+Shift+E</code></td>
-                <td>Open a text clip or new note in your <a href="#external-editor">external editor</a>.</td>
+<tr>
+                <td><kbd data-key="OneHandCycle">Alt+V</kbd> (hold <kbd>Alt</kbd>)</td>
+                <td>Cycle through items with one hand and release <kbd>Alt</kbd> to paste</td>
               </tr>
-              <tr>
-                <td><code data-key="InsertFromHistory">Ctrl+Shift+I</code></td>
+</tbody>
+</table></div>
+</div>
+<div class="key-group">
+<h4>Select several</h4>
+<div class="table-wrap"><table class="keys">
+<thead><tr><th>Key</th><th>What it does</th></tr></thead>
+<tbody>
+<tr>
+                <td><kbd data-key="SelectRow">Ctrl+X</kbd> or <kbd>Ctrl</kbd> + click</td>
+                <td><a href="functions.html#paste-in-order">Select a row</a> in any tab except Keyring. <kbd data-key="SelectRow">Ctrl+X</kbd> also moves to the next row. Press it on a selected row to remove that row. Search again to add rows from other results. While rows are selected, a plain click adds or removes one. If text in the search field is highlighted, <kbd>Ctrl+X</kbd> cuts it instead (Linux and Windows). In the search field, <kbd>Alt+Enter</kbd> also selects.</td>
+              </tr>
+<tr>
+                <td>With a selection</td>
+                <td>The bar below the list shows the keys that work. <kbd>Enter</kbd> pastes text, images and files one after another in numbered order. <kbd data-key="DeleteSelected">Ctrl+D</kbd> deletes, <kbd data-key="TogglePin">Ctrl+S</kbd> pins or unpins, <kbd data-key="OpenSelectedUrl">Ctrl+O</kbd> opens links, <kbd data-key="CreateBundle">Ctrl+B</kbd> starts a private bundle, <kbd data-key="MoveToFolder">Ctrl+M</kbd> moves snippets and <kbd data-key="SaveToFile">Ctrl+Shift+S</kbd> saves each row to a file. In Reader View and on an enlarged image, the keys act on the item you see instead. A tab that can’t show the selected rows hides the selection until you return. If you select a row there, a new selection starts.</td>
+              </tr>
+<tr>
+                <td><kbd data-key="ExtendSelectNext">Shift+↓</kbd> / <kbd data-key="ExtendSelectPrev">Shift+↑</kbd></td>
+                <td>Extend or shrink the selection. <kbd>Enter</kbd> pastes the full text in numbered order with a newline between clips. In the detailed window, the preview tray lists selected rows; use the up/down arrows to reorder or click a row to remove it. Paste snippets with input fields one at a time. Time fields update when you paste.</td>
+              </tr>
+</tbody>
+</table></div>
+</div>
+<div class="key-group">
+<h4>Write and edit</h4>
+<div class="table-wrap"><table class="keys">
+<thead><tr><th>Key</th><th>What it does</th></tr></thead>
+<tbody>
+<tr>
+                <td><kbd data-key="SelectQuery">Ctrl+A</kbd></td>
+                <td>Select the text in history or bundle search. With an empty History search, start a note for <a href="#paste-later">Later</a>. <kbd data-key="NewSnippet.2">Ctrl+Shift+A</kbd> works even while searching. In Snippets, AI or Keyring, it creates the corresponding item. <kbd>Ctrl+Enter</kbd> saves and selects it.</td>
+              </tr>
+<tr>
+                <td><kbd data-key="EditSelected">Ctrl+E</kbd></td>
+                <td>Edit selected text or an available image. In the image editor, press <kbd>1</kbd> to crop, <kbd>2</kbd> to highlight, <kbd>3</kbd> for mosaic, <kbd>4</kbd> for an arrow or <kbd>5</kbd> for text labels (with 5 color swatches; press <kbd>Enter</kbd> or <kbd>Esc</kbd> after typing to return to tool shortcuts). Drag or click on the image to apply the tool. <kbd>Ctrl+Z</kbd> undoes and <kbd>Ctrl+Shift+Z</kbd> redoes an edit. <kbd>Ctrl+Shift+S</kbd> saves in the selected format and <kbd>Esc</kbd> asks before discarding edits.</td>
+              </tr>
+<tr>
+                <td><kbd data-key="InsertFromHistory">Ctrl+Shift+I</kbd></td>
                 <td>In a text editor or snippet body, search and insert from history. In a bundle draft, find more material.</td>
               </tr>
-              <tr>
-                <td><code data-key="PickColor">Ctrl+K</code></td>
-                <td>In the main list, pick a screen color. In text editors, kills to the end of the line.</td>
+<tr>
+                <td><kbd data-key="SaveOnly">Ctrl+Alt+S</kbd></td>
+                <td>Save an edit to an existing text clip and return to the list without copying or pasting.</td>
               </tr>
-              <tr>
-                <td><code data-key="PreviewLink">Ctrl+I</code></td>
-                <td>Look up the page title, description and picture of the selected URL now. kopipe <a href="functions.html#links">looks up most links by itself</a> after you copy them. Use this key for a link that it left alone. A one-time sign-in link stays unused until you do.</td>
+<tr>
+                <td><kbd data-key="OpenExternalEditor">Ctrl+Shift+E</kbd></td>
+                <td>Open a text clip or new note in your <a href="#external-editor">external editor</a>.</td>
               </tr>
-              <tr>
-                <td><code data-key="OpenSelectedUrl">Ctrl+O</code></td>
-                <td>Open the selected URL in your default browser. With a selection, open all selected URLs.</td>
+<tr>
+                <td>Emacs editing keys</td>
+                <td>In text editors and form inputs: <kbd>Ctrl+A</kbd> / <kbd>Ctrl+E</kbd> (line start / end), <kbd>Ctrl+F</kbd> / <kbd>Ctrl+B</kbd> / <kbd>Ctrl+N</kbd> / <kbd>Ctrl+P</kbd>, <kbd>Alt+F</kbd> / <kbd>Alt+B</kbd>, <kbd>Alt+&lt;</kbd> / <kbd>Alt+&gt;</kbd>; <kbd>Ctrl+D</kbd> / <kbd>Ctrl+H</kbd>; kill to an in-memory buffer with <kbd>Ctrl+K</kbd> / <kbd>Ctrl+U</kbd> / <kbd>Ctrl+W</kbd> / <kbd>Alt+Backspace</kbd> / <kbd>Alt+D</kbd> and yank with <kbd>Ctrl+Y</kbd> (falls back to OS paste when empty); undo with <kbd>Ctrl+/</kbd> or <kbd>Ctrl+_</kbd> and redo with <kbd>Ctrl+Shift+Z</kbd>. <kbd>Ctrl+Space</kbd> and bundle <kbd>Ctrl+G</kbd> are suppressed while typing in fields. Search bars keep their normal shortcuts.</td>
               </tr>
-              <tr>
-                <td><code>←</code> / <code>→</code> in Snippets</td>
+</tbody>
+</table></div>
+</div>
+<div class="key-group">
+<h4>Keep, sort and delete</h4>
+<div class="table-wrap"><table class="keys">
+<thead><tr><th>Key</th><th>What it does</th></tr></thead>
+<tbody>
+<tr>
+                <td><kbd data-key="TogglePin">Ctrl+S</kbd></td>
+                <td>Pin or unpin a clip or secret. Save changes in a form. In the inline editor, save and then paste or copy according to your settings.</td>
+              </tr>
+<tr>
+                <td><kbd data-key="PromotePrompt">Ctrl+T</kbd></td>
+                <td>Promote selected prompt/text to a reusable snippet with auto-extracted <code>{{url}}</code> / <code>{{file}}</code> placeholders</td>
+              </tr>
+<tr>
+                <td><kbd data-key="CreateBundle">Ctrl+B</kbd></td>
+                <td>Start a <a href="#bundles">private bundle</a> from the selection. <kbd data-key="OpenBundles">Ctrl+Shift+B</kbd> opens saved bundles.</td>
+              </tr>
+<tr>
+                <td><kbd>←</kbd> / <kbd>→</kbd> in Snippets</td>
                 <td>Switch <a href="functions.html#folders">folders</a> while the search is empty</td>
               </tr>
-              <tr>
-                <td><code data-key="MoveToFolder">Ctrl+M</code> in Snippets</td>
+<tr>
+                <td><kbd data-key="MoveToFolder">Ctrl+M</kbd> in Snippets</td>
                 <td>Move the row or the selected snippets to a folder. Type a new name to create one.</td>
               </tr>
-              <tr>
+<tr>
+                <td><kbd data-key="DeleteSelected">Ctrl+D</kbd></td>
+                <td>Move a clip to Bin. In Bin, Snippets and Keyring, review the item and press <kbd data-key="ConfirmPurge">Ctrl+Shift+D</kbd> to delete permanently or <kbd>Esc</kbd> to cancel. Snippets and secrets skip Bin.</td>
+              </tr>
+<tr>
+                <td><kbd data-key="ConfirmEditPaste">Ctrl+Enter</kbd> in Bin</td>
+                <td>Restore the clip or the selection. Use <kbd>Enter</kbd> to paste or <kbd>Shift+Enter</kbd> to copy without restoring it.</td>
+              </tr>
+<tr>
+                <td><kbd data-key="UndoDelete">Ctrl+Z</kbd></td>
+                <td>Undo the last move to Bin or the last deletion of a snippet folder (also clickable on the toast notification)</td>
+              </tr>
+</tbody>
+</table></div>
+</div>
+<div class="key-group">
+<h4>Links, images and screen</h4>
+<div class="table-wrap"><table class="keys">
+<thead><tr><th>Key</th><th>What it does</th></tr></thead>
+<tbody>
+<tr>
+                <td><kbd data-key="PreviewLink">Ctrl+I</kbd></td>
+                <td>Look up the page title, description and picture of the selected URL now. kopipe <a href="functions.html#links">looks up most links by itself</a> after you copy them. Use this key for a link that it left alone. A one-time sign-in link stays unused until you do.</td>
+              </tr>
+<tr>
+                <td><kbd data-key="OpenSelectedUrl">Ctrl+O</kbd></td>
+                <td>Open the selected URL in your default browser. With a selection, open all selected URLs.</td>
+              </tr>
+<tr>
                 <td>Drag an image</td>
                 <td><a href="functions.html#drag-out">Hand it to another app</a> on Wayland and macOS. Drag a row, the preview or <strong>Drag to an app</strong> in the image editor.</td>
               </tr>
-              <tr>
-                <td><code data-key="ToggleCompactMode">Ctrl+/</code></td>
-                <td>Toggle Compact single-pane mode</td>
+<tr>
+                <td><kbd data-key="GrabScreenText">Ctrl+Shift+O</kbd></td>
+                <td>Grab unselectable text from any screen region via OCR</td>
               </tr>
-              <tr>
-                <td><code data-key="ToggleExpandPreview">Ctrl+L</code></td>
-                <td>Toggle Expanded Preview mode</td>
+<tr>
+                <td><kbd data-key="PickColor">Ctrl+K</kbd></td>
+                <td>In the main list, pick a screen color. In text editors, kills to the end of the line.</td>
               </tr>
-              <tr>
-                <td><code data-key="OpenReaderView">Ctrl+R</code></td>
-                <td>Open <strong>Reader View</strong> at the first matching line of a text clip, or enlarge an image, also in Recent Files. Use <code>n</code>/<code>N</code> for the next or previous hit and <code>/</code> for a separate search. Move with <code>j</code>/<code>k</code>, <code>Space</code>/<code>b</code> or <code>g</code>/<code>G</code>. Use <code>w</code> to wrap, <code>l</code> for line numbers, <code>+/-</code> for size, <code>y</code> to copy, <code>Enter</code> to paste and <code>e</code> to edit a text clip. <code>q</code> or <code>Esc</code> returns to the original search. In Keyring the reader shows and copies only the masked preview.</td>
-              </tr>
-              <tr>
-                <td><code data-key="OpenCommandPalette">Ctrl+Shift+P</code> / <code data-key="OpenCommandPalette.2">Ctrl+Space</code></td>
-                <td>Open searchable <strong>Command Palette</strong> (actions, <strong>Sync now</strong>, tabs, &amp; instant EN/JA/ZH/KO language switch)</td>
-              </tr>
-              <tr>
-                <td><code data-key="OpenSettings">Ctrl+,</code></td>
-                <td>Open Settings. Press <code>/</code> to search across all 7 sections, <code>Tab</code> or <code>Ctrl+1</code> through <code>Ctrl+7</code> to switch sections (including <strong>AI &amp; MCP</strong> and <strong>Sync</strong>), <code>↑</code>/<code>↓</code> to select an item, <code>←</code>/<code>→</code> to step options or reorder tabs, <code>Space</code>/<code>Enter</code> to toggle, and <code>Ctrl+S</code> to save and live-reload daemon workers.</td>
-              </tr>
-              <tr>
-                <td><code data-key="DeleteSelected">Ctrl+D</code></td>
-                <td>Move a clip to Bin. In Bin, Snippets and Keyring, review the item and press <code data-key="ConfirmPurge">Ctrl+Shift+D</code> to delete permanently or <code>Esc</code> to cancel. Snippets and secrets skip Bin.</td>
-              </tr>
-              <tr>
-                <td><code data-key="ConfirmEditPaste">Ctrl+Enter</code> in Bin</td>
-                <td>Restore the clip or the selection. Use <code>Enter</code> to paste or <code>Shift+Enter</code> to copy without restoring it.</td>
-              </tr>
-              <tr>
-                <td><code data-key="UndoDelete">Ctrl+Z</code></td>
-                <td>Undo the last move to Bin or the last deletion of a snippet folder (also clickable on the toast notification)</td>
-              </tr>
-              <tr>
-                <td><code data-key="Quit">Esc</code></td>
-                <td>Clear a search, including one with no matches, then press again to clear the selection. In a discard prompt, <code>Esc</code> returns to the draft. <code data-key="ConfirmDiscard">Ctrl+Shift+D</code> confirms discarding.</td>
-              </tr>
-            </tbody>
-          </table>
-        </section>
+</tbody>
+</table></div>
+</div>
+</div>
+</section>
 
-        <section id="paste-later">
-          <h2>Write now, paste later</h2>
-          <p><strong>History</strong> lists what you copied. <strong>Later</strong> holds text you wrote in kopipe.
-            Search History with the global scope to see both. Pasting a note keeps it available for next time.</p>
-          <ol>
+<section id="paste-later" class="daily">
+<div class="sec-head">
+<h2>Write now, paste later</h2>
+<p><strong>History</strong> lists what you copied. <strong>Later</strong> holds text you wrote in kopipe.</p>
+</div>
+<div class="sec-body">
+<p>Search History with the global scope to see both. Pasting a note keeps it available for next time.</p>
+<ol class="steps">
             <li>In History, press <kbd data-key="NewSnippet.2">Ctrl+Shift+A</kbd> and type a message. To edit an existing clip or note, select it and press <kbd data-key="EditSelected">Ctrl+E</kbd>.</li>
             <li>Press <kbd data-key="InsertFromHistory">Ctrl+Shift+I</kbd> to <a href="functions.html#paste-later">find a clip or note</a>.
               Use <kbd>Ctrl+N</kbd> and <kbd>Ctrl+P</kbd> to move. Press <kbd>Enter</kbd> or click a result to insert its full text at the cursor, replacing any selection.
@@ -394,13 +507,19 @@ cargo build --release --locked --bin kopipe</pre>
             <li>For a new note, use <kbd>Ctrl+S</kbd> or <kbd>Ctrl+Enter</kbd> to save. Open <strong>Later</strong> with <kbd data-key="tab.later">Alt+L</kbd>.
               Choose a note and press <kbd>Enter</kbd> to paste or <kbd>Shift+Enter</kbd> to copy.</li>
           </ol>
-          <h3>Keep an edit or paste once</h3>
-          <p>For an existing text item, <kbd data-key="SaveOnly">Ctrl+Alt+S</kbd> saves in place without changing the clipboard.
-            <kbd>Ctrl+S</kbd> saves and pastes. In copy-only mode it saves and copies.
-            If you press <kbd>Ctrl+Enter</kbd> with unsaved text or image changes, check the prompt and press it again to use the edit once.
-            The original stays unchanged. Closing the popup or running <code>kopipe toggle</code> with unsaved changes also asks for confirmation.
-            At a discard prompt, <kbd>Esc</kbd> resumes editing and <kbd data-key="ConfirmDiscard">Ctrl+Shift+D</kbd> discards the changes.</p>
-          <h3 id="dictation">Dictate into the editor</h3>
+<figure><img src="assets/paste-later-en.png" width="900" height="524" loading="lazy" alt="Insert from history with the results narrowed to meeting links and a preview of the selected link." /><figcaption>Insert a link from history without changing your clipboard.</figcaption></figure>
+<h3 id="save-or-paste">Keep an edit or paste once</h3>
+<div class="table-wrap"><table class="keys">
+<thead><tr><th>Key</th><th>What happens to your edit</th></tr></thead>
+<tbody>
+<tr><td><kbd data-key="SaveOnly">Ctrl+Alt+S</kbd></td><td>Saves an existing text item in place without changing the clipboard.</td></tr>
+<tr><td><kbd>Ctrl+S</kbd></td><td>Saves and pastes. In copy-only mode it saves and copies.</td></tr>
+<tr><td><kbd>Ctrl+Enter</kbd> twice</td><td>Uses the edit once. The original stays unchanged. The first press shows a prompt when text or image changes are unsaved.</td></tr>
+<tr><td><kbd>Esc</kbd> at a discard prompt</td><td>Returns to editing. <kbd data-key="ConfirmDiscard">Ctrl+Shift+D</kbd> discards the changes.</td></tr>
+</tbody>
+</table></div>
+<p>Closing the popup or running <code>kopipe toggle</code> with unsaved changes also asks for confirmation.</p>
+<h3 id="dictation">Dictate into the editor</h3>
           <p>Put the cursor in the message body before you start Superwhisper. Keep the editor focused until the words appear.
             Select text first to replace it. Save a new note with <kbd>Ctrl+S</kbd> or update an existing clip with <kbd data-key="SaveOnly">Ctrl+Alt+S</kbd>.</p>
           <p>On Hyprland with Lua window rules, kopipe opens a focused floating window. If you use Hyprbars, as on Omarchy, kopipe hides the title bar on its own popup for the current session. When you paste a saved note, kopipe sends the shortcut to the original window.
@@ -415,13 +534,18 @@ cargo build --release --locked --bin kopipe</pre>
             For a terminal editor on Linux, install a supported terminal such as foot or kitty.</p>
           <p>If an edit conflicts with a newer version, fails a privacy check or the editor exits with an error, check the recovery path in the next popup.
             Copy your work out of that temporary file before the system clears it. Delete the file when finished.</p>
-        </section>
+</div>
+</section>
 
-        <section id="bundles">
-          <h2>Save a task and choose what to share</h2>
-          <p class="section-sub">A bundle holds its own copies. Removing a line from
-            the bundle leaves the original in history. Sharing never selects extra material for you.</p>
-          <ol>
+<section id="bundles" class="share">
+<div class="sec-head">
+<h2>Save a task and choose what to share</h2>
+<p>A bundle is a set of copies with your notes. It stays private until you review and share it.</p>
+</div>
+<div class="sec-body">
+<p>A bundle holds its own copies. Removing a line from the bundle leaves the original in history. Sharing never selects extra material for you.</p>
+<figure><img src="assets/agent-review-en.png" width="720" height="600" loading="lazy" alt="The review screen of a bundle about a shipping fee, with what was tried, the next step and two items." /><figcaption>You read everything before anyone else can.</figcaption></figure>
+<ol class="steps">
             <li><strong>Collect.</strong> In History, Events or Commands, select a row or a range
               and press <kbd data-key="CreateBundle">Ctrl+B</kbd>. Press <kbd data-key="InsertFromHistory">Ctrl+Shift+I</kbd> for suggestions and full-history
               search. Check the reason beside each suggestion. A shared path is a clue, and a nearby
@@ -454,14 +578,18 @@ cargo build --release --locked --bin kopipe</pre>
               Your private draft remains. Revocation stops future reads through that ID.
               It cannot recall files or messages a recipient already has.</li>
           </ol>
-        </section>
+</div>
+</section>
 
-        <section id="connect">
-          <h2>Connect your agent via MCP</h2>
-          <p>Pasting into chat works without setup. To share a reviewed bundle by ID,
-            run these commands in a terminal. First inspect the configuration.</p>
-          <div class="code-box"><pre>kopipe mcp --bundle-only print-config</pre></div>
-          <h3>Choose one client</h3>
+<section id="connect" class="share">
+<div class="sec-head">
+<h2>Connect your agent via MCP</h2>
+<p>Let an agent read a reviewed bundle by its ID. Pasting into chat works without this.</p>
+</div>
+<div class="sec-body">
+<p>Run these commands in a terminal. First inspect the configuration.</p>
+<div class="code-box"><pre>kopipe mcp --bundle-only print-config</pre></div>
+          <h3 id="choose-client">Choose one client</h3>
           <p>Run just the line for your agent. It adds or updates the kopipe entry in that client’s configuration file.</p>
           <ul class="client-commands">
             <li id="mcp-codex">
@@ -485,30 +613,67 @@ cargo build --release --locked --bin kopipe</pre>
           <p>Restart the client. Check that its only kopipe tool is <code>clipboard_get_bundle</code>.
             <a href="#bundles">Review and share a bundle</a>, then press <kbd>Ctrl+Shift+C</kbd>.
             Paste the request into your agent and add what you’d like it to do.</p>
-          <p>The tool takes <code>{"id":"&lt;SHARE_ID&gt;"}</code>. One call returns the task, notes and ordered text and PNGs.
+          <h3 id="mcp-access">What the agent can read</h3>
+<p>The tool takes <code>{"id":"&lt;SHARE_ID&gt;"}</code>. One call returns the task, notes and ordered text and PNGs.
             A missing, private or revoked ID fails. There is no fallback to the latest copy.</p>
           <p>This limits that MCP connection. Separate shell or filesystem permissions can allow access to other local data.
             <code>--read-only</code> permits history and Vault tools. The unrestricted server can also make changes.
             Avoid <code>setup --mcp</code> if the client should only read reviewed shares.</p>
-          <h3 id="tailscale-sync">Tailscale sync &amp; remote MCP</h3>
-          <p><strong>Development build required.</strong> Sync is unavailable in v1.2.0. <a href="#build-source">Build from source</a> on each computer and replace <code>kopipe</code> in the examples with the path to that executable.</p>
-          <p>Each computer saves changes to SQLite first. Once online, it can sync clipboard history, snippets, bundles and shell history over Tailscale. <strong>Secret Vault entries never sync.</strong> <a href="index.html#tailscale-sync">Compare hub modes and see how Sync v2 encrypts text and images</a>.</p>
-          <ol>
-            <li>Run <code>kopipe daemon</code> on both computers and connect both to the same Tailscale network.</li>
-            <li>Open Settings → <strong>Sync</strong> (<kbd data-key="OpenSettings">Ctrl+,</kbd>, then <kbd>Ctrl+7</kbd>) on both.</li>
-            <li>On one, choose the other computer, then choose which one is the hub. <strong>Relay only</strong> passes on encrypted data without being able to read it.</li>
-            <li>Compare the six-digit number on both screens. If it is the same, choose <strong>Numbers match</strong> on both.</li>
-          </ol>
-          <p>kopipe then creates the Sync Key, shares it over an encrypted connection and starts syncing. A relay gets no key. Items you already have are shared only if you leave <strong>Also share what is already saved on this computer</strong> on. To add a third computer, open the same screen on it and on one that already syncs.</p>
-          <p>The same screen shows which computers sync, when each last synced, and what to do if one can’t be reached. With the keyboard, use <kbd>↑</kbd> and <kbd>↓</kbd> to move and <kbd>Enter</kbd> to choose.</p>
-          <p>A computer answers connection requests on port <code>7386</code> only while its <strong>Sync</strong> settings are open, and only from computers in your Tailscale network. The hub listens on port <code>7384</code>. Allow both ports if a firewall blocks Tailscale traffic.</p>
-          <h4>Set up sync from a terminal</h4>
-          <p>Use these commands on a computer without a screen. Replace <code>omarchy</code> with the hub’s Tailscale hostname.</p>
-          <ul>
-            <li><strong>Standard hub</strong> — Run <code>kopipe sync init --hub</code> on the hub. It creates the Sync Key and can read synced clips.</li>
-            <li><strong>Relay only</strong> — On a machine without a Sync Key, run <code>kopipe sync init --hub --relay-only</code>. On the first client, run <code>kopipe sync key generate</code> followed by <code>kopipe sync init --client omarchy</code>. Keep the key off the relay.</li>
-          </ul>
-          <p>If you set up the hub from the settings window, also pass its <code>sync.auth_token</code> with <code>--token</code> when you add a client from a terminal.</p>
+          <h3 id="remote-mcp">Use MCP from another computer</h3>
+<p>kopipe can serve MCP inside your tailnet over stateless Streamable HTTP. <strong>Secret Vault tools are always disabled</strong> on remote connections.</p>
+<aside class="notice"><strong>Set a token</strong> Without one, every device that your Tailscale rules let through can read and change your history.</aside>
+<div class="code-box"><pre>kopipe config set mcp.tailscale_auth_token "a long random token"
+kopipe config set mcp.tailscale_enabled true
+kopipe mcp print-config --tailscale</pre></div>
+<p>To limit a connection further, turn on read-only or bundle-only in Settings (<kbd>Ctrl+,</kbd> → <strong>AI &amp; MCP</strong> <kbd>Ctrl+5</kbd>). Changes apply inside <code>kopipe daemon</code> without a restart. <code>kopipe mcp serve</code> runs the server on its own.</p>
+<p>The server answers <code>POST /mcp</code>, including chunked requests, and <code>DELETE /mcp</code> (<code>204</code>). <code>GET /mcp</code> returns <code>405</code>.</p>
+<p><a href="index.html#agents">Back to the shipping fee example</a></p>
+</div>
+</section>
+
+<section id="tailscale-sync" class="share">
+<div class="sec-head">
+<h2>Sync your computers</h2>
+<p>Share history, snippets, bundles and shell history over Tailscale, encrypted end to end. <strong>Secret Vault entries never sync.</strong></p>
+</div>
+<div class="sec-body">
+<figure class="sync-map" aria-label="Two clients exchange encrypted changes through one hub">
+<div><img src="assets/sync-laptop.svg" alt="" /><b>Client</b><span>Saves locally, works offline</span></div>
+<i aria-hidden="true"></i>
+<div class="hub"><img src="assets/sync-desktop.svg" alt="" /><b>Hub</b><span>Always on, passes changes along</span></div>
+<i aria-hidden="true"></i>
+<div><img src="assets/sync-laptop.svg" alt="" /><b>Client</b><span>Catches up when online</span></div>
+</figure>
+<p>Every computer needs v1.3.0 or later. Each one saves changes to SQLite first and exchanges them with the hub once online. <a href="index.html#tailscale-sync">Compare hub modes and see how Sync v2 encrypts text and images</a>.</p>
+<h3 id="sync-settings">Connect from Settings</h3>
+<ol class="steps">
+<li><strong>Get both computers ready.</strong> Run <code>kopipe daemon</code> on both and connect both to the same Tailscale network.</li>
+<li><strong>Open Sync on both.</strong> Go to Settings → <strong>Sync</strong> (<kbd data-key="OpenSettings">Ctrl+,</kbd>, then <kbd>Ctrl+7</kbd>).</li>
+<li><strong>Choose the hub.</strong> On one, choose the other computer, then choose which one is the hub. <strong>Relay only</strong> passes on encrypted data without being able to read it.</li>
+<li><strong>Compare the number.</strong> If the six digits are the same on both screens, choose <strong>Numbers match</strong> on both.</li>
+</ol>
+<p>kopipe then creates the Sync Key, shares it over an encrypted connection and starts syncing. A relay gets no key. Items you already have are shared only if you leave <strong>Also share what is already saved on this computer</strong> on. To add a third computer, open the same screen on it and on one that already syncs.</p>
+<p>The same screen shows which computers sync, when each last synced, and what to do if one can’t be reached. With the keyboard, use <kbd>↑</kbd> and <kbd>↓</kbd> to move and <kbd>Enter</kbd> to choose.</p>
+<div class="table-wrap"><table>
+<thead><tr><th>Port</th><th>Used for</th><th>Open</th></tr></thead>
+<tbody>
+<tr><td><code>7384</code></td><td>Sync with the hub</td><td>While the hub runs</td></tr>
+<tr><td><code>7386</code></td><td>Requests to connect, only from your Tailscale network</td><td>Only while the <strong>Sync</strong> settings are open</td></tr>
+</tbody>
+</table></div>
+<p>Allow both ports if a firewall blocks Tailscale traffic.</p>
+<h3 id="sync-find">Find copies from another computer</h3>
+<p>Clips synced from another machine show a subtle <code>@hostname</code> badge in the list and preview, and can be filtered with <code>host:&lt;name&gt;</code>. Run <strong>Sync now</strong> from the Sync settings or the Command Palette (<kbd data-key="OpenCommandPalette">Ctrl+Shift+P</kbd>).</p>
+<h3 id="sync-terminal">Set up sync from a terminal</h3>
+<p>Use these commands on a computer without a screen. Replace <code>omarchy</code> with the hub’s Tailscale hostname.</p>
+<div class="table-wrap"><table>
+<thead><tr><th>Hub</th><th>How to set it up</th></tr></thead>
+<tbody>
+<tr><td><strong>Standard hub</strong></td><td>Run <code>kopipe sync init --hub</code> on the hub. It creates the Sync Key and can read synced clips.</td></tr>
+<tr><td><strong>Relay only</strong></td><td>On a machine without a Sync Key, run <code>kopipe sync init --hub --relay-only</code>. On the first client, run <code>kopipe sync key generate</code> followed by <code>kopipe sync init --client omarchy</code>. Keep the key off the relay.</td></tr>
+</tbody>
+</table></div>
+<p>If you set up the hub from the settings window, also pass its <code>sync.auth_token</code> with <code>--token</code> when you add a client from a terminal.</p>
           <p>For each remaining client, securely transfer only the <code>kopipe-sk1:...</code> line from <code>kopipe sync key export</code> on a device that holds the key. Use a pipe or a temporary file only you can read. Keep the key out of shell history and remove any temporary copy after import.</p>
           <div class="code-box"><pre># Unix shell
 kopipe sync init --client omarchy --key-stdin &lt; /path/to/sync-key.txt
@@ -516,54 +681,91 @@ kopipe sync key status
 kopipe sync peers
 kopipe sync status</pre></div>
           <p>In PowerShell, use <code>Get-Content -Raw .\sync-key.txt | kopipe sync init --client omarchy --key-stdin</code>. Setup from a terminal shares the changes this version has already recorded. To also share older items, run <code>kopipe sync now --backfill</code> on that client or standard hub.</p>
-          <p>By default, kopipe prefers the OS keyring (macOS Keychain, Windows Credential Manager or Linux Secret Service) and falls back to a separate <code>sync.key</code> file (<code>0600</code> on Unix). The Sync Key stays out of <code>config.toml</code>. It does not encrypt ordinary local history at rest.</p>
-          <p>A relay-only Hub cannot read contents or images. It can see machine names and IDs, item types, times, sizes, which events concern the same clip, snippet or bundle, and which of them were permanently deleted. Permanent deletion also drops the item's encrypted events from the relay, but its encrypted images stay until the relay needs the space or you run <code>kopipe sync reset-relay</code>. The relay keeps up to 5 GiB of encrypted images and deletes the oldest ones when full. A computer that has not received a deleted image yet will not get it, but the original stays on the computer that copied it. Change the limit in <strong>Settings → Sync</strong> on the relay or with <code>sync.max_relay_bytes</code>.</p>
-          <p>To replace the Sync Key, run <code>kopipe sync key generate --force</code> on one machine and <code>kopipe sync key import --stdin</code> on every other machine that holds it. With a relay-only Hub, also run <code>kopipe sync reset-relay</code> there. Then run <code>kopipe sync now --backfill</code> on each client. Machines with a different key stop syncing with an error and keep their unsent changes.</p>
-          <p>Other machines receive bundle drafts and published versions separately, so a shared ID keeps showing the version you published. A stopped share, a deleted snippet or bundle, or a permanently deleted clip does not come back from a machine that was offline. Turning off a type under Sync stops this machine from sending or keeping that type, while a Hub still passes on what other machines send. After turning it on again, run <code>kopipe sync now --backfill</code> on the machine that has the items.</p>
-          <p>Clips synced from another machine show a subtle <code>@hostname</code> badge in the list and preview, and can be filtered with <code>host:&lt;name&gt;</code>.
-            Run <strong>Sync now</strong> from the Sync settings or the Command Palette (<kbd data-key="OpenCommandPalette">Ctrl+Shift+P</kbd>).
-            Legacy plaintext <code>/api/v1/sync/*</code> requests are rejected with HTTP <code>426 Upgrade Required</code>.
-            Synced event logs compact automatically under <code>sync.max_sync_events</code> (default <code>10000</code>) and <code>sync.event_retention_days</code> (default <code>30</code>) while protecting unsynced local client events and per-machine sync history.</p>
-          <p>To expose MCP inside your tailnet over stateless Streamable HTTP (<code>POST /mcp</code>, <code>GET /mcp</code> returns <code>405</code>, <code>DELETE /mcp</code> returns <code>204</code>, chunked requests supported, and <strong>Secret Vault tools are always disabled</strong> on remote connections),
-            run <code>kopipe mcp serve</code> or set <code>mcp.tailscale_enabled = true</code> and inspect the URL with
-            <code>kopipe mcp print-config --tailscale</code>.
-            Both Sync and Tailscale HTTP MCP can be configured in Settings (<kbd>Ctrl+,</kbd> → <strong>Sync</strong> <kbd>Ctrl+7</kbd> / <strong>AI &amp; MCP</strong> <kbd>Ctrl+5</kbd>) and live-reload inside <code>kopipe daemon</code> without a restart. Run <code>kopipe doctor</code> to verify Tailscale CLI availability, tailnet status, sync log counts, and remote MCP settings.</p>
-          <p><a href="index.html#agents">Back to the shipping fee example</a></p>
-        </section>
+          
+<h3 id="sync-details">Keys, relays and storage</h3>
+<details class="fold">
+<summary>Where the Sync Key is kept</summary>
+<div>
+<p>By default, kopipe prefers the OS keyring (macOS Keychain, Windows Credential Manager or Linux Secret Service) and falls back to a separate <code>sync.key</code> file (<code>0600</code> on Unix). The Sync Key stays out of <code>config.toml</code>. It does not encrypt ordinary local history at rest.</p>
+</div>
+</details><details class="fold">
+<summary>Replace the Sync Key</summary>
+<div>
+<p>To replace the Sync Key, run <code>kopipe sync key generate --force</code> on one machine and <code>kopipe sync key import --stdin</code> on every other machine that holds it. With a relay-only Hub, also run <code>kopipe sync reset-relay</code> there. Then run <code>kopipe sync now --backfill</code> on each client. Machines with a different key stop syncing with an error and keep their unsent changes.</p>
+          
+</div>
+</details><details class="fold">
+<summary>What a relay can see</summary>
+<div>
+<p>A relay-only Hub cannot read contents or images. It can see machine names and IDs, item types, times, sizes, which events concern the same clip, snippet or bundle, and which of them were permanently deleted.</p>
+</div>
+</details><details class="fold">
+<summary>How much a relay stores</summary>
+<div>
+<p>The relay keeps up to 5 GiB of encrypted images and deletes the oldest ones when full. A computer that has not received a deleted image yet will not get it, but the original stays on the computer that copied it. Change the limit in <strong>Settings → Sync</strong> on the relay or with <code>sync.max_relay_bytes</code>.</p>
+<p>Permanent deletion drops the item’s encrypted events from the relay. Its encrypted images stay until the relay needs the space or you run <code>kopipe sync reset-relay</code>.</p>
+</div>
+</details><details class="fold">
+<summary>Shared bundles, deleted items and types that are off</summary>
+<div>
+<p>Other machines receive bundle drafts and published versions separately, so a shared ID keeps showing the version you published. A stopped share, a deleted snippet or bundle, or a permanently deleted clip does not come back from a machine that was offline.</p>
+<p>Turning off a type under Sync stops this machine from sending or keeping that type, while a Hub still passes on what other machines send. After turning it on again, run <code>kopipe sync now --backfill</code> on the machine that has the items.</p>
+</div>
+</details><details class="fold">
+<summary>Sync log and older versions</summary>
+<div>
+<p>Synced event logs compact automatically under <code>sync.max_sync_events</code> (default <code>10000</code>) and <code>sync.event_retention_days</code> (default <code>30</code>) while protecting unsynced local client events and per-machine sync history. Legacy plaintext <code>/api/v1/sync/*</code> requests are rejected with HTTP <code>426 Upgrade Required</code>.</p>
+<p>Run <code>kopipe doctor</code> to verify Tailscale CLI availability, tailnet status, sync log counts and remote MCP settings.</p>
+</div>
+</details>
+</div>
+</section>
 
-        <section id="privacy">
-          <h2>Where your copies go</h2>
-          <p>The local data folder holds <code>kopipe.db</code> and image files in
-            <code>blobs/</code>. A saved bundle keeps independent copies of its text and images.
-            Neither moving a clip to Bin nor deleting it from Bin removes those copies.</p>
-          <table>
+<section id="privacy" class="ref">
+<div class="sec-head">
+<h2>Where your copies go</h2>
+<p>History and search stay on your computer. These are the exceptions and the controls.</p>
+</div>
+<div class="sec-body">
+<h3 id="data-folder">The data folder</h3>
+<p>It holds <code>kopipe.db</code> and image files in <code>blobs/</code>.</p>
+<div class="table-wrap"><table>
             <thead><tr><th>System</th><th>Default data folder</th></tr></thead>
             <tbody>
               <tr><td>Linux</td><td><code>~/.local/share/kopipe</code></td></tr>
               <tr><td>macOS</td><td><code>~/Library/Application Support/kopipe</code></td></tr>
               <tr><td>Windows</td><td><code>%LOCALAPPDATA%\kopipe</code></td></tr>
             </tbody>
-          </table>
-          <p>When set, <code>XDG_DATA_HOME</code> takes precedence. Use <code>kopipe config path</code>
-            to find your settings. Use <code>kopipe pause</code> to pause clipboard recording and
-            <code>kopipe resume</code> to start it again. Agent hooks and shell history are separate
-            data sources. Only enable them if you want them.</p>
-          <p>kopipe contacts the website of each link that you copy, to read the page title, description and picture.
+          </table></div>
+<p>When set, <code>XDG_DATA_HOME</code> takes precedence. Use <code>kopipe config path</code> to find your settings.</p>
+<h3 id="pause">Pause recording</h3>
+<p>Use <code>kopipe pause</code> to pause clipboard recording and <code>kopipe resume</code> to start it again. Agent hooks and shell history are separate data sources. Only enable them if you want them.</p>
+<h3 id="link-lookup">Link lookups</h3>
+<p>kopipe contacts the website of each link that you copy, to read the page title, description and picture.
             The site sees a request from your computer. kopipe keeps the result in the local database and <code>blobs/</code>.
             It does not open local addresses, links in text that an AI tool wrote or
             <a href="functions.html#links">links that look like a sign-in, password reset or unsubscribe link</a>.
             It decides by the words in the address, so it can miss a link that acts without naming what it does.
             On the first start, it also looks up the newest 200 links in your history.
             To turn this off, run <code>kopipe config set features.link_prefetch false</code>.</p>
-          <p>Text recognition runs on your computer with Tesseract. The recognized text is stored with the image,
+          <h3 id="image-text">Text in images</h3>
+<p>Text recognition runs on your computer with Tesseract. The recognized text is stored with the image,
             and tools with history search access can read it.
             The file that you drag into another app is a temporary copy. kopipe deletes it after a day.</p>
-          <p>Later keeps notes until you remove them. Neither clipboard retention limits nor clearing unpinned history removes them.
-            Notes are plain text in the local database and tools with history search access can find them. Use the Vault for secrets.</p>
-          <p>By default, unpinned clips beyond the history limits move to Bin. Open Bin to
-            search all recoverable rows. They stay there until permanently deleted. Other readers,
-            old database pages and backups can retain traces even after permanent deletion.</p>
-          <p>Use a descriptive label in the Keyring tab. Anyone who can see your list can read that label.
+          <h3 id="keep-delete">What stays and what goes</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>Item</th><th>How long it stays</th></tr></thead>
+<tbody>
+<tr><td>Unpinned clips</td><td>By default, clips beyond the history limits move to Bin.</td></tr>
+<tr><td>Bin</td><td>Search all recoverable rows. They stay until permanently deleted.</td></tr>
+<tr><td>Later</td><td>Notes stay until you remove them. Neither clipboard retention limits nor clearing unpinned history removes them.</td></tr>
+<tr><td>Bundles</td><td>A saved bundle keeps independent copies of its text and images. Neither moving a clip to Bin nor deleting it from Bin removes those copies.</td></tr>
+<tr><td>Vault</td><td>Unpinned entries expire after 24 hours by default and are cleaned up when the store or Vault is accessed.</td></tr>
+</tbody>
+</table></div>
+<p>Notes in Later are plain text in the local database and tools with history search access can find them. Use the Vault for secrets. Other readers, old database pages and backups can retain traces even after permanent deletion.</p>
+<h3 id="vault">Secrets in the Vault</h3>
+<p>Use a descriptive label in the Keyring tab. Anyone who can see your list can read that label.
             The value is hidden as you type. Use the eye button to check it before saving.
             <kbd>Enter</kbd> on a saved entry pastes the full value. <kbd>Shift+Enter</kbd> puts it on the system clipboard.</p>
           <p>Copying the exact text of an active manual Vault entry again
@@ -571,159 +773,221 @@ kopipe sync status</pre></div>
             Existing clips and shell history stay on disk. Use the masked form or pass the value from a file
             or another program with <code>--stdin</code>. A literal in the command line can appear in shell
             history and process listings.</p>
-          <p>The Vault is a separate table in the local database. kopipe encrypts its values with AES-256-GCM.
-            By default (<code>privacy.vault_key_storage = "auto"</code>, configurable in Settings <kbd>Ctrl+,</kbd> → <strong>Privacy</strong> <kbd>Ctrl+3</kbd>), the Vault key is stored in your OS Keyring (macOS Keychain, Windows Credential Manager, or Linux Secret Service) with verified auto-migration from legacy <code>vault.key</code> and automatic <code>0600</code> file fallback on headless Linux; choose <code>"keyring"</code> to fail closed when no OS Keyring is available, or <code>"file"</code> for file-only storage.
-            If an existing key is in a locked or unavailable OS Keyring, kopipe reports an error instead of creating another key.
-            Back up your Vault key separately from the database using <code>kopipe secret export-key</code> (restore with <code>kopipe secret import-key --stdin</code>, inspect with <code>kopipe secret key-status</code>, migrate with <code>kopipe secret migrate-key --to keyring|file</code>).
-            Losing the key makes values unrecoverable.
-            Labels, masked previews, hashes, ordinary history and older backups are outside this protection.
-            Automatic detection can miss secrets. Unpinned entries expire after 24 hours by default
-            and are cleaned up when the store or Vault is accessed. Full and read-only MCP
-            connections can request access under your configured policy. Review the requester,
-            reason and access duration before you approve.</p>
-        </section>
+          
+<p>The Vault is a separate table in the local database. kopipe encrypts its values with AES-256-GCM. Labels, masked previews, hashes, ordinary history and older backups are outside this protection. Automatic detection can miss secrets.</p>
+<p>Full and read-only MCP connections can request access under your configured policy. Review the requester, reason and access duration before you approve.</p>
+<h3 id="vault-key">Back up the Vault key</h3>
+<aside class="notice"><strong>Losing the key makes values unrecoverable</strong> Back it up separately from the database with <code>kopipe secret export-key</code>.</aside>
+<p>Choose where kopipe keeps the key in Settings (<kbd>Ctrl+,</kbd> → <strong>Privacy</strong> <kbd>Ctrl+3</kbd>) or with <code>privacy.vault_key_storage</code>.</p>
+<div class="table-wrap"><table>
+<thead><tr><th>Value</th><th>Where the key goes</th></tr></thead>
+<tbody>
+<tr><td><code>"auto"</code> (default)</td><td>Your OS Keyring (macOS Keychain, Windows Credential Manager or Linux Secret Service), with verified migration from legacy <code>vault.key</code> and a <code>0600</code> file on headless Linux.</td></tr>
+<tr><td><code>"keyring"</code></td><td>The OS Keyring only. Fails closed when none is available.</td></tr>
+<tr><td><code>"file"</code></td><td>A file only.</td></tr>
+</tbody>
+</table></div>
+<p>If an existing key is in a locked or unavailable OS Keyring, kopipe reports an error instead of creating another key. Restore with <code>kopipe secret import-key --stdin</code>, inspect with <code>kopipe secret key-status</code> and migrate with <code>kopipe secret migrate-key --to keyring|file</code>.</p>
+</div>
+</section>
 
-        <section id="cli">
-          <h2>CLI Reference</h2>
-          <p class="section-sub">
-            Try <code>kopipe --help</code> for all commands. Add <code>--json</code> for structured results where supported.
-          </p>
-          <table>
-            <thead>
-              <tr>
-                <th>Command</th>
-                <th>Description</th>
+<section id="cli" class="ref">
+<div class="sec-head">
+<h2>Command reference</h2>
+<p>Run <code>kopipe --help</code> for all commands. Add <code>--json</code> for structured results where supported.</p>
+</div>
+<div class="sec-body">
+<div class="filter" hidden>
+<label for="command-filter">Find a command</label>
+<input id="command-filter" type="search" placeholder="For example, export or secret" autocomplete="off" />
+<p role="status" data-none="No command matches. Try another word."></p>
+</div>
+<div class="key-group">
+<h4>Start and check</h4>
+<div class="table-wrap"><table class="keys">
+<thead><tr><th>Command</th><th>What it does</th></tr></thead>
+<tbody>
+<tr>
+                <td><code>kopipe setup [--mcp]</code> / <code>kopipe doctor</code></td>
+                <td>Configure services/bindings/completions and diagnose installation. <code>doctor</code> also checks OCR languages, Tailscale CLI/connection status, Sync config and event log counts, and Tailscale HTTP MCP settings.</td>
               </tr>
-            </thead>
-            <tbody>
-              <tr>
+<tr>
                 <td><code>kopipe daemon</code></td>
                 <td>Run the native clipboard watcher and local IPC server. Leave the terminal open.</td>
               </tr>
-              <tr>
+<tr>
+                <td><code>kopipe status / pause / resume</code></td>
+                <td>Check the recorder, pause or start recording again</td>
+              </tr>
+<tr>
                 <td><code>kopipe toggle [--details]</code> / <code>kopipe ui [--tab ...]</code></td>
                 <td>Toggle the popup or choose a tab. Add <code>--details</code> to skip the simple window. Try <code>kopipe ui --tab later</code> for Later or <code>kopipe ui --tab timeline</code> for Events. <code>kopipe ui</code> keeps the UI ready for the next use.</td>
               </tr>
-              <tr id="standalone">
+<tr id="standalone">
                 <td><code>kopipe ui --one-shot</code></td>
                 <td>Open once and exit. Bind this to a shortcut and use it in your destination app
                   to paste saved text even when the recorder is offline. The popup closes before the paste key is sent.
                   If your app needs manual paste, use <kbd>Shift+Enter</kbd> to copy only. New copies need the recorder.</td>
               </tr>
-              <tr>
-                <td><code>kopipe status / pause / resume</code></td>
-                <td>Check the recorder, pause or start recording again</td>
-              </tr>
-              <tr>
-                <td><code>kopipe clear</code></td>
-                <td>Move unpinned clipboard items to Bin</td>
-              </tr>
-              <tr>
+</tbody>
+</table></div>
+</div>
+<div class="key-group">
+<h4>Find and use copies</h4>
+<div class="table-wrap"><table class="keys">
+<thead><tr><th>Command</th><th>What it does</th></tr></thead>
+<tbody>
+<tr>
                 <td><code>kopipe search &lt;query&gt; [--pinned] [-n N] [--json]</code></td>
                 <td>Bidirectional CJK ↔ EN search (Romaji/Yomigana, Pinyin/Zhuyin, Romaja/2-Beolsik/first consonants + reverse JA Kana, KO 2-Beolsik, ZH Pinyin/Zhuyin) &amp; filters (<code>after:24h|today|yesterday|YYYY-MM-DD</code>, <code>before:</code>, <code>app:</code>, <code>host:</code>, <code>kind:</code>, <code>dir:</code>, <code>uses:&gt;N</code>, <code>len:&gt;N</code>). Dates use your local time.</td>
               </tr>
-              <tr>
+<tr>
                 <td><code>kopipe get [ULID] [--json]</code></td>
                 <td>Read full text or image blob path of latest or specific item</td>
               </tr>
-              <tr>
+<tr>
                 <td><code>kopipe export [ID] [--output PATH] [--json]</code></td>
                 <td>Save a text or image clip to a file. An explicit output path overwrites an existing file.</td>
               </tr>
-              <tr id="bash-completion">
-                <td><code>kopipe completion bash</code></td>
-                <td>Run <code>source &lt;(kopipe completion bash)</code> in Bash to enable completion for this session.
-                  Press <kbd>Tab</kbd> after part of a path. Names with spaces or literal <code>*</code> characters stay in one suggestion.</td>
-              </tr>
-              <tr>
+<tr>
                 <td><code>kopipe write &lt;text&gt; [--no-record] [--json]</code></td>
                 <td>Write text to live system clipboard</td>
               </tr>
-              <tr>
+<tr>
                 <td><code>kopipe pin &lt;ULID&gt; [--json]</code></td>
                 <td>Toggle pinned state of a history item</td>
               </tr>
-              <tr>
+<tr>
+                <td><code>kopipe clear</code></td>
+                <td>Move unpinned clipboard items to Bin</td>
+              </tr>
+<tr>
+                <td><code>kopipe shell-history [query] [--dir PATH] [-n N] [--json]</code></td>
+                <td>Search recent bash, zsh, fish, PowerShell, and Atuin commands with working directory (<code>cwd</code>) filtering</td>
+              </tr>
+<tr>
+                <td><code>kopipe ocr [--file path] [--json]</code></td>
+                <td>Capture screen region or image and OCR to clipboard via tesseract</td>
+              </tr>
+<tr>
+                <td><code>kopipe pick-color --format hex|rgb|hsl|oklch</code></td>
+                <td>Sample screen color and copy in chosen CSS format</td>
+              </tr>
+</tbody>
+</table></div>
+</div>
+<div class="key-group">
+<h4>Snippets and secrets</h4>
+<div class="table-wrap"><table class="keys">
+<thead><tr><th>Command</th><th>What it does</th></tr></thead>
+<tbody>
+<tr>
+                <td><code>kopipe snippet list|add|delete|import [--json]</code></td>
+                <td>Manage reusable snippet templates (supports JSON &amp; Clipy XML). <code>kopipe snippet add --folder NAME</code> puts a snippet into a folder.</td>
+              </tr>
+<tr>
+                <td><code>kopipe secret list|add|delete|get|audit|key-status|export-key|import-key|migrate-key [--json]</code></td>
+                <td>Manage quarantined secrets, inspect access audit logs, and back up, restore, or migrate the Vault key between OS Keyring and <code>0600</code> file</td>
+              </tr>
+<tr>
                 <td><code>kopipe secret add --label NAME --stdin</code></td>
                 <td>Read UTF-8 from a file or pipe. Drops one final LF or CRLF, keeping
                   embedded newlines and spaces. In a Unix shell, use <code>kopipe secret add --label work --stdin &lt; private.txt</code>.
                   The label is visible.</td>
               </tr>
-              <tr>
-                <td><code>kopipe shell-history [query] [--dir PATH] [-n N] [--json]</code></td>
-                <td>Search recent bash, zsh, fish, PowerShell, and Atuin commands with working directory (<code>cwd</code>) filtering</td>
-              </tr>
-              <tr>
-                <td><code>kopipe shell-init &lt;zsh|bash|fish|powershell&gt;</code></td>
-                <td>Print a lightweight shell hook snippet that records executed commands together with <code>$PWD</code></td>
-              </tr>
-              <tr>
-                <td><code>kopipe snippet list|add|delete|import [--json]</code></td>
-                <td>Manage reusable snippet templates (supports JSON &amp; Clipy XML). <code>kopipe snippet add --folder NAME</code> puts a snippet into a folder.</td>
-              </tr>
-              <tr>
-                <td><code>kopipe secret list|add|delete|get|audit|key-status|export-key|import-key|migrate-key [--json]</code></td>
-                <td>Manage quarantined secrets, inspect access audit logs, and back up, restore, or migrate the Vault key between OS Keyring and <code>0600</code> file</td>
-              </tr>
-              <tr>
+<tr>
                 <td><code>kopipe secret exec --env KEY=&lt;ULID&gt; -- &lt;cmd&gt;</code></td>
                 <td>Give the approved value to a child process as an environment variable. The child can read or print it. The approval prompt shows the command, so keep secrets out of its arguments.</td>
               </tr>
-              <tr>
-                <td><code>kopipe hook prompt|response|install</code></td>
-                <td>Auto-capture agent prompts &amp; responses (Claude Code, Antigravity, generic)</td>
+</tbody>
+</table></div>
+</div>
+<div class="key-group">
+<h4>AI agents</h4>
+<div class="table-wrap"><table class="keys">
+<thead><tr><th>Command</th><th>What it does</th></tr></thead>
+<tbody>
+<tr>
+                <td><code>kopipe mcp [--bundle-only | --read-only] [install | print-config [--tailscale] | serve]</code></td>
+                <td>Run, configure or preview the stdio or Tailscale Streamable HTTP MCP server. Bundle-only offers 1 tool, read-only offers 8 and full mode offers 13 (Secret Vault tools are always disabled over remote HTTP).</td>
               </tr>
-              <tr>
+<tr>
                 <td><code>kopipe bundle get &lt;SHARE_ID&gt; --json [--out &lt;NEW_DIR&gt;]</code></td>
                 <td>Read one reviewed version. JSON embeds base64 PNGs. With <code>--out</code>,
                   images go into a new directory and the JSON reports paths. Exports persist after revocation.</td>
               </tr>
-              <tr>
-                <td><code>kopipe mcp [--bundle-only | --read-only] [install | print-config [--tailscale] | serve]</code></td>
-                <td>Run, configure or preview the stdio or Tailscale Streamable HTTP MCP server. Bundle-only offers 1 tool, read-only offers 8 and full mode offers 13 (Secret Vault tools are always disabled over remote HTTP).</td>
+<tr>
+                <td><code>kopipe hook prompt|response|install</code></td>
+                <td>Auto-capture agent prompts &amp; responses (Claude Code, Antigravity, generic)</td>
               </tr>
-              <tr>
+</tbody>
+</table></div>
+</div>
+<div class="key-group">
+<h4>Sync</h4>
+<div class="table-wrap"><table class="keys">
+<thead><tr><th>Command</th><th>What it does</th></tr></thead>
+<tbody>
+<tr>
                 <td><code>kopipe sync init|key|status|peers|now|serve [--json]</code></td>
                 <td>Configure and run offline-first E2EE Tailscale Sync v2 (<code>--hub [--relay-only]</code> / <code>--client &lt;HOST&gt; --key-stdin</code>, <code>key status|export|import|generate</code>, <code>now --backfill</code>, <code>serve [--relay-only]</code>, <code>reset-relay</code>). Secret Vault entries are never synced.</td>
               </tr>
-              <tr>
+</tbody>
+</table></div>
+</div>
+<div class="key-group">
+<h4>Settings and shell</h4>
+<div class="table-wrap"><table class="keys">
+<thead><tr><th>Command</th><th>What it does</th></tr></thead>
+<tbody>
+<tr>
                 <td><code>kopipe config show|path|get|set|edit|reset|reload</code></td>
                 <td>Locate, inspect or edit <code>config.toml</code> and live-reload daemon and UI settings</td>
               </tr>
-              <tr>
-                <td><code>kopipe ocr [--file path] [--json]</code></td>
-                <td>Capture screen region or image and OCR to clipboard via tesseract</td>
+<tr id="bash-completion">
+                <td><code>kopipe completion bash</code></td>
+                <td>Run <code>source &lt;(kopipe completion bash)</code> in Bash to enable completion for this session.
+                  Press <kbd>Tab</kbd> after part of a path. Names with spaces or literal <code>*</code> characters stay in one suggestion.</td>
               </tr>
-              <tr>
-                <td><code>kopipe pick-color --format hex|rgb|hsl|oklch</code></td>
-                <td>Sample screen color and copy in chosen CSS format</td>
+<tr>
+                <td><code>kopipe shell-init &lt;zsh|bash|fish|powershell&gt;</code></td>
+                <td>Print a lightweight shell hook snippet that records executed commands together with <code>$PWD</code></td>
               </tr>
-              <tr>
-                <td><code>kopipe setup [--mcp]</code> / <code>kopipe doctor</code></td>
-                <td>Configure services/bindings/completions and diagnose installation. <code>doctor</code> also checks OCR languages, Tailscale CLI/connection status, Sync config and event log counts, and Tailscale HTTP MCP settings.</td>
-              </tr>
-            </tbody>
-          </table>
-        </section>
+</tbody>
+</table></div>
+</div>
+</div>
+</section>
 
-        <section id="config">
-          <h2>Settings</h2>
-          <p>Browsing history shows the last used clip first. Pins stay in <strong>Favorites</strong>. To group them at the top, enable <strong>Show pinned clips first</strong> under <strong>Tabs &amp; Layout</strong> or run <code>kopipe config set ui.pins_first true</code>. Search ranking stays the same.</p>
-          <p class="section-sub">
-            Press <code>Ctrl+,</code> to open Settings. Press <code>/</code> to search across all 7 sections,
-            <code>Tab</code> or <code>Ctrl+1</code>–<code>Ctrl+7</code> to switch sections (including <strong>AI &amp; MCP</strong> and <strong>Sync</strong>), <code>↑/↓</code>
-            to select, <code>←/→</code> to step values or reorder tabs, <code>Space</code>/<code>Enter</code>
-            to toggle (or click any segmented option directly), and <code>Ctrl+S</code> to save and live-reload daemon workers.
-            Run <code>kopipe config path</code> to locate the file or <code>kopipe config show</code>
-            to see the effective settings.
-          </p>
-          <p>With <code>default_tab = "all"</code>, kopipe opens the <a href="#simple-window">simple window</a>.
+<section id="config" class="ref">
+<div class="sec-head">
+<h2>Settings</h2>
+<p>Press <kbd>Ctrl+,</kbd> in kopipe, or edit <code>config.toml</code>.</p>
+</div>
+<div class="sec-body">
+<div class="table-wrap"><table class="keys">
+<thead><tr><th>In Settings</th><th>What it does</th></tr></thead>
+<tbody>
+<tr><td><kbd>/</kbd></td><td>Search across all 7 sections</td></tr>
+<tr><td><kbd>Tab</kbd> or <kbd>Ctrl+1</kbd>–<kbd>Ctrl+7</kbd></td><td>Switch sections, including <strong>AI &amp; MCP</strong> and <strong>Sync</strong></td></tr>
+<tr><td><kbd>↑</kbd> / <kbd>↓</kbd></td><td>Select an item</td></tr>
+<tr><td><kbd>←</kbd> / <kbd>→</kbd></td><td>Step values or reorder tabs</td></tr>
+<tr><td><kbd>Space</kbd> / <kbd>Enter</kbd></td><td>Toggle. You can also click any option directly.</td></tr>
+<tr><td><kbd>Ctrl+S</kbd></td><td>Save and live-reload daemon workers</td></tr>
+</tbody>
+</table></div>
+<p>Run <code>kopipe config path</code> to locate the file or <code>kopipe config show</code> to see the effective settings.</p>
+<h3 id="pins-first">Order of the list</h3>
+<p>Browsing history shows the last used clip first. Pins stay in <strong>Favorites</strong>. To group them at the top, enable <strong>Show pinned clips first</strong> under <strong>Tabs &amp; Layout</strong> or run <code>kopipe config set ui.pins_first true</code>. Search ranking stays the same.</p>
+          <h3 id="window-size">Window, start tab and tab order</h3>
+<p>With <code>default_tab = "all"</code>, kopipe opens the <a href="#simple-window">simple window</a>.
             <code>width</code> and <code>height</code> set the size of the detailed window. The simple window follows the font size.
             To start in the detailed window, choose another start tab. For example, run <code>kopipe config set ui.default_tab pinned</code>.</p>
           <p>With a custom tab order, include <code>"later"</code> to keep Later visible.
             Previous default lists upgrade automatically. Custom orders and CLI tab IDs stay the same. With cursor or mouse placement, kopipe tries each corner around the target.
             If the popup would cross a screen edge in every position, it opens in the center and shrinks to fit the available area.</p>
-          <div class="code-box">
+          <h3 id="config-file">Example config.toml</h3>
+<div class="code-box">
             <div class="code-box-head">Example settings in config.toml</div>
             <pre><span class="c-accent">[ui]</span>
 language = <span class="c-amber">"auto"</span>     <span class="c-dim"># auto | en | ja | zh | ko</span>
@@ -787,8 +1051,11 @@ capture_responses = <span class="c-green">true</span>
 copy_response_to_clipboard = <span class="c-green">true</span>
 copy_prompt_to_clipboard = <span class="c-green">false</span></pre>
           </div>
-        </section>
-      </main>
+</div>
+</section>
+</div>
+</div>
+</main>
 
       <footer>
         <div><strong>kopipe</strong> — MIT Licensed · Built with Rust + GPUI</div>

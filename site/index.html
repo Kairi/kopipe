@@ -60,7 +60,7 @@
               <a class="btn try-handoff" href="#handoff">Try the demo <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></a>
               <a class="btn mobile-get" href="#install">Desktop setup</a>
             </div>
-            <p class="facts">Free and open source (MIT) · Linux, macOS and Windows<br />Local history · <a href="#tailscale-sync">Tailscale sync (preview)</a></p>
+            <p class="facts">Free and open source (MIT) · Linux, macOS and Windows<br />Local history · <a href="#tailscale-sync">Tailscale sync</a></p>
           </div>
 
           <div class="hero-visual">
@@ -174,7 +174,7 @@ const total = subtotal;</pre></noscript>
           </nav>
           <details>
             <summary>Can I keep the rest of my history private?</summary>
-            <p>Yes. A <code>kopipe mcp --bundle-only</code> connection limits the agent to reviewed bundles you share by ID. You can share a bundle of notes alone. <a href="manual.html#tailscale-sync">Remote MCP</a> also keeps Secret Vault entries private.</p>
+            <p>Yes. A <code>kopipe mcp --bundle-only</code> connection limits the agent to reviewed bundles you share by ID. You can share a bundle of notes alone. <a href="manual.html#remote-mcp">Remote MCP</a> also keeps Secret Vault entries private.</p>
           </details>
         </section>
 
@@ -272,7 +272,7 @@ const total = subtotal;</pre></noscript>
         </section>
 
         <section id="tailscale-sync" aria-labelledby="sync-title">
-          <p class="eyebrow">Tailscale sync · Preview</p>
+          <p class="eyebrow">New in v1.3 · Tailscale sync</p>
           <h2 id="sync-title">Copy on your laptop. Paste on your desktop.</h2>
           <p class="lead">Choose one of your computers as the hub. Your other devices exchange changes with it over Tailscale. You can sync your history without storing it in a third-party cloud service.</p>
 
@@ -328,8 +328,8 @@ const total = subtotal;</pre></noscript>
             <p>kopipe keeps the Sync Key out of <code>config.toml</code>. If key IDs differ, sync pauses and your device keeps unsent changes.</p>
             <p>Our <a href="https://github.com/Kairi/kopipe/blob/8b10532b126676f0960cbc3c7348ac7e5e00c29b/crates/kopipe-cli/src/sync.rs#L1712-L1816">automated relay test</a> checks that text and images reach the other device, the relay stores no plaintext copies and a client with a different key cannot read them. <a href="https://github.com/Kairi/kopipe/actions/workflows/ci.yml">See test results for Linux, macOS and Windows</a>.</p>
           </details>
-          <p class="note">The v1.2.0 release does not include sync. To try the preview, <a href="manual.html#build-source">build from source</a> on each computer.</p>
-          <a class="text-link" href="manual.html#tailscale-sync">Set up Tailscale sync <span aria-hidden="true">→</span></a>
+          <p class="note">Every computer needs v1.3.0 or later. <a href="#install">Install or update kopipe</a> on each one first.</p>
+          <a class="text-link" href="manual.html#sync-settings">Set up Tailscale sync <span aria-hidden="true">→</span></a>
         </section>
 
         <section id="window">
@@ -563,7 +563,7 @@ const total = subtotal;</pre></noscript>
 
             <details>
               <summary>Can I sync across my own machines?</summary>
-              <p>Yes. The <a href="#tailscale-sync">Tailscale sync preview</a> supports clipboard history, snippets, bundles and shell history. Changes stay on your device while you’re offline and sync when you reconnect. To paste a clip from a computer named laptop, search your history for <code>host:laptop</code>.</p>
+              <p>Yes. The <a href="#tailscale-sync">Tailscale sync</a> covers clipboard history, snippets, bundles and shell history. Changes stay on your device while you’re offline and sync when you reconnect. To paste a clip from a computer named laptop, search your history for <code>host:laptop</code>.</p>
             </details>
 
             <details>
