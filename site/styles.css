@@ -366,34 +366,6 @@ footer a:hover {
   color: var(--accent);
 }
 
-.fn-toc {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin: 0 0 28px;
-}
-.fn-toc a {
-  display: inline-flex;
-  align-items: center;
-  min-height: 38px;
-  padding: 4px 14px;
-  border-radius: 999px;
-  background: var(--surface);
-  border: 1px solid var(--border-hi);
-  color: var(--fg);
-  font-size: 14px;
-  font-weight: 600;
-  text-decoration: none;
-  box-shadow: var(--shadow-sm);
-  transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
-}
-.fn-toc a:hover {
-  border-color: var(--accent);
-  background: var(--accent-soft);
-  color: var(--accent);
-  text-decoration: none;
-}
-
 .guide {
   font-size: 16.5px;
   line-height: 1.75;
@@ -670,17 +642,12 @@ footer a:hover {
   .guide .page-head {
     padding-top: 24px;
   }
-  .guide .fn-toc {
-    gap: 6px;
-    margin-bottom: 18px;
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {
   header nav a,
   .lang,
-  .btn,
-  .fn-toc a {
+  .btn {
     transition: none;
   }
 }

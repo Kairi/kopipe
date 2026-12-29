@@ -11,8 +11,10 @@
     <link rel="icon" href="assets/kopipe.svg" type="image/svg+xml" />
     <meta name="theme-color" content="#faf8f5" />
     <link rel="stylesheet" href="styles.css" />
+    <link rel="stylesheet" href="docs.css" />
+    <script src="docs.js" defer></script>
   </head>
-  <body class="guide">
+  <body class="guide docs" data-copy="Copy" data-copied="Copied">
     <div class="glow" aria-hidden="true"></div>
     <div class="wrap">
       <a class="skip" href="#main">Skip to content</a>
@@ -33,30 +35,66 @@
       </header>
 
       <main id="main">
-        <div class="page-head">
-          <h1>Try it in your own work</h1>
-          <p>Use these examples with a blank message and sample data. The short, silent videos play on demand. Earlier builds may show a different tab order or layout.</p>
-        </div>
-        <nav class="fn-toc" aria-label="On this page">
-          <a href="#cjk-search">Search</a>
-          <a href="#snippets-shell">Templates</a>
-          <a href="#edit-ocr">Text and images</a>
-          <a href="#colors-batch">Colors</a>
-          <a href="#themes-glass">Appearance</a>
-          <a href="#agent-mcp">AI handoff</a>
-          <a href="#cli-secrets">Secrets</a>
-        </nav>
-
-        <section id="cjk-search">
-          <h2>Find a message without switching keyboards</h2>
-          <p>Copy <code lang="ja">検索テスト</code> and then <code>hello</code>.
-            Open kopipe and type <code>kensaku</code> or <code lang="ja">けんさく</code> to find the first line.
-            Clear the search and try <code lang="ja">へっぉ</code> for the second.
-            Enable romaji search in Settings if these readings give no matches.</p>
-          <p>For Chinese, copy <code lang="zh">中文</code> and type <code>zhongwen</code>.
-            For Korean, copy <code lang="ko">검색</code> and type <code>geomsaek</code>.
-            You can also type <code lang="zh-TW">ㄓㄨㄥ</code> or <code lang="ko">ㄱㅅ</code>.</p>
-          <figure class="walkthrough">
+<div class="page-head">
+<div>
+<h1>Try it in your own work</h1>
+<p>Copy the sample text here, open a blank message and follow the steps. The videos are 8 to 15 seconds long and silent. Some show an earlier design.</p>
+</div>
+<img src="assets/mascot-hero.webp" width="176" height="180" alt="" />
+</div>
+<ul class="quick">
+<li><a class="start" href="#cjk-search"><b>Find it in any language</b><span>Japanese, Chinese and Korean</span></a></li>
+<li><a class="start" href="#snippets-shell"><b>Reuse a command</b><span>Change one argument</span></a></li>
+<li><a class="daily" href="#colors-batch"><b>Pick a color</b><span>Paste it as CSS</span></a></li>
+<li><a class="share" href="#agent-mcp"><b>Hand off to an AI</b><span>One reviewed version</span></a></li>
+</ul>
+<div class="docs-grid">
+<details class="toc" open>
+<summary>On this page</summary>
+<nav aria-label="On this page">
+<p class="start">Find and reuse</p>
+<ul>
+<li><a href="#cjk-search">Find a message without switching keyboards</a><ul><li><a href="#search-terminal">Search from a terminal</a></li></ul></li>
+<li><a href="#snippets-shell">Reuse a command with a different argument</a></li>
+</ul>
+<p class="daily">Edit and adjust</p>
+<ul>
+<li><a href="#edit-ocr">Quote one line or part of a screenshot</a><ul><li><a href="#ocr-terminal">Read the text in an image file</a></li></ul></li>
+<li><a href="#colors-batch">Bring a color back to a stylesheet</a></li>
+<li><a href="#themes-glass">Make the popup easier to read</a></li>
+</ul>
+<p class="share">Work with an AI</p>
+<ul>
+<li><a href="#agent-mcp">Hand off an investigation with a single ID</a></li>
+</ul>
+<p class="ref">Secrets</p>
+<ul>
+<li><a href="#cli-secrets">Check access to a saved key</a><ul><li><a href="#secret-exec">Give a tool one value</a></li><li><a href="#no-vault">Share a bundle without Vault access</a></li></ul></li>
+</ul>
+</nav>
+</details>
+<div class="docs-main">
+<section id="cjk-search" class="start">
+<div class="sec-head">
+<h2>Find a message without switching keyboards</h2>
+<p>Copy a Japanese line, then find it with Latin letters.</p>
+</div>
+<div class="sec-body">
+<ol class="steps">
+<li><strong>Copy these two.</strong> <div class="code-box"><pre lang="ja">検索テスト</pre></div><div class="code-box"><pre>hello</pre></div></li>
+<li><strong>Find the first one.</strong> Open kopipe and type <code>kensaku</code> or <code lang="ja">けんさく</code>.</li>
+<li><strong>Find the second one.</strong> Clear the search and type <code lang="ja">へっぉ</code>, which is “hello” with a Japanese input method on.</li>
+</ol>
+<h4>In Chinese and Korean</h4>
+<div class="table-wrap"><table>
+<thead><tr><th>Copy</th><th>Type</th></tr></thead>
+<tbody>
+<tr><td lang="zh">中文</td><td><code>zhongwen</code> or <code lang="zh-TW">ㄓㄨㄥ</code></td></tr>
+<tr><td lang="ko">검색</td><td><code>geomsaek</code> or <code lang="ko">ㄱㅅ</code></td></tr>
+</tbody>
+</table></div>
+<aside class="tip"><strong>No matches?</strong> Turn on romaji search in Settings.</aside>
+<figure class="walkthrough">
             <video controls muted playsinline preload="none" width="1280" height="800"
               aria-label="Illustration of Latin-letter searches in Japanese, Chinese and Korean." poster="assets/kopipe-cjk-search-poster.webp">
               <source src="assets/kopipe-cjk-search.mp4" type="video/mp4" />
@@ -64,24 +102,24 @@
             </video>
             <figcaption>Illustration of Latin-letter searches in Japanese, Chinese and Korean.</figcaption>
           </figure>
-          <p>In a terminal, try a short query for the original text or a filter for a recent source.</p>
-          <div class="code-box"><pre>kopipe search kensaku --json
-kopipe search "app:firefox after:24h" -n 5</pre></div>
-        </section>
-
-        <section id="snippets-shell">
-          <h2>Reuse a command with a different argument</h2>
-          <p>Find a command in the Commands tab (<kbd data-key="tab.shell">Alt+C</kbd>). Save a template for the part that changes.
-            These commands search your available shell history and add a snippet to the Shell folder.</p>
-          <div class="code-box"><pre>kopipe shell-history "cargo test" -n 5
-kopipe snippet add --folder Shell --title "Test one crate" --body "cargo test -p {{crate|kopipe-core|kopipe-ui}}"</pre></div>
-          <p>The Shell folder appears <a href="functions.html#folders">above the list of snippets</a>.</p>
-          <p>Open Snippets, choose “Test one crate” and press <kbd>Enter</kbd>.
-            Press <kbd>→</kbd> to select
-            <code>kopipe-ui</code>. Read the result and use <kbd>Enter</kbd> to paste it
-            into your draft. The same shortcut works for a
-            <a href="functions.html#snippets">message with a name and a day</a>.</p>
-          <figure class="walkthrough">
+<h3 id="search-terminal">Search from a terminal</h3>
+<p>Try a short query for the original text or a filter for a recent source.</p>
+<div class="code-box"><pre>kopipe search kensaku --json</pre></div><div class="code-box"><pre>kopipe search "app:firefox after:24h" -n 5</pre></div>
+</div>
+</section>
+<section id="snippets-shell" class="start">
+<div class="sec-head">
+<h2>Reuse a command with a different argument</h2>
+<p>Save the command once. Choose the part that changes when you paste it.</p>
+</div>
+<div class="sec-body">
+<ol class="steps">
+<li><strong>Find the command.</strong> Open the Commands tab with <kbd data-key="tab.shell">Alt+C</kbd>, or search your available shell history in a terminal.<div class="code-box"><pre>kopipe shell-history "cargo test" -n 5</pre></div></li>
+<li><strong>Save a template.</strong> This adds a snippet to the Shell folder, which appears <a href="functions.html#folders">above the list of snippets</a>.<div class="code-box"><pre>kopipe snippet add --folder Shell --title "Test one crate" --body "cargo test -p {{crate|kopipe-core|kopipe-ui}}"</pre></div></li>
+<li><strong>Fill it in.</strong> Open Snippets, choose “Test one crate” and press <kbd>Enter</kbd>. Press <kbd>→</kbd> to select <code>kopipe-ui</code>.</li>
+<li><strong>Paste it.</strong> Read the result and press <kbd>Enter</kbd> to paste it into your draft.</li>
+</ol>
+<figure class="walkthrough">
             <video controls muted playsinline preload="none" width="1710" height="1140"
               aria-label="A saved snippet and previous commands in the Shell tab." poster="assets/demo-snippets-shell-poster.webp">
               <source src="assets/demo-snippets-shell.mp4" type="video/mp4" />
@@ -89,14 +127,21 @@ kopipe snippet add --folder Shell --title "Test one crate" --body "cargo test -p
             </video>
             <figcaption>A saved snippet and previous commands in the Shell tab.</figcaption>
           </figure>
-        </section>
-
-        <section id="edit-ocr">
-          <h2>Quote one line or part of a screenshot</h2>
-          <p>Select a long clip, press <kbd data-key="OpenReaderView">Ctrl+R</kbd> and use <kbd>/</kbd> to find a word.
-            Press <kbd>Esc</kbd> to return. <kbd data-key="EditSelected">Ctrl+E</kbd> opens the editor.
-            Use <kbd>Ctrl+Enter</kbd> to paste your edit.</p>
-          <figure class="walkthrough">
+<p>The same keys work for a <a href="functions.html#snippets">message with a name and a day</a>.</p>
+</div>
+</section>
+<section id="edit-ocr" class="daily">
+<div class="sec-head">
+<h2>Quote one line or part of a screenshot</h2>
+<p>Take only the part you need from a long copy or an image.</p>
+</div>
+<div class="sec-body">
+<ol class="steps">
+<li><strong>Find the line.</strong> Select a long clip, press <kbd data-key="OpenReaderView">Ctrl+R</kbd> and use <kbd>/</kbd> to find a word. Press <kbd>Esc</kbd> to return.</li>
+<li><strong>Keep only what you need.</strong> Press <kbd data-key="EditSelected">Ctrl+E</kbd> to open the editor.</li>
+<li><strong>Paste your edit.</strong> Press <kbd>Ctrl+Enter</kbd>.</li>
+</ol>
+<figure class="walkthrough">
             <video controls muted playsinline preload="none" width="1710" height="1140"
               aria-label="A text edit, a screenshot and the available image tools." poster="assets/demo-edit-image-ocr-poster.webp">
               <source src="assets/demo-edit-image-ocr.mp4" type="video/mp4" />
@@ -104,19 +149,23 @@ kopipe snippet add --folder Shell --title "Test one crate" --body "cargo test -p
             </video>
             <figcaption>A text edit, a screenshot and the available image tools.</figcaption>
           </figure>
-          <p><a href="functions.html#image-text">Search for a word in a screenshot</a> to find it,
-            and <a href="functions.html#drag-out">drag the edited image</a> into another app.</p>
-          <p>For a local image file, install Tesseract and try the following command.
-            It can put recognized text on the clipboard. Check the output before using it.</p>
-          <div class="code-box"><pre>kopipe ocr --file screenshot.png --json</pre></div>
-        </section>
-
-        <section id="colors-batch">
-          <h2>Bring a color back to a stylesheet</h2>
-          <p>With the color picker enabled, press <kbd data-key="PickColor">Ctrl+K</kbd> from history to sample
-            a color on a supported desktop. In Palette (<kbd data-key="tab.colors">Alt+P</kbd>), choose a representation for your stylesheet.
-            From the CLI, try <code>kopipe pick-color --format oklch</code>.</p>
-          <figure class="walkthrough">
+<p>With images, you can <a href="functions.html#image-text">search for a word in a screenshot</a> and <a href="functions.html#drag-out">drag the edited image</a> into another app.</p>
+<h3 id="ocr-terminal">Read the text in an image file</h3>
+<p>Install Tesseract and try this command with a local file. It can put recognized text on the clipboard. Check the output before using it.</p>
+<div class="code-box"><pre>kopipe ocr --file screenshot.png --json</pre></div>
+</div>
+</section>
+<section id="colors-batch" class="daily">
+<div class="sec-head">
+<h2>Bring a color back to a stylesheet</h2>
+<p>Pick a color on the screen and paste it as HEX, RGB, HSL or OKLCH.</p>
+</div>
+<div class="sec-body">
+<ol class="steps">
+<li><strong>Pick a color.</strong> With the color picker enabled, press <kbd data-key="PickColor">Ctrl+K</kbd> from history on a supported desktop.</li>
+<li><strong>Choose a format.</strong> Open Palette with <kbd data-key="tab.colors">Alt+P</kbd> and choose a representation for your stylesheet.</li>
+</ol>
+<figure class="walkthrough">
             <video controls muted playsinline preload="none" width="1710" height="1140"
               aria-label="A color preview and its alternative CSS representations." poster="assets/demo-colors-batch-poster.webp">
               <source src="assets/demo-colors-batch.mp4" type="video/mp4" />
@@ -124,15 +173,23 @@ kopipe snippet add --folder Shell --title "Test one crate" --body "cargo test -p
             </video>
             <figcaption>A color preview and its alternative CSS representations.</figcaption>
           </figure>
-          <p>For several rows, try the <a href="functions.html#paste-in-order">numbered selection</a>
-            to control paste order.</p>
-        </section>
-
-        <section id="themes-glass">
-          <h2>Make the popup easier to read</h2>
-          <p>Press <kbd data-key="OpenSettings">Ctrl+,</kbd> and open Appearance. Try a larger font and a solid background
-            if the app behind kopipe shows through. Save with <kbd>Ctrl+S</kbd>.</p>
-          <figure class="walkthrough">
+<p>You can also pick one from a terminal.</p>
+<div class="code-box"><pre>kopipe pick-color --format oklch</pre></div>
+<p>For several rows, try the <a href="functions.html#paste-in-order">numbered selection</a> to control paste order.</p>
+</div>
+</section>
+<section id="themes-glass" class="daily">
+<div class="sec-head">
+<h2>Make the popup easier to read</h2>
+<p>Use larger text, or a solid background if the app behind kopipe shows through.</p>
+</div>
+<div class="sec-body">
+<ol class="steps">
+<li><strong>Open Appearance.</strong> Press <kbd data-key="OpenSettings">Ctrl+,</kbd> and choose <strong>Appearance</strong>.</li>
+<li><strong>Try a change.</strong> Choose a larger font or a solid background.</li>
+<li><strong>Save.</strong> Press <kbd>Ctrl+S</kbd>.</li>
+</ol>
+<figure class="walkthrough">
             <video controls muted playsinline preload="none" width="1710" height="1140"
               aria-label="Changing the theme and opacity. Background effects depend on the desktop." poster="assets/demo-themes-glass-poster.webp">
               <source src="assets/demo-themes-glass.mp4" type="video/mp4" />
@@ -140,47 +197,50 @@ kopipe snippet add --folder Shell --title "Test one crate" --body "cargo test -p
             </video>
             <figcaption>Changing the theme and opacity. Background effects depend on the desktop.</figcaption>
           </figure>
-        </section>
-
-        <section id="agent-mcp">
-          <h2>Hand off an investigation with a single ID</h2>
-          <p>First <a href="functions.html#context-bundles">save a task</a>
-            and <a href="functions.html#agent-mcp">review the version to share</a>.</p>
-          <div class="code-box">
-            <div class="code-box-head">Read the reviewed version in a terminal</div>
-            <pre>kopipe bundle get &lt;SHARE_ID&gt; --json</pre>
-          </div>
-          <p>Replace the placeholder with the exact share ID, or use <kbd>Ctrl+C</kbd> on the shared
-            version to copy the complete command. The response contains the name, the two notes and
-            the ordered entries. A missing or revoked ID returns an error.</p>
-          <div class="code-box">
-            <div class="code-box-head">Ask a bundle-only MCP client</div>
-            <pre>Call clipboard_get_bundle with {"id":"&lt;SHARE_ID&gt;"}.
+</div>
+</section>
+<section id="agent-mcp" class="share">
+<div class="sec-head">
+<h2>Hand off an investigation with a single ID</h2>
+<p>The assistant reads the version you reviewed, not your history.</p>
+</div>
+<div class="sec-body">
+<ol class="steps">
+<li><strong>Prepare the version.</strong> <a href="functions.html#context-bundles">Save a task</a> and <a href="functions.html#agent-mcp">review the version to share</a>.</li>
+<li><strong>Check what it contains.</strong> Replace the placeholder with the exact share ID, or press <kbd>Ctrl+C</kbd> on the shared version to copy the complete command.<div class="code-box"><div class="code-box-head">Read the reviewed version in a terminal</div><pre>kopipe bundle get &lt;SHARE_ID&gt; --json</pre></div></li>
+<li><strong>Ask your assistant.</strong> Press <kbd>Ctrl+Shift+C</kbd> on the shared version for a ready-made request, or adapt this one.<div class="code-box"><div class="code-box-head">Ask a bundle-only MCP client</div><pre>Call clipboard_get_bundle with {"id":"&lt;SHARE_ID&gt;"}.
 Using only these materials, suggest the next test.
-If the share is unavailable, stop and ask me for the ID.</pre>
-          </div>
-          <p>For a ready-made request, use <kbd>Ctrl+Shift+C</kbd> on the shared version.
-            See <a href="manual.html#bundles">MCP setup and revocation</a>.
-            If you give an assistant a terminal, its access can extend beyond this connection.</p>
-        </section>
-
-        <section id="cli-secrets">
-          <h2>Check access to a saved key</h2>
-          <p>Use <code>kopipe secret list --json</code> to see the labels and masked entries.
-            <code>kopipe secret audit</code> shows recorded access decisions.
-            Keep values out of labels. kopipe encrypts Vault values with a local key file.</p>
-          <p>When a trusted tool needs a value, <code>kopipe secret exec</code> can pass it in the
-            child process environment. That process can still read, print or transmit it.
-            Review the configured policy and who is asking before approving a request.</p>
-          <p>To share a reviewed bundle without offering any Secret Vault tools to that MCP connection,
-            use <code>kopipe mcp --bundle-only</code>.
-            Read-only mode still exposes secret requests.</p>
-        </section>
-        <div class="cta-row">
+If the share is unavailable, stop and ask me for the ID.</pre></div></li>
+</ol>
+<p>The response contains the name, the two notes and the ordered entries. A missing or revoked ID returns an error. See <a href="manual.html#bundles">MCP setup and revocation</a>.</p>
+<aside class="notice"><strong>Does your assistant have a terminal?</strong> Its access can then extend beyond this connection.</aside>
+</div>
+</section>
+<section id="cli-secrets" class="ref">
+<div class="sec-head">
+<h2>Check access to a saved key</h2>
+<p>See what is in the Vault and who asked for it, without showing the values.</p>
+</div>
+<div class="sec-body">
+<h4>See labels and masked entries</h4>
+<div class="code-box"><pre>kopipe secret list --json</pre></div>
+<h4>See recorded access decisions</h4>
+<div class="code-box"><pre>kopipe secret audit</pre></div>
+<p>Keep values out of labels. kopipe encrypts Vault values with a key in your OS Keyring, or in a local file when no keyring is available.</p>
+<h3 id="secret-exec">Give a tool one value</h3>
+<p>When a trusted tool needs a value, <code>kopipe secret exec</code> can pass it in the child process environment.</p>
+<aside class="notice"><strong>That process can still read, print or transmit it.</strong> Review the configured policy and who is asking before approving a request.</aside>
+<h3 id="no-vault">Share a bundle without Vault access</h3>
+<p>To share a reviewed bundle without offering any Secret Vault tools to that MCP connection, use <code>kopipe mcp --bundle-only</code>. Read-only mode still exposes secret requests.</p>
+</div>
+</section>
+<div class="cta-row">
           <a class="btn primary" href="index.html#try">Try the sample</a>
           <a class="btn" href="index.html#install">Install kopipe</a>
           <a class="btn" href="manual.html#shortcuts">See shortcuts</a>
         </div>
+</div>
+</div>
       </main>
 
       <footer>
