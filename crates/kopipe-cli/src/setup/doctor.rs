@@ -1,5 +1,5 @@
 use anyhow::Result;
-use kopipe_core::{KopipeConfig, UiLanguage};
+use kopipe_core::{KopipeConfig, Shortcut, ShortcutSlotStatus, ShortcutsConfig, UiLanguage};
 use kopipe_ipc::{
     IpcRequest, IpcResponse, RecorderError, UiCommand, UiResponse, default_socket_path,
     default_ui_socket_path, send_request, send_ui_command,
@@ -104,6 +104,34 @@ fn print_ocr_status(language: UiLanguage) {
     println!("       After that, kopipe reads the saved images again by itself.");
 }
 
+fn print_shortcuts_status(keys: &ShortcutsConfig) {
+    let shortcuts = kopipe_platform::inspect_global_shortcuts(keys);
+    let describe = |key: &Shortcut, slot: &ShortcutSlotStatus| {
+        if key.is_off() {
+            "off".to_owned()
+        } else if let Some(owner) = &slot.conflict {
+            format!("{key} (conflict with {owner})")
+        } else if slot.bound {
+            format!("{key} (bound)")
+        } else if shortcuts.manages_shortcuts {
+            format!("{key} (unbound)")
+        } else {
+            format!("{key} (manual)")
+        }
+    };
+    let warning = shortcuts.toggle.conflict.is_some()
+        || shortcuts.toggle_details.conflict.is_some()
+        || shortcuts.note.is_some();
+    println!(
+        "[{}] Global shortcuts ({})  toggle={}  details={}{}",
+        if warning { "WARN" } else { "INFO" },
+        shortcuts.desktop.display_name(),
+        describe(&keys.toggle, &shortcuts.toggle),
+        describe(&keys.toggle_details, &shortcuts.toggle_details),
+        shortcuts.note.as_ref().map(|note| format!("  {note}")).unwrap_or_default()
+    );
+}
+
 pub fn run_doctor() -> Result<()> {
     println!("kopipe doctor (v{})", env!("CARGO_PKG_VERSION"));
     println!("----------------------------------------");
@@ -181,6 +209,7 @@ pub fn run_doctor() -> Result<()> {
         }
     };
 
+    print_shortcuts_status(&effective_cfg.shortcuts);
     print_ocr_status(UiLanguage::resolve(&effective_cfg.ui.language));
 
     // 3. Data dir, DB & Vault encryption key

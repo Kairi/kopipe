@@ -8,21 +8,26 @@ use kopipe_core::KopipeConfig;
 use kopipe_ipc::{IpcRequest, IpcResponse, default_socket_path, send_request};
 use std::fs;
 use std::path::Path;
-use std::process::Command;
+use std::process::{Command, Stdio};
 
 mod launcher;
 
-pub fn run_setup(install_mcp: bool, no_service: bool, no_bindings: bool) -> Result<()> {
+pub fn run_setup(install_mcp: bool, no_service: bool, no_bindings: bool, no_ui: bool) -> Result<()> {
     let exe = std::env::current_exe().context("resolve current kopipe binary path")?;
     let home = kopipe_core::user_home_dir().unwrap_or_else(std::env::temp_dir);
 
     // 1. Ensure config.toml exists
     let cfg_path = kopipe_core::default_config_path();
+    let fresh_install =
+        !cfg_path.exists() && !kopipe_core::default_data_dir().join("kopipe.db").exists();
     if !cfg_path.exists() {
         KopipeConfig::default().save()?;
         println!("==> Created default config at {}", cfg_path.display());
     } else {
         println!("==> Keeping existing config at {}", cfg_path.display());
+    }
+    if fresh_install {
+        kopipe_core::mark_onboarding_pending()?;
     }
 
     // 2. Install shell completions
@@ -40,10 +45,10 @@ pub fn run_setup(install_mcp: bool, no_service: bool, no_bindings: bool) -> Resu
         install_windows_autostart(&exe)?;
     }
 
-    // 4. Hyprland keybindings (Linux)
+    // 4. Global shortcuts (Linux)
     #[cfg(target_os = "linux")]
     if !no_bindings {
-        kopipe_platform::shortcuts::install(&home, &exe, &KopipeConfig::load()?.shortcuts)?;
+        kopipe_platform::install_shortcuts(&home, &exe, &KopipeConfig::load()?.shortcuts)?;
     }
     #[cfg(not(target_os = "linux"))]
     let _ = no_bindings;
@@ -74,12 +79,54 @@ pub fn run_setup(install_mcp: bool, no_service: bool, no_bindings: bool) -> Resu
         Ok(IpcResponse::Status { .. }) => println!("==> Recording is on."),
         _ => println!("[WARN] Recorder offline. Start kopipe daemon in a terminal. Run kopipe doctor for details."),
     }
+    if fresh_install {
+        if !no_ui && can_launch_welcome_ui() && launch_welcome_ui(&exe) {
+            println!("==> Opening the Kopipe welcome window.");
+        } else {
+            println!("==> Open the walkthrough later with `kopipe ui --welcome`.");
+        }
+    }
     println!("==> Try your first paste");
     println!("    1. Copy two different lines, one at a time.");
     println!("    2. Open Kopipe and search for a word from the first line.");
     println!("    3. Press Shift+Enter to copy it, then paste in your editor.");
     println!("    With a shortcut bound to kopipe toggle, press Enter to paste directly.");
     Ok(())
+}
+
+fn can_launch_welcome_ui() -> bool {
+    if std::env::var_os("CI").is_some_and(|v| !v.is_empty())
+        || !kopipe_platform::is_gui_session_available()
+    {
+        return false;
+    }
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::fs::FileTypeExt;
+
+        let runtime = std::env::var_os("XDG_RUNTIME_DIR").unwrap_or_default();
+        let display = std::env::var_os("WAYLAND_DISPLAY").unwrap_or_default();
+        let socket = Path::new(&runtime).join(display);
+        socket.is_absolute() && fs::metadata(socket).is_ok_and(|m| m.file_type().is_socket())
+    }
+    #[cfg(not(target_os = "linux"))]
+    true
+}
+
+fn launch_welcome_ui(exe: &Path) -> bool {
+    let mut command = Command::new(exe);
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x0800_0000);
+    }
+    command
+        .args(["ui", "--welcome"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .is_ok()
 }
 
 fn install_completions(exe: &Path, home: &Path) {

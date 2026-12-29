@@ -2,8 +2,11 @@
 
 use crate::config_block::{upsert_marked_block_with_backup, validate_hyprland_reload};
 use anyhow::{Context, Result, bail, ensure};
-use kopipe_core::{Shortcut, ShortcutsConfig};
+use kopipe_core::{
+    DesktopKind, GlobalShortcutsInspection, Shortcut, ShortcutSlotStatus, ShortcutsConfig,
+};
 use serde_json::Value;
+use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -29,13 +32,17 @@ fn executable(exe: &Path, syntax: Syntax) -> Result<String> {
         !(path.contains(char::is_control) || syntax == Syntax::Conf && path.contains(['$', '#'])),
         "Cannot safely write this executable path in Hyprland. Move kopipe to a simpler path or run setup --no-bindings."
     );
+    Ok(shell_quote(path))
+}
+
+pub(super) fn shell_quote(path: &str) -> String {
     if path
         .bytes()
         .all(|b| b.is_ascii_alphanumeric() || b"/._-".contains(&b))
     {
-        Ok(path.to_owned())
+        path.to_owned()
     } else {
-        Ok(format!("'{}'", path.replace('\'', "'\\''")))
+        format!("'{}'", path.replace('\'', "'\\''"))
     }
 }
 
@@ -74,18 +81,21 @@ layerrule = animation none, match:namespace ^kopipe$"#,
     lines.join("\n")
 }
 
-fn active_lines<'a>(text: &'a str, comment: &'a str) -> impl Iterator<Item = &'a str> {
+pub(super) fn marked_lines<'a>(
+    text: &'a str,
+    comment: &'a str,
+) -> impl Iterator<Item = (bool, &'a str)> {
+    let start = format!("{comment} >>> kopipe >>>");
+    let end = format!("{comment} <<< kopipe <<<");
     let mut managed = false;
     text.lines().filter_map(move |line| {
-        if let Some(note) = line.strip_prefix(comment) {
-            match note.trim() {
-                ">>> kopipe >>>" => managed = true,
-                "<<< kopipe <<<" => managed = false,
-                _ => (),
-            }
+        if line == start {
+            managed = true;
+        } else if line == end {
+            managed = false;
         }
-        let code = line.split(comment).next()?.trim();
-        (!managed && !code.is_empty()).then_some(code)
+        let line = line.trim();
+        (!line.is_empty() && !line.starts_with(comment)).then_some((managed, line))
     })
 }
 
@@ -168,7 +178,11 @@ fn reload_and_check(expected: &[Bind]) -> Result<()> {
 fn imports(root: &str, comment: &str, extra: &Path, syntax: Syntax) -> (bool, bool) {
     let mut imported = false;
     let mut omarchy = false;
-    for line in active_lines(root, comment) {
+    for (managed, line) in marked_lines(root, comment) {
+        if managed {
+            continue;
+        }
+        let line = line.split(comment).next().unwrap_or_default().trim();
         if syntax == Syntax::Lua {
             match lua_import(line) {
                 Some("bindings" | "hypr.bindings") => imported = true,
@@ -190,15 +204,25 @@ fn imports(root: &str, comment: &str, extra: &Path, syntax: Syntax) -> (bool, bo
 }
 
 /// The key that a line of the user's config binds, if kopipe could use it too.
-fn written_key(line: &str, syntax: Syntax) -> Option<Shortcut> {
+fn written_key(line: &str, syntax: Syntax, variables: &HashMap<&str, &str>) -> Option<Shortcut> {
+    let expanded;
     let (mods, key) = if syntax == Syntax::Lua {
         let (call, rest) = line.split_once("bind")?;
         if call.ends_with("un") {
             return None;
         }
+        let rest = rest.split_once('(')?.1.trim_start();
         let quote = rest.find(['"', '\''])?;
         let text = &rest[quote + 1..];
-        text[..text.find(rest.as_bytes()[quote] as char)?].rsplit_once('+')?
+        let combo = &text[..text.find(rest.as_bytes()[quote] as char)?];
+        let combo = if quote == 0 {
+            combo
+        } else {
+            let name = rest[..quote].trim_end().strip_suffix("..")?.trim();
+            expanded = format!("{}{combo}", variables.get(name)?);
+            &expanded
+        };
+        combo.rsplit_once('+').unwrap_or(("", combo))
     } else {
         let (name, rest) = line.split_once('=')?;
         if !name.trim().starts_with("bind") {
@@ -207,7 +231,12 @@ fn written_key(line: &str, syntax: Syntax) -> Option<Shortcut> {
         let (mods, rest) = rest.split_once(',')?;
         (mods, rest.split(',').next()?)
     };
-    let mods = mods.to_ascii_uppercase();
+    let mods = mods
+        .split_ascii_whitespace()
+        .map(|name| variables.get(name).copied().unwrap_or(name))
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_ascii_uppercase();
     let has = |name| mods.contains(name);
     Shortcut::new(has("SUPER"), has("CTRL") || has("CONTROL"), has("ALT"), has("SHIFT"), key.trim()).ok()
 }
@@ -230,8 +259,173 @@ pub fn is_hyprland() -> bool {
     std::env::var("HYPRLAND_INSTANCE_SIGNATURE").is_ok_and(|s| !s.trim().is_empty())
 }
 
-fn has_hyprctl() -> bool {
-    std::env::var_os("PATH").is_some_and(|paths| std::env::split_paths(&paths).any(|dir| dir.join("hyprctl").is_file()))
+pub(super) fn has_command(name: &str) -> bool {
+    std::env::var_os("PATH")
+        .is_some_and(|paths| std::env::split_paths(&paths).any(|dir| dir.join(name).is_file()))
+}
+
+struct Config {
+    syntax: Syntax,
+    target: PathBuf,
+    omarchy: bool,
+    written: Vec<Shortcut>,
+    managed: Vec<(Shortcut, &'static str)>,
+}
+
+pub(super) fn config_home(home: &Path) -> PathBuf {
+    std::env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute())
+        .unwrap_or_else(|| home.join(".config"))
+}
+
+fn main_config(dir: &Path) -> (PathBuf, Syntax) {
+    let lua = dir.join("hyprland.lua");
+    let conf = dir.join("hyprland.conf");
+    if lua.is_file() || (lua.is_symlink() && !conf.is_file()) {
+        (lua, Syntax::Lua)
+    } else {
+        (conf, Syntax::Conf)
+    }
+}
+
+pub fn has_config(home: &Path) -> bool {
+    let (main, _) = main_config(&config_home(home).join("hypr"));
+    main.is_file() || main.is_symlink()
+}
+
+impl Syntax {
+    fn comment(self) -> &'static str {
+        match self {
+            Self::Lua => "--",
+            Self::Conf => "#",
+        }
+    }
+}
+
+fn read_config(dir: &Path) -> Result<Option<Config>> {
+    let (main, syntax) = main_config(dir);
+    if !main.is_file() && !main.is_symlink() {
+        return Ok(None);
+    }
+    let comment = syntax.comment();
+    let extra = dir.join(if syntax == Syntax::Lua { "bindings.lua" } else { "bindings.conf" });
+    let read = |path: &Path| {
+        if path.is_symlink() && !path.is_file() {
+            return Ok(String::new());
+        }
+        fs::read_to_string(path).with_context(|| {
+            if path.is_symlink() {
+                format!("Cannot read symlink {}", path.display())
+            } else {
+                format!("Cannot read {}", path.display())
+            }
+        })
+    };
+    let root = read(&main)?;
+    let (imported, omarchy) = imports(&root, comment, &extra, syntax);
+    let imported = imported && (extra.is_file() || extra.is_symlink());
+    let included = if imported { read(&extra)? } else { String::new() };
+    let start = format!("{comment} >>> kopipe >>>");
+    let target = if imported && !root.lines().any(|line| line == start) { extra } else { main };
+    let mut written = Vec::new();
+    let mut managed = Vec::new();
+    let mut variables = HashMap::new();
+    for text in [&root, &included] {
+        for (ours, line) in marked_lines(text, comment) {
+            let code = line.split(comment).next().unwrap_or_default().trim();
+            if let Some((name, value)) = code.split_once('=') {
+                let value = value.trim();
+                if syntax == Syntax::Conf && name.starts_with('$') {
+                    variables.insert(name.trim(), value);
+                    continue;
+                }
+                if syntax == Syntax::Lua
+                    && let Some(name) = name.strip_prefix("local ")
+                    && value.starts_with(['"', '\''])
+                {
+                    variables.insert(name.trim(), value.trim_matches(['"', '\'']));
+                    continue;
+                }
+            }
+            let Some(key) = written_key(code, syntax, &variables) else { continue };
+            if !ours {
+                written.push(key);
+            } else if line.contains(DETAILS) || code.ends_with(" toggle --details") {
+                managed.push((key, DETAILS));
+            } else if line.contains(CLIPBOARD) || code.ends_with(" toggle") {
+                managed.push((key, CLIPBOARD));
+            }
+        }
+    }
+    Ok(Some(Config { syntax, target, omarchy, written, managed }))
+}
+
+pub fn inspect(home: &Path, exe: &Path, keys: &ShortcutsConfig) -> GlobalShortcutsInspection {
+    let live = (is_hyprland() && has_command("hyprctl")).then(live_bindings).transpose();
+    let dir = config_home(home).join("hypr");
+    let mut status = inspect_in(&dir, exe, keys, live.as_ref().ok().and_then(|v| v.as_deref()));
+    if let Err(err) = live {
+        status.note.get_or_insert_with(|| format!("Cannot check live Hyprland bindings: {err:#}"));
+    }
+    status
+}
+
+fn inspect_in(
+    dir: &Path,
+    exe: &Path,
+    keys: &ShortcutsConfig,
+    live: Option<&[Value]>,
+) -> GlobalShortcutsInspection {
+    let mut note = None;
+    let config = match read_config(dir) {
+        Ok(Some(config)) => {
+            if config.target.is_symlink() {
+                note = Some(format!(
+                    "{} is a symlink. Add the commands manually.",
+                    config.target.display()
+                ));
+            } else if let Err(err) = executable(exe, config.syntax) {
+                note = Some(err.to_string());
+            }
+            Some(config)
+        }
+        Ok(None) => {
+            note = Some(format!(
+                "No hyprland.lua or hyprland.conf in {}. Bind the commands manually.",
+                dir.display()
+            ));
+            None
+        }
+        Err(err) => {
+            note = Some(format!("{err:#}"));
+            None
+        }
+    };
+    let slot = |key: &Shortcut, label: &str| {
+        if key.is_off() {
+            return ShortcutSlotStatus::default();
+        }
+        let bound = match live {
+            Some(binds) => binds.iter().any(|b| key_matches(b, key) && b["description"] == label),
+            None => config
+                .as_ref()
+                .is_some_and(|cfg| cfg.managed.iter().any(|(k, name)| k == key && *name == label)),
+        };
+        let written = config.as_ref().map_or(&[][..], |cfg| cfg.written.as_slice());
+        let omarchy = config.as_ref().is_some_and(|cfg| cfg.omarchy);
+        ShortcutSlotStatus { bound, conflict: taken_by(key, written, live.unwrap_or_default(), omarchy) }
+    };
+    let command = shell_quote(exe.to_str().unwrap_or("kopipe"));
+    GlobalShortcutsInspection {
+        desktop: DesktopKind::Hyprland,
+        manages_shortcuts: note.is_none(),
+        toggle: slot(&keys.toggle, CLIPBOARD),
+        toggle_details: slot(&keys.toggle_details, DETAILS),
+        toggle_command: format!("{command} toggle"),
+        details_command: format!("{command} toggle --details"),
+        note,
+    }
 }
 
 /// Writes the shortcuts during setup. Keys that something else uses stay as they are.
@@ -255,22 +449,9 @@ fn write(home: &Path, exe: &Path, keys: &ShortcutsConfig, before: Option<&Shortc
         keys.toggle != picker && keys.toggle_details != picker,
         "{PICKER_KEY} is already used by kopipe's color picker"
     );
-    let dir = std::env::var_os("XDG_CONFIG_HOME")
-        .map(PathBuf::from)
-        .filter(|path| path.is_absolute())
-        .unwrap_or_else(|| home.join(".config"))
-        .join("hypr");
-    let (syntax, ext, comment) = if dir.join("hyprland.lua").is_file() {
-        (Syntax::Lua, "lua", "--")
-    } else {
-        (Syntax::Conf, "conf", "#")
-    };
-    let main = dir.join(format!("hyprland.{ext}"));
-    let extra = dir.join(format!("bindings.{ext}"));
-    let start = format!("{comment} >>> kopipe >>>");
-    let end = format!("{comment} <<< kopipe <<<");
-    if !main.is_file() {
-        if dir.is_dir() && before.is_none() {
+    let dir = config_home(home).join("hypr");
+    let Some(config) = read_config(&dir)? else {
+        if before.is_none() && (dir.is_dir() || is_hyprland()) {
             println!(
                 "[WARN] No hyprland.lua or hyprland.conf in {}. Bind an unused key to `{} toggle` in your active config.",
                 dir.display(),
@@ -278,22 +459,12 @@ fn write(home: &Path, exe: &Path, keys: &ShortcutsConfig, before: Option<&Shortc
             );
         }
         return Ok(false);
-    }
-
-    let root = fs::read_to_string(&main).with_context(|| format!("read {}", main.display()))?;
-    let (imported, omarchy) = imports(&root, comment, &extra, syntax);
-    let imported = imported && extra.is_file();
-    let target = if imported && !root.lines().any(|l| l == start) {
-        &extra
-    } else {
-        &main
     };
-    let included = if imported {
-        fs::read_to_string(&extra)?
-    } else {
-        String::new()
-    };
-    let active = is_hyprland() && has_hyprctl();
+    let Config { syntax, target, written, omarchy, .. } = config;
+    let comment = syntax.comment();
+    let start = format!("{comment} >>> kopipe >>>");
+    let end = format!("{comment} <<< kopipe <<<");
+    let active = is_hyprland() && has_command("hyprctl");
     let live = if active {
         live_bindings().context(
             "Cannot check for shortcut conflicts. Check hyprctl or run setup --no-bindings",
@@ -301,10 +472,6 @@ fn write(home: &Path, exe: &Path, keys: &ShortcutsConfig, before: Option<&Shortc
     } else {
         Vec::new()
     };
-    let written: Vec<_> = active_lines(&root, comment)
-        .chain(active_lines(&included, comment))
-        .filter_map(|line| written_key(line, syntax))
-        .collect();
     let command = executable(exe, syntax)?;
     if target.is_symlink() {
         ensure!(
@@ -347,7 +514,7 @@ fn write(home: &Path, exe: &Path, keys: &ShortcutsConfig, before: Option<&Shortc
         }
     }
     let content = block(syntax, &command, omarchy, &binds);
-    let backup = upsert_marked_block_with_backup(target, &start, &end, &content)?;
+    let backup = upsert_marked_block_with_backup(&target, &start, &end, &content)?;
     if active && let Err(err) = reload_and_check(&binds) {
         if let Err(restore_err) = backup.restore() {
             bail!(
@@ -387,6 +554,103 @@ mod tests {
     use serde_json::json;
 
     #[test]
+    fn inspection_distinguishes_managed_user_and_live_bindings() {
+        let keys = ShortcutsConfig::default();
+        let dir = std::env::temp_dir().join(format!("kopipe-inspect-{}", ulid::Ulid::new()));
+        fs::create_dir(&dir).unwrap();
+        let exe = Path::new("/opt/My App/kopipe");
+        let file = dir.join("hyprland.lua");
+        let bindings = dir.join("bindings.lua");
+        fs::write(&file, "require('bindings')\n").unwrap();
+        let generated = block(
+            Syntax::Lua,
+            &executable(exe, Syntax::Lua).unwrap(),
+            false,
+            &[(&keys.toggle_details, DETAILS, "toggle --details")],
+        );
+        fs::write(
+            &bindings,
+            format!(
+                "hl.bind('SUPER + CTRL + V', other)\n-- >>> kopipe >>>\n{generated}\n-- <<< kopipe <<<\n"
+            ),
+        )
+        .unwrap();
+        let status = inspect_in(&dir, exe, &keys, None);
+        assert!(status.manages_shortcuts && !status.toggle.bound);
+        assert!(status.toggle.conflict.is_some());
+        assert!(status.toggle_details.bound && status.toggle_details.conflict.is_none());
+        assert_eq!(status.toggle_command, "'/opt/My App/kopipe' toggle");
+
+        let live = [
+            json!({"key":"v", "modmask":68, "description": "Paste history"}),
+            json!({"key":"V", "modmask":69, "description": DETAILS}),
+        ];
+        let status = inspect_in(&dir, exe, &keys, Some(&live));
+        assert!(status.toggle.conflict.unwrap().contains("Paste history"));
+        assert!(status.toggle_details.bound);
+        assert!(!inspect_in(&dir, exe, &keys, Some(&[])).toggle_details.bound);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn inspection_reports_missing_and_linked_hyprland_config() {
+        let dir = std::env::temp_dir().join(format!("kopipe-link-{}", ulid::Ulid::new()));
+        fs::create_dir(&dir).unwrap();
+        let inspect = || inspect_in(&dir, Path::new("/bin/kopipe"), &ShortcutsConfig::default(), None);
+        assert!(!inspect().manages_shortcuts && inspect().note.is_some());
+        std::os::unix::fs::symlink("missing", dir.join("hyprland.lua")).unwrap();
+        assert!(inspect().note.unwrap().contains("symlink"));
+        fs::write(dir.join("hyprland.conf"), "$mainMod = SUPER\nsource = bindings.conf\n").unwrap();
+        std::os::unix::fs::symlink("real", dir.join("bindings.conf")).unwrap();
+        assert!(inspect().note.unwrap().contains("bindings.conf"));
+        fs::write(dir.join("real"), "bind = $mainMod CTRL SHIFT, V, exec, other\n").unwrap();
+        let status = inspect();
+        assert!(!status.manages_shortcuts && status.note.unwrap().contains("symlink"));
+        assert!(status.toggle_details.conflict.is_some());
+        assert_eq!(status.details_command, "/bin/kopipe toggle --details");
+        fs::write(
+            dir.join("real"),
+            "# >>> kopipe >>>\nbind = $mainMod CTRL, V, exec, kopipe toggle\n# <<< kopipe <<<\n",
+        )
+        .unwrap();
+        assert!(inspect().toggle.bound);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn stock_lua_modifier_concatenation_is_checked_offline() {
+        let dir = std::env::temp_dir().join(format!("kopipe-lua-{}", ulid::Ulid::new()));
+        fs::create_dir(&dir).unwrap();
+        fs::write(
+            dir.join("hyprland.lua"),
+            r#"local mainMod = "SUPER" -- as in Hyprland's sample config
+hl.bind(mainMod .. " + CTRL + V", hl.dsp.exec_cmd("one"))
+local other = hl.bind(mainMod .. ' + CTRL + SHIFT + V', hl.dsp.exec_cmd("two"))
+"#,
+        ).unwrap();
+        let status = inspect_in(&dir, Path::new("/bin/kopipe"), &ShortcutsConfig::default(), None);
+        fs::remove_dir_all(dir).unwrap();
+        assert!(status.toggle.conflict.is_some() && status.toggle_details.conflict.is_some());
+    }
+
+    #[test]
+    fn lua_inspection_handles_bare_function_keys_and_inline_comments() {
+        let dir = std::env::temp_dir().join(format!("kopipe-fkey-{}", ulid::Ulid::new()));
+        fs::create_dir(&dir).unwrap();
+        let keys =
+            ShortcutsConfig { toggle: "F9".parse().unwrap(), toggle_details: "F10".parse().unwrap() };
+        let generated = block(Syntax::Lua, "/bin/kopipe", false, &[(&keys.toggle, CLIPBOARD, "toggle")]);
+        fs::write(
+            dir.join("hyprland.lua"),
+            format!("x = 1 -- hl.bind('F9', ignored)\nhl.bind('F10', other)\n-- >>> kopipe >>>\n{generated}\n-- <<< kopipe <<<\n"),
+        ).unwrap();
+        let status = inspect_in(&dir, Path::new("/bin/kopipe"), &keys, None);
+        assert!(status.toggle.bound && status.toggle.conflict.is_none());
+        assert!(!status.toggle_details.bound && status.toggle_details.conflict.is_some());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn hyprland_commands_quote_shell_and_lua_special_characters() {
         let exe = Path::new(r#"/tmp/Jane's "tools"\bin/kopipe"#);
         let shell = executable(exe, Syntax::Lua).unwrap();
@@ -415,7 +679,7 @@ mod tests {
             ("unbind = SUPER CTRL, V", Syntax::Conf, None),
             ("bindm = SUPER, mouse:272, movewindow", Syntax::Conf, None),
         ] {
-            assert_eq!(written_key(line, syntax), expected.map(key), "{line}");
+            assert_eq!(written_key(line, syntax, &HashMap::new()), expected.map(key), "{line}");
         }
         let live = [
             json!({"modmask": 64, "key": "", "keycode": 10, "description": "Workspace 1", "submap": ""}),
