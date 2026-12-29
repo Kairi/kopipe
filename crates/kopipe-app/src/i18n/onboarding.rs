@@ -9,38 +9,38 @@ impl L10n {
 
     pub fn keybindings_section_subtitle(self) -> &'static str {
         self.pick(
-            "Set the keys that open kopipe and customize core popup shortcuts.",
-            "kopipe を開くキーと、ポップアップ内の主な操作キーを設定します。",
-            "设置打开 kopipe 的快捷键，并自定义弹窗内的常用操作按键。",
-            "kopipe를 여는 키와 팝업 내부의 주요 단축키를 설정합니다.",
+            "Choose the keys that open kopipe and the main keys inside it.",
+            "kopipe を開くキーと、画面内でよく使うキーを設定します。",
+            "设置打开 kopipe 的快捷键，以及窗口内的常用快捷键。",
+            "kopipe를 여는 키와 창 안에서 자주 쓰는 키를 설정합니다.",
         )
     }
 
     pub fn keybinding_action_label(self, action: UiKeyAction) -> &'static str {
         match action {
             UiKeyAction::ToggleDetail => self.pick(
-                "Toggle Simple / Detailed view",
-                "シンプル画面と詳細画面を切り替え",
+                "Switch between simple and detailed window",
+                "シンプルな画面と詳細画面を切り替え",
                 "切换简洁 / 详细窗口",
                 "간단한 창 / 자세한 창 전환",
             ),
             UiKeyAction::SelectRow => self.pick(
-                "Select row for multi-paste",
-                "複数貼り付け用に行を選択",
-                "选择行以批量粘贴",
-                "다중 붙여넣기 행 선택",
+                "Select several rows",
+                "複数の行を選択",
+                "选择多行",
+                "여러 행 선택",
             ),
             UiKeyAction::TogglePin => self.pick(
-                "Pin / unpin favorite",
-                "ピン留め・解除",
+                "Pin or unpin",
+                "ピン留め / 解除",
                 "置顶 / 取消置顶",
-                "즐겨찾기 고정 / 해제",
+                "고정 / 고정 해제",
             ),
             UiKeyAction::DeleteSelected => self.pick(
-                "Move to Bin / delete",
-                "ゴミ箱へ移動・削除",
-                "移至回收站 / 删除",
-                "휴지통 이동 / 삭제",
+                "Delete",
+                "削除",
+                "删除",
+                "삭제",
             ),
             UiKeyAction::EditSelected => self.pick(
                 "Edit selected item",
@@ -67,28 +67,28 @@ impl L10n {
                 "명령 팔레트 열기",
             ),
             UiKeyAction::CycleScope => self.pick(
-                "Switch Global / App scope",
-                "検索範囲（全体 / アプリ）を切り替え",
-                "切换全局 / 应用范围",
-                "전체 / 현재 앱 범위 전환",
+                "Switch search scope",
+                "検索範囲を切り替え",
+                "切换搜索范围",
+                "검색 범위 전환",
             ),
             UiKeyAction::NewItem => self.pick(
-                "Create note / snippet / secret",
-                "後で貼る・スニペット・シークレットを作成",
-                "新建稍后粘贴 / 片段 / 密钥",
-                "새 메모 / 스니펫 / 시크릿 만들기",
+                "Create a new item",
+                "新規作成",
+                "新建项目",
+                "새 항목 만들기",
             ),
             UiKeyAction::ToggleCompact => self.pick(
                 "Toggle Compact mode",
-                "1ペイン / 2ペイン表示を切り替え",
-                "切换单栏 / 双栏模式",
+                "コンパクト表示を切り替え",
+                "切换紧凑模式",
                 "컴팩트 모드 전환",
             ),
             UiKeyAction::ToggleExpandPreview => self.pick(
-                "Expand preview pane",
-                "プレビュー欄を拡大",
-                "展开预览栏",
-                "미리보기 창 확대",
+                "Expand preview",
+                "プレビューを広げる",
+                "放大预览",
+                "미리보기 넓히기",
             ),
         }
     }
@@ -96,150 +96,150 @@ impl L10n {
     pub fn keybinding_action_desc(self, action: UiKeyAction) -> &'static str {
         match action {
             UiKeyAction::ToggleDetail => self.pick(
-                "Switch between the minimal list and the full tabbed window.",
-                "検索欄だけの画面と、タブ・プレビュー付き画面を切り替えます。",
-                "在简洁列表与完整标签预览窗口之间切换。",
-                "간단한 목록과 탭·미리보기 창 사이를 전환합니다.",
+                "The simple window shows a search field and a list. The detailed one adds tabs and a preview.",
+                "シンプルな画面は検索欄と一覧だけ、詳細画面はタブとプレビュー付きです。",
+                "简洁窗口只有搜索栏和列表，详细窗口还有标签页和预览。",
+                "간단한 창에는 검색창과 목록만, 자세한 창에는 탭과 미리보기도 있습니다.",
             ),
             UiKeyAction::SelectRow => self.pick(
-                "Pick multiple rows in numbered order, even across different searches.",
-                "検索をまたいでも複数の行を番号順に選べます。",
-                "按编号多选内容，切换搜索条件后依然保留。",
-                "다른 검색 결과를 오가며 여러 행을 번호순으로 선택합니다.",
+                "Rows are pasted in the order you pick them. The selection stays when you change the search.",
+                "選んだ順に番号が付き、その順で貼り付けます。検索語を変えても選択は残ります。",
+                "按选择的先后编号，并按此顺序粘贴。更改搜索词后选择仍会保留。",
+                "고른 순서대로 번호가 붙고 그 순서로 붙여넣습니다. 검색어를 바꿔도 선택은 유지됩니다.",
             ),
             UiKeyAction::TogglePin => self.pick(
-                "Keep a copy in Favorites so automatic retention never removes it.",
-                "お気に入りに残し、自動整理の対象から外します。",
-                "保留在收藏中，避免被自动清理。",
-                "자동 정리에 삭제되지 않도록 즐겨찾기에 고정합니다.",
+                "Pinned items stay in Favorites and are never cleaned up automatically.",
+                "「お気に入り」に残り、自動では削除されません。",
+                "置顶后保留在收藏中，不会被自动清理。",
+                "고정하면 즐겨찾기에 남고 자동으로 삭제되지 않습니다.",
             ),
             UiKeyAction::DeleteSelected => self.pick(
-                "Move history items to Bin, or review permanent deletion in Bin, Snippets, and Keyring.",
-                "履歴はゴミ箱へ移し、ゴミ箱・スニペット・シークレットでは完全削除を確認します。",
-                "将历史移至回收站，或在回收站、片段和密钥中确认永久删除。",
-                "기록은 휴지통으로 보내고 휴지통·스니펫·시크릿에서는 영구 삭제를 확인합니다.",
+                "History items move to Bin. In Bin, Snippets and Keyring, kopipe asks before deleting for good.",
+                "履歴はゴミ箱に移ります。ゴミ箱・スニペット・シークレットでは、確認してから完全に削除します。",
+                "历史记录会移至回收站。在回收站、片段和密钥中，会先确认再永久删除。",
+                "기록은 휴지통으로 이동합니다. 휴지통·스니펫·시크릿에서는 확인한 뒤 영구 삭제합니다.",
             ),
             UiKeyAction::EditSelected => self.pick(
-                "Edit text inline or annotate an image before pasting.",
-                "テキストのインライン編集や画像の注釈編集を開きます。",
-                "行内编辑文本，或对图片进行标注与裁剪。",
-                "텍스트를 바로 수정하거나 이미지 편집기를 엽니다.",
+                "Change text or mark up an image before you paste it.",
+                "貼り付ける前に、文を直したり画像に書き込んだりできます。",
+                "粘贴前修改文本，或标注、裁剪图片。",
+                "붙여넣기 전에 텍스트를 고치거나 이미지에 표시를 넣습니다.",
             ),
             UiKeyAction::OpenReader => self.pick(
-                "Read long text or view an enlarged image with keyboard navigation.",
-                "長文の閲覧や画像の拡大表示をキーボードだけで操作できます。",
-                "使用纯键盘浏览长文本或查看大图。",
-                "키보드만으로 긴 글을 읽거나 이미지를 확대합니다.",
+                "Read long text or enlarge an image without the mouse.",
+                "長い文や画像を大きく表示し、キーボードだけで読めます。",
+                "放大显示长文本或图片，只用键盘即可浏览。",
+                "긴 글이나 이미지를 크게 띄우고 키보드만으로 봅니다.",
             ),
             UiKeyAction::OpenSettings => self.pick(
-                "Open or close the Settings panel.",
-                "設定画面を開閉します。",
-                "打开或关闭设置面板。",
-                "설정 화면을 열거나 닫습니다.",
+                "Change the language, theme, keys and more.",
+                "言語、テーマ、キーなどを変えられます。",
+                "更改语言、主题、快捷键等。",
+                "언어, 테마, 단축키 등을 바꿉니다.",
             ),
             UiKeyAction::OpenCommandPalette => self.pick(
-                "Search any action, tab, or tool by name.",
-                "コマンドやタブを名前で検索して実行します。",
-                "按名称搜索并执行任意命令、标签页或工具。",
-                "이름으로 명령, 탭, 도구를 검색해 실행합니다.",
+                "Find a command or tab by name and run it.",
+                "コマンドやタブを名前で探して実行します。",
+                "按名称查找命令或标签页并执行。",
+                "명령이나 탭을 이름으로 찾아 실행합니다.",
             ),
             UiKeyAction::CycleScope => self.pick(
-                "Filter clips to the app you came from, or search across all apps.",
-                "直前に使っていたアプリだけに絞るか、すべてを対象にするか切り替えます。",
-                "仅筛选来自当前应用的记录，或搜索全部应用。",
-                "직전 앱의 항목만 보거나 전체 앱에서 검색합니다.",
+                "Show copies from all apps, or only from the app you were using.",
+                "すべてのアプリを探すか、直前に使っていたアプリのコピーだけに絞ります。",
+                "搜索所有应用的记录，或只看刚才所用应用的记录。",
+                "모든 앱에서 찾거나 방금 쓰던 앱에서 복사한 항목만 봅니다.",
             ),
             UiKeyAction::NewItem => self.pick(
-                "Write a note in Later, or add an entry in Snippets, AI, or Keyring.",
-                "「後で貼る」のメモや、スニペット・AI・シークレットの新規項目を作ります。",
-                "编写稍后粘贴笔记，或在片段、AI、密钥中新建条目。",
-                "나중에 붙여넣기 메모나 스니펫·AI·시크릿 새 항목을 만듭니다.",
+                "Write a note in Later, or add an item in Snippets, AI or Keyring.",
+                "「後で貼る」に文を書くか、スニペット・AI・シークレットに項目を追加します。",
+                "在“稍后粘贴”中写一段文字，或在片段、AI、密钥中添加项目。",
+                "‘나중에’에 글을 쓰거나 스니펫·AI·시크릿에 항목을 추가합니다.",
             ),
             UiKeyAction::ToggleCompact => self.pick(
-                "Hide or show the right-hand preview pane in the detailed window.",
-                "詳細画面の右側プレビュー欄を隠したり表示したりします。",
-                "在详细窗口中隐藏或显示右侧预览栏。",
-                "자세한 창에서 오른쪽 미리보기 창을 숨기거나 표시합니다.",
+                "Hide or show the preview on the right of the detailed window.",
+                "詳細画面の右側にあるプレビューを隠すか、表示します。",
+                "隐藏或显示详细窗口右侧的预览。",
+                "자세한 창 오른쪽의 미리보기를 숨기거나 표시합니다.",
             ),
             UiKeyAction::ToggleExpandPreview => self.pick(
-                "Give the preview pane the full width of the window.",
-                "プレビュー欄をウィンドウ全体へ広げます。",
-                "将预览栏展开至整个窗口宽度。",
-                "미리보기 영역을 창 전체 너비로 넓힙니다.",
+                "Use the whole window for the preview. Press again to go back.",
+                "プレビューをウィンドウ全体に広げます。もう一度押すと戻ります。",
+                "用整个窗口显示预览，再按一次返回。",
+                "미리보기를 창 전체로 넓힙니다. 다시 누르면 돌아갑니다.",
             ),
         }
     }
 
     pub fn ui_keybind_recording_hint(self) -> &'static str {
         self.pick(
-            "Press a key combination (Ctrl/Alt/Super + key, Space, or F1–F24). Backspace resets to default, Esc cancels.",
-            "新しいキーを押してください（Ctrl/Alt/Super + キー、Space、F1–F24）。Backspace で初期値、Esc で中止。",
-            "请按下新快捷键（Ctrl/Alt/Super + 按键、Space 或 F1–F24）。Backspace 恢复默认，Esc 取消。",
-            "새 단축키를 누르세요 (Ctrl/Alt/Super + 키, Space, F1–F24). Backspace는 기본값 복원, Esc는 취소.",
+            "Press Ctrl, Alt or Super with a key, or press Space or F1–F24 alone. Backspace restores the default. Esc cancels.",
+            "Ctrl・Alt・Super とキーを一緒に押します。Space と F1〜F24 は単独でも使えます。Backspace で初期値に戻し、Esc で中止します。",
+            "请将 Ctrl、Alt 或 Super 与其他键一起按下，Space 和 F1–F24 可单独使用。Backspace 恢复默认，Esc 取消。",
+            "Ctrl, Alt, Super와 다른 키를 함께 누르세요. Space와 F1–F24는 단독으로도 쓸 수 있습니다. Backspace는 기본값 복원, Esc는 취소입니다.",
         )
     }
 
     pub fn ui_keybind_card_hint(self) -> &'static str {
         self.pick(
-            "Click or press Enter, then press a new key. Save with Ctrl+S.",
-            "クリックまたは Enter のあと新しいキーを押し、Ctrl+S で保存します。",
-            "点击或按 Enter 后按下新快捷键，再按 Ctrl+S 保存。",
-            "클릭하거나 Enter를 누른 뒤 새 키를 입력하고 Ctrl+S로 저장하세요.",
+            "Click or press Enter, then press the new keys. Save with Ctrl+S.",
+            "クリックするか Enter を押し、続けて新しいキーを押します。Ctrl+S で保存します。",
+            "点击或按 Enter，再按新的快捷键，然后用 Ctrl+S 保存。",
+            "클릭하거나 Enter를 누르고 새 키를 누른 뒤 Ctrl+S로 저장합니다.",
         )
     }
 
     pub fn reset_keybindings_btn(self) -> &'static str {
         self.pick(
-            "Reset keybindings",
-            "キーバインドを初期値に戻す",
-            "重置快捷键",
-            "단축키 초기화",
+            "Reset keys to default",
+            "キーを初期値に戻す",
+            "恢复默认快捷键",
+            "단축키를 기본값으로 되돌리기",
         )
     }
 
     pub fn desktop_shortcut_guide_title(self, desktop: DesktopKind) -> &'static str {
         match desktop {
             DesktopKind::Hyprland => self.pick(
-                "Hyprland shortcuts (managed automatically)",
-                "Hyprland ショートカット（自動反映）",
-                "Hyprland 快捷键（自动写入配置）",
-                "Hyprland 단축키 (자동 관리)",
+                "Hyprland: kopipe sets the keys for you",
+                "Hyprland では kopipe がキーを登録します",
+                "在 Hyprland 中由 kopipe 设置快捷键",
+                "Hyprland에서는 kopipe가 키를 등록합니다",
             ),
             DesktopKind::Sway => self.pick(
-                "Sway shortcuts (managed automatically)",
-                "Sway ショートカット（自動反映）",
-                "Sway 快捷键（自动写入配置）",
-                "Sway 단축키 (자동 관리)",
+                "Sway: kopipe sets the keys for you",
+                "Sway では kopipe がキーを登録します",
+                "在 Sway 中由 kopipe 设置快捷键",
+                "Sway에서는 kopipe가 키를 등록합니다",
             ),
             DesktopKind::Gnome => self.pick(
-                "Set a shortcut in GNOME Settings",
-                "GNOME 設定でショートカットを登録",
-                "在 GNOME 设置中绑定快捷键",
-                "GNOME 설정에서 단축키 지정",
+                "Add a shortcut in GNOME Settings",
+                "GNOME の「設定」でキーを登録",
+                "在 GNOME 设置中添加快捷键",
+                "GNOME 설정에서 단축키 추가",
             ),
             DesktopKind::Kde => self.pick(
-                "Set a shortcut in KDE System Settings",
-                "KDE システム設定でショートカットを登録",
-                "在 KDE 系统设置中绑定快捷键",
-                "KDE 시스템 설정에서 단축키 지정",
+                "Add a shortcut in KDE System Settings",
+                "KDE の「システム設定」でキーを登録",
+                "在 KDE 系统设置中添加快捷键",
+                "KDE 시스템 설정에서 단축키 추가",
             ),
             DesktopKind::LinuxOther => self.pick(
-                "Bind this command in your window manager",
-                "お使いのデスクトップ設定でこのコマンドを割り当て",
-                "在桌面环境或窗口管理器中绑定此命令",
-                "데스크톱 또는 창 관리자에서 이 명령을 바인딩",
+                "Add a shortcut in your desktop's settings",
+                "お使いのデスクトップの設定でキーを登録",
+                "在桌面环境的设置中添加快捷键",
+                "데스크톱 설정에서 단축키 추가",
             ),
             DesktopKind::MacOs => self.pick(
-                "Set a shortcut on macOS (Shortcuts / Raycast)",
-                "macOS でショートカットを設定（ショートカットアプリ等）",
-                "在 macOS 中设置快捷键（快捷指令 / Raycast）",
-                "macOS에서 단축키 설정 (단축어 / Raycast)",
+                "Add a shortcut on macOS",
+                "macOS でキーを登録",
+                "在 macOS 中添加快捷键",
+                "macOS에서 단축키 추가",
             ),
             DesktopKind::Windows => self.pick(
-                "Set a shortcut on Windows (Start menu / PowerToys)",
-                "Windows でショートカットを設定（スタートメニュー等）",
-                "在 Windows 中设置快捷键（开始菜单 / PowerToys）",
-                "Windows에서 단축키 설정 (시작 메뉴 / PowerToys)",
+                "Add a shortcut on Windows",
+                "Windows でキーを登録",
+                "在 Windows 中添加快捷键",
+                "Windows에서 단축키 추가",
             ),
         }
     }
@@ -247,46 +247,46 @@ impl L10n {
     pub fn desktop_shortcut_guide_body(self, desktop: DesktopKind) -> &'static str {
         match desktop {
             DesktopKind::Hyprland => self.pick(
-                "kopipe writes a managed block to your Hyprland config, checks conflicts, and reloads safely.",
-                "Hyprland 設定に管理ブロックを書き込み、競合チェック付きで安全に再読み込みします。",
-                "kopipe 会向 Hyprland 配置写入受管区块、检查冲突并安全重载。",
-                "Hyprland 설정에 관리 블록을 기록하고 충돌을 확인한 뒤 안전하게 다시 불러옵니다.",
+                "kopipe checks that the keys are free, adds them to your Hyprland config and reloads it. If that fails, it restores the file.",
+                "キーが空いているか確かめて Hyprland の設定に追加し、再読み込みします。失敗したときは元の設定に戻します。",
+                "kopipe 会先确认快捷键未被占用，再写入 Hyprland 配置并重新加载。如果失败，会恢复原来的文件。",
+                "키가 비어 있는지 확인한 뒤 Hyprland 설정에 추가하고 다시 불러옵니다. 실패하면 원래 파일로 되돌립니다.",
             ),
             DesktopKind::Sway => self.pick(
-                "kopipe writes a managed bindsym block to ~/.config/sway/config, checks conflicts, and reloads safely.",
-                "~/.config/sway/config に管理ブロックを書き込み、競合チェック付きで安全に再読み込みします。",
-                "kopipe 会向 ~/.config/sway/config 写入受管 bindsym 区块、检查冲突并安全重载。",
-                "~/.config/sway/config에 관리 bindsym 블록을 기록하고 충돌을 확인한 뒤 안전하게 다시 불러옵니다.",
+                "kopipe checks that the keys are free, adds them to ~/.config/sway/config and reloads Sway. If that fails, it restores the file.",
+                "キーが空いているか確かめて ~/.config/sway/config に追加し、Sway を再読み込みします。失敗したときは元の設定に戻します。",
+                "kopipe 会先确认快捷键未被占用，再写入 ~/.config/sway/config 并重新加载 Sway。如果失败，会恢复原来的文件。",
+                "키가 비어 있는지 확인한 뒤 ~/.config/sway/config에 추가하고 Sway를 다시 불러옵니다. 실패하면 원래 파일로 되돌립니다.",
             ),
             DesktopKind::Gnome => self.pick(
-                "Open Settings → Keyboard → View and Customize Shortcuts → Custom Shortcuts, then paste the command below.",
-                "設定 → キーボード → ショートカットの表示とカスタマイズ → 独自ショートカットを開き、下のコマンドを貼り付けてください。",
-                "打开 设置 → 键盘 → 查看并自定义快捷键 → 自定义快捷键，然后粘贴下方命令。",
-                "설정 → 키보드 → 단축키 보기 및 사용자 지정 → 사용자 지정 단축키에서 아래 명령을 붙여넣으세요.",
+                "Open Settings → Keyboard → View and Customize Shortcuts → Custom Shortcuts. Add a shortcut, paste the command below and choose a key.",
+                "「設定」→「キーボード」→「ショートカットの表示とカスタマイズ」→「カスタムショートカット」で項目を追加し、下のコマンドを貼り付けてキーを選びます。",
+                "打开“设置”→“键盘”→“查看及自定义快捷键”→“自定义快捷键”，添加一项，粘贴下方命令并选择按键。",
+                "설정 → 키보드 → 바로 가기 보기 및 사용자 설정 → 바로 가기 사용자 설정에서 항목을 추가하고 아래 명령을 붙여넣은 뒤 키를 고르세요.",
             ),
             DesktopKind::Kde => self.pick(
-                "Open System Settings → Keyboard → Shortcuts → Add New → Command or Script, then paste the command below.",
-                "システム設定 → キーボード → ショートカット → 新規追加 → コマンドまたはスクリプトを開き、下のコマンドを貼り付けてください。",
-                "打开 系统设置 → 键盘 → 快捷键 → 添加新的 → 命令或脚本，然后粘贴下方命令。",
-                "시스템 설정 → 키보드 → 단축키 → 새로 추가 → 명령 또는 스크립트에서 아래 명령을 붙여넣으세요.",
+                "Open System Settings → Keyboard → Shortcuts. Add a command or script, paste the command below and choose a key.",
+                "「システム設定」→「キーボード」→「ショートカット」でコマンドを追加し、下のコマンドを貼り付けてキーを選びます。",
+                "打开“系统设置”→“键盘”→“快捷键”，添加命令或脚本，粘贴下方命令并选择按键。",
+                "시스템 설정 → 키보드 → 단축키에서 명령 또는 스크립트를 추가하고 아래 명령을 붙여넣은 뒤 키를 고르세요.",
             ),
             DesktopKind::LinuxOther => self.pick(
-                "Copy the command below and assign an unused global shortcut in your desktop settings.",
-                "下のコマンドをコピーし、お使いのデスクトップ環境で空いているショートカットに割り当ててください。",
-                "复制下方命令，并在桌面环境设置中为其分配一个未占用的全局快捷键。",
-                "아래 명령을 복사해 데스크톱 설정에서 비어 있는 전역 단축키에 할당하세요.",
+                "Copy the command below and give it a free key in your desktop's keyboard settings.",
+                "下のコマンドをコピーし、デスクトップのキーボード設定で空いているキーに割り当てます。",
+                "复制下方命令，在桌面环境的键盘设置中为它分配一个未被占用的快捷键。",
+                "아래 명령을 복사해 데스크톱의 키보드 설정에서 비어 있는 키에 할당하세요.",
             ),
             DesktopKind::MacOs => self.pick(
-                "Assign a shortcut to the command below in Shortcuts, Automator, or Raycast. Grant Accessibility permission for automatic paste.",
-                "下のコマンドをショートカットアプリや Raycast に割り当ててください。自動貼り付けには「アクセシビリティ」権限が必要です。",
-                "在快捷指令、自动操作或 Raycast 中为下方命令设置快捷键。自动粘贴需要授予辅助功能权限。",
-                "단축어 앱이나 Raycast에서 아래 명령에 단축키를 지정하세요. 자동 붙여넣기에는 손쉬운 사용 권한이 필요합니다.",
+                "In the Shortcuts app, add Run Shell Script with the command below and give it a key. Raycast works too. Automatic paste needs Accessibility permission.",
+                "「ショートカット」アプリの「シェルスクリプトを実行」に下のコマンドを入れ、キーを割り当てます。Raycast でも登録できます。自動貼り付けには「アクセシビリティ」の許可が必要です。",
+                "在“快捷指令”App 中添加“运行 Shell 脚本”，填入下方命令并指定按键。也可以使用 Raycast。自动粘贴需要“辅助功能”权限。",
+                "단축어 앱에서 ‘셸 스크립트 실행’에 아래 명령을 넣고 키를 지정하세요. Raycast도 쓸 수 있습니다. 자동 붙여넣기에는 ‘손쉬운 사용’ 권한이 필요합니다.",
             ),
             DesktopKind::Windows => self.pick(
-                "Open the Kopipe Start menu shortcut properties to assign a Shortcut key, or bind the command below in PowerToys.",
-                "スタートメニューの Kopipe ショートカットのプロパティでショートカットキーを設定するか、PowerToys 等に下のコマンドを登録してください。",
-                "在开始菜单 Kopipe 快捷方式属性中设置快捷键，或在 PowerToys 等工具中绑定下方命令。",
-                "시작 메뉴 Kopipe 바로 가기 속성에서 바로 가기 키를 지정하거나 PowerToys 등에 아래 명령을 등록하세요.",
+                "In the Start menu, open the properties of the Kopipe shortcut and set a Shortcut key. You can also use the command below in PowerToys.",
+                "スタートメニューにある Kopipe のプロパティを開き、「ショートカット キー」を設定します。PowerToys に下のコマンドを登録してもかまいません。",
+                "打开开始菜单中 Kopipe 快捷方式的属性，设置“快捷键”。也可以在 PowerToys 中使用下方命令。",
+                "시작 메뉴에 있는 Kopipe의 속성을 열고 ‘바로 가기 키’를 지정하세요. PowerToys에서 아래 명령을 써도 됩니다.",
             ),
         }
     }
@@ -302,66 +302,66 @@ impl L10n {
 
     pub fn onboarding_step_label(self, step: OnboardingStep) -> &'static str {
         match step {
-            OnboardingStep::Setup => self.pick("1. Setup", "1. 初期設定", "1. 基础设置", "1. 기본 설정"),
-            OnboardingStep::Search => self.pick("2. Search", "2. 検索を試す", "2. 体验搜索", "2. 검색 체험"),
-            OnboardingStep::MultiPaste => self.pick("3. Multi-paste", "3. まとめて貼る", "3. 批量粘贴", "3. 순서대로 붙여넣기"),
-            OnboardingStep::Explore => self.pick("4. Ready", "4. 詳細と完了", "4. 详细与完成", "4. 완료"),
+            OnboardingStep::Setup => self.pick("1. Setup", "1. 初期設定", "1. 设置", "1. 설정"),
+            OnboardingStep::Search => self.pick("2. Search", "2. 検索", "2. 搜索", "2. 검색"),
+            OnboardingStep::MultiPaste => self.pick("3. Multi-paste", "3. まとめて貼る", "3. 批量粘贴", "3. 모아 붙여넣기"),
+            OnboardingStep::Explore => self.pick("4. Ready", "4. 準備完了", "4. 准备就绪", "4. 준비 완료"),
         }
     }
 
     pub fn onboarding_step_heading(self, step: OnboardingStep) -> &'static str {
         match step {
             OnboardingStep::Setup => self.pick(
-                "Set your language, theme, and launch shortcut",
-                "言語・テーマ・起動キーを整えましょう",
-                "设置语言、主题和启动快捷键",
-                "언어, 테마, 실행 단축키를 설정하세요",
+                "Choose your language, theme and the key that opens kopipe",
+                "言語、テーマ、kopipe を開くキーを決めましょう",
+                "选择语言、主题和打开 kopipe 的快捷键",
+                "언어, 테마, kopipe를 여는 키를 정하세요",
             ),
             OnboardingStep::Search => self.pick(
-                "Find an earlier clip without switching input mode",
-                "IME を切り替えずに、覚えている言葉で探せます",
-                "无需切换输入法，直接输入关键词即可找到内容",
-                "입력기를 바꾸지 않고도 기억나는 단어로 바로 찾으세요",
+                "Find an earlier copy by typing a few letters",
+                "日本語入力に切り替えなくても、ローマ字のまま探せます",
+                "不用切换输入法，直接输入拼音就能找到",
+                "한/영을 바꾸지 않아도 바로 찾을 수 있습니다",
             ),
             OnboardingStep::MultiPaste => self.pick(
-                "Select two clips and paste them in numbered order",
-                "複数のコピーを番号順に選んで、一度に貼り付けられます",
-                "按编号选择多条内容，一次按顺序粘贴",
-                "여러 항목을 번호순으로 골라 한 번에 붙여넣으세요",
+                "Pick two copies and paste them in one go",
+                "2 件選んで、選んだ順に一度で貼り付けましょう",
+                "选择两条记录，按选择的顺序一次粘贴",
+                "두 항목을 고르고 고른 순서대로 한 번에 붙여넣으세요",
             ),
             OnboardingStep::Explore => self.pick(
-                "Switch views and check shortcuts anytime",
-                "詳細画面の切り替えとキー一覧をいつでも呼び出せます",
-                "随时切换详细视图并查看当前场景快捷键",
-                "자세한 창 전환과 단축키 가이드를 언제든 열어보세요",
+                "See more when you need it",
+                "詳しく見たいときの画面と、キーの調べ方です",
+                "需要时，可以查看更多内容和快捷键",
+                "필요할 때 자세한 창과 단축키를 확인하세요",
             ),
         }
     }
 
     pub fn onboarding_search_hint(self) -> &'static str {
         self.pick(
-            "Practice data only (your history is untouched). Try typing \"fri\" or \"shipping\".",
-            "練習用データです（実際の履歴は汚れません）。「kaigi」や「kensaku」と打ってみましょう。",
-            "仅使用练习数据（不会写入你的历史记录）。试试输入 \"huiyi\" 或 \"sousuo\"。",
-            "연습용 데이터입니다(실제 기록은 변경되지 않습니다). \"검색\" 또는 \"rjator\"를 입력해 보세요.",
+            "These are practice items. Your own history stays as it is. Type \"fri\" or \"shipping\".",
+            "練習用の項目です。ご自身の履歴は変わりません。「kaigi」か「kensaku」と入力してみましょう。",
+            "这些是练习内容，不会影响你的历史记录。试着输入“huiyi”或“sousuo”。",
+            "연습용 항목이며 실제 기록은 바뀌지 않습니다. ‘검색’을 입력해 보세요. 영문 상태로 ‘rjator’라고 쳐도 찾습니다.",
         )
     }
 
     pub fn onboarding_multi_paste_hint(self) -> &'static str {
         self.pick(
-            "Press Ctrl+X (or Shift+↓ / click) to pick 2 practice items, then press Enter to paste them into the practice draft.",
-            "練習リストから Ctrl+X（または Shift+↓ / クリック）で 2 件選び、Enter で下の模擬入力欄に順番どおり貼り付けてみましょう。",
-            "按 Ctrl+X（或 Shift+↓ / 点击）选中 2 条练习记录，然后按 Enter 按顺序粘贴到下方模拟草稿区。",
-            "연습 목록에서 Ctrl+X(또는 Shift+↓ / 클릭)로 2개를 고른 뒤 Enter를 눌러 아래 연습 입력란에 순서대로 붙여넣어 보세요.",
+            "Pick two items with Ctrl+X, Shift+↓ or a click. Then press Enter to paste them into the practice draft below.",
+            "Ctrl+X、Shift+↓、クリックのどれかで 2 件選びます。Enter を押すと、下の練習用の下書きに順番どおり入ります。",
+            "用 Ctrl+X、Shift+↓ 或点击选择两条，再按 Enter，即可按顺序粘贴到下方的练习草稿。",
+            "Ctrl+X, Shift+↓ 또는 클릭으로 두 항목을 고르세요. Enter를 누르면 아래 연습용 초안에 순서대로 들어갑니다.",
         )
     }
 
     pub fn onboarding_explore_hint(self) -> &'static str {
         self.pick(
-            "Try toggling the Simple ↔ Detailed preview below, or open the Keyboard Guide (Hold Ctrl for 850ms).",
-            "下のシンプル ↔ 詳細プレビューを切り替えるか、Ctrl 長押し（またはボタン）でキーボードガイドを開いてみましょう。",
-            "试试在下方切换简洁 ↔ 详细预览，或长按 Ctrl（或点击按钮）打开快捷键指南。",
-            "아래에서 간단 ↔ 자세히 미리보기를 전환하거나 Ctrl을 길게 눌러 단축키 가이드를 열어보세요.",
+            "Switch the preview below between the simple and the detailed window. Hold Ctrl for about a second to see the Keyboard Guide.",
+            "下の見本で、シンプルな画面と詳細画面を切り替えてみましょう。Ctrl を 1 秒ほど押し続けると、キーボードガイドが開きます。",
+            "试着在下方切换简洁窗口和详细窗口。按住 Ctrl 约一秒，会显示快捷键指南。",
+            "아래에서 간단한 창과 자세한 창을 전환해 보세요. Ctrl을 1초쯤 누르고 있으면 단축키 가이드가 열립니다.",
         )
     }
 
@@ -376,10 +376,10 @@ impl L10n {
 
     pub fn configure_keybindings_label(self) -> &'static str {
         self.pick(
-            "Configure keybindings",
-            "キーバインドを設定",
-            "配置快捷键",
-            "단축키 설정",
+            "Change keys",
+            "キーを変更",
+            "更改快捷键",
+            "단축키 변경",
         )
     }
 }
@@ -387,16 +387,28 @@ impl L10n {
 #[cfg(test)]
 mod onboarding_i18n_tests {
     use super::*;
+    use crate::onboarding::OnboardingState;
     use kopipe_core::UiLanguage;
 
     #[test]
     fn all_onboarding_and_keybinding_strings_are_non_empty_in_all_four_languages() {
         for lang in [UiLanguage::En, UiLanguage::Ja, UiLanguage::Zh, UiLanguage::Ko] {
             let t = L10n(lang);
-            assert!(!t.keybindings_section_label().is_empty());
-            assert!(!t.keybindings_section_subtitle().is_empty());
-            assert!(!t.onboarding_title().is_empty());
-            assert!(!t.start_tutorial_label().is_empty());
+            for text in [
+                t.keybindings_section_label(),
+                t.keybindings_section_subtitle(),
+                t.ui_keybind_recording_hint(),
+                t.ui_keybind_card_hint(),
+                t.reset_keybindings_btn(),
+                t.onboarding_title(),
+                t.onboarding_search_hint(),
+                t.onboarding_multi_paste_hint(),
+                t.onboarding_explore_hint(),
+                t.start_tutorial_label(),
+                t.configure_keybindings_label(),
+            ] {
+                assert!(!text.is_empty());
+            }
             for action in UiKeyAction::ALL {
                 assert!(!t.keybinding_action_label(action).is_empty());
                 assert!(!t.keybinding_action_desc(action).is_empty());
@@ -416,6 +428,23 @@ mod onboarding_i18n_tests {
             for step in OnboardingStep::ALL {
                 assert!(!t.onboarding_step_label(step).is_empty());
                 assert!(!t.onboarding_step_heading(step).is_empty());
+            }
+        }
+    }
+
+    #[test]
+    fn the_words_that_the_search_step_suggests_complete_it() {
+        for (lang, words) in [
+            (UiLanguage::En, ["fri", "shipping"]),
+            (UiLanguage::Ja, ["kaigi", "kensaku"]),
+            (UiLanguage::Zh, ["huiyi", "sousuo"]),
+            (UiLanguage::Ko, ["검색", "rjator"]),
+        ] {
+            for word in words {
+                assert!(L10n(lang).onboarding_search_hint().contains(word), "{word}");
+                let mut state = OnboardingState::new();
+                state.set_search_query(word.to_owned(), lang, true);
+                assert!(state.search_completed, "{word}");
             }
         }
     }

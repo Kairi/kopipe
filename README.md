@@ -29,7 +29,7 @@ Coming from v1.1.0? Read [before you upgrade](#upgrade-from-v110) first.
 
 On Linux, the release needs glibc 2.39 or later, as in Ubuntu 24.04. Check `getconf GNU_LIBC_VERSION` first. On an older system, [build from source](#build-from-source). The shell installer checks that a new binary can start before replacing an existing installation.
 
-On Hyprland, the installer binds free shortcuts and leaves yours alone. To add none, replace the final `bash` below with `bash -s -- --no-bindings` before running the installer or adding the Omarchy plugin.
+On Hyprland and Sway, the installer binds free shortcuts and leaves yours alone. To add none, replace the final `bash` below with `bash -s -- --no-bindings` before running the installer or adding the Omarchy plugin.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/Kairi/kopipe/main/install.sh | bash
@@ -54,7 +54,7 @@ If the binary is missing, click the bar widget to install it. Once installed, le
 | Desktop | Before your first paste |
 | --- | --- |
 | Linux | Use a Wayland compositor with clipboard data control, such as Hyprland or Sway. Install `wl-clipboard`. Automatic paste depends on the compositor and available input tools. kopipe recognizes installed terminals by their desktop files. |
-| Sway | Install `wtype`. kopipe uses `SWAYSOCK` for app filters, exclusions and automatic terminal paste. Run the daemon in your Sway session. |
+| Sway | Install `wtype`. kopipe uses `SWAYSOCK` for app filters, exclusions and automatic terminal paste. Run the daemon in your Sway session. `kopipe setup` binds `Super+Ctrl+V` if the key is free. |
 | Hyprland | Try `Super+Ctrl+V`. kopipe targets the original window with either the Lua or legacy shortcut dispatcher. If the popup doesn’t open, follow the [binding instructions](https://kairi.github.io/kopipe/manual.html#hotkey). |
 | macOS | Assign a shortcut to `~/.local/bin/kopipe toggle` and grant Accessibility access for automatic paste. Captures text and images (PNG, TIFF, JPEG). |
 | Windows | Assign a shortcut to `%LOCALAPPDATA%\kopipe\bin\kopipe.exe` with the argument `toggle`. |
@@ -62,6 +62,8 @@ If the binary is missing, click the bar widget to install it. Once installed, le
 Run `kopipe doctor` and `kopipe status`. If your shell cannot find the command on Linux or macOS, use `~/.local/bin/kopipe`. If the service is offline, start `kopipe daemon` in a terminal and leave it running. Use `kopipe resume` if recording is paused. Bind `kopipe toggle` using its full path on desktops without a shortcut.
 
 `kopipe setup` checks recording and creates a launcher in the Linux app menu, macOS ~/Applications or Windows Start menu. Open Kopipe there and use `Shift+Enter` to copy a clip before setting up a hotkey.
+
+On a new computer, setup also opens a four-step tutorial. Choose your language, theme and launch key, then try a search and paste two items in order. It uses practice items, so your history and clipboard stay as they are. Press `Esc` to skip it, or run `kopipe setup --no-ui` to keep it from opening. To see it again, run `kopipe ui --welcome` or choose **Start interactive tutorial** in the Command Palette (<!--key:OpenCommandPalette-->`Ctrl+Shift+P`). Upgrades don’t open it.
 
 A shortcut bound to `kopipe ui --one-shot` lets you paste a saved clip even when the recorder is offline. The popup closes before sending the paste key to a supported destination. Use `Shift+Enter` to copy only. Start the recorder to capture new clips.
 
@@ -139,7 +141,7 @@ Quit the installed daemon and popup first. Use the same build for the daemon, po
 
 Run `./target/release/kopipe daemon` in one terminal, then `./target/release/kopipe status` and `./target/release/kopipe toggle` in another. On Windows use `.\target\release\kopipe.exe`. Bind the absolute path followed by `toggle` to open it while typing in another app.
 
-On Hyprland, `kopipe setup` checks for conflicting shortcuts, uses the executable path and verifies registration in an active session. Use `--no-bindings` to manage your own shortcuts. If a watcher stops, `kopipe status` reports `RECORDING FAILED` and `kopipe doctor` explains the next step. The popup also indicates the problem. In `status --json`, `running` describes the daemon and `recorder_error` appears only on failure.
+On Hyprland and Sway, `kopipe setup` checks for conflicting shortcuts, uses the executable path and verifies registration in an active session. Use `--no-bindings` to manage your own shortcuts. If a watcher stops, `kopipe status` reports `RECORDING FAILED` and `kopipe doctor` explains the next step. The popup also indicates the problem. In `status --json`, `running` describes the daemon and `recorder_error` appears only on failure.
 
 ### Keyboard shortcuts
 
@@ -175,8 +177,9 @@ Hold `Ctrl` for 850 ms to see shortcuts for the current tab and selection (and p
 | Move 10 rows | <!--key:PageUp-->`PageUp` / <!--key:PageDown-->`PageDown` |
 | Switch between the simple and the detailed window | <!--key:NextCategory-->`Tab` from the simple window, or <!--key:ToggleDetail-->`Space` with an empty search or after <!--key:SelectPrev.2-->`↑` / <!--key:SelectNext.2-->`↓` |
 | Pick a recent copy and paste it with one hand (Hyprland) | Hold `Super+Ctrl` and press `V` twice or more. Release the keys to paste, or press `Esc` to cancel. `Shift` steps back. |
-| Open the detailed window at once (Hyprland, after `kopipe setup`) | `Super+Ctrl+Shift+V` |
-| Change the keys that open kopipe (Hyprland) | **Settings → Tabs & Layout**, or `kopipe config set shortcuts.toggle "Super+Shift+Space"` and `shortcuts.toggle_details` for the detailed window |
+| Open the detailed window at once (Hyprland and Sway, after `kopipe setup`) | `Super+Ctrl+Shift+V` |
+| Change the keys that open kopipe | **Settings → Keybindings** (`Ctrl+,`, then `Ctrl+8`). On Hyprland and Sway, also `kopipe config set shortcuts.toggle "Super+Shift+Space"` and `shortcuts.toggle_details`. On other desktops, Settings shows the steps and the command to copy. |
+| Change the keys inside kopipe | **Settings → Keybindings**, or for example `kopipe config set keybindings.edit_selected "Ctrl+G"`. [All 12 names](docs/configuration.md#keys-inside-kopipe) |
 | Select rows, also from different searches | <!--key:SelectRow-->`Ctrl+X` selects a row and moves to the next one. Press it on a selected row to remove that row. `Ctrl+click`, `Shift+click` and <!--key:ExtendSelectPrev-->`Shift+↑` / <!--key:ExtendSelectNext-->`Shift+↓` also select. `Esc` clears the search first and then the selection. |
 | Paste the selection in numbered order | `Enter` pastes [text, images and files one after another](https://kairi.github.io/kopipe/functions.html#paste-in-order). `Shift+Enter` copies a selection of only texts or only files. |
 | Act on the whole selection | The bar below the list shows the keys. <!--key:DeleteSelected-->`Ctrl+D` deletes, <!--key:TogglePin-->`Ctrl+S` pins, <!--key:OpenSelectedUrl-->`Ctrl+O` opens links, <!--key:SaveToFile-->`Ctrl+Shift+S` saves each row to a file, <!--key:CreateBundle-->`Ctrl+B` starts a private bundle and <!--key:MoveToFolder-->`Ctrl+M` moves snippets to a folder. |
@@ -199,7 +202,7 @@ Hold `Ctrl` for 850 ms to see shortcuts for the current tab and selection (and p
 | Edit an existing text item | <!--key:EditSelected-->`Ctrl+E`, then <!--key:SaveOnly-->`Ctrl+Alt+S` to save in place or `Ctrl+S` to save and paste (save and copy in copy-only mode) |
 | Edit with Emacs keys in text editors | Movement: `Ctrl+A` / `Ctrl+E` (line start / end), `Ctrl+F` / `Ctrl+B` / `Ctrl+N` / `Ctrl+P`, `Alt+F` / `Alt+B`, `Alt+<` / `Alt+>`. Editing: `Ctrl+D` / `Ctrl+H`, `Ctrl+K` / `Ctrl+U` / `Ctrl+W` / `Alt+Backspace` / `Alt+D` (in-memory kill buffer), `Ctrl+Y` (yank, or OS paste when empty), `Ctrl+/` or `Ctrl+_` (undo), `Ctrl+Shift+Z` (redo). Search bars keep their normal shortcuts. |
 | Open a clip or note in an external editor | <!--key:OpenExternalEditor-->`Ctrl+Shift+E`. File saves update the same item while the editor stays open. |
-| Open settings | <!--key:OpenSettings-->`Ctrl+,` (`/` searches all 7 sections, `Ctrl+1`–`Ctrl+7` switch sections, `←` / `→` steps options or reorders tabs, `Ctrl+S` saves and live-reloads daemon workers) |
+| Open settings | <!--key:OpenSettings-->`Ctrl+,` (`/` searches all 8 sections, `Ctrl+1`–`Ctrl+8` switch sections, `←` / `→` steps options or reorders tabs, `Ctrl+S` saves and live-reloads daemon workers) |
 
 In Snippets, save `Hello {{name}}, see you on {{day|Tuesday|Friday}}.` and press `Enter` on the newly selected template. Type a name, press `Tab`, choose Friday with `→` and press `Enter`. More [examples](https://kairi.github.io/kopipe/examples.html) cover the shell, OCR, screenshots, colors and themes.
 
