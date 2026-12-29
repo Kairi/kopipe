@@ -6,6 +6,7 @@ pub use helpers::*;
 use helpers::is_registered_terminal;
 
 use crate::model::PasteStrategy;
+use crate::shortcut::ShortcutsConfig;
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -586,6 +587,7 @@ impl Default for AgentCaptureConfig {
 #[serde(default)]
 pub struct KopipeConfig {
     pub ui: UiConfig,
+    pub shortcuts: ShortcutsConfig,
     pub theme: ThemeConfig,
     pub features: FeaturesConfig,
     pub history: HistoryConfig,

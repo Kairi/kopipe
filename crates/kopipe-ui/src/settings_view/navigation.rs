@@ -3,6 +3,7 @@ use super::{
     SettingsSection,
 };
 use super::history_sync::RELAY_LIMITS;
+use super::shortcuts::{DETAILS_CARD, FIRST_TAB, TOGGLE_CARD};
 use crate::{KopipeWindow, backend};
 use gpui_kit::*;
 use kopipe_core::{
@@ -62,7 +63,7 @@ impl KopipeWindow {
             SettingsSection::Appearance => 5,
             SettingsSection::TabsAndLayout => {
                 let (enabled, disabled) = self.settings_tab_lists();
-                3 + enabled.len() + disabled.len()
+                FIRST_TAB + enabled.len() + disabled.len()
             }
             SettingsSection::Features => 7,
             SettingsSection::PrivacyAndSecrets => 4,
@@ -162,9 +163,9 @@ impl KopipeWindow {
         let idx = self
             .settings_focus_idx
             .min(self.settings_item_count().saturating_sub(1));
-        if self.settings_section == SettingsSection::TabsAndLayout && idx >= 3 {
+        if self.settings_section == SettingsSection::TabsAndLayout && idx >= FIRST_TAB {
             let (enabled, disabled) = self.settings_tab_lists();
-            let tab_pos = idx - 3;
+            let tab_pos = idx - FIRST_TAB;
             if let Some(tab_id) = enabled.get(tab_pos) {
                 if self.settings_draft.ui.tabs.len() > 1 {
                     self.settings_draft
@@ -178,6 +179,10 @@ impl KopipeWindow {
                 self.settings_status = None;
             }
             cx.notify();
+            return;
+        }
+        if self.settings_section == SettingsSection::TabsAndLayout && [TOGGLE_CARD, DETAILS_CARD].contains(&idx) {
+            self.record_shortcut(idx, window, cx);
             return;
         }
         self.settings_step_focused_item(1, window, cx);
@@ -269,9 +274,9 @@ impl KopipeWindow {
             (SettingsSection::TabsAndLayout, 2) => {
                 self.settings_draft.ui.pins_first = !self.settings_draft.ui.pins_first;
             }
-            (SettingsSection::TabsAndLayout, idx) if idx >= 3 => {
+            (SettingsSection::TabsAndLayout, idx) if idx >= FIRST_TAB => {
                 let (enabled, _) = self.settings_tab_lists();
-                let tab_pos = idx - 3;
+                let tab_pos = idx - FIRST_TAB;
                 if let Some(tab_id) = enabled.get(tab_pos)
                     && let Some(pos) = self
                         .settings_draft
@@ -518,6 +523,7 @@ impl KopipeWindow {
                     || d.ui.position != c.ui.position
                     || d.ui.compact_mode != c.ui.compact_mode
                     || d.ui.pins_first != c.ui.pins_first
+                    || d.shortcuts != c.shortcuts
             }
             SettingsSection::Features => d.features != c.features,
             SettingsSection::PrivacyAndSecrets => d.privacy != c.privacy,
@@ -534,6 +540,7 @@ impl KopipeWindow {
     }
 
     pub(crate) fn save_settings_draft(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.shortcut_recorder = None;
         match backend::save_and_reload_config(&self.app.config, &self.settings_draft) {
             Ok(()) => {
                 self.apply_config(self.settings_draft.clone(), window, cx);

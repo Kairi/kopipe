@@ -19,7 +19,7 @@ pub use tailscale::{
 };
 
 use anyhow::Result;
-use kopipe_core::{KopipeConfig, NewHistoryEntry, ThemePalette};
+use kopipe_core::{KopipeConfig, NewHistoryEntry, ShortcutsConfig, ThemePalette};
 pub use kopipe_core::{PopupAnchorCorner, PopupPlacement, WorkAreaRect};
 #[cfg(target_os = "linux")]
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -30,7 +30,7 @@ use std::sync::{Arc, RwLock};
 pub use kopipe_platform_linux::{
     HyprlandBackend as PlatformWindowBackend, HyprpickerBackend as PlatformColorPickerBackend,
     WaylandClipboardBackend as PlatformClipboardBackend, clipboard::MissingDataControl,
-    hyprland::prepare_hyprland_popup,
+    hyprland::prepare_hyprland_popup, shortcuts,
 };
 
 #[cfg(target_os = "macos")]
@@ -46,6 +46,31 @@ pub use kopipe_platform_windows::{
     WindowsColorPickerBackend as PlatformColorPickerBackend,
     WindowsWindowBackend as PlatformWindowBackend,
 };
+
+/// Whether kopipe can bind the keys that open it. Elsewhere, the desktop's own settings do.
+pub fn manages_shortcuts() -> bool {
+    #[cfg(target_os = "linux")]
+    return shortcuts::is_hyprland();
+    #[cfg(not(target_os = "linux"))]
+    false
+}
+
+/// Binds changed keys, or fails without a change. Returns false when the desktop has to do it.
+pub fn change_shortcuts(before: &ShortcutsConfig, keys: &ShortcutsConfig) -> Result<bool> {
+    if before == keys {
+        return Ok(true);
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let exe = std::env::current_exe()?;
+        // An update replaces the file while the popup keeps running.
+        let exe = exe.to_str().and_then(|path| path.strip_suffix(" (deleted)")).map_or(exe.clone(), Into::into);
+        let home = kopipe_core::user_home_dir().unwrap_or_else(std::env::temp_dir);
+        shortcuts::change(&home, &exe, before, keys)
+    }
+    #[cfg(not(target_os = "linux"))]
+    Ok(false)
+}
 
 #[cfg(target_os = "linux")]
 type WatcherState = AtomicBool;

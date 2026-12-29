@@ -223,6 +223,9 @@ pub(super) fn dispatch(
         UiCommand::Quit | UiCommand::Close | UiCommand::Open { .. } | UiCommand::Toggle { .. } => {
             if let Some(popup) = active {
                 let closed = popup.update(cx, |view, window, cx| {
+                    if matches!(cmd, UiCommand::Toggle { .. }) && view.record_own_shortcut(open_details, cx) {
+                        return false;
+                    }
                     if matches!(cmd, UiCommand::Toggle { .. }) && view.cycle_held(open_details, received, window, cx) {
                         return false;
                     }

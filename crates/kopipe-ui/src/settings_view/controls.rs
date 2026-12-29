@@ -75,6 +75,19 @@ impl KopipeWindow {
                 .child(label)
                 .child(icons::icon_glyph(icons::SYNC, rgb(palette.accent)))
                 .into_any_element(),
+            SettingValue::Keys(label, recording) => div()
+                .flex_shrink_0()
+                .px_2p5()
+                .py_1()
+                .rounded_md()
+                .border_1()
+                .bg(if recording { rgb(palette.accent) } else { inner_bg })
+                .border_color(rgb(if recording { palette.accent } else { palette.border }))
+                .text_color(rgb(if recording { palette.background } else { palette.accent }))
+                .text_xs()
+                .font_weight(FontWeight::MEDIUM)
+                .child(label)
+                .into_any_element(),
             SettingValue::Segmented { options, on_pick } => {
                 let accent = palette.accent;
                 let bg_on_accent = palette.background;

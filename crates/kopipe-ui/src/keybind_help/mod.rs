@@ -75,7 +75,7 @@ impl KopipeWindow {
             cx.spawn(async move |this, cx| {
                 cx.background_executor().timer(CTRL_HOLD_HELP_DELAY).await;
                 let _ = this.update(cx, |this, cx| {
-                    if this.ctrl_pressed && !this.ctrl_used_combo && !this.app.one_hand_paste_armed && this.ctrl_hold_gen == generation {
+                    if this.ctrl_pressed && this.shortcut_recorder.is_none() && !this.ctrl_used_combo && !this.app.one_hand_paste_armed && this.ctrl_hold_gen == generation {
                         this.keybind_overlay_open = true;
                         this.help_scroll.set_offset(point(px(0.), px(0.)));
                         cx.notify();

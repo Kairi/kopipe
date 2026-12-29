@@ -1,4 +1,5 @@
 use super::SettingValue;
+use super::shortcuts::{DETAILS_CARD, FIRST_TAB, TOGGLE_CARD};
 use crate::{KopipeWindow, hex_alpha, icons};
 use gpui_kit::component::*;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -81,8 +82,10 @@ impl KopipeWindow {
                 SettingValue::Toggle(draft.ui.pins_first),
                 cx,
             ))
+            .child(self.shortcut_card(TOGGLE_CARD, cx))
+            .child(self.shortcut_card(DETAILS_CARD, cx))
             .children(enabled_tabs.iter().enumerate().map(|(idx, tab_id)| {
-                let focus_idx = 3 + idx;
+                let focus_idx = FIRST_TAB + idx;
                 let focused = self.settings_focus_idx == focus_idx;
                 let tab_for_toggle = tab_id.clone();
                 let tab_for_up = tab_id.clone();
@@ -287,7 +290,7 @@ impl KopipeWindow {
                 }
             }))
             .children(disabled_tabs.iter().enumerate().map(|(idx, tab_id)| {
-                let focus_idx = 3 + enabled_count + idx;
+                let focus_idx = FIRST_TAB + enabled_count + idx;
                 let focused = self.settings_focus_idx == focus_idx;
                 let tab_for_enable = tab_id.clone();
                 let row = div()

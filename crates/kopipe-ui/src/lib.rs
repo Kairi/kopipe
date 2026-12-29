@@ -249,6 +249,9 @@ pub struct KopipeWindow {
     settings_scroll: ScrollHandle,
     pub(crate) settings_draft: KopipeConfig,
     pub(crate) settings_status: Option<String>,
+    /// kopipe can change the keys that open it on this desktop.
+    pub(crate) manages_shortcuts: bool,
+    shortcut_recorder: Option<Subscription>,
     pub(crate) sync_dashboard: Option<backend::SyncDashboardSnapshot>,
     pub(crate) sync_dashboard_loading: bool,
     sync_dashboard_task: Option<Task<()>>,
@@ -528,6 +531,8 @@ impl KopipeWindow {
             settings_open: false,
             settings_section: settings_view::SettingsSection::default(),
             settings_focus_idx: 0,
+            manages_shortcuts: kopipe_platform::manages_shortcuts(),
+            shortcut_recorder: None,
             settings_focus: cx.focus_handle(),
             settings_search_input,
             settings_query: String::new(),

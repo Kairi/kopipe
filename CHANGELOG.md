@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Added
+
+- **Choose the keys that open kopipe.** On Hyprland, set one key for the simple window and one for the detailed window under **Settings → Tabs & Layout**, or with `kopipe config set shortcuts.toggle` and `shortcuts.toggle_details`. kopipe refuses keys that something else uses and restores your Hyprland config if a reload fails.
+
+### Changed
+
+- `kopipe setup` no longer counts an `unbind` line as a use of the key.
+
 ## [1.3.0] - 2026-12-29
 
 ### Added

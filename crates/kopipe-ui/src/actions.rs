@@ -193,6 +193,7 @@ impl KopipeWindow {
         cx: &mut Context<Self>,
     ) {
         self.settings_open = false;
+        self.shortcut_recorder = None;
         self.settings_status = None;
         self.settings_clear_search(window, cx);
         self.preview_opacity = self.app.config.theme.opacity.clamp(0.55, 1.0);

@@ -55,7 +55,7 @@
 <nav aria-label="On this page">
 <p class="start">Start here</p>
 <ul>
-<li><a href="#install">Get your first paste working</a><ul><li><a href="#hotkey">Choose how to open kopipe</a></li><li><a href="#keep-keys">Keep your Hyprland shortcuts</a></li><li><a href="#startup">Start kopipe when you log in</a></li></ul></li>
+<li><a href="#install">Get your first paste working</a><ul><li><a href="#hotkey">Choose how to open kopipe</a></li><li><a href="#change-keys">Change the keys on Hyprland</a></li><li><a href="#keep-keys">Keep your Hyprland shortcuts</a></li><li><a href="#startup">Start kopipe when you log in</a></li></ul></li>
 <li><a href="#trouble">Fix a problem</a></li>
 <li><a href="#build-source">Build from source</a></li>
 </ul>
@@ -102,7 +102,7 @@
             In the default layout, <kbd>Ctrl+5</kbd> to <kbd>Ctrl+7</kbd> now open Later, Events and Bin.
           </aside>
 <h3 id="hotkey">Choose how to open kopipe</h3>
-<p>On Hyprland, setup can bind <kbd>Super+Ctrl+V</kbd>. Other desktops need a shortcut for <code>kopipe toggle</code>. Use the full executable path if your shortcut launcher cannot find it.</p>
+<p>On Hyprland, setup binds <kbd>Super+Ctrl+V</kbd> for the simple window and <kbd>Super+Ctrl+Shift+V</kbd> for the detailed one. <a href="#change-keys">You can change both</a>. Other desktops need a shortcut for <code>kopipe toggle</code>. Use the full executable path if your shortcut launcher cannot find it.</p>
 <div class="table-wrap"><table>
             <thead><tr><th>System</th><th>Command for the shortcut</th></tr></thead>
             <tbody>
@@ -137,6 +137,16 @@
 <p>Use a Wayland compositor with clipboard data control and install <code>wl-clipboard</code>. Automatic paste also depends on the compositor or OS permissions.</p>
 </div>
 </details>
+<h3 id="change-keys">Change the keys on Hyprland</h3>
+<ol class="steps">
+<li><strong>Open the setting.</strong> Press <kbd data-key="OpenSettings">Ctrl+,</kbd> in kopipe, then <kbd>Ctrl+2</kbd> for <strong>Tabs &amp; Layout</strong>.</li>
+<li><strong>Press the new keys.</strong> Select <strong>Key to open the simple window</strong> or <strong>Key to open the detailed window</strong> and press <kbd>Enter</kbd>. Then press the keys. <kbd>Backspace</kbd> turns the shortcut off and <kbd>Esc</kbd> keeps the current one.</li>
+<li><strong>Save.</strong> Press <kbd>Ctrl+S</kbd>. The new keys work at once.</li>
+</ol>
+<p>You can also set them in a terminal. Use <code>""</code> for no shortcut.</p>
+<div class="code-box"><pre>kopipe config set shortcuts.toggle "Super+Shift+Space"
+kopipe config set shortcuts.toggle_details "Super+Shift+D"</pre></div>
+<p>Use Super, Ctrl or Alt with a letter, number or named key, or a function key alone. If something else already uses the keys, kopipe tells you and changes nothing. After you edit <code>config.toml</code> by hand, run <code>kopipe setup</code>.</p>
 <h3 id="keep-keys">Keep your Hyprland shortcuts</h3>
 <p>Setup leaves shortcuts that you already use unchanged. On Omarchy, it replaces the default clipboard shortcut on <kbd>Super+Ctrl+V</kbd>. To skip editing the bindings file, use this installer command in place of the default one.</p>
 <div class="code-box"><pre>curl -fsSL https://raw.githubusercontent.com/Kairi/kopipe/main/install.sh | bash -s -- --no-bindings</pre></div>
@@ -276,7 +286,7 @@ cargo build --release --locked --bin kopipe</pre>
 <tbody>
 <tr>
                 <td><kbd>Super+Ctrl+V</kbd></td>
-                <td>Toggle the popup after setting up the <a href="#hotkey">Hyprland binding</a>.</td>
+                <td>Open or close the popup on Hyprland. <a href="#change-keys">You can change this key</a>.</td>
               </tr>
 <tr id="hold">
                 <td>Hold <kbd>Super+Ctrl</kbd>, press <kbd>V</kbd> repeatedly</td>
@@ -284,7 +294,7 @@ cargo build --release --locked --bin kopipe</pre>
               </tr>
 <tr>
                 <td><kbd>Super+Ctrl+Shift+V</kbd></td>
-                <td>Skip the simple window and open the <a href="#simple-window">detailed window</a>, after setting up the <a href="#hotkey">Hyprland binding</a>. If the simple window is open, this switches it.</td>
+                <td>Skip the simple window and open the <a href="#simple-window">detailed window</a>, on Hyprland. If the simple window is open, this switches it. <a href="#change-keys">You can change this key</a>.</td>
               </tr>
 <tr>
                 <td><kbd data-key="NextCategory">Tab</kbd> / <kbd data-key="ToggleDetail">Space</kbd></td>
@@ -1000,6 +1010,10 @@ font_size = 16.0      <span class="c-dim"># 12 ..= 22 px (live rem &amp; icon sc
 default_scope = <span class="c-amber">"global"</span>
 compact_mode = <span class="c-green">false</span>
 pins_first = <span class="c-green">false</span>    <span class="c-dim"># applies when the search is empty</span>
+
+<span class="c-accent">[shortcuts]</span>         <span class="c-dim"># Hyprland only. Run kopipe setup after an edit by hand</span>
+toggle = <span class="c-amber">"Super+Ctrl+V"</span>                <span class="c-dim"># simple window, "" for none</span>
+toggle_details = <span class="c-amber">"Super+Ctrl+Shift+V"</span>  <span class="c-dim"># detailed window</span>
 
 <span class="c-accent">[theme]</span>
 preset = <span class="c-amber">"auto"</span>      <span class="c-dim"># auto | tokyo-night | catppuccin-mocha | gruvbox-dark | nord | light</span>

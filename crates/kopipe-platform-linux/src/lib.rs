@@ -5,6 +5,8 @@ pub mod clipboard;
 pub mod color_picker;
 pub mod hyprland;
 pub mod omarchy_theme;
+mod config_block;
+pub mod shortcuts;
 mod sway;
 
 pub use caret::{PopupPlacement, resolve_popup_position};

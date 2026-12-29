@@ -466,6 +466,54 @@ impl L10n {
         )
     }
 
+    pub fn toggle_key_title(self) -> &'static str {
+        self.pick("Key to open the simple window", "シンプルな画面を開くキー", "打开简洁窗口的快捷键", "간단한 창을 여는 키")
+    }
+
+    pub fn toggle_details_key_title(self) -> &'static str {
+        self.pick("Key to open the detailed window", "詳細画面を開くキー", "打开详细窗口的快捷键", "자세한 창을 여는 키")
+    }
+
+    pub fn shortcut_card_hint(self) -> &'static str {
+        self.pick(
+            "Works in every app. Press Enter, then the new keys. Save with Ctrl+S.",
+            "どのアプリからでも使えます。Enter の後に新しいキーを押し、Ctrl+S で保存します。",
+            "在任何应用中都可使用。按 Enter，再按新的快捷键，然后用 Ctrl+S 保存。",
+            "모든 앱에서 사용할 수 있습니다. Enter를 누르고 새 키를 누른 뒤 Ctrl+S로 저장합니다.",
+        )
+    }
+
+    pub fn shortcut_recording_hint(self) -> &'static str {
+        self.pick(
+            "Backspace turns the shortcut off. Esc keeps the current one.",
+            "Backspace で割り当てなし、Esc で今のキーのまま戻ります。",
+            "Backspace 取消分配，Esc 保留当前快捷键。",
+            "Backspace는 할당 해제, Esc는 현재 키를 유지합니다.",
+        )
+    }
+
+    pub fn shortcut_elsewhere(self) -> &'static str {
+        self.pick(
+            "Assign a key to this command in your desktop's settings.",
+            "OS やデスクトップの設定で、このコマンドにキーを割り当ててください。",
+            "请在系统或桌面设置中为此命令分配快捷键。",
+            "운영체제나 데스크톱 설정에서 이 명령에 키를 할당하세요.",
+        )
+    }
+
+    pub fn press_keys(self) -> &'static str {
+        self.pick("Press the keys…", "キーを押してください…", "请按下快捷键…", "키를 누르세요…")
+    }
+
+    pub fn shortcut_rejected(self) -> &'static str {
+        self.pick(
+            "Hold Super, Ctrl or Alt with a letter, number or named key",
+            "Super・Ctrl・Alt と、文字・数字などのキーを組み合わせてください",
+            "请将 Super、Ctrl 或 Alt 与字母、数字等按键组合使用",
+            "Super, Ctrl 또는 Alt를 문자, 숫자 등의 키와 함께 누르세요",
+        )
+    }
+
     pub fn settings_section_subtitle(self, idx: usize) -> &'static str {
         match idx {
             0 => self.pick(
@@ -475,10 +523,10 @@ impl L10n {
                 "언어, 글꼴 크기, 창 크기, 투명도 및 색상 테마를 실시간 미리보기로 설정합니다.",
             ),
             1 => self.pick(
-                "Choose which tabs appear, their order, and window layout.",
-                "表示するタブのオン/オフ、並び順、ポップアップ配置を設定します。",
-                "选择显示的标签页、排序以及弹窗位置与布局。",
-                "표시할 탭, 순서 및 창 배치 레이아웃을 설정합니다.",
+                "Choose which tabs appear, their order, the window layout and the keys that open kopipe.",
+                "表示するタブと並び順、ポップアップの配置、kopipe を開くキーを設定します。",
+                "选择显示的标签页、排序、弹窗布局以及打开 kopipe 的快捷键。",
+                "표시할 탭과 순서, 창 배치, kopipe를 여는 키를 설정합니다.",
             ),
             2 => self.pick(
                 "Turn individual kopipe capabilities on or off.",

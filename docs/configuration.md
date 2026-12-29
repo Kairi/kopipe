@@ -27,6 +27,10 @@ kopipe config set ui.tabs "all,pinned,snippets,later,shell,secrets"
 # Group pins first in the popup. Set false to return to last-used order.
 kopipe config set ui.pins_first true
 
+# Change the keys that open the simple and the detailed window (Hyprland, "" for none)
+kopipe config set shortcuts.toggle "Super+Shift+Space"
+kopipe config set shortcuts.toggle_details "Super+Shift+D"
+
 # Disable smart auto-paste (copy-only on Enter)
 kopipe config set features.auto_paste false
 

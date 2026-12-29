@@ -198,7 +198,11 @@ pub fn save_and_reload_config(before: &KopipeConfig, config: &KopipeConfig) -> a
         KopipeConfig::load()? == *before,
         "config.toml was changed elsewhere. Reopen kopipe and try again."
     );
-    config.save()?;
+    kopipe_platform::change_shortcuts(&before.shortcuts, &config.shortcuts)?;
+    if let Err(err) = config.save() {
+        let _ = kopipe_platform::change_shortcuts(&config.shortcuts, &before.shortcuts);
+        return Err(err);
+    }
     let sock = default_socket_path();
     let _ = send_request(&sock, &IpcRequest::ReloadConfig);
     Ok(())

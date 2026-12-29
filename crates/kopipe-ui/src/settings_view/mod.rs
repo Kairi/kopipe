@@ -5,6 +5,7 @@ mod controls;
 mod features_privacy;
 mod history_sync;
 mod navigation;
+mod shortcuts;
 mod sync_setup;
 mod sync_status;
 mod tabs;
@@ -46,6 +47,8 @@ impl SettingsSection {
 pub(super) enum SettingValue {
     Toggle(bool),
     Choice(String),
+    /// A key combination, highlighted while kopipe waits for a new one.
+    Keys(String, bool),
     Segmented {
         options: Vec<(&'static str, bool)>,
         on_pick: fn(&mut KopipeWindow, usize),

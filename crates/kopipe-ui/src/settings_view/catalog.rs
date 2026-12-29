@@ -1,4 +1,5 @@
 use super::navigation::step_index;
+use super::shortcuts::{DETAILS_CARD, FIRST_TAB, TOGGLE_CARD};
 use super::{
     APPEAR_FONT_SIZE, APPEAR_LANGUAGE, APPEAR_OPACITY, APPEAR_THEME, APPEAR_WINDOW_SIZE,
     SettingsSection,
@@ -106,7 +107,21 @@ impl KopipeWindow {
             },
             SettingsSearchEntry {
                 section: SettingsSection::TabsAndLayout,
-                item_idx: 3,
+                item_idx: TOGGLE_CARD,
+                title: t.toggle_key_title(),
+                description: t.shortcut_card_hint(),
+                keywords: "shortcut key keybinding hotkey hyprland toggle open mini simple ショートカット キー 割り当て 快捷键 단축키",
+            },
+            SettingsSearchEntry {
+                section: SettingsSection::TabsAndLayout,
+                item_idx: DETAILS_CARD,
+                title: t.toggle_details_key_title(),
+                description: t.shortcut_card_hint(),
+                keywords: "shortcut key keybinding hotkey hyprland toggle open full details ショートカット キー 割り当て 快捷键 단축키",
+            },
+            SettingsSearchEntry {
+                section: SettingsSection::TabsAndLayout,
+                item_idx: FIRST_TAB,
                 title: t.pick("Visible tabs & order", "表示するタブと並び順", "可见标签页与顺序", "표시할 탭 및 순서"),
                 description: t.pick(
                     "Show, hide, and reorder category tabs",

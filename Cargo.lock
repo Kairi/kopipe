@@ -4479,6 +4479,7 @@ dependencies = [
  "socket2",
  "toml 0.8.23",
  "tracing",
+ "ulid",
  "wayland-client",
  "wayland-protocols",
  "wayland-protocols-wlr",

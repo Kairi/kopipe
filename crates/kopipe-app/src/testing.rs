@@ -41,6 +41,8 @@ impl TempKopipeEnv {
             ("ZDOTDIR", &root),
             ("HISTFILE", &root.join(".bash_history")),
             ("VISUAL", &root.join("no-editor")),
+            // Tests must never reload the shortcuts of the desktop they run on.
+            ("HYPRLAND_INSTANCE_SIGNATURE", &PathBuf::new()),
         ];
         let previous = paths
             .into_iter()
