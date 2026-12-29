@@ -484,7 +484,7 @@ pub(crate) fn handle_config_cli(sock: &std::path::Path, action: ConfigAction, as
 
 fn bind_changed_shortcuts(before: &KopipeConfig, cfg: &KopipeConfig) -> Result<()> {
     if !kopipe_platform::change_shortcuts(&before.shortcuts, &cfg.shortcuts)? {
-        println!("[INFO] kopipe binds shortcuts on Hyprland only. Assign the keys in your desktop's settings.");
+        println!("[INFO] kopipe binds shortcuts on Hyprland and Sway. Assign the keys in your desktop's settings.");
     }
     Ok(())
 }
