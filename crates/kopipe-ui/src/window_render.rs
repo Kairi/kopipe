@@ -167,42 +167,44 @@ impl Render for KopipeWindow {
                             })
                             .when(!use_virtual_list, |el| el.overflow_y_scroll())
                             .when(visible_len == 0, |el| {
-                                let (icon, msg, loading) = match self.app.category {
+                                let (icon, msg, loading): (&'static str, SharedString, bool) = match self.app.category {
                                     CategoryTab::Trash if matches!(self.app.trash_load, kopipe_app::Load::Failed) => {
-                                        (icons::TRASH, t.pick("Could not load Bin", "ゴミ箱を読み込めませんでした", "无法加载回收站", "휴지통을 불러오지 못했습니다"), false)
+                                        (icons::TRASH, t.pick("Could not load Bin", "ゴミ箱を読み込めませんでした", "无法加载回收站", "휴지통을 불러오지 못했습니다").into(), false)
                                     }
                                     CategoryTab::Trash if !matches!(self.app.trash_load, kopipe_app::Load::Ready) => {
-                                        (icons::SYNC, t.pick("Loading Bin…", "ゴミ箱を読み込み中…", "正在加载回收站…", "휴지통을 불러오는 중…"), true)
+                                        (icons::SYNC, t.pick("Loading Bin…", "ゴミ箱を読み込み中…", "正在加载回收站…", "휴지통을 불러오는 중…").into(), true)
                                     }
                                     _ if self.app.history_pending() => {
-                                        (icons::SYNC, t.searching(), true)
+                                        (icons::SYNC, t.searching().into(), true)
                                     }
                                     CategoryTab::Files if !self.app.files_loaded => {
-                                        (icons::SYNC, t.loading_files(), true)
+                                        (icons::SYNC, t.loading_files().into(), true)
                                     }
                                     CategoryTab::Shell if !self.app.shell_loaded => {
-                                        (icons::SYNC, t.loading_shell(), true)
+                                        (icons::SYNC, t.loading_shell().into(), true)
                                     }
                                     CategoryTab::Secrets if !self.app.secrets_loaded => {
-                                        (icons::SYNC, t.loading_secrets(), true)
+                                        (icons::SYNC, t.loading_secrets().into(), true)
                                     }
-                                    CategoryTab::Snippets => {
-                                        (icons::SNIPPET, t.empty_snippets(), false)
-                                    }
-                                    CategoryTab::Files => (icons::FOLDER, t.empty_files(), false),
-                                    CategoryTab::Shell => (icons::TERMINAL, t.empty_shell(), false),
+                                    CategoryTab::Snippets => (
+                                        icons::SNIPPET,
+                                        t.empty_snippets(&self.key_label(kopipe_core::UiKeyAction::NewItem)).into(),
+                                        false,
+                                    ),
+                                    CategoryTab::Files => (icons::FOLDER, t.empty_files().into(), false),
+                                    CategoryTab::Shell => (icons::TERMINAL, t.empty_shell().into(), false),
                                     CategoryTab::Secrets => {
-                                        (icons::LOCK, t.empty_secrets(), false)
+                                        (icons::LOCK, t.empty_secrets().into(), false)
                                     }
                                     CategoryTab::Timeline if !self.app.history_loaded || !self.app.shell_loaded => {
-                                        (icons::SYNC, t.loading_shell(), true)
+                                        (icons::SYNC, t.loading_shell().into(), true)
                                     }
                                     CategoryTab::Timeline => {
-                                        (icons::HISTORY, t.empty_timeline(), false)
+                                        (icons::HISTORY, t.empty_timeline().into(), false)
                                     }
                                     CategoryTab::Trash if self.app.query.trim().is_empty() =>
-                                        (icons::TRASH, t.bin_empty(), false),
-                                    _ => (icons::SEARCH, t.empty_no_match(), false),
+                                        (icons::TRASH, t.bin_empty().into(), false),
+                                    _ => (icons::SEARCH, t.empty_no_match().into(), false),
                                 };
                                 el.items_center().justify_center().child(
                                     render_empty_state(icon, msg, loading, &palette),
@@ -283,7 +285,13 @@ impl Render for KopipeWindow {
             .on_action(cx.listener(Self::extend_select_prev))
             .on_action(cx.listener(Self::select_row))
             .on_action(cx.listener(Self::toggle_detail))
-            .on_action(cx.listener(|this, _: &PrevFolder, w, cx| this.step_folder(-1, w, cx)))
+            .on_action(cx.listener(|this, _: &PrevFolder, w, cx| {
+                if this.onboarding.is_some() {
+                    this.onboarding_step_back(w, cx);
+                } else {
+                    this.step_folder(-1, w, cx);
+                }
+            }))
             .on_action(cx.listener(|this, _: &NextFolder, w, cx| this.step_folder(1, w, cx)))
             .on_action(cx.listener(Self::move_to_folder))
             .on_action(cx.listener(Self::next_category))
@@ -327,6 +335,7 @@ impl Render for KopipeWindow {
             .on_action(cx.listener(Self::paste_selected))
             .on_action(cx.listener(Self::copy_only_selected))
             .on_action(cx.listener(Self::confirm_edit_paste))
+            .on_action(cx.listener(Self::save_form))
             .on_action(cx.listener(|this, _: &SaveOnly, window, cx| this.save_inline_text_edit(false, window, cx)))
             .on_action(cx.listener(|this, _: &QuickPaste1, window, cx| {
                 this.quick_paste(0, window, cx);
@@ -460,16 +469,22 @@ impl Render for KopipeWindow {
             .on_action(cx.listener(|this, _: &SettingsStepPrev, window, cx| {
                 if this.settings_open && this.settings_query.trim().is_empty() {
                     this.settings_step_focused_item(-1, window, cx);
+                } else if this.onboarding.is_some() {
+                    this.onboarding_step_setup_option(-1, window, cx);
                 }
             }))
             .on_action(cx.listener(|this, _: &SettingsStepNext, window, cx| {
                 if this.settings_open && this.settings_query.trim().is_empty() {
                     this.settings_step_focused_item(1, window, cx);
+                } else if this.onboarding.is_some() {
+                    this.onboarding_step_setup_option(1, window, cx);
                 }
             }))
             .on_action(cx.listener(|this, _: &SettingsActivate, window, cx| {
                 if this.settings_open && this.settings_query.trim().is_empty() {
                     this.settings_activate_focused_item(window, cx);
+                } else if this.onboarding.is_some() {
+                    this.onboarding_activate_setup_row(window, cx);
                 }
             }))
             .on_action(cx.listener(|this, _: &SettingsFocusSearch, window, cx| {

@@ -20,7 +20,7 @@ impl KopipeWindow {
                     let Some(snip) = visible.get(idx).copied() else {
                         return render_empty_state(
                             icons::SNIPPET,
-                            self.l10n().empty_snippets(),
+                            self.l10n().empty_snippets(&self.key_label(kopipe_core::UiKeyAction::NewItem)),
                             false,
                             palette,
                         );
@@ -217,19 +217,20 @@ impl KopipeWindow {
                                                 this.move_to_folder(&MoveToFolder, window, cx);
                                             })),
                                         )
-                                        .child(
+                                        .child({
+                                            let delete_key = self.key_label(kopipe_core::UiKeyAction::DeleteSelected);
                                             chrome::button(
                                                 "snip-delete-btn",
                                                 icons::TRASH,
                                                 t.pick("Delete", "削除", "删除", "삭제"),
-                                                Some("Ctrl+D"),
+                                                Some(&delete_key),
                                                 chrome::ButtonTone::Danger,
                                                 palette,
                                             )
                                             .on_click(cx.listener(|this, _, window, cx| {
                                                 this.delete_selected(&DeleteSelected, window, cx);
-                                            })),
-                                        ),
+                                            }))
+                                        }),
                                 )
                                 .child(
                                     div()

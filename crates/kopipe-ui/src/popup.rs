@@ -78,6 +78,10 @@ impl KopipeWindow {
     }
 
     pub(super) fn paste_cycled(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.onboarding.is_some() {
+            self.app.one_hand_paste_armed = false;
+            return;
+        }
         if std::mem::take(&mut self.app.one_hand_paste_armed) {
             self.activate_selected(PasteStrategy::Auto, window, cx);
         }
@@ -123,6 +127,13 @@ impl KopipeWindow {
                 })
                 .detach();
             return;
+        }
+        if self.onboarding.is_some() {
+            // Defer onboarding without clearing its pending marker so urgent approvals never stack with it.
+            self.onboarding = None;
+            self.onboarding_recording = None;
+            self.onboarding_status = None;
+            self.shortcut_recorder = None;
         }
         self.pending_approval = Some(prompt);
         cx.notify();
@@ -186,13 +197,15 @@ pub(super) fn dispatch(
             return None;
         }
         UiCommand::ReloadConfig => {
-            if let Some(popup) = active
-                && let Ok(config) = KopipeConfig::load()
-            {
-                popup.update(cx, |view, window, cx| {
-                    view.apply_config(config, window, cx);
-                    cx.notify();
-                });
+            if let Ok(config) = KopipeConfig::load() {
+                if let Some(popup) = active {
+                    popup.update(cx, |view, window, cx| {
+                        view.apply_config(config, window, cx);
+                        cx.notify();
+                    });
+                } else {
+                    crate::keybindings::sync_ui_keybindings(&config.keybindings, cx);
+                }
             }
             return None;
         }
@@ -236,7 +249,9 @@ pub(super) fn dispatch(
                         return false;
                     }
                     if open_welcome {
-                        view.open_onboarding(window, cx);
+                        if view.can_open_onboarding() {
+                            view.open_onboarding(window, cx);
+                        }
                         window.activate_window();
                         return false;
                     }

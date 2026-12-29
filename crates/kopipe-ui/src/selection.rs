@@ -264,15 +264,15 @@ impl KopipeWindow {
             .p_1()
             .when(is_picked, |el| el.bg(rgb(p.accent)))
             .hover(move |s| s.bg(hover))
-            .tooltip(make_tooltip(if is_picked {
-                self.l10n().pick(
-                    "Deselect (Ctrl+X)", "選択を解除 (Ctrl+X)", "取消选择 (Ctrl+X)", "선택 해제 (Ctrl+X)",
-                )
-            } else {
-                self.l10n().pick(
-                    "Select (Ctrl+X)", "選択 (Ctrl+X)", "选择 (Ctrl+X)", "선택 (Ctrl+X)",
-                )
-            }))
+            .tooltip(make_tooltip(format!(
+                "{} ({})",
+                if is_picked {
+                    self.l10n().pick("Deselect", "選択を解除", "取消选择", "선택 해제")
+                } else {
+                    self.l10n().pick("Select", "選択", "选择", "선택")
+                },
+                self.key_label(kopipe_core::UiKeyAction::SelectRow),
+            )))
             .child(icons::icon_glyph(icons::MULTI_SELECT, fg))
             .on_click(cx.listener(move |this, _, window, cx| {
                 if let Some(idx) = this.app.visible_history().iter().position(|row| row.id == id) {

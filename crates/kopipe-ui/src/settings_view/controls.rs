@@ -11,10 +11,11 @@ impl KopipeWindow {
         idx: usize,
         id: &'static str,
         title: &'static str,
-        description: &'static str,
+        description: impl Into<SharedString>,
         value: SettingValue,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let description: SharedString = description.into();
         let palette = &self.palette;
         let focused = idx == self.settings_focus_idx && self.focused_sync_act().is_none();
         let hover_bg = hex_alpha(palette.selection_bg, 0.45);

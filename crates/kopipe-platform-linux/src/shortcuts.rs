@@ -1,7 +1,10 @@
 //! The keys that open kopipe, kept in a marked block of the user's Hyprland config.
 
-use crate::config_block::{upsert_marked_block_with_backup, validate_hyprland_reload};
-use anyhow::{Context, Result, bail, ensure};
+use crate::config_block::{
+    COMPOSITOR_CMD_TIMEOUT, run_with_timeout, upsert_marked_block_with_backup,
+    validate_hyprland_reload,
+};
+use anyhow::{Context, Result, ensure};
 use kopipe_core::{
     DesktopKind, GlobalShortcutsInspection, Shortcut, ShortcutSlotStatus, ShortcutsConfig,
 };
@@ -136,22 +139,22 @@ fn key_matches(bind: &Value, key: &Shortcut) -> bool {
 }
 
 fn live_bindings() -> Result<Vec<Value>> {
-    let out = Command::new("hyprctl")
-        .args(["-j", "binds"])
-        .output()
+    let mut cmd = Command::new("hyprctl");
+    cmd.args(["-j", "binds"]);
+    let out = run_with_timeout(&mut cmd, COMPOSITOR_CMD_TIMEOUT)
         .context("run hyprctl -j binds")?;
     ensure!(out.status.success(), "hyprctl -j binds failed");
     serde_json::from_slice(&out.stdout).context("read keybindings from hyprctl -j binds")
 }
 
 fn reload_and_check(expected: &[Bind]) -> Result<()> {
-    let reload = Command::new("hyprctl")
-        .arg("reload")
-        .output()
+    let mut reload_cmd = Command::new("hyprctl");
+    reload_cmd.arg("reload");
+    let reload = run_with_timeout(&mut reload_cmd, COMPOSITOR_CMD_TIMEOUT)
         .context("run hyprctl reload")?;
-    let errors = Command::new("hyprctl")
-        .arg("configerrors")
-        .output()
+    let mut errors_cmd = Command::new("hyprctl");
+    errors_cmd.arg("configerrors");
+    let errors = run_with_timeout(&mut errors_cmd, COMPOSITOR_CMD_TIMEOUT)
         .context("run hyprctl configerrors")?;
     let msg = if reload.stderr.is_empty() {
         &reload.stdout
@@ -430,15 +433,27 @@ fn inspect_in(
 
 /// Writes the shortcuts during setup. Keys that something else uses stay as they are.
 pub fn install(home: &Path, exe: &Path, keys: &ShortcutsConfig) -> Result<()> {
-    write(home, exe, keys, None).map(drop)
+    write(home, exe, keys, None, || Ok(())).map(drop)
 }
 
-/// Writes changed shortcuts, or fails without a change. Returns false without a Hyprland config.
-pub fn change(home: &Path, exe: &Path, before: &ShortcutsConfig, keys: &ShortcutsConfig) -> Result<bool> {
-    write(home, exe, keys, Some(before))
+/// Writes changed shortcuts and keeps the exact backup until `commit` (TOML save) succeeds.
+pub fn change_with_commit(
+    home: &Path,
+    exe: &Path,
+    before: &ShortcutsConfig,
+    keys: &ShortcutsConfig,
+    commit: impl FnOnce() -> Result<()>,
+) -> Result<bool> {
+    write(home, exe, keys, Some(before), commit)
 }
 
-fn write(home: &Path, exe: &Path, keys: &ShortcutsConfig, before: Option<&ShortcutsConfig>) -> Result<bool> {
+fn write(
+    home: &Path,
+    exe: &Path,
+    keys: &ShortcutsConfig,
+    before: Option<&ShortcutsConfig>,
+    commit: impl FnOnce() -> Result<()>,
+) -> Result<bool> {
     let picker: Shortcut = PICKER_KEY.parse()?;
     ensure!(
         keys.toggle.is_off() || keys.toggle != keys.toggle_details,
@@ -458,6 +473,7 @@ fn write(home: &Path, exe: &Path, keys: &ShortcutsConfig, before: Option<&Shortc
                 exe.display()
             );
         }
+        commit()?;
         return Ok(false);
     };
     let Config { syntax, target, written, omarchy, .. } = config;
@@ -483,6 +499,7 @@ fn write(home: &Path, exe: &Path, keys: &ShortcutsConfig, before: Option<&Shortc
             "[WARN] The file is a symlink. Kept {} unchanged. Bind a free key to `{command} toggle`.",
             target.display()
         );
+        commit()?;
         return Ok(false);
     }
 
@@ -515,18 +532,35 @@ fn write(home: &Path, exe: &Path, keys: &ShortcutsConfig, before: Option<&Shortc
     }
     let content = block(syntax, &command, omarchy, &binds);
     let backup = upsert_marked_block_with_backup(&target, &start, &end, &content)?;
-    if active && let Err(err) = reload_and_check(&binds) {
+    let rollback = |err: anyhow::Error, suffix: &str| -> anyhow::Error {
         if let Err(restore_err) = backup.restore() {
-            bail!(
+            return anyhow::anyhow!(
                 "{err:#}. Could not restore {}: {restore_err:#}",
                 target.display()
             );
         }
-        let _ = Command::new("hyprctl").arg("reload").output();
-        bail!(
-            "{err:#}. kopipe restored {}. Bind an unused key to `{command} toggle` in your active Hyprland config or run setup --no-bindings.",
-            target.display()
-        );
+        if active {
+            let mut reload_cmd = Command::new("hyprctl");
+            reload_cmd.arg("reload");
+            if let Err(reload_err) = run_with_timeout(&mut reload_cmd, COMPOSITOR_CMD_TIMEOUT) {
+                return anyhow::anyhow!(
+                    "{err:#}. kopipe restored {} but could not reload it: {reload_err:#}",
+                    target.display()
+                );
+            }
+        }
+        anyhow::anyhow!("{err:#}. kopipe restored {}.{}", target.display(), suffix)
+    };
+    if active && let Err(err) = reload_and_check(&binds) {
+        return Err(rollback(
+            err,
+            &format!(
+                " Bind an unused key to `{command} toggle` in your active Hyprland config or run setup --no-bindings."
+            ),
+        ));
+    }
+    if let Err(err) = commit() {
+        return Err(rollback(err, ""));
     }
     backup.commit();
     if before.is_some() {

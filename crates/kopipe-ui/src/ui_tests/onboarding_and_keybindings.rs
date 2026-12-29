@@ -410,3 +410,173 @@ fn swapping_two_ui_keybindings_rebinds_both_actions_cleanly(cx: &mut TestAppCont
         assert!(view.read(cx).reader_view.is_none());
     });
 }
+
+#[gpui_kit::test]
+fn resident_ui_syncs_cli_keybinding_reset_across_popup_reopen(cx: &mut TestAppContext) {
+    let env = TempKopipeEnv::new("resident-keybind-reopen");
+    env.seed_sample_store();
+    let mut custom = KopipeConfig::default();
+    custom.set_key("keybindings.edit_selected", "Ctrl+G").unwrap();
+    custom.save().unwrap();
+
+    // Window 1 installs default keys once + applies Ctrl+G from config.toml.
+    let (win1, view1) = open_window_at_size(cx, CategoryTab::All, 1100., 800.);
+    cx.run_until_parked();
+    interact(cx, win1, |w, cx| {
+        w.press("ctrl-g", cx);
+        assert!(matches!(view1.read(cx).right_mode, RightPaneMode::InlineTextEdit { .. }));
+        w.press("escape", cx);
+        w.remove_window();
+    });
+
+    // CLI resets edit_selected back to Ctrl+E while no popup window is open.
+    KopipeConfig::default().save().unwrap();
+
+    // Window 2 opens in the SAME GPUI App WITHOUT re-calling bind_kopipe_keys.
+    let mut view2_slot = None;
+    let win2 = cx.open_window(size(px(1100.), px(800.)), |window, cx: &mut Context<Root>| {
+        let view = cx.new(|cx| {
+            KopipeWindow::new(
+                ThemePalette::default_dark(),
+                None,
+                CategoryTab::All,
+                true,
+                window,
+                cx,
+            )
+        });
+        view2_slot = Some(view.clone());
+        Root::new(view, window, cx)
+    });
+    let view2 = view2_slot.unwrap();
+    view2.update(cx, |state, _| {
+        state.simple = false;
+        state.fitted_size = state.view_size();
+    });
+    cx.run_until_parked();
+
+    interact(cx, win2, |w, cx| {
+        // Stale Ctrl+G must no longer open the inline editor; restored Ctrl+E must work.
+        w.press("ctrl-g", cx);
+        assert!(matches!(view2.read(cx).right_mode, RightPaneMode::Preview));
+        w.press("ctrl-e", cx);
+        assert!(matches!(view2.read(cx).right_mode, RightPaneMode::InlineTextEdit { .. }));
+    });
+}
+
+#[gpui_kit::test]
+fn save_form_protects_ctrl_s_when_pin_moves_and_open_settings_uses_ctrl_s(
+    cx: &mut TestAppContext,
+) {
+    let env = TempKopipeEnv::new("save-form-ctrl-s");
+    env.seed_sample_store();
+    let (window, view) = open_window_at_size(cx, CategoryTab::All, 1200., 900.);
+    cx.run_until_parked();
+
+    interact(cx, window, |w, cx| {
+        let mut cfg = view.read(cx).app.config.clone();
+        cfg.keybindings
+            .set(UiKeyAction::TogglePin, "F9".parse::<UiKeyChord>().unwrap());
+        cfg.keybindings
+            .set(UiKeyAction::OpenSettings, "Ctrl+S".parse::<UiKeyChord>().unwrap());
+        cfg.keybindings
+            .set(UiKeyAction::OpenCommandPalette, "Ctrl+Shift+K".parse::<UiKeyChord>().unwrap());
+        cfg.keybindings.validate().unwrap();
+        cfg.save().unwrap();
+        view.update(cx, |v, cx| v.apply_config(cfg, w, cx));
+
+        // Open Settings via rebound Ctrl+S, edit a draft setting, focus Settings search, press Ctrl+S.
+        w.press("ctrl-s", cx);
+        assert!(view.read(cx).settings_open);
+        view.update(cx, |v, cx| {
+            v.settings_draft.ui.compact_mode = true;
+            cx.notify();
+        });
+        w.press("/", cx);
+        w.press("ctrl-s", cx);
+        // Ctrl+S MUST save Settings instead of toggling Settings closed and discarding the draft.
+        assert!(view.read(cx).settings_open);
+        assert!(view.read(cx).app.config.ui.compact_mode);
+        // First Esc leaves Settings search input; second Esc closes Settings.
+        w.press("escape", cx);
+        w.press("escape", cx);
+        assert!(!view.read(cx).settings_open);
+
+        // In InlineTextEdit, rebound TogglePin (F9) must NOT save/paste the editor.
+        let writes_before = kopipe_app::backend::CLIPBOARD_WRITES.get();
+        w.press("ctrl-e", cx);
+        assert!(matches!(view.read(cx).right_mode, RightPaneMode::InlineTextEdit { .. }));
+        w.press("f9", cx);
+        assert_eq!(kopipe_app::backend::CLIPBOARD_WRITES.get(), writes_before);
+        w.press("escape", cx);
+
+        // Reader Keyboard Guide reflects rebound Command Palette key (Ctrl+Shift+K, not Ctrl+Shift+P).
+        w.press("ctrl-r", cx);
+        assert!(view.read(cx).reader_view.is_some());
+        let state = view.read(cx);
+        let help = state.keyboard_help(&state.app.visible_rows(), w, cx);
+        let keys: Vec<_> = help.rows().map(|(k, _)| k.to_owned()).collect();
+        assert!(keys.iter().any(|k| k == "Ctrl+Shift+K"), "reader help missing Ctrl+Shift+K: {keys:?}");
+        assert!(!keys.iter().any(|k| k == "Ctrl+Shift+P"), "reader help leaked Ctrl+Shift+P: {keys:?}");
+    });
+}
+
+#[gpui_kit::test]
+fn onboarding_blocks_bin_restore_restores_settings_preview_and_supports_keyboard_setup(
+    cx: &mut TestAppContext,
+) {
+    let _env = TempKopipeEnv::new("onboarding-hardening");
+    let store = Store::open_default().unwrap();
+    let clip = record_test_clip(&store, "trashed clip");
+    store.soft_delete(clip.id).unwrap();
+    assert_eq!(store.history_count().unwrap(), 0);
+    kopipe_core::mark_onboarding_pending().unwrap();
+
+    let (window, view) = open_window_at_size(cx, CategoryTab::Trash, 1100., 900.);
+    cx.run_until_parked();
+
+    interact(cx, window, |w, cx| {
+        // Open Settings, tweak font preview without saving, then click Tutorial.
+        w.press("ctrl-,", cx);
+        assert!(view.read(cx).settings_open);
+        view.update(cx, |v, cx| v.set_draft_font_size(21.0, w, cx));
+        assert!((view.read(cx).preview_font_size - 21.0).abs() < 0.1);
+        w.click("settings-open-tutorial", cx);
+        assert!(!view.read(cx).settings_open);
+        assert!(view.read(cx).onboarding.is_some());
+        // Unsaved preview font size must have reverted to the saved 16px default.
+        assert!((view.read(cx).preview_font_size - 16.0).abs() < 0.1);
+
+        // Ctrl+Enter while onboarding is open over Bin must NOT restore the trashed clip!
+        w.press("ctrl-enter", cx);
+        assert_eq!(store.history_count().unwrap(), 0);
+
+        // Operate Step 1 entirely with the keyboard: Right changes language, Tab moves to Theme, Right changes theme.
+        let initial_lang = view.read(cx).app.config.ui.language.clone();
+        w.press("right", cx);
+        assert_ne!(view.read(cx).app.config.ui.language, initial_lang);
+        let initial_theme = view.read(cx).app.config.theme.preset.clone();
+        w.press("tab", cx);
+        w.press("right", cx);
+        assert_ne!(view.read(cx).app.config.theme.preset, initial_theme);
+
+        // Enter advances to Step 2; Alt+Left returns to Step 1.
+        w.press("enter", cx);
+        assert_eq!(view.read(cx).onboarding.as_ref().unwrap().step, OnboardingStep::Search);
+        w.press("alt-left", cx);
+        assert_eq!(view.read(cx).onboarding.as_ref().unwrap().step, OnboardingStep::Setup);
+
+        // Jump to Step 4 while launch shortcut is unbound: honest banner must show copy command, not a bound key pill.
+        w.click(("onboarding-step-pill", 3usize), cx);
+        assert_eq!(view.read(cx).onboarding.as_ref().unwrap().step, OnboardingStep::Explore);
+        assert!(w.try_find("onboarding-ready-key-pill").is_none());
+        assert!(w.try_find("onboarding-ready-copy-cmd").is_some());
+        assert!(w.try_find("onboarding-back-to-setup").is_some());
+
+        // Leaving onboarding via Ctrl+, must clear onboarding.pending too!
+        w.press("ctrl-,", cx);
+        assert!(view.read(cx).onboarding.is_none());
+        assert!(view.read(cx).settings_open);
+    });
+    assert!(!kopipe_core::is_onboarding_pending());
+}

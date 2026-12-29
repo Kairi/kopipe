@@ -59,7 +59,7 @@ pub fn manages_shortcuts() -> bool {
 }
 
 #[cfg(target_os = "linux")]
-fn desktop() -> DesktopKind {
+pub fn desktop() -> DesktopKind {
     let current = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
     let hyprland = shortcuts::is_hyprland();
     // A nested Sway may inherit the outer Hyprland socket, as in the window backend.
@@ -158,23 +158,53 @@ pub fn install_shortcuts(
     }
 }
 
-/// Binds changed keys, or fails without a change. Returns false when the desktop has to do it.
-pub fn change_shortcuts(before: &ShortcutsConfig, keys: &ShortcutsConfig) -> Result<bool> {
-    if before == keys {
+/// Binds changed keys and keeps the exact compositor backup until `save_toml` succeeds.
+/// Returns `Ok(false)` when shortcuts must be configured in the desktop's own settings.
+pub fn change_shortcuts_and_save<F>(
+    before: &ShortcutsConfig,
+    keys: &ShortcutsConfig,
+    force_install: bool,
+    save_toml: F,
+) -> Result<bool>
+where
+    F: FnOnce() -> Result<()>,
+{
+    if before == keys && !force_install {
+        save_toml()?;
         return Ok(true);
     }
     #[cfg(target_os = "linux")]
     {
         let exe = shortcut_exe()?;
         let home = kopipe_core::user_home_dir().unwrap_or_else(std::env::temp_dir);
+        let empty = ShortcutsConfig {
+            toggle: kopipe_core::Shortcut::default(),
+            toggle_details: kopipe_core::Shortcut::default(),
+        };
+        let effective_before = if force_install { &empty } else { before };
         match shortcut_target(&home) {
-            DesktopKind::Hyprland => shortcuts::change(&home, &exe, before, keys),
-            DesktopKind::Sway => sway_shortcuts::change(&home, &exe, before, keys),
-            _ => Ok(false),
+            DesktopKind::Hyprland => {
+                shortcuts::change_with_commit(&home, &exe, effective_before, keys, save_toml)
+            }
+            DesktopKind::Sway => {
+                sway_shortcuts::change_with_commit(&home, &exe, effective_before, keys, save_toml)
+            }
+            _ => {
+                save_toml()?;
+                Ok(false)
+            }
         }
     }
     #[cfg(not(target_os = "linux"))]
-    Ok(false)
+    {
+        save_toml()?;
+        Ok(false)
+    }
+}
+
+/// Binds changed keys, or fails without a change. Returns false when the desktop has to do it.
+pub fn change_shortcuts(before: &ShortcutsConfig, keys: &ShortcutsConfig) -> Result<bool> {
+    change_shortcuts_and_save(before, keys, false, || Ok(()))
 }
 
 #[cfg(target_os = "linux")]
@@ -292,13 +322,24 @@ pub fn move_popup(pos: PopupPlacement) -> bool {
 }
 
 pub fn is_gui_session_available() -> bool {
+    let is_ssh = ["SSH_CONNECTION", "SSH_TTY", "SSH_CLIENT"]
+        .iter()
+        .any(|k| std::env::var_os(k).is_some_and(|v| !v.is_empty()));
     #[cfg(target_os = "linux")]
     {
+        let _ = is_ssh;
         std::env::var_os("WAYLAND_DISPLAY").is_some_and(|v| !v.is_empty())
     }
-    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    #[cfg(target_os = "macos")]
     {
-        true
+        !is_ssh
+    }
+    #[cfg(target_os = "windows")]
+    {
+        let noninteractive = std::env::var("SESSIONNAME")
+            .ok()
+            .is_some_and(|s| s.eq_ignore_ascii_case("Services"));
+        !is_ssh && !noninteractive
     }
 }
 

@@ -47,24 +47,36 @@ impl KopipeWindow {
                 },
                 cx,
             ))
-            .child(self.setting_card(
-                1,
-                "layout-compact",
-                t.pick(
-                    "Compact Mode (Single-Pane List)",
-                    "コンパクト表示（1ペイン一覧）",
-                    "紧凑模式（单栏列表）",
-                    "컴팩트 모드 (단일 목록)",
-                ),
-                t.pick(
-                    "Hide the right preview pane by default for a tighter list view (toggle anytime with Ctrl+/).",
-                    "既定で右側のプレビュー欄を隠し、一覧をすっきり表示します（Ctrl+/ でいつでも切り替えられます）。",
-                    "默认隐藏右侧预览栏以获得更紧凑的列表（随时可按 Ctrl+/ 切换）。",
-                    "기본으로 오른쪽 미리보기를 숨겨 목록을 간결하게 표시합니다(Ctrl+/ 로 언제든 전환 가능).",
-                ),
-                SettingValue::Toggle(draft.ui.compact_mode),
-                cx,
-            ))
+            .child({
+                let compact_key = self.key_label(kopipe_core::UiKeyAction::ToggleCompact);
+                let compact_desc = match t.0 {
+                    kopipe_core::UiLanguage::En => format!(
+                        "Hide the right preview pane by default for a tighter list view (toggle anytime with {compact_key})."
+                    ),
+                    kopipe_core::UiLanguage::Ja => format!(
+                        "既定で右側のプレビュー欄を隠し、一覧をすっきり表示します（{compact_key} でいつでも切り替えられます）。"
+                    ),
+                    kopipe_core::UiLanguage::Zh => format!(
+                        "默认隐藏右侧预览栏以获得更紧凑的列表（随时可按 {compact_key} 切换）。"
+                    ),
+                    kopipe_core::UiLanguage::Ko => format!(
+                        "기본으로 오른쪽 미리보기를 숨겨 목록을 간결하게 표시합니다({compact_key} 로 언제든 전환 가능)."
+                    ),
+                };
+                self.setting_card(
+                    1,
+                    "layout-compact",
+                    t.pick(
+                        "Compact Mode (Single-Pane List)",
+                        "コンパクト表示（1ペイン一覧）",
+                        "紧凑模式（单栏列表）",
+                        "컴팩트 모드 (단일 목록)",
+                    ),
+                    compact_desc,
+                    SettingValue::Toggle(draft.ui.compact_mode),
+                    cx,
+                )
+            })
             .child(self.setting_card(
                 2,
                 "layout-pins-first",

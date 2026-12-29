@@ -210,7 +210,7 @@ impl KopipeWindow {
             .text_color(color)
             .text_xs()
             .cursor_pointer()
-            .tooltip(make_tooltip(t.tip_scope()))
+            .tooltip(make_tooltip(t.tip_scope(&self.key_label(kopipe_core::UiKeyAction::CycleScope))))
             .on_click(cx.listener(|this, _, _, cx| {
                 this.app.show_scope(this.app.scope.next());
                 this.settle(cx);

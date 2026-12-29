@@ -139,11 +139,10 @@ impl KopipeWindow {
                         .px_2()
                         .py_1()
                         .text_xs()
-                        .tooltip(make_tooltip(t.pick(
-                            "Create new item (Ctrl+Shift+A)",
-                            "新規作成 (Ctrl+Shift+A)",
-                            "新建项目 (Ctrl+Shift+A)",
-                            "새 항목 만들기 (Ctrl+Shift+A)",
+                        .tooltip(make_tooltip(format!(
+                            "{} ({})",
+                            t.pick("Create new item", "新規作成", "新建项目", "새 항목 만들기"),
+                            self.key_label(kopipe_core::UiKeyAction::NewItem),
                         )))
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.new_snippet_action(&NewSnippet, window, cx);
@@ -214,7 +213,7 @@ impl KopipeWindow {
                     .text_xs()
                     .when(tight_toolbar && !self.expanded_preview, |el| el.hidden())
                     .cursor_pointer()
-                    .tooltip(make_tooltip(t.tip_expand()))
+                    .tooltip(make_tooltip(t.tip_expand(&self.key_label(kopipe_core::UiKeyAction::ToggleExpandPreview))))
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.toggle_expand_preview(&ToggleExpandPreview, window, cx);
                     }))
@@ -249,7 +248,7 @@ impl KopipeWindow {
                     .text_xs()
                     .when(tight_toolbar && !self.compact_mode, |el| el.hidden())
                     .cursor_pointer()
-                    .tooltip(make_tooltip(t.tip_compact()))
+                    .tooltip(make_tooltip(t.tip_compact(&self.key_label(kopipe_core::UiKeyAction::ToggleCompact))))
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.toggle_compact_mode(&ToggleCompactMode, window, cx);
                     }))
@@ -320,7 +319,7 @@ impl KopipeWindow {
                     })
                     .text_xs()
                     .cursor_pointer()
-                    .tooltip(make_tooltip(t.tip_palette()))
+                    .tooltip(make_tooltip(t.tip_palette(&self.key_label(kopipe_core::UiKeyAction::OpenCommandPalette))))
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.open_command_palette(window, cx);
                     }))
@@ -381,7 +380,7 @@ impl KopipeWindow {
                     })
                     .text_xs()
                     .cursor_pointer()
-                    .tooltip(make_tooltip(t.tip_settings()))
+                    .tooltip(make_tooltip(t.tip_settings(&self.key_label(kopipe_core::UiKeyAction::OpenSettings))))
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.toggle_settings(&OpenSettings, window, cx);
                     }))

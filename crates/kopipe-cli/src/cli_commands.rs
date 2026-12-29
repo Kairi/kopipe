@@ -436,8 +436,7 @@ pub(crate) fn handle_config_cli(sock: &std::path::Path, action: ConfigAction, as
             let before = KopipeConfig::load()?;
             let mut cfg = before.clone();
             cfg.set_key(&key, &value)?;
-            bind_changed_shortcuts(&before, &cfg)?;
-            cfg.save()?;
+            save_with_changed_shortcuts(&before, &cfg)?;
             notify_config_reload(sock);
             println!("Updated {key} = {}", cfg.get_key(&key)?);
         }
@@ -445,9 +444,10 @@ pub(crate) fn handle_config_cli(sock: &std::path::Path, action: ConfigAction, as
             let cfg = KopipeConfig::default();
             // A file that cannot be read has no known shortcuts to move.
             if let Ok(before) = KopipeConfig::load() {
-                bind_changed_shortcuts(&before, &cfg)?;
+                save_with_changed_shortcuts(&before, &cfg)?;
+            } else {
+                cfg.save()?;
             }
-            cfg.save()?;
             notify_config_reload(sock);
             println!("Reset configuration to defaults at {}", path.display());
         }
@@ -478,6 +478,15 @@ pub(crate) fn handle_config_cli(sock: &std::path::Path, action: ConfigAction, as
                 bind_changed_shortcuts(&before, &cfg)?;
             }
         }
+    }
+    Ok(())
+}
+
+fn save_with_changed_shortcuts(before: &KopipeConfig, cfg: &KopipeConfig) -> Result<()> {
+    if !kopipe_platform::change_shortcuts_and_save(&before.shortcuts, &cfg.shortcuts, false, || {
+        cfg.save()
+    })? {
+        println!("[INFO] kopipe binds shortcuts on Hyprland and Sway. Assign the keys in your desktop's settings.");
     }
     Ok(())
 }

@@ -2,11 +2,32 @@
 
 use crate::{
     CycleScope, DeleteSelected, EditSelected, NewSnippet, OpenCommandPalette, OpenReaderView,
-    OpenSettings, SelectRow, ToggleCompactMode, ToggleDetail, ToggleExpandPreview, TogglePin,
+    OpenSettings, SaveForm, SelectRow, ToggleCompactMode, ToggleDetail, ToggleExpandPreview,
+    TogglePin,
 };
-use gpui_kit::{Action, App, KeyBinding, KeyBindingContextPredicate, SharedString, Unbind};
+use gpui_kit::{Action, App, Global, KeyBinding, KeyBindingContextPredicate, SharedString, Unbind};
 use kopipe_core::{UiKeyAction, UiKeybindingsConfig};
 use std::rc::Rc;
+
+/// Process-wide record of the UI keybindings currently installed in GPUI's global keymap.
+///
+/// Resident popups open and close windows inside one long-lived GPUI `App`, while
+/// `bind_kopipe_keys` runs only once at startup. Storing the installed map on the `App`
+/// ensures that CLI edits (`kopipe config set keybindings.*`) and resets while the window
+/// is closed always diff cleanly without leaving stale chords or appending duplicates.
+#[derive(Clone)]
+struct AppliedUiKeybindings(UiKeybindingsConfig);
+
+impl Global for AppliedUiKeybindings {}
+
+const SAVE_FORM_CONTEXTS: [&str; 6] = [
+    "KopipeSettings",
+    "KopipeEditor",
+    "KopipeFormInput",
+    "KopipeSnippetForm",
+    "KopipeImageEdit",
+    "KopipeSettingsSearch > Input",
+];
 
 fn action_meta(action: UiKeyAction) -> (&'static str, &'static [&'static str]) {
     match action {
@@ -84,16 +105,23 @@ fn load_binding(
     KeyBinding::load(keystroke, action, predicate, false, None, cx).ok()
 }
 
-/// Applies incremental keybinding overrides without clearing `gpui_kit` or static default bindings.
+/// Records that the static default keybindings were just installed on `cx`.
+pub(crate) fn init_applied_keybindings(cx: &mut App) {
+    cx.set_global(AppliedUiKeybindings(UiKeybindingsConfig::default()));
+}
+
+/// Synchronizes GPUI's process-wide keymap to `next` without clearing `gpui_kit` defaults.
 ///
-/// Unbinds changed chords first, then binds every changed action's new chord so swapping two
-/// actions (e.g. `Ctrl+E` <-> `Ctrl+R`) resolves cleanly in one pass.
-pub(crate) fn apply_ui_keybindings_diff(
-    previous: &UiKeybindingsConfig,
-    next: &UiKeybindingsConfig,
-    cx: &mut App,
-) {
-    if previous == next {
+/// Unbinds changed chords first, then binds new chords so swaps (e.g. `Ctrl+E <-> Ctrl+R`)
+/// resolve cleanly in one pass, and always keeps `Ctrl+S` bound to `SaveForm` at highest
+/// precedence in Settings, editors, and forms so even assigning `Ctrl+S` to another popup
+/// action cannot make `Ctrl+S` discard a draft.
+pub(crate) fn sync_ui_keybindings(next: &UiKeybindingsConfig, cx: &mut App) {
+    let previous = cx
+        .try_global::<AppliedUiKeybindings>()
+        .map(|g| g.0.clone())
+        .unwrap_or_default();
+    if previous == *next {
         return;
     }
     let mut updates: Vec<KeyBinding> = Vec::new();
@@ -126,23 +154,16 @@ pub(crate) fn apply_ui_keybindings_diff(
                 updates.push(binding);
             }
         }
-        // Keep Ctrl+S saving Settings, inline editors, and forms even if TogglePin is rebound.
-        if action == UiKeyAction::TogglePin {
-            for ctx in [
-                "KopipeSettings",
-                "KopipeEditor",
-                "KopipeFormInput",
-                "KopipeSnippetForm",
-                "KopipeImageEdit",
-                "KopipeSettingsSearch > Input",
-            ] {
-                if let Some(binding) = load_binding("ctrl-s", Box::new(TogglePin), ctx, cx) {
-                    updates.push(binding);
-                }
-            }
+    }
+    // Always re-assert Ctrl+S -> SaveForm last in every save context so custom bindings
+    // (for example, moving TogglePin to F9 and assigning Ctrl+S to OpenSettings) never shadow saving.
+    for ctx in SAVE_FORM_CONTEXTS {
+        if let Some(binding) = load_binding("ctrl-s", Box::new(SaveForm), ctx, cx) {
+            updates.push(binding);
         }
     }
     if !updates.is_empty() {
         cx.bind_keys(updates);
     }
+    cx.set_global(AppliedUiKeybindings(next.clone()));
 }

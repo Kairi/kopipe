@@ -102,24 +102,36 @@ impl KopipeWindow {
                 SettingValue::Toggle(draft.features.color_picker),
                 cx,
             ))
-            .child(self.setting_card(
-                5,
-                "feat-imgedit",
-                t.pick(
-                    "Inline Image Editor",
-                    "アプリ内画像エディター",
-                    "内置图片编辑器",
-                    "내장 이미지 편집기",
-                ),
-                t.pick(
-                    "Crop, highlight, mosaic-redact, arrow, text, and resize copied images directly inside kopipe (Ctrl+E).",
-                    "コピーした画像を kopipe の中で切り抜き・ハイライト・モザイク・矢印・文字・サイズ変更できます（Ctrl+E）。",
-                    "在 kopipe 内直接裁剪、高亮、打码、画箭头、标注并调整图片尺寸（Ctrl+E）。",
-                    "복사한 이미지를 kopipe 안에서 바로 자르기, 강조, 모자이크, 화살표, 텍스트, 크기 조절할 수 있습니다(Ctrl+E).",
-                ),
-                SettingValue::Toggle(draft.features.image_editor),
-                cx,
-            ))
+            .child({
+                let edit_key = self.key_label(kopipe_core::UiKeyAction::EditSelected);
+                let img_desc = match t.0 {
+                    kopipe_core::UiLanguage::En => format!(
+                        "Crop, highlight, mosaic-redact, arrow, text, and resize copied images directly inside kopipe ({edit_key})."
+                    ),
+                    kopipe_core::UiLanguage::Ja => format!(
+                        "コピーした画像を kopipe の中で切り抜き・ハイライト・モザイク・矢印・文字・サイズ変更できます（{edit_key}）。"
+                    ),
+                    kopipe_core::UiLanguage::Zh => format!(
+                        "在 kopipe 内直接裁剪、高亮、打码、画箭头、标注并调整图片尺寸（{edit_key}）。"
+                    ),
+                    kopipe_core::UiLanguage::Ko => format!(
+                        "복사한 이미지를 kopipe 안에서 바로 자르기, 강조, 모자이크, 화살표, 텍스트, 크기 조절할 수 있습니다({edit_key})."
+                    ),
+                };
+                self.setting_card(
+                    5,
+                    "feat-imgedit",
+                    t.pick(
+                        "Inline Image Editor",
+                        "アプリ内画像エディター",
+                        "内置图片编辑器",
+                        "내장 이미지 편집기",
+                    ),
+                    img_desc,
+                    SettingValue::Toggle(draft.features.image_editor),
+                    cx,
+                )
+            })
             .child(self.setting_card(
                 6,
                 "feat-links",

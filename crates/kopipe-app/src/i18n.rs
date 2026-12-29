@@ -166,30 +166,39 @@ impl L10n {
         self.pick("All dirs", "全ディレクトリ", "全部目录", "모든 디렉토리")
     }
 
-    pub fn tip_scope(self) -> &'static str {
-        self.pick(
-            "Toggle Scope: Global / Active App (Ctrl+F)",
-            "検索範囲を切り替え: すべて / 現在のアプリ (Ctrl+F)",
-            "切换搜索范围：全局 / 当前应用 (Ctrl+F)",
-            "검색 범위 전환: 전체 / 현재 앱 (Ctrl+F)",
+    pub fn tip_scope(self, key: &str) -> String {
+        format!(
+            "{} ({key})",
+            self.pick(
+                "Toggle Scope: Global / Active App",
+                "検索範囲を切り替え: すべて / 現在のアプリ",
+                "切换搜索范围：全局 / 当前应用",
+                "검색 범위 전환: 전체 / 현재 앱",
+            )
         )
     }
 
-    pub fn tip_expand(self) -> &'static str {
-        self.pick(
-            "Toggle Expanded Preview (Ctrl+L)",
-            "拡大プレビューを切り替え (Ctrl+L)",
-            "切换全屏预览 (Ctrl+L)",
-            "확대 미리보기 전환 (Ctrl+L)",
+    pub fn tip_expand(self, key: &str) -> String {
+        format!(
+            "{} ({key})",
+            self.pick(
+                "Toggle Expanded Preview",
+                "拡大プレビューを切り替え",
+                "切换全屏预览",
+                "확대 미리보기 전환",
+            )
         )
     }
 
-    pub fn tip_compact(self) -> &'static str {
-        self.pick(
-            "Toggle Compact / 2-Pane Mode (Ctrl+/)",
-            "1ペイン / 2ペイン表示を切り替え (Ctrl+/)",
-            "切换紧凑 / 双栏模式 (Ctrl+/)",
-            "컴팩트 / 2분할 모드 전환 (Ctrl+/)",
+    pub fn tip_compact(self, key: &str) -> String {
+        format!(
+            "{} ({key})",
+            self.pick(
+                "Toggle Compact / 2-Pane Mode",
+                "コンパクト表示 / 2ペインを切り替え",
+                "切换紧凑 / 双栏模式",
+                "컴팩트 / 2단 보기 전환",
+            )
         )
     }
 
@@ -202,26 +211,27 @@ impl L10n {
         )
     }
 
-    pub fn tip_palette(self) -> &'static str {
-        self.pick(
-            "Command Palette (Ctrl+Shift+P / Ctrl+Space)",
-            "コマンドパレット (Ctrl+Shift+P / Ctrl+Space)",
-            "命令面板 (Ctrl+Shift+P / Ctrl+Space)",
-            "명령 팔레트 (Ctrl+Shift+P / Ctrl+Space)",
+    pub fn tip_palette(self, key: &str) -> String {
+        format!(
+            "{} ({key} / Ctrl+Space)",
+            self.pick("Command Palette", "コマンドパレット", "命令面板", "명령 팔레트")
         )
     }
 
     pub fn tip_help(self) -> &'static str {
         self.pick(
-            "Keyboard Guide (Hold Ctrl 850ms)",
-            "キーボードガイド (Ctrl 長押し 850ms)",
-            "快捷键指南 (长按 Ctrl 850ms)",
-            "단축키 가이드 (Ctrl 길게 누르기 850ms)",
+            "Keyboard Guide (Hold Ctrl)",
+            "キーボードガイド (Ctrl 長押し)",
+            "快捷键指南 (长按 Ctrl)",
+            "단축키 가이드 (Ctrl 길게 누르기)",
         )
     }
 
-    pub fn tip_settings(self) -> &'static str {
-        self.pick("Settings (Ctrl+,)", "設定を開く (Ctrl+,)", "打开设置 (Ctrl+,)", "설정 열기 (Ctrl+,)")
+    pub fn tip_settings(self, key: &str) -> String {
+        format!(
+            "{} ({key})",
+            self.pick("Settings", "設定を開く", "打开设置", "설정 열기")
+        )
     }
 
     pub fn tip_daemon_status(self) -> &'static str {
@@ -278,13 +288,13 @@ impl L10n {
         )
     }
 
-    pub fn empty_snippets(self) -> &'static str {
-        self.pick(
-            "No snippets yet. Press Ctrl+Shift+A to create one.",
-            "スニペットがありません。Ctrl+Shift+A で新規作成できます。",
-            "暂无片段。按 Ctrl+Shift+A 新建一个。",
-            "스니펫이 없습니다. Ctrl+Shift+A로 새로 만드세요.",
-        )
+    pub fn empty_snippets(self, new_key: &str) -> String {
+        match self.0 {
+            UiLanguage::En => format!("No snippets yet. Press {new_key} to create one."),
+            UiLanguage::Ja => format!("スニペットがありません。{new_key} で新規作成できます。"),
+            UiLanguage::Zh => format!("暂无片段。按 {new_key} 新建一个。"),
+            UiLanguage::Ko => format!("스니펫이 없습니다. {new_key}로 새로 만드세요."),
+        }
     }
 
     pub fn refresh_recording(self) -> &'static str {

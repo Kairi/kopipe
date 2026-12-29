@@ -179,6 +179,8 @@ pub fn practice_clips(lang: UiLanguage) -> [PracticeClip; 4] {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OnboardingState {
     pub step: OnboardingStep,
+    /// Focused control row in Step 1 (`Setup`): 0=Language, 1=Theme, 2=Shortcut, 3=Recording, 4=Enter action.
+    pub setup_focus_row: usize,
     pub search_query: String,
     pub search_completed: bool,
     pub cursor_idx: usize,
@@ -197,9 +199,12 @@ impl Default for OnboardingState {
 }
 
 impl OnboardingState {
+    pub const SETUP_ROWS: usize = 5;
+
     pub fn new() -> Self {
         Self {
             step: OnboardingStep::Setup,
+            setup_focus_row: 0,
             search_query: String::new(),
             search_completed: false,
             cursor_idx: 0,
@@ -210,6 +215,16 @@ impl OnboardingState {
             tried_details_preview: false,
             tried_key_guide: false,
         }
+    }
+
+    pub fn step_setup_focus(&mut self, delta: isize) {
+        let len = Self::SETUP_ROWS;
+        self.setup_focus_row = if delta >= 0 {
+            (self.setup_focus_row + delta as usize) % len
+        } else {
+            let step = (-delta) as usize % len;
+            (self.setup_focus_row + len - step) % len
+        };
     }
 
     pub fn filtered_practice_indices(&self, lang: UiLanguage, romaji: bool) -> Vec<usize> {
@@ -323,11 +338,6 @@ impl OnboardingState {
         } else {
             false
         }
-    }
-
-    pub fn clear_picks(&mut self) {
-        self.picked_ids.clear();
-        self.pasted_output = None;
     }
 
     pub fn toggle_details_preview(&mut self) {

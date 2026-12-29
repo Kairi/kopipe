@@ -64,6 +64,21 @@ impl UiKeyChord {
         &self.key
     }
 
+    pub fn is_plain_space(&self) -> bool {
+        !self.logo && !self.ctrl && !self.alt && !self.shift && self.key == "Space"
+    }
+
+    /// Ensures this chord is safe for `action` (plain `Space` is restricted to `ToggleDetail`
+    /// because only `ToggleDetail` yields `Space` while typing or composing in search).
+    pub fn validate_for_action(&self, action: UiKeyAction) -> Result<()> {
+        if self.is_plain_space() && action != UiKeyAction::ToggleDetail {
+            bail!(
+                "Plain Space can only be assigned to keybindings.toggle_detail (other actions would block typing spaces in search)"
+            );
+        }
+        Ok(())
+    }
+
     /// Formats the chord for GPUI `KeyBinding::new` (e.g. `ctrl-shift-p`, `space`, `ctrl-,`).
     pub fn to_gpui_keystroke(&self) -> String {
         let mut parts: Vec<String> = Vec::with_capacity(5);
@@ -93,8 +108,11 @@ impl UiKeyChord {
     /// Returns why a chord cannot be assigned to a customizable browsing action.
     fn reserved_reason(&self) -> Option<&'static str> {
         let k = self.key.as_str();
-        if k == "Escape" || matches!(k, "Backspace" | "Delete") && !self.ctrl && !self.alt && !self.logo {
-            return Some("used to close or edit text");
+        if matches!(k, "Escape") {
+            return Some("used to close or cancel");
+        }
+        if matches!(k, "Backspace" | "Delete") {
+            return Some("used to edit text");
         }
         if matches!(k, "Tab" | "Enter" | "Up" | "Down" | "Left" | "Right" | "PageUp" | "PageDown" | "Home" | "End")
             && !self.logo
@@ -114,16 +132,28 @@ impl UiKeyChord {
                 return Some("used by a fixed kopipe popup shortcut");
             }
         }
-        // Ctrl+Shift tab jumps, destructive confirmations, and fixed popup shortcuts
+        // Ctrl+Shift tab jumps, clipboard paste/copy, destructive confirmations, and fixed popup shortcuts
         if self.ctrl && self.shift && !self.alt && !self.logo {
             if matches!(k, "1" | "2" | "3" | "4" | "5" | "6" | "7") {
                 return Some("used to jump to bottom-row tabs");
+            }
+            if matches!(k, "C" | "V") {
+                return Some("used for clipboard copy or paste in text fields");
             }
             if k == "D" {
                 return Some("used to confirm discard or permanent deletion");
             }
             if matches!(k, "B" | "E" | "L" | "O" | "S") {
                 return Some("used by a fixed kopipe popup shortcut");
+            }
+        }
+        // Super/Cmd editing and window shortcuts (macOS Cmd+A/C/V/X/Z/Q/W, Cmd+Shift+Z)
+        if self.logo && !self.ctrl && !self.alt {
+            if !self.shift && matches!(k, "A" | "C" | "V" | "X" | "Z" | "Q" | "W") {
+                return Some("used for system or macOS text-editing shortcuts");
+            }
+            if self.shift && k == "Z" {
+                return Some("used for macOS redo");
             }
         }
         // Alt quick-paste, one-hand cycle, and 14 tab mnemonics
@@ -354,10 +384,11 @@ impl UiKeybindingsConfig {
             .find(|&other| other != action && self.get(other) == chord)
     }
 
-    /// Validates that no two customizable UI actions share the same chord.
+    /// Validates that each chord is valid for its action and no two actions share a chord.
     pub fn validate(&self) -> Result<()> {
         for (idx, &action) in UiKeyAction::ALL.iter().enumerate() {
             let chord = self.get(action);
+            chord.validate_for_action(action)?;
             for &other in &UiKeyAction::ALL[idx + 1..] {
                 if self.get(other) == chord {
                     bail!(
@@ -436,10 +467,23 @@ mod tests {
             "Ctrl+Shift+1",
             "Ctrl+Shift+D",
             "Ctrl+Shift+B",
+            "Ctrl+Shift+C",
             "Ctrl+Shift+E",
             "Ctrl+Shift+L",
             "Ctrl+Shift+O",
             "Ctrl+Shift+S",
+            "Ctrl+Shift+V",
+            "Super+A",
+            "Super+C",
+            "Super+V",
+            "Super+X",
+            "Super+Z",
+            "Super+Q",
+            "Super+W",
+            "Super+Shift+Z",
+            "Ctrl+Backspace",
+            "Alt+Backspace",
+            "Ctrl+Delete",
             "Alt+1",
             "Alt+V",
             "Alt+H",
@@ -471,6 +515,11 @@ mod tests {
         let serialized = cfg.to_toml_string().unwrap();
         let reloaded: KopipeConfig = toml::from_str(&serialized).unwrap();
         assert_eq!(reloaded.keybindings.edit_selected.to_string(), "Ctrl+G");
+        // Plain Space cannot be assigned to non-ToggleDetail actions even after ToggleDetail moves.
+        let mut space_cfg = KopipeConfig::default();
+        space_cfg.set_key("keybindings.toggle_detail", "F9").unwrap();
+        assert!(space_cfg.set_key("keybindings.delete_selected", "Space").is_err());
+
         // Legacy configs without [keybindings] load defaults seamlessly.
         let legacy: KopipeConfig = toml::from_str("[ui]\ncompact_mode = true\n").unwrap();
         assert_eq!(legacy.keybindings, UiKeybindingsConfig::default());

@@ -110,7 +110,7 @@ Open **Settings → Keybindings** (<!--key:OpenSettings-->`Ctrl+,`, then `Ctrl+8
 | `toggle_compact` | `Ctrl+/` | Hide or show the preview |
 | `toggle_expand_preview` | `Ctrl+L` | Expand the preview |
 
-Use Ctrl, Alt or Super with another key. `Space` and `F1` to `F24` also work alone. kopipe rejects keys that two of these actions would share, as well as keys reserved for typing, navigation, pasting, tab switching, or fixed popup actions. The hints at the bottom, the Keyboard Guide and the Command Palette show your keys.
+Use Ctrl, Alt or Super with another key. `F1` to `F24` also work alone, and plain `Space` is reserved for `toggle_detail`. kopipe rejects keys that two of these actions would share, as well as keys reserved for typing, navigation, pasting, tab switching, or fixed popup actions. The hints at the bottom, the Keyboard Guide and the Command Palette show your keys.
 
 ## Tab order and shortcuts
 

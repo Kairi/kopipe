@@ -194,15 +194,30 @@ pub fn submit_secret_approval(request_id: String, decision: &str) -> anyhow::Res
 pub fn inspect_global_shortcuts(keys: &ShortcutsConfig) -> GlobalShortcutsInspection {
     #[cfg(any(test, feature = "test-support"))]
     {
+        let home = kopipe_core::user_home_dir().unwrap_or_else(std::env::temp_dir);
+        let cfg_dir = std::env::var_os("XDG_CONFIG_HOME")
+            .filter(|v| !v.is_empty())
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| home.join(".config"));
+        let hypr_file = cfg_dir.join("hypr/hyprland.lua").is_file()
+            || cfg_dir.join("hypr/hyprland.conf").is_file();
+        let sway_file = cfg_dir.join("sway/config").is_file();
+        let (desktop, manages_shortcuts) = if hypr_file {
+            (kopipe_core::DesktopKind::Hyprland, true)
+        } else if sway_file {
+            (kopipe_core::DesktopKind::Sway, true)
+        } else {
+            (kopipe_core::DesktopKind::Hyprland, false)
+        };
         kopipe_core::GlobalShortcutsInspection {
-            desktop: kopipe_core::DesktopKind::Hyprland,
-            manages_shortcuts: false,
+            desktop,
+            manages_shortcuts,
             toggle: kopipe_core::ShortcutSlotStatus {
-                bound: !keys.toggle.is_off(),
+                bound: manages_shortcuts && !keys.toggle.is_off(),
                 conflict: None,
             },
             toggle_details: kopipe_core::ShortcutSlotStatus {
-                bound: !keys.toggle_details.is_off(),
+                bound: manages_shortcuts && !keys.toggle_details.is_off(),
                 conflict: None,
             },
             toggle_command: "kopipe toggle".to_owned(),
@@ -216,8 +231,17 @@ pub fn inspect_global_shortcuts(keys: &ShortcutsConfig) -> GlobalShortcutsInspec
     }
 }
 
-/// Saves `config`, which was made from `before`.
+/// Saves `config`, which was made from `before`, keeping compositor backups until TOML save succeeds.
 pub fn save_and_reload_config(before: &KopipeConfig, config: &KopipeConfig) -> anyhow::Result<()> {
+    save_and_reload_config_with_options(before, config, false)
+}
+
+/// Saves `config`, optionally forcing compositor shortcut re-installation even if `before.shortcuts == config.shortcuts`.
+pub fn save_and_reload_config_with_options(
+    before: &KopipeConfig,
+    config: &KopipeConfig,
+    force_install_shortcuts: bool,
+) -> anyhow::Result<()> {
     config.keybindings.validate()?;
     // The UI falls back to defaults when the file has a typo, and its copy is old after an edit
     // by hand. Never save over either.
@@ -225,11 +249,12 @@ pub fn save_and_reload_config(before: &KopipeConfig, config: &KopipeConfig) -> a
         KopipeConfig::load()? == *before,
         "config.toml was changed elsewhere. Reopen kopipe and try again."
     );
-    kopipe_platform::change_shortcuts(&before.shortcuts, &config.shortcuts)?;
-    if let Err(err) = config.save() {
-        let _ = kopipe_platform::change_shortcuts(&config.shortcuts, &before.shortcuts);
-        return Err(err);
-    }
+    kopipe_platform::change_shortcuts_and_save(
+        &before.shortcuts,
+        &config.shortcuts,
+        force_install_shortcuts,
+        || config.save(),
+    )?;
     let sock = default_socket_path();
     let _ = send_request(&sock, &IpcRequest::ReloadConfig);
     Ok(())

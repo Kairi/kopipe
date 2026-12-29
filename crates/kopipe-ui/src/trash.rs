@@ -62,11 +62,10 @@ impl KopipeWindow {
         id: Ulid,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let hint = self.l10n().pick(
-            "Move to Bin (Ctrl+D)",
-            "ゴミ箱に移動 (Ctrl+D)",
-            "移至回收站 (Ctrl+D)",
-            "휴지통으로 이동 (Ctrl+D)",
+        let hint = format!(
+            "{} ({})",
+            self.l10n().pick("Move to Bin", "ゴミ箱に移動", "移至回收站", "휴지통으로 이동"),
+            self.key_label(kopipe_core::UiKeyAction::DeleteSelected),
         );
         let color = self.palette.muted;
         let danger = self.palette.danger();
@@ -95,6 +94,7 @@ impl KopipeWindow {
     pub(super) fn trash_buttons(&self, id: Ulid, cx: &mut Context<Self>) -> impl IntoElement {
         let t = self.l10n();
         let p = &self.palette;
+        let delete_key = self.key_label(kopipe_core::UiKeyAction::DeleteSelected);
         div()
             .h_flex()
             .gap_2()
@@ -116,7 +116,7 @@ impl KopipeWindow {
                     "trash-purge-btn",
                     icons::DELETE_FOREVER,
                     t.delete_forever_btn(),
-                    Some("Ctrl+D"),
+                    Some(&delete_key),
                     chrome::ButtonTone::Danger,
                     p,
                 )

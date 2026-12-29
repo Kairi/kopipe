@@ -1,9 +1,10 @@
 use crate::{
     CopyOnlySelected, CycleScope, DeleteSelected, EditSelected, GrabScreenText, KopipeWindow,
     NewSnippet, NextCategory, OneHandCycle, OpenSelectedUrl, OpenSettings, PasteSelected,
-    PickColor, PlaceholderField, PrevCategory, Quit, RightPaneMode, SelectNext, SelectPrev,
-    ToggleCompactMode, ToggleExpandPreview, TogglePin, UndoDelete, apply_font_size_to_window,
-    backend, done_of, emacs, fit_popup_size_to_display, popup_palette, search_text, trash,
+    PickColor, PlaceholderField, PrevCategory, Quit, RightPaneMode, SaveForm, SelectNext,
+    SelectPrev, ToggleCompactMode, ToggleExpandPreview, TogglePin, UndoDelete,
+    apply_font_size_to_window, backend, done_of, emacs, fit_popup_size_to_display, popup_palette,
+    search_text, trash,
 };
 use gpui_kit::component::input::Escape as InputEscape;
 use gpui_kit::*;
@@ -28,9 +29,9 @@ impl KopipeWindow {
             self.expanded_preview = false;
         }
         let label = if self.compact_mode {
-            self.l10n().pick("Compact mode ON", "1ペイン表示にしました", "已切换为单栏", "단일 창으로 바꿨습니다")
+            self.l10n().pick("Compact mode ON", "コンパクト表示 ON", "紧凑模式已开启", "컴팩트 모드 켜짐")
         } else {
-            self.l10n().pick("2-pane mode ON", "2ペイン表示にしました", "已切换为双栏", "2단 보기로 바꿨습니다")
+            self.l10n().pick("2-pane mode ON", "2ペイン表示 ON", "双栏模式已开启", "2단 보기 켜짐")
         };
         self.show_toast(label, cx);
     }
@@ -178,8 +179,7 @@ impl KopipeWindow {
         self.preview_height = cfg.ui.clamped_height();
         apply_font_size_to_window(self.preview_font_size, window, cx);
         self.palette = popup_palette(&cfg.theme.preset, kopipe_platform::load_platform_theme(), cx);
-        crate::keybindings::apply_ui_keybindings_diff(&self.applied_keybindings, &cfg.keybindings, cx);
-        self.applied_keybindings = cfg.keybindings.clone();
+        crate::keybindings::sync_ui_keybindings(&cfg.keybindings, cx);
         if self.app.apply_config(cfg.clone()) {
             self.shell_scan = Self::scan_commands(&cfg, cx);
         }
@@ -223,9 +223,7 @@ impl KopipeWindow {
                 return;
             }
             if self.onboarding.is_some() {
-                self.onboarding = None;
-                self.onboarding_recording = None;
-                self.shortcut_recorder = None;
+                self.leave_onboarding(true, false, window, cx);
             }
             self.command_palette = None;
             self.reader_view = None;
@@ -598,9 +596,13 @@ impl KopipeWindow {
             return;
         }
         if let Some(state) = &mut self.onboarding {
-            let lang = kopipe_core::UiLanguage::resolve(&self.app.config.ui.language);
-            let romaji = self.app.config.features.romaji_search;
-            state.move_cursor(1, lang, romaji);
+            if state.step == kopipe_app::OnboardingStep::Setup {
+                state.step_setup_focus(1);
+            } else {
+                let lang = kopipe_core::UiLanguage::resolve(&self.app.config.ui.language);
+                let romaji = self.app.config.features.romaji_search;
+                state.move_cursor(1, lang, romaji);
+            }
             cx.notify();
             return;
         }
@@ -640,9 +642,13 @@ impl KopipeWindow {
             return;
         }
         if let Some(state) = &mut self.onboarding {
-            let lang = kopipe_core::UiLanguage::resolve(&self.app.config.ui.language);
-            let romaji = self.app.config.features.romaji_search;
-            state.move_cursor(-1, lang, romaji);
+            if state.step == kopipe_app::OnboardingStep::Setup {
+                state.step_setup_focus(-1);
+            } else {
+                let lang = kopipe_core::UiLanguage::resolve(&self.app.config.ui.language);
+                let romaji = self.app.config.features.romaji_search;
+                state.move_cursor(-1, lang, romaji);
+            }
             cx.notify();
             return;
         }
@@ -666,9 +672,16 @@ impl KopipeWindow {
             return;
         }
         if let Some(state) = &mut self.onboarding {
-            if state.step == kopipe_app::OnboardingStep::Explore {
-                state.toggle_details_preview();
-                cx.notify();
+            match state.step {
+                kopipe_app::OnboardingStep::Setup => {
+                    state.step_setup_focus(1);
+                    cx.notify();
+                }
+                kopipe_app::OnboardingStep::Explore => {
+                    state.toggle_details_preview();
+                    cx.notify();
+                }
+                _ => {}
             }
             return;
         }
@@ -695,6 +708,15 @@ impl KopipeWindow {
             window.focus(&focus, cx);
             return;
         }
+        if let Some(state) = &mut self.onboarding {
+            if state.step == kopipe_app::OnboardingStep::Setup {
+                state.step_setup_focus(-1);
+                cx.notify();
+            } else {
+                self.onboarding_step_back(window, cx);
+            }
+            return;
+        }
         if !matches!(self.right_mode, RightPaneMode::Preview) {
             self.right_mode.cycle_field(true, window, cx);
             return;
@@ -714,7 +736,7 @@ impl KopipeWindow {
         self.settle(cx);
     }
 
-    pub(crate) fn toggle_pin(&mut self, _: &TogglePin, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn save_form(&mut self, _: &SaveForm, window: &mut Window, cx: &mut Context<Self>) {
         if self.settings_open {
             self.save_settings_draft(window, cx);
             return;
@@ -725,7 +747,6 @@ impl KopipeWindow {
         match &self.right_mode {
             RightPaneMode::InlineTextEdit { .. } => {
                 self.save_inline_text_edit(true, window, cx);
-                return;
             }
             RightPaneMode::InlineImageEdit(state) => {
                 let path = state.preview_path.to_string_lossy().to_string();
@@ -736,32 +757,33 @@ impl KopipeWindow {
                     true,
                 );
                 self.finish_paste(write, window, cx);
-                return;
             }
             RightPaneMode::NewSnippetForm { .. } => {
                 self.save_new_snippet_form(window, cx);
-                return;
             }
             RightPaneMode::NewHistoryForm { .. } => {
                 self.save_new_history_form(window, cx);
-                return;
             }
             RightPaneMode::NewSecretForm { .. } => {
                 self.save_new_secret_form(window, cx);
-                return;
             }
             RightPaneMode::SnippetVariableForm { .. } => {
                 self.submit_snippet_form(window, cx);
-                return;
             }
             RightPaneMode::Preview => {}
         }
+    }
 
-        if self.command_palette.is_some()
+    pub(crate) fn toggle_pin(&mut self, _: &TogglePin, _window: &mut Window, cx: &mut Context<Self>) {
+        if self.settings_open
+            || self.onboarding.is_some()
+            || self.pending_approval.is_some()
+            || self.command_palette.is_some()
             || self.pending_discard.is_some()
             || self.pending_purge.is_some()
             || self.bundle_view.is_some()
             || self.insert_picker.is_some()
+            || !matches!(self.right_mode, RightPaneMode::Preview)
         {
             return;
         }

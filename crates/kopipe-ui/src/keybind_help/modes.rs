@@ -62,13 +62,17 @@ impl KopipeWindow {
         if let Some(onboarding) = &self.onboarding {
             let select_key = self.key_label(kopipe_core::UiKeyAction::SelectRow);
             let detail_key = self.key_label(kopipe_core::UiKeyAction::ToggleDetail);
-            let mut keys: Vec<Row> = match onboarding.step {
+            let keys: Vec<Row> = match onboarding.step {
                 kopipe_app::OnboardingStep::Setup => vec![
+                    ("Tab / ↑ ↓".into(), t.pick("Move between options", "項目を移動", "切换选项", "항목 이동")),
+                    ("← →".into(), t.pick("Change language, theme, or Enter action", "言語・テーマ・Enter 動作を切替", "切换语言、主题或 Enter 行为", "언어·테마·Enter 동작 변경")),
+                    ("Space".into(), t.pick("Record shortcut or resume recording", "キー録音・記録再開を実行", "录制快捷键或恢复记录", "단축키 녹음 / 기록 재개")),
                     ("Enter".into(), t.pick("Continue to Search", "検索体験へ進む", "继续体验搜索", "검색 체험으로 이동")),
                     ("Esc".into(), t.pick("Skip tutorial", "チュートリアルをスキップ", "跳过教程", "튜토리얼 건너뛰기")),
                 ],
                 kopipe_app::OnboardingStep::Search => vec![
                     ("Enter".into(), t.pick("Continue after matching", "絞り込み後に次へ進む", "匹配后继续", "검색 후 다음으로")),
+                    ("Alt+←".into(), t.pick("Previous step", "前の手順へ戻る", "返回上一步", "이전 단계")),
                     ("Esc".into(), t.pick("Skip tutorial", "チュートリアルをスキップ", "跳过教程", "튜토리얼 건너뛰기")),
                 ],
                 kopipe_app::OnboardingStep::MultiPaste => vec![
@@ -76,15 +80,16 @@ impl KopipeWindow {
                     (select_key.into(), t.cmd_select_row()),
                     ("Shift+↑ ↓".into(), t.pick("Extend selection", "範囲選択", "扩展选区", "선택 확장")),
                     ("Enter".into(), t.pick("Paste into practice draft", "練習欄へ順番に貼る", "粘贴到模拟草稿", "연습란에 붙여넣기")),
+                    ("Alt+←".into(), t.pick("Previous step", "前の手順へ戻る", "返回上一步", "이전 단계")),
                     ("Esc".into(), t.pick("Skip tutorial", "チュートリアルをスキップ", "跳过教程", "튜토리얼 건너뛰기")),
                 ],
                 kopipe_app::OnboardingStep::Explore => vec![
                     (detail_key.into(), t.pick("Toggle preview layout", "プレビュー表示を切替", "切换预览布局", "미리보기 전환")),
+                    ("Alt+←".into(), t.pick("Previous step", "前の手順へ戻る", "返回上一步", "이전 단계")),
                     ("Enter".into(), t.pick("Finish tutorial", "チュートリアルを完了", "完成教程", "튜토리얼 완료")),
                     ("Esc".into(), t.pick("Skip tutorial", "チュートリアルをスキップ", "跳过教程", "튜토리얼 건너뛰기")),
                 ],
             };
-            let _ = &mut keys;
             return Help::new(icons::SPARKLE, t.onboarding_title(), keys)
                 .note(t.onboarding_step_label(onboarding.step));
         }
@@ -199,15 +204,17 @@ impl KopipeWindow {
                 },
             ),
         ]);
+        let palette_key = self.key_label(kopipe_core::UiKeyAction::OpenCommandPalette);
+        let mut keys: Vec<Row> = keys.into_iter().map(|(k, l)| (k.into(), l)).collect();
         if let reader_view::ReaderSource::Clip(id) = reader.source
             && let ListRows::History(indices) = rows
             && let Some(&index) = indices.get(self.app.selected_idx)
             && self.app.active_history_slice()[index].id == id
         {
-            keys.push(("e", t.cmd_edit_inline()));
+            keys.push(("e".into(), t.cmd_edit_inline()));
         }
-        keys.push(("Ctrl+Shift+P", t.palette_title()));
-        keys.push(("q / Esc", if reader.search_open { stop } else { t.close() }));
+        keys.push((palette_key.into(), t.palette_title()));
+        keys.push(("q / Esc".into(), if reader.search_open { stop } else { t.close() }));
         let help = Help::new(icons::TEXT_DOC, t.reader_badge(), keys);
         if reader.source == reader_view::ReaderSource::MaskedSecret {
             help.note(t.pick(

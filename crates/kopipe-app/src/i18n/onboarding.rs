@@ -172,19 +172,19 @@ impl L10n {
 
     pub fn ui_keybind_recording_hint(self) -> &'static str {
         self.pick(
-            "Press Ctrl, Alt or Super with a key, or press Space or F1–F24 alone. Backspace restores the default. Esc cancels.",
-            "Ctrl・Alt・Super とキーを一緒に押します。Space と F1〜F24 は単独でも使えます。Backspace で初期値に戻し、Esc で中止します。",
-            "请将 Ctrl、Alt 或 Super 与其他键一起按下，Space 和 F1–F24 可单独使用。Backspace 恢复默认，Esc 取消。",
-            "Ctrl, Alt, Super와 다른 키를 함께 누르세요. Space와 F1–F24는 단독으로도 쓸 수 있습니다. Backspace는 기본값 복원, Esc는 취소입니다.",
+            "Press Ctrl, Alt or Super with a key, or F1–F24 alone (Space is for switching windows). Backspace restores default, Esc cancels.",
+            "Ctrl・Alt・Super とキーを一緒に押すか、F1〜F24 を単独で押します（Space は画面切替用）。Backspace で初期値、Esc で中止。",
+            "请将 Ctrl、Alt 或 Super 与其他键一起按下，或单独按 F1–F24（Space 用于切换窗口）。Backspace 恢复默认，Esc 取消。",
+            "Ctrl·Alt·Super와 다른 키를 함께 누르거나 F1–F24를 단독으로 누르세요(Space는 창 전환용). Backspace 기본값, Esc 취소.",
         )
     }
 
-    pub fn ui_keybind_card_hint(self) -> &'static str {
+    pub fn onboarding_search_placeholder(self) -> &'static str {
         self.pick(
-            "Click or press Enter, then press the new keys. Save with Ctrl+S.",
-            "クリックするか Enter を押し、続けて新しいキーを押します。Ctrl+S で保存します。",
-            "点击或按 Enter，再按新的快捷键，然后用 Ctrl+S 保存。",
-            "클릭하거나 Enter를 누르고 새 키를 누른 뒤 Ctrl+S로 저장합니다.",
+            "Try typing a keyword (e.g. fri, shipping)…",
+            "キーワードを入力（例: kaigi, kensaku）…",
+            "试试输入关键词（如 huiyi、sousuo）…",
+            "키워드를 입력해 보세요 (예: 검색, rjator)…",
         )
     }
 
@@ -347,22 +347,38 @@ impl L10n {
         )
     }
 
-    pub fn onboarding_multi_paste_hint(self) -> &'static str {
-        self.pick(
-            "Pick two items with Ctrl+X, Shift+↓ or a click. Then press Enter to paste them into the practice draft below.",
-            "Ctrl+X、Shift+↓、クリックのどれかで 2 件選びます。Enter を押すと、下の練習用の下書きに順番どおり入ります。",
-            "用 Ctrl+X、Shift+↓ 或点击选择两条，再按 Enter，即可按顺序粘贴到下方的练习草稿。",
-            "Ctrl+X, Shift+↓ 또는 클릭으로 두 항목을 고르세요. Enter를 누르면 아래 연습용 초안에 순서대로 들어갑니다.",
-        )
+    pub fn onboarding_multi_paste_hint(self, select_key: &str) -> String {
+        match self.0 {
+            kopipe_core::UiLanguage::En => format!(
+                "Pick two items with {select_key}, Shift+↓ or a click. Then press Enter to paste them into the practice draft on the right."
+            ),
+            kopipe_core::UiLanguage::Ja => format!(
+                "{select_key}、Shift+↓、クリックのどれかで 2 件選びます。Enter を押すと、右の練習用の下書きに順番どおり入ります。"
+            ),
+            kopipe_core::UiLanguage::Zh => format!(
+                "用 {select_key}、Shift+↓ 或点击选择两条，再按 Enter，即可按顺序粘贴到右侧的练习草稿。"
+            ),
+            kopipe_core::UiLanguage::Ko => format!(
+                "{select_key}, Shift+↓ 또는 클릭으로 두 항목을 고르세요. Enter를 누르면 오른쪽 연습용 초안에 순서대로 들어갑니다."
+            ),
+        }
     }
 
-    pub fn onboarding_explore_hint(self) -> &'static str {
-        self.pick(
-            "Switch the preview below between the simple and the detailed window. Hold Ctrl for about a second to see the Keyboard Guide.",
-            "下の見本で、シンプルな画面と詳細画面を切り替えてみましょう。Ctrl を 1 秒ほど押し続けると、キーボードガイドが開きます。",
-            "试着在下方切换简洁窗口和详细窗口。按住 Ctrl 约一秒，会显示快捷键指南。",
-            "아래에서 간단한 창과 자세한 창을 전환해 보세요. Ctrl을 1초쯤 누르고 있으면 단축키 가이드가 열립니다.",
-        )
+    pub fn onboarding_explore_hint(self, detail_key: &str) -> String {
+        match self.0 {
+            kopipe_core::UiLanguage::En => format!(
+                "Press {detail_key} or click below to switch between the simple and the detailed window. Hold Ctrl for about a second to see the Keyboard Guide."
+            ),
+            kopipe_core::UiLanguage::Ja => format!(
+                "{detail_key} か下のボタンで、シンプルな画面と詳細画面を切り替えてみましょう。Ctrl を 1 秒ほど押し続けると、キーボードガイドが開きます。"
+            ),
+            kopipe_core::UiLanguage::Zh => format!(
+                "按 {detail_key} 或点击下方按钮，切换简洁窗口和详细窗口。按住 Ctrl 约一秒，会显示快捷键指南。"
+            ),
+            kopipe_core::UiLanguage::Ko => format!(
+                "{detail_key} 키나 아래 버튼으로 간단한 창과 자세한 창을 전환해 보세요. Ctrl을 1초쯤 누르고 있으면 단축키 가이드가 열립니다."
+            ),
+        }
     }
 
     pub fn start_tutorial_label(self) -> &'static str {
@@ -398,17 +414,17 @@ mod onboarding_i18n_tests {
                 t.keybindings_section_label(),
                 t.keybindings_section_subtitle(),
                 t.ui_keybind_recording_hint(),
-                t.ui_keybind_card_hint(),
+                t.onboarding_search_placeholder(),
                 t.reset_keybindings_btn(),
                 t.onboarding_title(),
                 t.onboarding_search_hint(),
-                t.onboarding_multi_paste_hint(),
-                t.onboarding_explore_hint(),
                 t.start_tutorial_label(),
                 t.configure_keybindings_label(),
             ] {
                 assert!(!text.is_empty());
             }
+            assert!(t.onboarding_multi_paste_hint("Ctrl+G").contains("Ctrl+G"));
+            assert!(t.onboarding_explore_hint("F9").contains("F9"));
             for action in UiKeyAction::ALL {
                 assert!(!t.keybinding_action_label(action).is_empty());
                 assert!(!t.keybinding_action_desc(action).is_empty());

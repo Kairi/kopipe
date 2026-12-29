@@ -287,7 +287,27 @@ pub fn mark_onboarding_pending_in(data_dir: &Path) -> Result<()> {
         fs::create_dir_all(parent)
             .with_context(|| format!("create data directory {}", parent.display()))?;
     }
-    fs::write(&path, "pending\n")
+    match fs::symlink_metadata(&path) {
+        Ok(meta) => {
+            anyhow::ensure!(
+                !meta.file_type().is_symlink() && meta.is_file(),
+                "refusing to use non-regular onboarding marker {}",
+                path.display()
+            );
+            return Ok(());
+        }
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+        Err(err) => {
+            return Err(err).with_context(|| format!("inspect onboarding marker {}", path.display()));
+        }
+    }
+    use std::io::Write;
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&path)
+        .with_context(|| format!("create onboarding marker {}", path.display()))?;
+    file.write_all(b"pending\n")
         .with_context(|| format!("write onboarding marker {}", path.display()))?;
     Ok(())
 }

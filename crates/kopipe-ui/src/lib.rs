@@ -24,7 +24,7 @@ mod keybind_help;
 mod keybindings;
 mod link_preview;
 mod motion;
-mod onboarding_view;
+mod onboarding;
 mod popup;
 mod reader_view;
 mod selection;
@@ -125,6 +125,7 @@ gpui_kit::actions!(
         PasteSelected,
         CopyOnlySelected,
         ConfirmEditPaste,
+        SaveForm,
         SaveOnly,
         QuickPaste1,
         QuickPaste2,
@@ -261,9 +262,8 @@ pub struct KopipeWindow {
     pub(crate) onboarding: Option<kopipe_app::OnboardingState>,
     onboarding_search_input: Entity<InputState>,
     onboarding_focus: FocusHandle,
-    onboarding_recording: Option<onboarding_view::OnboardingShortcutSlot>,
+    onboarding_recording: Option<onboarding::OnboardingShortcutSlot>,
     pub(crate) onboarding_status: Option<String>,
-    applied_keybindings: kopipe_core::UiKeybindingsConfig,
     pub(crate) sync_dashboard: Option<backend::SyncDashboardSnapshot>,
     pub(crate) sync_dashboard_loading: bool,
     sync_dashboard_task: Option<Task<()>>,
@@ -376,13 +376,7 @@ impl KopipeWindow {
                 ))
         });
         let onboarding_search_input = cx.new(|cx| {
-            InputState::new(window, cx)
-                .placeholder(init_l10n.pick(
-                    "Try typing a keyword (e.g. fri, shipping)…",
-                    "キーワードを入力（例: kaigi, kensaku）…",
-                    "试试输入关键词（如 huiyi、sousuo）…",
-                    "키워드를 입력해 보세요 (예: 검색, rjator)…",
-                ))
+            InputState::new(window, cx).placeholder(init_l10n.onboarding_search_placeholder())
         });
         window.focus(&search_input.focus_handle(cx), cx);
 
@@ -531,14 +525,19 @@ impl KopipeWindow {
         apply_font_size_to_window(preview_font_size, window, cx);
         let compact_mode = config.ui.compact_mode;
         let active_shell_cwd = detect_active_terminal_cwd(target_window.as_ref());
-        let shortcuts_inspection = backend::inspect_global_shortcuts(&config.shortcuts);
-        let manages_shortcuts = shortcuts_inspection.manages_shortcuts;
-        let applied_keybindings = config.keybindings.clone();
-        keybindings::apply_ui_keybindings_diff(
-            &kopipe_core::UiKeybindingsConfig::default(),
-            &applied_keybindings,
-            cx,
-        );
+        // Avoid spawning compositor helpers synchronously on popup open; Settings and
+        // Onboarding refresh live inspection on a background thread.
+        let manages_shortcuts = kopipe_platform::manages_shortcuts();
+        let shortcuts_inspection = kopipe_core::GlobalShortcutsInspection {
+            desktop: kopipe_platform::desktop(),
+            manages_shortcuts,
+            toggle: kopipe_core::ShortcutSlotStatus::default(),
+            toggle_details: kopipe_core::ShortcutSlotStatus::default(),
+            toggle_command: "kopipe toggle".to_owned(),
+            details_command: "kopipe toggle --details".to_owned(),
+            note: None,
+        };
+        keybindings::sync_ui_keybindings(&config.keybindings, cx);
         let app = AppState::new(config.clone(), target_window, active_shell_cwd, initial_tab);
         let view_sub = cx.observe_in(&cx.entity(), window, |this, _, window, cx| this.fit_window(window, cx));
         let mut window_state = Self {
@@ -583,7 +582,6 @@ impl KopipeWindow {
             onboarding_focus: cx.focus_handle(),
             onboarding_recording: None,
             onboarding_status: None,
-            applied_keybindings,
             settings_focus: cx.focus_handle(),
             settings_search_input,
             settings_query: String::new(),
@@ -796,10 +794,11 @@ pub(crate) fn render_date_separator(label: &'static str, first: bool, palette: &
 
 pub(crate) fn render_empty_state(
     icon: &'static str,
-    message: &'static str,
+    message: impl Into<SharedString>,
     loading: bool,
     palette: &ThemePalette,
 ) -> AnyElement {
+    let message: SharedString = message.into();
     div()
         .flex_1()
         .v_flex()
@@ -827,8 +826,9 @@ pub(crate) fn render_empty_state(
         .into_any_element()
 }
 
-pub(crate) fn make_tooltip(text: &'static str) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
-    move |window, cx| gpui_kit::component::tooltip::Tooltip::new(text).build(window, cx)
+pub(crate) fn make_tooltip(text: impl Into<SharedString>) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
+    let text: SharedString = text.into();
+    move |window, cx| gpui_kit::component::tooltip::Tooltip::new(text.clone()).build(window, cx)
 }
 
 pub(crate) fn action_button(label: &str, primary: bool, palette: &ThemePalette, id: &'static str) -> Stateful<Div> {
@@ -1002,17 +1002,23 @@ pub(crate) fn bind_kopipe_keys(cx: &mut App) {
         KeyBinding::new("escape", Quit, Some("KopipeSettingsSearch > Input")),
         KeyBinding::new("tab", NextCategory, Some("KopipeSettingsSearch > Input")),
         KeyBinding::new("shift-tab", PrevCategory, Some("KopipeSettingsSearch > Input")),
-        KeyBinding::new("ctrl-s", TogglePin, Some("KopipeSettings")),
-        KeyBinding::new("ctrl-s", TogglePin, Some("KopipeEditor")),
-        KeyBinding::new("ctrl-s", TogglePin, Some("KopipeFormInput")),
-        KeyBinding::new("ctrl-s", TogglePin, Some("KopipeSnippetForm")),
-        KeyBinding::new("ctrl-s", TogglePin, Some("KopipeImageEdit")),
-        KeyBinding::new("ctrl-s", TogglePin, Some("KopipeSettingsSearch > Input")),
+        KeyBinding::new("ctrl-s", SaveForm, Some("KopipeSettings")),
+        KeyBinding::new("ctrl-s", SaveForm, Some("KopipeEditor")),
+        KeyBinding::new("ctrl-s", SaveForm, Some("KopipeFormInput")),
+        KeyBinding::new("ctrl-s", SaveForm, Some("KopipeSnippetForm")),
+        KeyBinding::new("ctrl-s", SaveForm, Some("KopipeImageEdit")),
+        KeyBinding::new("ctrl-s", SaveForm, Some("KopipeSettingsSearch > Input")),
         KeyBinding::new("ctrl-,", OpenSettings, Some("KopipeSettingsSearch > Input")),
+        KeyBinding::new("left", SettingsStepPrev, Some("KopipeOnboarding")),
+        KeyBinding::new("right", SettingsStepNext, Some("KopipeOnboarding")),
+        KeyBinding::new("space", SettingsActivate, Some("KopipeOnboarding")),
+        KeyBinding::new("alt-left", PrevFolder, Some("KopipeOnboarding")),
+        KeyBinding::new("alt-left", PrevFolder, Some("KopipeOnboardingSearch > Input")),
         KeyBinding::new("escape", Quit, Some("KopipeOnboardingSearch > Input")),
         KeyBinding::new("enter", PasteSelected, Some("KopipeOnboardingSearch > Input")),
     ]);
     emacs::bind_keys(cx);
+    keybindings::init_applied_keybindings(cx);
 }
 
 

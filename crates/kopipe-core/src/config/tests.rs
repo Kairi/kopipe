@@ -164,5 +164,13 @@ fn onboarding_pending_marker_lifecycle_is_idempotent() {
     clear_onboarding_pending_in(&dir).unwrap();
     assert!(!is_onboarding_pending_in(&dir));
     clear_onboarding_pending_in(&dir).unwrap();
+    #[cfg(unix)]
+    {
+        let victim = dir.join("victim.txt");
+        fs::write(&victim, "keep-me").unwrap();
+        std::os::unix::fs::symlink(&victim, onboarding_pending_path_in(&dir)).unwrap();
+        assert!(mark_onboarding_pending_in(&dir).is_err());
+        assert_eq!(fs::read_to_string(&victim).unwrap(), "keep-me");
+    }
     let _ = fs::remove_dir_all(&dir);
 }

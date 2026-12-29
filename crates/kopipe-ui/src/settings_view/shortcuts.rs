@@ -20,15 +20,39 @@ impl KopipeWindow {
         }
     }
 
+    pub(crate) fn open_keybindings_settings(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.onboarding.is_some() {
+            self.leave_onboarding(true, false, window, cx);
+        }
+        self.command_palette = None;
+        self.reader_view = None;
+        self.image_lightbox = None;
+        self.search_help_open = false;
+        self.settings_draft = self.app.config.clone();
+        self.settings_open = true;
+        self.settings_status = None;
+        self.settings_clear_search(window, cx);
+        self.settings_select_section(SettingsSection::Keybindings, cx);
+        let focus = self.settings_focus.clone();
+        window.focus(&focus, cx);
+        cx.notify();
+    }
+
     pub(super) fn shortcut_card(&self, card: usize, cx: &mut Context<Self>) -> AnyElement {
         let t = self.l10n();
         let keys = &self.settings_draft.shortcuts;
+        let saved = &self.app.config.shortcuts;
         let inspection = &self.shortcuts_inspection;
-        let (id, title, shortcut, command, conflict) = if card == DETAILS_CARD {
+        let (id, title, shortcut, saved_shortcut, command, conflict) = if card == DETAILS_CARD {
             (
                 "layout-key-details",
                 t.toggle_details_key_title(),
                 &keys.toggle_details,
+                &saved.toggle_details,
                 inspection.details_command.as_str(),
                 inspection.toggle_details.conflict.as_deref(),
             )
@@ -37,10 +61,13 @@ impl KopipeWindow {
                 "layout-key-toggle",
                 t.toggle_key_title(),
                 &keys.toggle,
+                &saved.toggle,
                 inspection.toggle_command.as_str(),
                 inspection.toggle.conflict.as_deref(),
             )
         };
+        // Ignore the saved-key conflict badge once the user picks a different draft key.
+        let active_conflict = conflict.filter(|_| shortcut == saved_shortcut);
         let recording = self.is_recording_shortcut(card);
         let (description, label) = if !self.manages_shortcuts {
             (t.shortcut_elsewhere(), command.to_owned())
@@ -48,7 +75,7 @@ impl KopipeWindow {
             (t.shortcut_recording_hint(), t.press_keys().to_owned())
         } else if shortcut.is_off() {
             (t.shortcut_card_hint(), t.off_label().to_owned())
-        } else if conflict.is_some() {
+        } else if active_conflict.is_some() {
             (
                 t.pick(
                     "Conflict detected with another shortcut. Press Enter to pick a different key.",
@@ -161,7 +188,14 @@ impl KopipeWindow {
                 }
                 "backspace" if plain => action.default_chord(),
                 name => match UiKeyChord::new(m.platform, m.control, m.alt, m.shift, name) {
-                    Ok(chord) => chord,
+                    Ok(chord) => match chord.validate_for_action(action) {
+                        Ok(()) => chord,
+                        Err(err) => {
+                            this.settings_status = Some(err.to_string());
+                            cx.notify();
+                            return;
+                        }
+                    },
                     Err(err) => {
                         this.settings_status = Some(err.to_string());
                         cx.notify();
