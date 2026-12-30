@@ -180,7 +180,7 @@ pub(crate) enum CommandArg {
         #[command(subcommand)]
         action: SnippetAction,
     },
-    /// Read a bundle shared from Kopipe
+    /// List context bundles, read or export a shared one, or stop sharing it
     Bundle {
         #[command(subcommand)]
         action: BundleAction,
@@ -202,7 +202,7 @@ pub(crate) enum CommandArg {
         #[command(subcommand)]
         action: SecretAction,
     },
-    /// Capture AI agent prompts & responses via lifecycle hooks (Claude Code, Antigravity, generic)
+    /// Capture AI agent prompts & responses via lifecycle hooks (Claude Code, Antigravity, Codex, Cursor, generic)
     Hook {
         #[command(subcommand)]
         action: HookAction,
@@ -242,7 +242,7 @@ pub(crate) enum CommandArg {
 pub(crate) enum HookAction {
     /// Capture a user prompt submitted to an agent (reads JSON/text from stdin or --text)
     Prompt {
-        /// Agent identifier label (e.g. claude, agy, agent)
+        /// Agent identifier label (e.g. claude, agy, codex, cursor, agent)
         #[arg(long, default_value = "agent")]
         agent: String,
         /// Explicit prompt text (if omitted, reads stdin)
@@ -254,7 +254,7 @@ pub(crate) enum HookAction {
     },
     /// Capture an AI agent's response (records in history and auto-copies to clipboard by default)
     Response {
-        /// Agent identifier label (e.g. claude, agy, agent)
+        /// Agent identifier label (e.g. claude, agy, codex, cursor, agent)
         #[arg(long, default_value = "agent")]
         agent: String,
         /// Explicit response text (if omitted, reads stdin)
@@ -264,9 +264,9 @@ pub(crate) enum HookAction {
         #[arg(long)]
         no_copy: bool,
     },
-    /// Install kopipe lifecycle hooks into Claude Code and/or Antigravity
+    /// Install kopipe lifecycle hooks into Claude Code, Antigravity, Codex and Cursor
     Install {
-        /// Target agent (claude, antigravity, all)
+        /// Target agent (claude, antigravity, codex, cursor, all)
         #[arg(long, default_value = "all")]
         target: String,
     },
@@ -301,6 +301,24 @@ pub(crate) enum BundleAction {
         /// Revoking the share does not delete these copies.
         #[arg(long, value_name = "NEW_DIR")]
         out: Option<std::path::PathBuf>,
+    },
+    /// Export a reviewed snapshot as Markdown to stdout or a new file
+    Export {
+        /// Share ID displayed after you confirm sharing in Kopipe
+        #[arg(value_parser = bundle::parse_share_id)]
+        share_id: ulid::Ulid,
+        /// Write to a new file, or into an existing directory. Images go in a new `images` directory beside it.
+        /// Revoking the share does not delete these copies.
+        #[arg(long, value_name = "PATH")]
+        out: Option<std::path::PathBuf>,
+    },
+    /// List private bundles with their item count, update time and active share ID
+    List,
+    /// Stop sharing a bundle. It stays saved privately
+    Revoke {
+        /// Bundle ID or active share ID from `kopipe bundle list`
+        #[arg(value_parser = bundle::parse_share_id)]
+        id: ulid::Ulid,
     },
 }
 

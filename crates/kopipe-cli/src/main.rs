@@ -481,17 +481,20 @@ fn main() -> Result<()> {
             println!("kopipe: moved {count} unpinned items to the Bin{note}");
         }
         CommandArg::Snippet { action } => handle_snippet_cli(&sock, action, as_json)?,
-        CommandArg::Bundle {
-            action: BundleAction::Get { share_id, out },
-        } => {
-            // Check the global flag after parsing so --json can precede the subcommand.
-            let output = match (as_json, out) {
-                (true, out) => bundle::Output::Json { out },
-                (false, None) => bundle::Output::Text,
-                (false, Some(_)) => anyhow::bail!("--out requires --json"),
-            };
-            bundle::print_share(share_id, output)?;
-        }
+        CommandArg::Bundle { action } => match action {
+            BundleAction::Get { share_id, out } => {
+                // Check the global flag after parsing so --json can precede the subcommand.
+                let output = match (as_json, out) {
+                    (true, out) => bundle::Output::Json { out },
+                    (false, None) => bundle::Output::Text,
+                    (false, Some(_)) => anyhow::bail!("--out requires --json"),
+                };
+                bundle::print_share(share_id, output)?;
+            }
+            BundleAction::Export { share_id, out } => bundle::export_share(share_id, out, as_json)?,
+            BundleAction::List => bundle::list_bundles(as_json)?,
+            BundleAction::Revoke { id } => bundle::revoke_share(id, as_json)?,
+        },
         CommandArg::Mcp { options, action } => {
             let options = options.with_defaults()?;
             match action {

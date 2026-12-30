@@ -648,3 +648,150 @@ fn install_all_checks_every_target_before_changing_registrations() {
             .exists()
     );
 }
+
+impl Sandbox {
+    fn ok(&self, args: &[&str]) -> String {
+        let output = self.kopipe().current_dir(&self.0).args(args).output().unwrap();
+        assert!(output.status.success(), "{args:?}: {}", String::from_utf8_lossy(&output.stderr));
+        String::from_utf8(output.stdout).unwrap()
+    }
+
+    fn fails(&self, args: &[&str]) -> String {
+        let output = self.kopipe().current_dir(&self.0).args(args).output().unwrap();
+        assert!(!output.status.success(), "{args:?} succeeded");
+        assert!(output.stdout.is_empty());
+        String::from_utf8(output.stderr).unwrap()
+    }
+
+    fn json(&self, args: &[&str]) -> Value {
+        serde_json::from_str(&self.ok(args)).unwrap()
+    }
+
+    fn publish(&self, name: &str, entries: Vec<BundleContent>) -> BundleDraft {
+        let store = Store::open_in_dir(self.0.join("kopipe")).unwrap();
+        let mut draft = BundleDraft::new(name.into());
+        draft.next = "Fix it".into();
+        draft.entries = entries.into_iter().map(|content| BundleEntry { history_id: None, content }).collect();
+        store.publish_bundle(&draft, usize::MAX).unwrap()
+    }
+}
+
+fn code(text: &str) -> BundleContent {
+    BundleContent::Text { kind: ContentKind::Code, text: text.into() }
+}
+
+fn image() -> BundleContent {
+    BundleContent::Image { png: PNG.into() }
+}
+
+#[test]
+fn markdown_export_links_private_image_files_and_never_overwrites() {
+    let sandbox = Sandbox::new();
+    let share = sandbox.publish("検索", vec![code("cargo test"), image(), image()]);
+    let id = share.share_id.unwrap().to_string();
+
+    let stdout = sandbox.ok(&["bundle", "export", &id]);
+    assert_eq!(
+        stdout,
+        "# 検索\n\n## Next\n\nFix it\n\n## 1. Code\n\n```\ncargo test\n```\n\n\
+         ## 2. Image\n\n_[Image 1 — attached in bundle]_\n\n## 3. Image\n\n_[Image 2 — attached in bundle]_\n"
+    );
+    assert_eq!(
+        sandbox.json(&["bundle", "export", &id, "--json"]),
+        json!({ "id": id, "name": "検索", "markdown": stdout.trim_end() })
+    );
+
+    let linked = stdout
+        .replace("_[Image 1 — attached in bundle]_", "![Image 1](images/image-001.png)")
+        .replace("_[Image 2 — attached in bundle]_", "![Image 2](images/image-002.png)");
+    std::fs::create_dir(sandbox.0.join("notes")).unwrap();
+    std::fs::create_dir(sandbox.0.join("file")).unwrap();
+    let in_dir = format!("bundle-{id}.md");
+    for (out, dir, name) in [("notes", "notes", in_dir.as_str()), ("file/handoff.md", "file", "handoff.md")] {
+        let report = sandbox.json(&["bundle", "export", &id, "--out", out, "--json"]);
+        let dir = PathBuf::from(dir);
+        let images = [dir.join("images").join("image-001.png"), dir.join("images").join("image-002.png")];
+        assert_eq!(report, json!({ "id": id, "name": "検索", "path": dir.join(name), "images": images }));
+        assert_eq!(std::fs::read_to_string(sandbox.0.join(&dir).join(name)).unwrap(), linked);
+        for path in &images {
+            assert_eq!(std::fs::read(sandbox.0.join(path)).unwrap(), PNG);
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = |path: PathBuf| sandbox.0.join(path).metadata().unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode(dir.join(name)), 0o600);
+            assert_eq!(mode(dir.join("images")), 0o700);
+            assert_eq!(mode(images[0].clone()), 0o600);
+        }
+    }
+
+    // An existing file or images folder stops the export without leaving anything behind.
+    let kept = sandbox.0.join("file/handoff.md");
+    std::fs::write(&kept, "edited").unwrap();
+    sandbox.fails(&["bundle", "export", &id, "--out", "file/handoff.md"]);
+    assert_eq!(std::fs::read_to_string(&kept).unwrap(), "edited");
+    assert_eq!(std::fs::read_dir(sandbox.0.join("file/images")).unwrap().count(), 2);
+    let error = sandbox.fails(&["bundle", "export", &id, "--out", "file/second.md"]);
+    assert!(error.contains("images"), "{error}");
+    assert!(!sandbox.0.join("file/second.md").exists());
+    assert_eq!(std::fs::read_dir(sandbox.0.join("file/images")).unwrap().count(), 2);
+    sandbox.fails(&["bundle", "export", &id, "--out", "missing/handoff.md"]);
+    assert!(!sandbox.0.join("missing").exists());
+
+    // Without images there is no folder to create, and one that exists stays.
+    let text = sandbox.publish("Text", vec![code("true")]).share_id.unwrap().to_string();
+    let said = sandbox.ok(&["bundle", "export", &text, "--out", "file/text.md"]);
+    assert!(said.contains("text.md"));
+    std::fs::create_dir(sandbox.0.join("notes/plain")).unwrap();
+    sandbox.ok(&["bundle", "export", &text, "--out", "notes/plain"]);
+    assert_eq!(std::fs::read_dir(sandbox.0.join("notes/plain")).unwrap().count(), 1);
+
+    // Only a share can be exported, not the private bundle behind it.
+    sandbox.fails(&["bundle", "export", &share.id.to_string()]);
+}
+
+#[test]
+fn bundles_are_listed_and_revoked_by_either_id() {
+    let sandbox = Sandbox::new();
+    assert_eq!(sandbox.json(&["bundle", "list", "--json"]), json!([]));
+    let first = sandbox.publish("First\nbundle", vec![code("a"), image()]);
+    let second = sandbox.publish("Second", vec![]);
+    let store = Store::open_in_dir(sandbox.0.join("kopipe")).unwrap();
+    let private = store.save_bundle(&BundleDraft::new("Private".into())).unwrap();
+
+    let listed = sandbox.json(&["bundle", "list", "--json"]);
+    let row = |id: Ulid| {
+        let id = json!(id);
+        listed.as_array().unwrap().iter().find(|row| row["id"] == id).unwrap().clone()
+    };
+    assert_eq!(listed.as_array().unwrap().len(), 3);
+    assert_eq!(row(first.id)["name"], "First\nbundle");
+    assert_eq!(row(first.id)["entry_count"], 2);
+    assert_eq!(row(first.id)["share_id"], json!(first.share_id));
+    assert!(row(first.id)["updated_at_ms"].as_i64().unwrap() > 0);
+    assert_eq!(row(private.id)["share_id"], Value::Null);
+
+    let text = sandbox.ok(&["bundle", "list"]);
+    assert_eq!(text.lines().count(), 3);
+    let line = text.lines().find(|line| line.contains("First bundle")).unwrap();
+    assert!(line.contains("2 items, updated 20"), "{line}");
+    assert!(line.ends_with(&format!("id={} share={}", first.id, first.share_id.unwrap())), "{line}");
+
+    let share = first.share_id.unwrap();
+    assert_eq!(
+        sandbox.json(&["bundle", "revoke", &share.to_string(), "--json"]),
+        json!({ "ok": true, "id": first.id, "share_id": share })
+    );
+    sandbox.denied(&share.to_string());
+    let said = sandbox.ok(&["bundle", "revoke", &second.id.to_string()]);
+    assert!(said.contains(&second.share_id.unwrap().to_string()));
+    sandbox.denied(&second.share_id.unwrap().to_string());
+
+    // The private copies stay, and nothing is left to revoke.
+    assert_eq!(store.find_bundles("", false).unwrap().len(), 3);
+    for id in [share, second.id, private.id, Ulid::new()] {
+        sandbox.fails(&["bundle", "revoke", &id.to_string()]);
+    }
+    sandbox.fails(&["bundle", "revoke", "first"]);
+}

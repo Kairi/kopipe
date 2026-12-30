@@ -110,6 +110,44 @@ impl SharedBundle {
     pub fn validate(&self, max_image_bytes: usize) -> Result<()> {
         validate(&self.name, self.entries.iter(), Some(max_image_bytes))
     }
+
+    /// Formats the snapshot for an issue, a chat or a file. `image_refs` holds the link target of
+    /// each image in order. An image without one is only named.
+    pub fn to_markdown(&self, image_refs: Option<&[String]>) -> String {
+        // A heading ends at the first line break.
+        let name = self.name.split_whitespace().collect::<Vec<_>>().join(" ");
+        let mut blocks = vec![format!("# {name}")];
+        for (title, note) in [("Tried", &self.tried), ("Next", &self.next)] {
+            if !note.trim().is_empty() {
+                blocks.push(format!("## {title}\n\n{note}"));
+            }
+        }
+        let mut images = 0;
+        for (index, entry) in self.entries.iter().enumerate() {
+            let (kind, body) = match entry {
+                BundleContent::Text { kind: ContentKind::Code, text } => (ContentKind::Code, fenced(text)),
+                BundleContent::Text { kind, text } => (*kind, text.clone()),
+                BundleContent::Image { .. } => {
+                    images += 1;
+                    let body = match image_refs.and_then(|refs| refs.get(images - 1)) {
+                        Some(path) => format!("![Image {images}]({path})"),
+                        None => format!("_[Image {images} — attached in bundle]_"),
+                    };
+                    (ContentKind::Image, body)
+                }
+            };
+            blocks.push(format!("## {}. {}\n\n{body}", index + 1, kind.label()));
+        }
+        blocks.join("\n\n")
+    }
+}
+
+/// The fence must be longer than any run of backticks inside it.
+fn fenced(code: &str) -> String {
+    let longest = code.split(|ch| ch != '`').map(str::len).max().unwrap_or(0);
+    let fence = "`".repeat(longest.max(2) + 1);
+    let end = if code.ends_with('\n') { "" } else { "\n" };
+    format!("{fence}\n{code}{end}{fence}")
 }
 
 fn validate<'a>(
@@ -171,6 +209,91 @@ mod tests {
         assert!(!contains_bundle_reference("kopipe bundle get <SHARE_ID>"));
         assert!(!contains_bundle_reference("kopipe bundle get something"));
         assert!(contains_bundle_reference(&format!("See {command}")));
+    }
+
+    fn shared(tried: &str, next: &str, entries: Vec<BundleContent>) -> SharedBundle {
+        SharedBundle { id: Ulid::new(), name: "検索の\n 不具合".into(), tried: tried.into(), next: next.into(), entries }
+    }
+
+    fn text(kind: ContentKind, text: &str) -> BundleContent {
+        BundleContent::Text { kind, text: text.into() }
+    }
+
+    #[test]
+    fn markdown_numbers_entries_and_links_images_in_order() {
+        let png = || BundleContent::Image { png: Arc::from(&b"png"[..]) };
+        let bundle = shared("- English works", "Test *Japanese*", vec![
+            text(ContentKind::Text, "Log:\n  0 hits"),
+            png(),
+            text(ContentKind::Code, "cargo test\n"),
+            text(ContentKind::Url, "https://example.com/?a=1&b=2"),
+            png(),
+        ]);
+        let refs = ["images/image-001.png".to_string(), "images/image-002.png".to_string()];
+        assert_eq!(bundle.to_markdown(Some(&refs)), "\
+# 検索の 不具合
+
+## Tried
+
+- English works
+
+## Next
+
+Test *Japanese*
+
+## 1. Text
+
+Log:
+  0 hits
+
+## 2. Image
+
+![Image 1](images/image-001.png)
+
+## 3. Code
+
+```
+cargo test
+```
+
+## 4. URL
+
+https://example.com/?a=1&b=2
+
+## 5. Image
+
+![Image 2](images/image-002.png)");
+
+        let unlinked = bundle.to_markdown(None);
+        assert!(unlinked.contains("## 2. Image\n\n_[Image 1 — attached in bundle]_"));
+        assert!(unlinked.ends_with("## 5. Image\n\n_[Image 2 — attached in bundle]_"));
+        // A missing path must not shift the others or leave an empty link.
+        let partial = bundle.to_markdown(Some(&refs[..1]));
+        assert!(partial.contains("![Image 1](images/image-001.png)"));
+        assert!(partial.ends_with("_[Image 2 — attached in bundle]_"));
+    }
+
+    #[test]
+    fn markdown_omits_blank_notes_and_empty_entries() {
+        assert_eq!(shared("", " \n", Vec::new()).to_markdown(None), "# 検索の 不具合");
+        assert_eq!(shared("", "Fix it", Vec::new()).to_markdown(None), "# 検索の 不具合\n\n## Next\n\nFix it");
+    }
+
+    #[test]
+    fn markdown_fences_outlast_backticks_in_code() {
+        for (code, fence) in [
+            ("let a = `b`;", "```"),
+            ("```rust\nfn main() {}\n```", "````"),
+            ("a ````` b", "``````"),
+            ("", "```"),
+        ] {
+            let markdown = shared("", "", vec![text(ContentKind::Code, code)]).to_markdown(None);
+            let body = markdown.split_once("## 1. Code\n\n").unwrap().1;
+            assert_eq!(body, format!("{fence}\n{code}\n{fence}"));
+        }
+        // Only code is fenced. Other text keeps its own Markdown.
+        let markdown = shared("", "", vec![text(ContentKind::Text, "```\nkeep\n```")]).to_markdown(None);
+        assert!(markdown.ends_with("## 1. Text\n\n```\nkeep\n```"));
     }
 
     #[test]
