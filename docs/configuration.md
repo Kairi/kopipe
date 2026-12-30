@@ -40,6 +40,13 @@ kopipe config set features.auto_paste false
 # Do not look up the pages behind copied links
 kopipe config set features.link_prefetch false
 
+# Preserve rich HTML alongside plain text (opt-in; default false)
+kopipe config set features.rich_text true
+
+# Control exposing text snippets as MCP prompts (never applies to --bundle-only)
+kopipe config set mcp.expose_prompts true
+kopipe config set mcp.prompt_folders "Work,Templates"
+
 # Change MCP secret access policy (ask | allow_session | deny)
 kopipe config set mcp.secret_access_policy ask
 
@@ -183,6 +190,8 @@ color_picker = true
 image_editor = true
 # Read the title, description and picture of copied links
 link_prefetch = true
+# Preserve text/html alongside plain text for Paste Rich and Paste Markdown (opt-in)
+rich_text = false
 
 [history]
 # Default 10,000 items (Settings presets: 5k / 10k / 25k / 50k; custom values supported)
@@ -224,6 +233,10 @@ secret_access_policy = "ask"
 # The name an agent gives is never matched, because any agent can give any name
 secret_allow_rules = []
 max_image_bytes = 4194304
+# Expose text snippets as MCP prompts (never applies to --bundle-only)
+expose_prompts = true
+# Limit exposed MCP prompts to these snippet folders (empty = all text snippets)
+prompt_folders = []
 # Expose Streamable HTTP MCP on the machine's Tailscale IP (Secret Vault tools are always disabled)
 tailscale_enabled = false
 tailscale_port = 7385

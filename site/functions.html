@@ -136,7 +136,7 @@
 </div>
 <p>To remove a row, press <kbd data-key="SelectRow">Ctrl+X</kbd> on it again. <kbd>Ctrl</kbd> + click also selects a row, and after that a plain click adds or removes one. <kbd>Esc</kbd> clears the selection when the search is empty. If the two clips are adjacent with the link on top, press <kbd>↓</kbd> for the time, then <kbd data-key="ExtendSelectPrev">Shift+↑</kbd> to include the link.</p>
 <h3 id="batch">Do more with a selection</h3>
-<p>The same selection works for text, images, files, snippets and commands. kopipe pastes text, images and files one after another.</p>
+<p>The same selection works for text, images, files, snippets and commands. kopipe pastes text, images and files one after another. When two or more text items are selected, click the join-mode chip in the selection bar to switch between newline, comma, space, Markdown bullets and a fenced code block.</p>
 <ul class="essentials">
 <li><kbd>Enter</kbd><span>Paste in numbered order</span></li>
 <li><kbd data-key="DeleteSelected">Ctrl+D</kbd><span>Delete the selected rows</span></li>
@@ -211,6 +211,7 @@
 <h3 id="narrow">Narrow down similar copies</h3>
 <ul class="essentials">
 <li><code>app:firefox</code><span>From one app, when the source is available</span></li>
+<li><code>kind:code</code><span>Code, JSON, SQL, stack traces and diffs (detected automatically)</span></li>
 <li><code>after:24h</code><span>From the last day</span></li>
 <li><code>host:laptop</code><span>From another computer, when you <a href="index.html#tailscale-sync">sync over Tailscale</a></span></li>
 </ul>
@@ -312,7 +313,7 @@
               alt="Friday is selected. The preview reads Hello Mina, see you on Friday." />
             <figcaption>Use <kbd>Shift+Tab</kbd> to go back and change a field.</figcaption>
           </figure>
-<p>If a search finds no snippets, choose <strong>Clear search</strong> or press <kbd>Esc</kbd> to see the list again. <kbd>Ctrl+A</kbd> selects the query so you can replace it.</p>
+<p>If a search finds no snippets, choose <strong>Clear search</strong> or press <kbd>Esc</kbd> to see the list again. <kbd>Ctrl+A</kbd> selects the query so you can replace it. You can also give any snippet an optional shortcut keyword (such as <code>meet</code>), search strictly by keyword with <code>;meet</code>, edit a saved snippet with <kbd data-key="EditSelected">Ctrl+E</kbd>, and use built-in variables like <code>{{uuid}}</code>, <code>{{date:+1d}}</code>, <code>{{date:-7d}}</code>, <code>{{date:+2w}}</code> and weekday tokens (<code>%a</code>, <code>%A</code>).</p>
 <h3 id="folders">Sort snippets into folders</h3>
 <p>The folders are above the list. Click one to see only its snippets, or press <kbd>←</kbd> and <kbd>→</kbd> while the search is empty. A new snippet goes into the open folder.</p>
 <ol class="steps">
@@ -340,7 +341,7 @@
 </ol>
 <h3 id="find-action">See what you can do with a row</h3>
 <p>Hold <kbd>Ctrl</kbd> for 850 ms to see the keys for the selected row. On a command you see one set. Release it, press <kbd data-key="tab.links">Alt+U</kbd>, select a URL and hold <kbd>Ctrl</kbd> again to see <kbd data-key="OpenSelectedUrl">Ctrl+O</kbd> for <a href="#links">opening the link in your browser</a>.</p>
-<p><kbd data-key="OpenCommandPalette">Ctrl+Shift+P</kbd> or <kbd data-key="OpenCommandPalette.2">Ctrl+Space</kbd> finds any command, tab or <strong>Sync now</strong> by name.</p>
+<p><kbd data-key="OpenCommandPalette">Ctrl+Shift+P</kbd> or <kbd data-key="OpenCommandPalette.2">Ctrl+Space</kbd> finds any command, tab, <strong>Sync now</strong> or quick text transform (Clean URL, Pretty/Minify JSON, URL/Base64 encode and decode, Single line, Trim &amp; dedent, Quote lines). When you enable <strong>Rich Text Formatting</strong> (<code>features.rich_text = true</code>) in Settings, HTML clips also offer <strong>Paste Rich</strong> and <strong>Paste Markdown</strong> in the preview and Command Palette while <kbd>Enter</kbd> stays plain text.</p>
 <details class="fold">
 <summary>Search in Settings and change keys</summary>
 <div>
@@ -387,12 +388,12 @@
 <ol class="steps">
 <li><strong>Review.</strong> In a bundle draft, press <kbd>Ctrl+Enter</kbd>. It works with attached clips or notes alone. Read both notes and each item in order. <kbd>I</kbd> inspects images and <kbd>Space</kbd> zooms. <kbd>Esc</kbd> goes back without sharing.</li>
 <li><strong>Share.</strong> Press <kbd>Ctrl+Shift+Enter</kbd>. If a warning appears, return and remove anything sensitive. Check the images yourself.</li>
-<li><strong>Hand it over.</strong> On the shared version, <kbd>Ctrl+C</kbd> copies a command for the terminal and <kbd>Ctrl+Shift+C</kbd> copies a request for a connected MCP client. Both identify this version by its share ID. Paste the one you need into your assistant.</li>
+<li><strong>Hand it over.</strong> On the shared version, <kbd>Ctrl+C</kbd> copies a command for the terminal, <kbd>Ctrl+Shift+C</kbd> copies a request for a connected MCP client, and <kbd>Ctrl+M</kbd> copies the reviewed bundle as Markdown (without adding it to history) for any web chat, issue or doc.</li>
 </ol>
 <h3 id="bundle-only">Limit the connection to bundles</h3>
-<p>Run the install command for your agent to enable the <a href="manual.html#connect">bundle-only connection</a>. This prints the configuration first, which offers only <code>clipboard_get_bundle</code>.</p>
+<p>Run the install command for your agent to enable the <a href="manual.html#connect">bundle-only connection</a>. This prints the configuration first, which offers only <code>clipboard_get_bundle</code> and never exposes MCP prompts.</p>
 <div class="code-box"><pre>kopipe mcp --bundle-only print-config</pre></div>
-<p>This connection can retrieve a reviewed version by ID. It cannot list history or request a secret.</p>
+<p>This connection can retrieve a reviewed version by ID. It cannot list history, read snippet prompts or request a secret. Standard and <code>--read-only</code> MCP connections also expose your text snippets as MCP prompts (controlled by <code>mcp.expose_prompts</code> and <code>mcp.prompt_folders</code>).</p>
 <aside class="notice"><strong>This limits one connection, not the assistant.</strong> A separate terminal or other MCP connections may give the same assistant more access. An assistant may send the content it receives to its provider.</aside>
 <h3 id="stop-sharing">Change or stop a share</h3>
 <p>Saving changes privately leaves the shared version intact. Sharing again replaces the old ID. To stop future reads, open the shared version with <kbd>Ctrl+G</kbd>, press <kbd>Ctrl+R</kbd> and confirm with <kbd>Ctrl+Shift+Enter</kbd>. Files or messages already received remain.</p>

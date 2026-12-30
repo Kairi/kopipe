@@ -181,7 +181,7 @@ Hold `Ctrl` for 850 ms to see shortcuts for the current tab and selection (and p
 | Change the keys that open kopipe | **Settings → Keybindings** (`Ctrl+,`, then `Ctrl+8`). On Hyprland and Sway, also `kopipe config set shortcuts.toggle "Super+Shift+Space"` and `shortcuts.toggle_details`. On other desktops, Settings shows the steps and the command to copy. |
 | Change the keys inside kopipe | **Settings → Keybindings**, or for example `kopipe config set keybindings.edit_selected "Ctrl+G"`. [All 12 names](docs/configuration.md#keys-inside-kopipe) |
 | Select rows, also from different searches | <!--key:SelectRow-->`Ctrl+X` selects a row and moves to the next one. Press it on a selected row to remove that row. `Ctrl+click`, `Shift+click` and <!--key:ExtendSelectPrev-->`Shift+↑` / <!--key:ExtendSelectNext-->`Shift+↓` also select. `Esc` clears the search first and then the selection. |
-| Paste the selection in numbered order | `Enter` pastes [text, images and files one after another](https://kairi.github.io/kopipe/functions.html#paste-in-order). `Shift+Enter` copies a selection of only texts or only files. |
+| Paste the selection in numbered order | `Enter` pastes [text, images and files one after another](https://kairi.github.io/kopipe/functions.html#paste-in-order). `Shift+Enter` copies a selection of only texts or only files. For 2+ text clips, click the join-mode chip in the selection bar to switch between newline, comma, space, Markdown bullets and a code block. |
 | Act on the whole selection | The bar below the list shows the keys. <!--key:DeleteSelected-->`Ctrl+D` deletes, <!--key:TogglePin-->`Ctrl+S` pins, <!--key:OpenSelectedUrl-->`Ctrl+O` opens links, <!--key:SaveToFile-->`Ctrl+Shift+S` saves each row to a file, <!--key:CreateBundle-->`Ctrl+B` starts a private bundle and <!--key:MoveToFolder-->`Ctrl+M` moves snippets to a folder. |
 | Switch tabs or fields | <!--key:NextCategory-->`Tab` or <!--key:PrevCategory-->`Shift+Tab`. Use arrows for a snippet choice. |
 | Paste a numbered row directly | <!--key:QuickPaste1-->`Alt+1` through <!--key:QuickPaste9-->`Alt+9` when nothing is selected |
@@ -190,7 +190,7 @@ Hold `Ctrl` for 850 ms to see shortcuts for the current tab and selection (and p
 | Drag an image into another app | Drag a row, the preview or **Drag to an app** in the image editor (Wayland and macOS). On Windows and X11, save the image to a file with <!--key:SaveToFile-->`Ctrl+Shift+S`. |
 | Switch snippet folders, move snippets | `←` / `→` with an empty search, <!--key:MoveToFolder-->`Ctrl+M` |
 | Paste a file URI or copy its path in Recent Files | `Enter` or `Shift+Enter` |
-| Find a command, tab or **Sync now** by name | <!--key:OpenCommandPalette-->`Ctrl+Shift+P` or <!--key:OpenCommandPalette.2-->`Ctrl+Space` |
+| Find a command, transform, tab or **Sync now** by name | <!--key:OpenCommandPalette-->`Ctrl+Shift+P` or <!--key:OpenCommandPalette.2-->`Ctrl+Space` (includes quick text transforms such as Clean URL, Pretty/Minify JSON, URL/Base64 encode & decode, Trim/Dedent, Quote lines, plus **Paste Rich** / **Paste Markdown** for HTML clips) |
 | Pin a clip, move it to Bin, undo | <!--key:TogglePin-->`Ctrl+S`, <!--key:DeleteSelected-->`Ctrl+D`, <!--key:UndoDelete-->`Ctrl+Z` |
 | Paste from Bin or restore without pasting | `Enter` or `Ctrl+Enter` |
 | Delete permanently in Bin, Snippets or Keyring | <!--key:DeleteSelected-->`Ctrl+D` to review, <!--key:ConfirmPurge-->`Ctrl+Shift+D` to confirm, `Esc` to cancel |
@@ -204,7 +204,9 @@ Hold `Ctrl` for 850 ms to see shortcuts for the current tab and selection (and p
 | Open a clip or note in an external editor | <!--key:OpenExternalEditor-->`Ctrl+Shift+E`. File saves update the same item while the editor stays open. |
 | Open settings | <!--key:OpenSettings-->`Ctrl+,` (`/` searches all 8 sections, `Ctrl+1`–`Ctrl+8` switch sections, `←` / `→` steps options or reorders tabs, `Ctrl+S` saves and live-reloads daemon workers) |
 
-In Snippets, save `Hello {{name}}, see you on {{day|Tuesday|Friday}}.` and press `Enter` on the newly selected template. Type a name, press `Tab`, choose Friday with `→` and press `Enter`. More [examples](https://kairi.github.io/kopipe/examples.html) cover the shell, OCR, screenshots, colors and themes.
+In Snippets, save `Hello {{name}}, see you on {{day|Tuesday|Friday}} ({{date:+1d:%Y-%m-%d %a}}).` with an optional keyword (such as `meet`) and press `Enter` on the newly selected template. Type a name, press `Tab`, choose Friday with `→` and press `Enter`. Built-in variables also include `{{uuid}}`, `{{date:+1d}}`, `{{date:-7d}}`, `{{date:+2w}}`, `%a`/`%A` weekdays, `{{time}}`, `{{datetime}}`, `{{clipboard}}` and `{{hostname}}`. Type `;meet` in Snippets to filter by keyword, or press <!--key:EditSelected-->`Ctrl+E` to edit a saved snippet in place. More [examples](https://kairi.github.io/kopipe/examples.html) cover the shell, OCR, screenshots, colors and themes.
+
+Code, JSON, SQL, stack traces and unified diffs are classified automatically as `code` (`kind:code`). When you enable **Rich Text Formatting** (`features.rich_text = true`), kopipe keeps `text/html` alongside plain text so you can paste plain text with `Enter`, or choose **Paste Rich** or **Paste Markdown** from the preview or Command Palette.
 
 The folders are above the list of snippets. <!--key:MoveToFolder-->`Ctrl+M` moves the selected snippets to a folder. Type a new name to create one. If you delete a folder, its snippets stay. `Ctrl+Z` brings the folder back.
 
@@ -235,8 +237,8 @@ An **Unsaved** indicator follows edits. When pasting unsaved changes to an exist
 
 Press `Ctrl+Enter` in the draft (even for a notes-only bundle without attached clips). Check the notes and any ordered items, use `I` to inspect images, or press `Esc` to go back without sharing. Confirm with `Ctrl+Shift+Enter`. The shared version gets its own ID.
 
-- `Enter` or `Ctrl+Shift+C` copies a request for an MCP client. `Ctrl+C` copies a CLI command.
-- `kopipe bundle get <SHARE_ID> --json` or `clipboard_get_bundle` with `{"id":"<SHARE_ID>"}` reads that version in one call. Missing or revoked IDs fail.
+- `Enter` or `Ctrl+Shift+C` copies a request for an MCP client. `Ctrl+C` copies a CLI command. `Ctrl+M` copies the reviewed bundle as Markdown (for web chats, issues or docs, without adding it to history).
+- `kopipe bundle get <SHARE_ID> --json`, `kopipe bundle export <SHARE_ID> [--out <PATH>]` or `clipboard_get_bundle` with `{"id":"<SHARE_ID>"}` reads or exports that version in one call. Missing or revoked IDs fail. Use `kopipe bundle list` and `kopipe bundle revoke <ID>` from the terminal.
 - Private edits leave the shared version unchanged. Sharing again replaces the ID. Open the shared version with `Ctrl+G`, press `Ctrl+R` and confirm with `Ctrl+Shift+Enter` to revoke. Recipients keep anything they already read or exported.
 
 For an assistant that needs only reviewed shares, preview the configuration and register just the client you use.
@@ -246,7 +248,7 @@ kopipe mcp --bundle-only print-config
 kopipe mcp --bundle-only install --target codex
 ```
 
-This connection offers one tool. `--read-only` also exposes history and secret requests. A shell, file access or another MCP connection can give the assistant broader access. See the [MCP guide](docs/mcp.md) and [CLI skill](skills/kopipe/SKILL.md).
+This connection offers one tool and no prompts. `--read-only` also exposes history, secret requests and text snippets as MCP prompts (`mcp.expose_prompts`, `mcp.prompt_folders`). To capture prompts and responses into the **AI** tab, run `kopipe hook install --target claude|antigravity|codex|cursor|all`. A shell, file access or another MCP connection can give the assistant broader access. See the [MCP guide](docs/mcp.md) and [CLI skill](skills/kopipe/SKILL.md).
 
 ### Sync across Tailscale machines & expose MCP in your tailnet
 

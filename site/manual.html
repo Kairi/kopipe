@@ -594,8 +594,9 @@ cargo build --release --locked --bin kopipe</pre>
               copy. If you see a sensitive-text warning, go back and remove the material.
               <kbd>Ctrl+Alt+Enter</kbd> explicitly overrides the warning. Check images yourself.
               Detection cannot tell you that everything is safe to share.</li>
-            <li><strong>Hand off.</strong> On the shared copy, <kbd>Enter</kbd> or <kbd>Ctrl+Shift+C</kbd> copies an MCP request
-              and <kbd>Ctrl+C</kbd> copies a CLI command. Paste one into the assistant you trust.
+            <li><strong>Hand off.</strong> On the shared copy, <kbd>Enter</kbd> or <kbd>Ctrl+Shift+C</kbd> copies an MCP request,
+              <kbd>Ctrl+C</kbd> copies a CLI command and <kbd>Ctrl+M</kbd> copies the reviewed bundle as Markdown (without recording it in history).
+              Paste whichever fits your workflow.
               If the assistant cannot find <code>kopipe</code>, replace it
               in the CLI command with the full path to the executable.
               Editing your private copy leaves the reviewed version unchanged.
@@ -644,8 +645,8 @@ cargo build --release --locked --bin kopipe</pre>
 <p>The tool takes <code>{"id":"&lt;SHARE_ID&gt;"}</code>. One call returns the task, notes and ordered text and PNGs.
             A missing, private or revoked ID fails. There is no fallback to the latest copy.</p>
           <p>This limits that MCP connection. Separate shell or filesystem permissions can allow access to other local data.
-            <code>--read-only</code> permits history and Vault tools. The unrestricted server can also make changes.
-            Avoid <code>setup --mcp</code> if the client should only read reviewed shares.</p>
+            <code>--read-only</code> permits history, Vault tools and text snippets as MCP prompts (<code>mcp.expose_prompts</code>, <code>mcp.prompt_folders</code>; snippets that look like secrets are skipped and <code>{{clipboard}}</code> stays blank). The unrestricted server can also make changes.
+            <code>--bundle-only</code> never offers prompts. Avoid <code>setup --mcp</code> if the client should only read reviewed shares.</p>
           <h3 id="remote-mcp">Use MCP from another computer</h3>
 <p>kopipe can serve MCP inside your tailnet over stateless Streamable HTTP. <strong>Secret Vault tools are always disabled</strong> on remote connections.</p>
 <aside class="notice"><strong>Set a token</strong> Without one, every device that your Tailscale rules let through can read and change your history.</aside>
@@ -940,7 +941,7 @@ kopipe sync status</pre></div>
 <tbody>
 <tr>
                 <td><code>kopipe mcp [--bundle-only | --read-only] [install | print-config [--tailscale] | serve]</code></td>
-                <td>Run, configure or preview the stdio or Tailscale Streamable HTTP MCP server. Bundle-only offers 1 tool, read-only offers 8 and full mode offers 13 (Secret Vault tools are always disabled over remote HTTP).</td>
+                <td>Run, configure or preview the stdio or Tailscale Streamable HTTP MCP server. Bundle-only offers 1 tool and no prompts, read-only offers 8 tools plus snippet prompts, and full mode offers 13 tools plus snippet prompts (Secret Vault tools are always disabled over remote HTTP).</td>
               </tr>
 <tr>
                 <td><code>kopipe bundle get &lt;SHARE_ID&gt; --json [--out &lt;NEW_DIR&gt;]</code></td>
@@ -948,8 +949,16 @@ kopipe sync status</pre></div>
                   images go into a new directory and the JSON reports paths. Exports persist after revocation.</td>
               </tr>
 <tr>
-                <td><code>kopipe hook prompt|response|install</code></td>
-                <td>Auto-capture agent prompts &amp; responses (Claude Code, Antigravity, generic)</td>
+                <td><code>kopipe bundle export &lt;SHARE_ID&gt; [--out &lt;PATH&gt;] [--json]</code></td>
+                <td>Export a reviewed share as Markdown to stdout or a new file/directory (saving any PNGs in a new <code>images/</code> directory beside it).</td>
+              </tr>
+<tr>
+                <td><code>kopipe bundle list [--json]</code> / <code>kopipe bundle revoke &lt;ID&gt; [--json]</code></td>
+                <td>List private bundles with their active share IDs, or revoke an active share by bundle ID or share ID.</td>
+              </tr>
+<tr>
+                <td><code>kopipe hook prompt|response|install [--target claude|antigravity|codex|cursor|all]</code></td>
+                <td>Auto-capture agent prompts &amp; responses (Claude Code, Antigravity, Codex, Cursor, generic; <code>all</code> includes all four).</td>
               </tr>
 </tbody>
 </table></div>
@@ -1083,6 +1092,7 @@ recent_files = <span class="c-green">true</span>
 color_picker = <span class="c-green">true</span>
 image_editor = <span class="c-green">true</span>
 link_prefetch = <span class="c-green">true</span>   <span class="c-dim"># look up copied links</span>
+rich_text = <span class="c-green">false</span>     <span class="c-dim"># opt-in text/html preservation (Paste Rich / Paste Markdown)</span>
 
 <span class="c-accent">[privacy]</span>
 password_manager_policy = <span class="c-amber">"skip"</span>  <span class="c-dim"># skip | quarantine</span>
@@ -1094,6 +1104,8 @@ secret_ttl_hours = 24             <span class="c-dim"># 0 = never expire</span>
 default_read_only = <span class="c-green">false</span>
 secret_access_policy = <span class="c-amber">"ask"</span>      <span class="c-dim"># ask | allow_session | deny</span>
 secret_allow_rules = []           <span class="c-dim"># parts of a secret's label or type, never an agent's name</span>
+expose_prompts = <span class="c-green">true</span>             <span class="c-dim"># expose text snippets as MCP prompts (off in --bundle-only)</span>
+prompt_folders = []               <span class="c-dim"># limit exposed MCP prompts to listed folders (empty = all)</span>
 tailscale_enabled = <span class="c-green">false</span>         <span class="c-dim"># Streamable HTTP on Tailscale IP (no Secret tools)</span>
 tailscale_port = 7385
 tailscale_bind = <span class="c-amber">"tailscale"</span>

@@ -445,7 +445,7 @@ cargo build --release --locked --bin kopipe</pre></div>
           <p>長い文は先頭だけを表示し、貼るときは全文を使います。入力欄のある定型文は 1 件ずつ貼ります。</p>
 
           <h3 id="batch">選んだものをまとめて操作する</h3>
-          <p>文だけでなく、画像、ファイル、定型文、コマンドも同じ方法で選べます。文、画像、ファイルを混ぜて選ぶと、<kbd>Enter</kbd> で 1 つずつ順番に貼ります。</p>
+          <p>文だけでなく、画像、ファイル、定型文、コマンドも同じ方法で選べます。文、画像、ファイルを混ぜて選ぶと、<kbd>Enter</kbd> で 1 つずつ順番に貼ります。テキストを 2 件以上選んだときは、選択バーの結合モードチップをクリックして「改行・カンマ・スペース・Markdown 箇条書き・コードブロック」を切り替えられます。</p>
           <div class="table-wrap"><table>
             <thead><tr><th>キー</th><th>選んだものすべてに対する操作</th></tr></thead>
             <tbody>
@@ -556,7 +556,7 @@ cargo build --release --locked --bin kopipe</pre></div>
           <p>「スニペット」または「シークレット」で <kbd>Ctrl+Shift+A</kbd> を押し、<kbd>Tab</kbd> で欄を移り、<kbd>Ctrl+Enter</kbd> で保存します。シークレットの値は入力中も隠れますが、ラベルは一覧に表示されます。</p>
           <p>登録した値と完全に同じ文を保管中にもう一度コピーしても、通常の履歴には入りません。その値を含む長い文は記録されることがあります。登録前の履歴も残ります。</p>
           <p>端末から登録する場合、値を直接書くとシェルの履歴やプロセス一覧に残ることがあります。ファイルや別のプログラムから UTF-8 の値を渡せます。たとえば bash では <code>kopipe secret add --label work --stdin &lt; private.txt</code> と実行します。末尾の改行を 1 つだけ除き、途中の改行と空白を保ちます。</p>
-          <p>定型文の本文に <code>{{曜日|火曜|金曜}}</code> と書くと、使うたびに矢印キーで曜日を選べます。</p>
+          <p>定型文の本文に <code>{{曜日|火曜|金曜}}</code> と書くと、使うたびに矢印キーで曜日を選べます。<code>{{uuid}}</code> や相対日付（<code>{{date:+1d}}</code>、<code>{{date:-7d}}</code>、<code>{{date:+2w}}</code>、<code>{{date:+1d:%Y/%m/%d}}</code>）、曜日（<code>%a</code> / <code>%A</code>）も展開できます。任意でキーワード（例: <code>meet</code>）を付けておくと、検索欄に <code>;meet</code> と打って素早く絞り込め、<kbd data-key="EditSelected">Ctrl+E</kbd> で保存済みの定型文をそのまま編集できます。</p>
           <figure class="wide">
             <img src="assets/snippet-choice-ja.webp" width="920" height="600" loading="lazy"
               alt="定型文「会議の案内」の入力画面。名前に鈴木と入力し、曜日は金曜を選んでいる。プレビューは「鈴木さん、金曜にお待ちしています。」" />
@@ -589,6 +589,8 @@ cargo build --release --locked --bin kopipe</pre></div>
 <div class="sec-body">
 <h3 id="pins">最近使った履歴とピン留め</h3>
           <p>検索欄が空のときは、最後に使ったものが先頭です。固定した項目は「お気に入り」タブで探せます。先頭にまとめたい場合は <kbd data-key="OpenSettings">Ctrl+,</kbd> で設定を開き、「タブ・レイアウト」の「ピン留めを先頭に表示」をオンにして <kbd>Ctrl+S</kbd> で保存します。検索結果の順位は変わりません。</p>
+
+          <p>コード、JSON、SQL、スタックトレース、差分は自動で <code>code</code>（<code>kind:code</code>）に分類されます。コマンドパレット（<kbd data-key="OpenCommandPalette">Ctrl+Shift+P</kbd> / <kbd data-key="OpenCommandPalette.2">Ctrl+Space</kbd>）からは URL の追跡パラメータ除去、JSON 整形/圧縮、URL・Base64 変換、インデント整理、引用（<code>&gt; </code>）などのクイック変換でそのまま貼れます。設定の「機能」で<strong>リッチテキスト（HTML）の保持</strong>（<code>features.rich_text = true</code>）を有効にすると、通常の <kbd>Enter</kbd> はプレーンテキストのまま、プレビューやコマンドパレットから「書式付きで貼る」や「Markdown として貼る」も選べます。</p>
 
           <h3 id="bin">ゴミ箱の文を使う</h3>
           <p>一覧で <kbd data-key="tab.trash">Alt+B</kbd> を押すと「ゴミ箱」が開きます。初期設定では <kbd data-key="position.trash">Ctrl+7</kbd> でも開けます。</p>
@@ -637,6 +639,7 @@ cargo build --release --locked --bin kopipe</pre></div>
                 <tbody>
                   <tr><td><kbd>Enter</kbd> / <kbd>Ctrl+Shift+C</kbd></td><td><a href="#connect">MCP でつないだエージェント</a>への依頼文</td></tr>
                   <tr><td><kbd>Ctrl+C</kbd></td><td>エージェントが実行できるコマンド。エージェントが <code>kopipe</code> を見つけられない場合は、その部分を実行ファイルのフルパスに置き換えます。</td></tr>
+                  <tr><td><kbd>Ctrl+M</kbd></td><td>確認済みのバンドルを Markdown としてコピー（履歴には残しません）。Web 版の AI チャットや Issue にもそのまま貼れます。端末からは <code>kopipe bundle export &lt;SHARE_ID&gt;</code>、一覧は <code>kopipe bundle list</code>、停止は <code>kopipe bundle revoke &lt;ID&gt;</code> が使えます。</td></tr>
                 </tbody>
               </table></div>
             </li>
@@ -679,7 +682,7 @@ cargo build --release --locked --bin kopipe</pre></div>
           </ul>
           <a class="all-clients" href="#connect">ほかのエージェントの設定も見る</a>
           <p>エージェントを再起動し、kopipe のツールが <code>clipboard_get_bundle</code> だけになったことを確認します。<a href="#bundles">資料を確認して共有</a>したら、<kbd>Ctrl+Shift+C</kbd> で依頼文をコピーします。チャットに貼り、頼みたいことを書き添えてください。</p>
-          <p>制限はこの接続だけに適用されます。シェルやファイルへのアクセス権は別です。<code>--read-only</code> の接続や、制限を付けない <code>kopipe mcp install</code> の接続は、履歴の検索も許可します。</p>
+          <p>制限はこの接続だけに適用されます。シェルやファイルへのアクセス権は別です。<code>--read-only</code> の接続や、制限を付けない <code>kopipe mcp install</code> の接続は、履歴の検索やテキストスニペットの MCP プロンプト公開（<code>mcp.expose_prompts</code> / <code>mcp.prompt_folders</code>、<code>--bundle-only</code> では常に無効）も許可します。また <code>kopipe hook install --target claude|antigravity|codex|cursor|all</code> で 4 つのエージェントの入出力を「AI」タブへ自動記録できます。</p>
           <h3 id="remote-mcp">別のパソコンから MCP を使う</h3>
           <p>同じ Tailscale tailnet 内の別マシンから kopipe の MCP サーバーを使うには、設定画面（<kbd>Ctrl+,</kbd> →「AI・MCP」<kbd>Ctrl+5</kbd>）または次のコマンドで Streamable HTTP サーバーを有効にします。既定ではこのマシンの Tailscale IP（<code>100.x.y.z</code>）にのみ待ち受け、<strong>リモート接続ではシークレットツール（<code>secret_list</code> / <code>secret_get</code>）は常に無効</strong>です。</p>
           <aside class="notice"><strong>トークンを設定してください</strong>設定しないと、Tailscale の許可設定で届くすべての端末が、履歴を読み書きできます。</aside>

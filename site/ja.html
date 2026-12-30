@@ -114,9 +114,9 @@ const total = subtotal;</pre></noscript>
         <section id="agents" aria-labelledby="agent-title">
           <div class="agents-head">
             <div>
-              <p class="build">MCP と CLI に対応</p>
+              <p class="build">MCP・CLI・Markdown に対応</p>
               <h2 id="agent-title">渡したい内容だけを AI に共有する</h2>
-              <p class="lead">コピー履歴は初期設定では手元の PC に保存されます。必要な資料とメモをまとめて、専用の ID だけを AI に渡せます。</p>
+              <p class="lead">コピー履歴は初期設定では手元の PC に保存されます。必要な資料とメモをまとめ、専用の ID で MCP / CLI から渡すことも、Markdown として一括コピーしてチャットに貼ることもできます。</p>
             </div>
             <img class="agents-mascot" src="assets/mascot-agents.webp" width="720" height="498" loading="lazy" alt="チェック印の付いたメモの束を、小さなロボットに手渡す kopipe のマスコット。" />
           </div>
@@ -153,7 +153,7 @@ const total = subtotal;</pre></noscript>
               <ol class="steps">
                 <li><strong>メモを添えて保存する</strong> ログとコードに「店頭受取では正しい」とメモを添えて、自分用に保存します。</li>
                 <li><strong>確認して ID を作る</strong> 文・画像・メモを確認して共有すると、その時点の内容に専用の ID が付きます。</li>
-                <li><strong>エージェントに頼む</strong> 同じ PC で連携したエージェントに ID 入りの依頼文を貼ります。</li>
+                <li><strong>ID か Markdown で渡す</strong> 連携したエージェントに ID 入り依頼文を貼るか、Markdown をコピーしてそのままチャットや Issue に貼れます。</li>
               </ol>
               <a class="text-link" href="guide-ja.html#bundles">保存から共有までの手順 <span aria-hidden="true">→</span></a>
             </div>
@@ -228,7 +228,7 @@ const total = subtotal;</pre></noscript>
                 </div>
               </div>
               <h3>スニペットとフォルダー</h3>
-              <p>空欄入りの「スニペット」やコマンド履歴をすぐ呼び出せます。フォルダーに整理できます。</p>
+              <p>空欄やキーワード、UUID・相対日付入りの「スニペット」をフォルダーで整理でき、MCP のプロンプトとしても呼び出せます。</p>
               <a class="card-link" href="guide-ja.html#folders">スニペットを見る <span aria-hidden="true">→</span></a>
             </li>
             <li class="feature-card">
@@ -237,7 +237,7 @@ const total = subtotal;</pre></noscript>
                 <div class="art-row is-active"><span class="art-num">2</span><span>meet.example.com</span><span class="art-check">✓</span></div>
               </div>
               <h3>選んだ順番で貼る</h3>
-              <p>検索を変えながら <kbd data-key="SelectRow">Ctrl+X</kbd> で複数選び、トレイで順序を入れ替えて番号順にまとめて貼れます。</p>
+              <p>検索を変えながら <kbd data-key="SelectRow">Ctrl+X</kbd> で複数選び、結合形式（改行・カンマ・箇条書き・コードブロック）や変換・HTML / Markdown 貼り付けも選んで貼れます。</p>
               <a class="card-link" href="guide-ja.html#paste-in-order">複数選択を見る <span aria-hidden="true">→</span></a>
             </li>
             <li class="feature-card">

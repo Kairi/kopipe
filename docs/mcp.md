@@ -2,11 +2,13 @@
 
 You can use clipboard history, snippets and private bundles without an AI client. For a handoff, choose how much access the client needs.
 
-| Server command | Tools | Access |
-| --- | ---: | --- |
-| `kopipe mcp --bundle-only` | 1 | Retrieve a reviewed share by ID |
-| `kopipe mcp --read-only` | 8 | Also read history, shell commands, snippets and masked secret metadata, and request secret values |
-| `kopipe mcp` | 13 by default | Also write clipboard text, pin clips, edit snippets and create private text bundles |
+| Server command | Tools | Prompts | Access |
+| --- | ---: | --- | --- |
+| `kopipe mcp --bundle-only` | 1 | None | Retrieve a reviewed share by ID |
+| `kopipe mcp --read-only` | 8 | Text snippets* | Also read history, shell commands, snippets and masked secret metadata, and request secret values |
+| `kopipe mcp` | 13 by default | Text snippets* | Also write clipboard text, pin clips, edit snippets and create private text bundles |
+
+\* Controlled by `mcp.expose_prompts` (default `true`) and `mcp.prompt_folders` (default `[]` = all folders). Snippets that look like secrets are skipped, and `{{clipboard}}` expands to blank. `--bundle-only` never advertises or serves MCP prompts.
 
 These modes apply to a single stdio MCP connection. The server cannot limit other processes, shell access, other connections or an assistant that can read local files. Check the permissions of the client you use. An assistant can send information it reads to its provider.
 
@@ -19,7 +21,7 @@ Use v1.2.0 or later for the popup, daemon, CLI and MCP client. Earlier versions 
 3. Restart the client and verify that the kopipe connection lists only `clipboard_get_bundle`. If you edit the configuration manually, point it at the same executable and pass `["mcp", "--bundle-only"]` as arguments.
 4. Select a log in kopipe, press `Ctrl+B` and name the task. Use `Ctrl+Shift+I` to find related material. Add the items you need, in the order you want. Fill in what you tried and the next step. `Ctrl+S` saves a private draft.
 5. Reopen it with `Ctrl+Shift+B`. Press `Ctrl+Enter` and inspect the name, notes and every entry. Press `I` to inspect images. `Esc` backs out of review without sharing. Remove sensitive information even if the detector didn’t flag it.
-6. Press `Ctrl+Shift+Enter` to share the reviewed version. `Ctrl+Shift+C` copies the MCP request. Paste it into a client you trust. For a terminal, `Ctrl+C` copies the equivalent CLI command.
+6. Press `Ctrl+Shift+Enter` to share the reviewed version. `Ctrl+Shift+C` copies the MCP request, `Ctrl+C` copies the equivalent CLI command, and `Ctrl+M` copies the reviewed bundle as Markdown (for web chats, issues or docs, without recording it in history). Paste into a client you trust.
 
 A private bundle ID cannot retrieve a share. The IDs identify different objects. Private edits leave the reviewed version in place. Sharing again issues a new ID and invalidates the old one. Open the shared version with `Ctrl+G`, use `Ctrl+R` and confirm with `Ctrl+Shift+Enter` to stop further reads. Saved bundles have their own copies of the original clips. Deleting a clip from Trash does not remove it from saved bundles.
 
@@ -38,9 +40,12 @@ For the CLI, replace the placeholder with the share ID.
 ```sh
 kopipe bundle get <SHARE_ID> --json
 kopipe bundle get <SHARE_ID> --json --out ./review-images
+kopipe bundle export <SHARE_ID> --out ./review.md
+kopipe bundle list --json
+kopipe bundle revoke <BUNDLE_OR_SHARE_ID>
 ```
 
-The JSON has `id`, `name`, `tried`, `next` and `entries`. Text entries include `kind` and `text`. By default an image has `kind`, `mime_type` and base64 `data`. With `--out`, the CLI writes PNG files into a new directory when images are present and returns `path` instead of `data`. Use a destination that doesn’t exist. The configured `mcp.max_image_bytes` limit applies to both paths.
+The JSON has `id`, `name`, `tried`, `next` and `entries`. Text entries include `kind` and `text`. By default an image has `kind`, `mime_type` and base64 `data`. With `--out`, `kopipe bundle get` writes PNG files into a new directory when images are present and returns `path` instead of `data`. `kopipe bundle export` writes the reviewed bundle as Markdown to stdout or to a new file/directory (saving images in a new `images/` directory beside the file when present). Use a destination that doesn’t exist. The configured `mcp.max_image_bytes` limit applies to both paths.
 
 Keep the ID private. A holder with access to the same local store can read the share. Revocation cannot recall messages, assistant context, downloaded images or exported files.
 
