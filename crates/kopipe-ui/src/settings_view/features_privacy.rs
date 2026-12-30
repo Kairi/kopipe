@@ -150,6 +150,14 @@ impl KopipeWindow {
                 SettingValue::Toggle(draft.features.link_prefetch),
                 cx,
             ))
+            .child(self.setting_card(
+                7,
+                "feat-rich-text",
+                t.rich_text_title(),
+                t.rich_text_desc(),
+                SettingValue::Toggle(draft.features.rich_text),
+                cx,
+            ))
             .into_any_element()
     }
 

@@ -108,6 +108,7 @@ mod tests {
             byte_size: 4,
             content_hash: "same".into(),
             text_content: Some("test".into()),
+            html_content: None,
             blob_bytes: None,
             image_width: None,
             image_height: None,

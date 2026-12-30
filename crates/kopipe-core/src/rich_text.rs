@@ -15,13 +15,19 @@ fn readable(bytes: Vec<u8>) -> Option<String> {
 
 /// HTML to keep from a copy, or nothing when it is empty, too large or not UTF-8.
 pub fn html_from_clipboard(bytes: Vec<u8>) -> Option<String> {
-    let mut html = readable(bytes)?;
-    let start = html.as_bytes()[..html.len().min(1024)].to_ascii_lowercase();
-    // Some apps read HTML that names no charset as Latin-1, which garbles Japanese text.
-    if !start.windows(8).any(|word| word == b"charset=") {
-        html.insert_str(0, "<meta charset=\"utf-8\">");
+    if bytes.len() > MAX_HTML_CONTENT_BYTES {
+        return None;
     }
-    (html.len() <= MAX_HTML_CONTENT_BYTES).then_some(html)
+    let mut html = readable(bytes)?;
+    // Some apps read HTML that names no charset as Latin-1, which garbles Japanese text.
+    const UTF8: &str = "<meta charset=\"utf-8\">";
+    if !html.is_ascii() && html.len() + UTF8.len() <= MAX_HTML_CONTENT_BYTES {
+        let start = html.as_bytes()[..html.len().min(1024)].to_ascii_lowercase();
+        if !start.windows(8).any(|word| word == b"charset=") {
+            html.insert_str(0, UTF8);
+        }
+    }
+    Some(html)
 }
 
 /// Frames HTML as the Windows clipboard format named `HTML Format`.
@@ -43,7 +49,7 @@ pub fn wrap_cf_html(fragment: &str) -> Vec<u8> {
 
 /// The copied part of a Windows `HTML Format` payload.
 pub fn extract_cf_html_fragment(raw: &[u8]) -> Option<String> {
-    let header = raw.split(|&b| b == b'<').next()?;
+    let header = raw[..raw.len().min(4096)].split(|&b| b == b'<').next()?;
     let header = String::from_utf8_lossy(header);
     let offset = |name: &str| {
         header.lines().find_map(|line| line.trim().strip_prefix(name)?.trim().parse::<usize>().ok())
@@ -53,7 +59,11 @@ pub fn extract_cf_html_fragment(raw: &[u8]) -> Option<String> {
         let find = |mark: &str| raw.windows(mark.len()).position(|part| part == mark.as_bytes());
         raw.get(find(START_FRAGMENT)? + START_FRAGMENT.len()..find(END_FRAGMENT)?)
     };
-    let html = readable(by_offset().or_else(by_comment)?.to_vec())?;
+    let fragment = by_offset().or_else(by_comment)?;
+    if fragment.len() > MAX_HTML_CONTENT_BYTES {
+        return None;
+    }
+    let html = readable(fragment.to_vec())?;
     // Excel puts the table tag outside the fragment. Browsers drop rows that have no table.
     let first = html.trim_start().to_ascii_lowercase();
     let rows = ["<col", "<tr", "<td", "<th", "<tbody"].iter().any(|tag| first.starts_with(tag));
@@ -769,6 +779,10 @@ mod tests {
         assert!(html_from_clipboard("日".repeat(400).into()).is_some());
         let sized = |len: usize| [browser.as_bytes(), &vec![b'a'; len - browser.len()]].concat();
         assert!(html_from_clipboard(sized(MAX_HTML_CONTENT_BYTES)).is_some());
+        let full = "é".repeat(MAX_HTML_CONTENT_BYTES / 2);
+        assert_eq!(html_from_clipboard(full.as_bytes().to_vec()).as_deref(), Some(full.as_str()));
+        assert_eq!(extract_cf_html_fragment(&wrap_cf_html(&full)).as_deref(), Some(full.as_str()));
+        assert!(extract_cf_html_fragment(&wrap_cf_html(&(full + "x"))).is_none());
         for bytes in [sized(MAX_HTML_CONTENT_BYTES + 1), b"\xff\xfe<\0".to_vec(), b" \n\0".to_vec(), Vec::new()] {
             assert_eq!(html_from_clipboard(bytes), None);
         }

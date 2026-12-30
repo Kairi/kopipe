@@ -2,7 +2,7 @@ use crate::hyprland::HyprlandBackend;
 use anyhow::{Context, Result};
 use kopipe_core::{
     ClipboardBackend, ClipboardOffer, ClipboardPayload, ContentKind, KopipeConfig, NewHistoryEntry,
-    PasswordManagerPolicy, WindowContextBackend, classify_text,
+    MAX_HTML_CONTENT_BYTES, PasswordManagerPolicy, WindowContextBackend, classify_text, html_from_clipboard,
 };
 use std::collections::HashMap;
 use std::io::{Read, Write};
@@ -57,6 +57,9 @@ fn pick_primary_write_entry(payload: &ClipboardPayload) -> Option<(&str, &[u8])>
         "image/jpeg",
         "image/webp",
         "text/uri-list",
+        // shortcut: wl-copy also serves this markup to apps that ask for plain text.
+        // Own the selection here when both formats matter in one paste.
+        "text/html",
         "text/plain;charset=utf-8",
         "text/plain",
     ];
@@ -94,6 +97,12 @@ fn select_mime_to_read(mimes: &[String]) -> Option<TargetMime> {
         }
     }
     None
+}
+
+fn offers_html(config: &KopipeConfig, target: TargetMime, mimes: &[String]) -> bool {
+    config.features.rich_text
+        && matches!(target, TargetMime::Text(_))
+        && mimes.iter().any(|mime| mime == "text/html")
 }
 
 enum ActiveOffer {
@@ -462,13 +471,20 @@ fn handle_selection_offer(
         TargetMime::Image(m) | TargetMime::Text(m) => m,
     };
 
-    let (mut reader, writer) = std::io::pipe().context("create receive pipe")?;
-    offer.receive(target_mime_str.to_string(), writer.as_fd());
-    drop(writer);
-    conn.flush().context("flush wayland receive request")?;
-
+    let receive = |mime: &str, max_bytes: usize| -> Result<Vec<u8>> {
+        let (mut reader, writer) = std::io::pipe().context("create receive pipe")?;
+        offer.receive(mime.to_string(), writer.as_fd());
+        drop(writer);
+        conn.flush().context("flush wayland receive request")?;
+        read_pipe_with_timeout(&mut reader, max_bytes + 1, Duration::from_secs(2))
+    };
     let max_bytes = config.history.max_blob_bytes;
-    let bytes = read_pipe_with_timeout(&mut reader, max_bytes + 1, Duration::from_secs(2));
+    let bytes = receive(target_mime_str, max_bytes);
+    // Keep the text even when its HTML cannot be read.
+    let html = (bytes.is_ok() && offers_html(config, target, &mimes))
+        .then(|| receive("text/html", MAX_HTML_CONTENT_BYTES).ok())
+        .flatten()
+        .and_then(html_from_clipboard);
     offer.destroy();
     let bytes = bytes?;
 
@@ -478,7 +494,7 @@ fn handle_selection_offer(
 
     let entry = build_history_entry(target, target_mime_str, mimes, bytes, source);
     if let Some(entry) = entry {
-        let _ = tx.send(entry);
+        let _ = tx.send(NewHistoryEntry { html_content: html, ..entry });
     }
     Ok(())
 }
@@ -546,6 +562,7 @@ fn build_history_entry(
                 kind: ContentKind::File,
                 mime_types: all_mimes,
                 text_content: Some(trimmed.to_string()),
+                html_content: None,
                 blob_bytes: None,
                 image_width: None,
                 image_height: None,
@@ -567,6 +584,7 @@ fn build_history_entry(
                 kind: ContentKind::Image,
                 mime_types: all_mimes,
                 text_content: Some(label),
+                html_content: None,
                 blob_bytes: Some(bytes),
                 image_width: width,
                 image_height: height,
@@ -586,6 +604,7 @@ fn build_history_entry(
                 kind,
                 mime_types: all_mimes,
                 text_content: Some(text),
+                html_content: None,
                 blob_bytes: None,
                 image_width: None,
                 image_height: None,
@@ -614,6 +633,27 @@ mod tests {
             select_mime_to_read(&["text/plain;charset=utf-8".into()]),
             Some(TargetMime::Text("text/plain;charset=utf-8"))
         );
+    }
+
+    #[test]
+    fn reads_html_only_next_to_text_and_when_turned_on() {
+        let mut config = KopipeConfig::default();
+        let mimes = ["text/html".to_string(), "text/plain".to_string()];
+        let text = TargetMime::Text("text/plain");
+        assert!(!offers_html(&config, text, &mimes));
+        config.features.rich_text = true;
+        assert!(offers_html(&config, text, &mimes));
+        assert!(!offers_html(&config, text, &mimes[1..]));
+        assert!(!offers_html(&config, TargetMime::Image("image/png"), &mimes));
+        assert!(!offers_html(&config, TargetMime::FileUriList, &mimes));
+    }
+
+    #[test]
+    fn rich_payloads_are_written_as_html_and_text_stays_plain() {
+        let mut payload = ClipboardPayload::text("a");
+        assert_eq!(pick_primary_write_entry(&payload), Some(("text/plain;charset=utf-8", &b"a"[..])));
+        payload.entries.insert("text/html".into(), b"<b>a</b>".to_vec());
+        assert_eq!(pick_primary_write_entry(&payload), Some(("text/html", &b"<b>a</b>"[..])));
     }
 
     #[test]

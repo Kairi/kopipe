@@ -113,6 +113,7 @@ fn record_test_clip(store: &Store, text: &str) -> HistoryItem {
             kind: ContentKind::Text,
             mime_types: vec!["text/plain".into()],
             text_content: Some(text.into()),
+            html_content: None,
             content_hash: format!("test-hash-{text}"),
             byte_size: text.len() as u64,
             image_width: None,

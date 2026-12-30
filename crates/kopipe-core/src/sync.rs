@@ -50,6 +50,8 @@ pub struct SyncHistoryItem {
     pub kind: ContentKind,
     pub mime_types: Vec<String>,
     pub text_content: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub html_content: Option<String>,
     pub blob_hash: Option<String>,
     pub byte_size: u64,
     pub image_width: Option<u32>,
@@ -77,6 +79,7 @@ impl From<&HistoryItem> for SyncHistoryItem {
             kind: item.kind,
             mime_types: item.mime_types.clone(),
             text_content: item.text_content.clone(),
+            html_content: item.html_content.clone(),
             blob_hash: item.blob_hash.clone(),
             byte_size: item.byte_size,
             image_width: item.image_width,
@@ -249,7 +252,12 @@ impl SyncPayload {
     pub fn contains_secret_content(&self, privacy: &PrivacyConfig) -> bool {
         let check = |t: &str| contains_secret(t, privacy) || crate::contains_private_command(t);
         match self {
-            Self::HistoryUpsert { item } => item.text_content.as_deref().is_some_and(check),
+            Self::HistoryUpsert { item } => {
+                item.text_content.as_deref().is_some_and(check)
+                    || item.html_content.as_deref().is_some_and(|html| {
+                        crate::contains_sensitive_html(html, &privacy.secret_patterns)
+                    })
+            }
             Self::SnippetUpsert { snippet } => check(&snippet.title) || check(&snippet.body),
             Self::ShellCommand { command, cwd, .. } => {
                 check(command) || cwd.as_deref().is_some_and(check)
@@ -492,6 +500,7 @@ mod tests {
             source_title: None,
             kind: ContentKind::Text,
             mime_types: vec!["text/plain".into()],
+            html_content: None,
             text_content: Some("ghp_1234567890abcdefghijklmnopqrstuvwxyz".into()),
             blob_hash: None,
             byte_size: 40,

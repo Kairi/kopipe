@@ -463,7 +463,7 @@ impl AppState {
 
     pub fn drop_picks(&mut self, ids: &[Ulid]) {
         self.picked.retain(|row| {
-            !matches!(row, Picked::Clip(HistoryItem { id, .. }) | Picked::Snippet(Snippet { id, .. }) if ids.contains(id))
+            !matches!(row.row(), Row::Clip(HistoryItem { id, .. }) | Row::Snippet(Snippet { id, .. }) if ids.contains(id))
         });
     }
 

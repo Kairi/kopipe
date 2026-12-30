@@ -178,6 +178,7 @@ fn changes_report_missing_items_and_never_run_twice() {
             kind: kopipe_core::ContentKind::Text,
             mime_types: Vec::new(),
             text_content: Some("note".into()),
+            html_content: None,
             blob_bytes: None,
             image_width: None,
             image_height: None,

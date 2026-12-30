@@ -2,6 +2,35 @@ use super::*;
 use kopipe_core::{NewHistoryEntry, SyncConfig};
 
 #[test]
+fn rich_text_sync_checks_markup_before_sending_or_ingesting() -> Result<()> {
+    let source = Store::open_in_memory()?;
+    let dest = Store::open_in_memory()?;
+    let cfg = SyncConfig { enabled: true, ..Default::default() };
+    let privacy = PrivacyConfig::default();
+    let mut restrictive = privacy.clone();
+    restrictive.secret_patterns.push("internal-only".into());
+    let mut entry = NewHistoryEntry::text("browser", "Notes", "hello".into());
+    entry.html_content = Some("<a href='/internal-only'>hello</a>".into());
+    let item = source.record_history(entry)?;
+    let seqs = dest.sync_host_seqs()?;
+    assert!(source.sync_events_to_push(&seqs, &cfg, &restrictive, 100)?.is_empty());
+    let events = source.sync_events_to_push(&seqs, &cfg, &privacy, 100)?;
+    let result = dest.ingest_remote_events(&events, &cfg, &restrictive)?;
+    assert_eq!(result.rejected_ids.len(), 1);
+    assert!(dest.get_history_item(item.id)?.is_none());
+    let result = dest.ingest_remote_events(&events, &cfg, &privacy)?;
+    assert_eq!(result.newest_remote_history.unwrap().html_content, item.html_content);
+    assert_eq!(dest.get_history_item(item.id)?.unwrap().html_content, item.html_content);
+    pause();
+    source.update_history_text(item.id, "updated".into())?;
+    send(&source, &dest)?;
+    let edited = dest.get_history_item(item.id)?.unwrap();
+    assert_eq!(edited.text_content.as_deref(), Some("updated"));
+    assert!(edited.html_content.is_none());
+    Ok(())
+}
+
+#[test]
 fn offline_sync_roundtrip_excludes_secrets_and_syncs_history_snippets_bundles() -> Result<()> {
     let omarchy = Store::open_in_memory()?;
     let omatop = Store::open_in_memory()?;

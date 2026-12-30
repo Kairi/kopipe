@@ -31,7 +31,10 @@ impl Store {
                 // Still advance max_seq (leaving compacted_seq untouched) so pull loops never
                 // re-fetch the same rejected page forever while Hub retries remain possible if
                 // policy is later relaxed.
-                if event.payload.contains_secret_content(privacy) {
+                if matches!(&event.payload, SyncPayload::HistoryUpsert { item }
+                    if item.html_content.as_ref().is_some_and(|html| html.len() > kopipe_core::MAX_HTML_CONTENT_BYTES))
+                    || event.payload.contains_secret_content(privacy)
+                {
                     if event.host_id != self.host_id {
                         self.record_sync_watermark(&event.host_id, event.seq, 0)?;
                     }
@@ -432,13 +435,13 @@ impl Store {
                 text_content, blob_hash, byte_size, image_width, image_height,
                 content_hash, pinned, use_count, created_at_ms, last_used_at_ms,
                 updated_at_ms, deleted_at_ms, paste_later,
-                link_title, link_description, link_image
+                link_title, link_description, link_image, html_content
             ) VALUES (
                 ?1, ?2, ?3, ?4, ?5, ?6, ?7,
                 ?8, ?9, ?10, ?11, ?12,
                 ?13, ?14, ?15, ?16, ?17,
                 ?18, ?19, ?20,
-                ?21, ?22, ?23
+                ?21, ?22, ?23, ?24
             )
             ON CONFLICT(id) DO UPDATE SET
                 source_app = excluded.source_app,
@@ -446,6 +449,7 @@ impl Store {
                 kind = excluded.kind,
                 mime_types = excluded.mime_types,
                 text_content = excluded.text_content,
+                html_content = COALESCE(excluded.html_content, IIF(history_items.text_content IS excluded.text_content, history_items.html_content, NULL)),
                 blob_hash = excluded.blob_hash,
                 byte_size = excluded.byte_size,
                 image_width = excluded.image_width,
@@ -485,6 +489,7 @@ impl Store {
                 link_title,
                 link_description,
                 link_image,
+                item.html_content,
             ],
         )?;
 
@@ -499,6 +504,7 @@ impl Store {
                 kind: item.kind,
                 mime_types: item.mime_types.clone(),
                 text_content: item.text_content.clone(),
+                html_content: item.html_content.clone(),
                 blob_hash: item.blob_hash.clone(),
                 byte_size: item.byte_size,
                 image_width: item.image_width,

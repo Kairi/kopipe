@@ -44,6 +44,12 @@ impl ClipboardBackend for MacosClipboardBackend {
             return Ok(());
         }
 
+        #[cfg(target_os = "macos")]
+        if let Some(html) = payload.entries.get("text/html") {
+            let text = payload.entries.get("text/plain;charset=utf-8").map_or(&[][..], Vec::as_slice);
+            return watcher::write_rich_text(&String::from_utf8_lossy(text), html);
+        }
+
         // Fallback to plain text via pbcopy
         let text = payload
             .entries

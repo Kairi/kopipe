@@ -11,6 +11,41 @@ use kopipe_app::{CategoryTab, Picked};
 use kopipe_core::{ColorFormat, ContentKind, HistoryItem, PasteStrategy, UiLanguage, parse_color};
 
 impl KopipeWindow {
+    pub(crate) fn selected_rich_text(&self) -> Option<(&str, &str)> {
+        if self.app.category.is_active_history() && self.app.history_selection_lost {
+            return None;
+        }
+        let rows = self.app.visible_rows();
+        let kopipe_app::Row::Clip(item) = self.app.row(&rows, self.app.selected_idx)? else {
+            return None;
+        };
+        Some((item.text_content.as_deref()?, item.html_content.as_deref()?))
+    }
+
+    pub(crate) fn paste_rich_html(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((plain, html)) = self.selected_rich_text() else { return };
+        let target = self.app.target_window.clone();
+        // wl-copy would paste the markup itself into a terminal.
+        let app = target.as_ref().map(|window| window.app_class.as_str());
+        let write = if cfg!(target_os = "linux")
+            && self.app.config.effective_paste_strategy(app) == PasteStrategy::CtrlShiftV
+        {
+            backend::paste_text(plain.into(), PasteStrategy::Auto, target)
+        } else {
+            let step = kopipe_core::PasteStep::RichText { plain: plain.into(), html: html.into() };
+            backend::paste_steps(vec![step], PasteStrategy::Auto, target)
+        };
+        self.finish_paste(write, window, cx);
+    }
+
+    pub(crate) fn paste_as_markdown(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((plain, html)) = self.selected_rich_text() else { return };
+        let markdown = kopipe_core::html_to_markdown(html);
+        let text = if markdown.is_empty() { plain.into() } else { markdown };
+        let write = backend::paste_text(text, PasteStrategy::Auto, self.app.target_window.clone());
+        self.finish_paste(write, window, cx);
+    }
+
     pub(super) fn render_history_preview(
         &self,
         now: i64,
@@ -152,6 +187,27 @@ impl KopipeWindow {
                                 )
                             }),
                     )
+                    .when(item.html_content.is_some(), |el| {
+                        el.child(
+                            div().h_flex().items_center().flex_wrap().gap_1p5()
+                                .child(
+                                    div().id("history-html").test_support().text_xs().rounded_sm().px_1()
+                                        .bg(hex_alpha(palette.accent, 0.12))
+                                        .text_color(rgb(palette.muted))
+                                        .child("HTML"),
+                                )
+                                .child(
+                                    action_button(t.paste_rich_btn(), false, palette, "paste-rich-html")
+                                        .test_support()
+                                        .on_click(cx.listener(|this, _, w, cx| this.paste_rich_html(w, cx))),
+                                )
+                                .child(
+                                    action_button(t.paste_markdown_btn(), false, palette, "paste-markdown")
+                                        .test_support()
+                                        .on_click(cx.listener(|this, _, w, cx| this.paste_as_markdown(w, cx))),
+                                ),
+                        )
+                    })
                     .when(self.app.category == CategoryTab::Trash, |el| {
                         el.child(self.trash_buttons(item.id, cx))
                     })
@@ -389,7 +445,7 @@ impl KopipeWindow {
                                 div()
                                     .id("img-preview-zoom")
                                     .map(|el| {
-                                        let drag = PictureDrag::Row(Box::new(Picked::Clip(item.clone())));
+                                        let drag = PictureDrag::Row(Box::new(Picked::from(kopipe_app::Row::Clip(item))));
                                         self.zoom_picture(el, drag, path.clone(), cx)
                                     })
                                     .test_support()

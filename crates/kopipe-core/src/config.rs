@@ -267,6 +267,8 @@ pub struct FeaturesConfig {
     pub image_editor: bool,
     /// Read the title and picture of a copied link in advance.
     pub link_prefetch: bool,
+    #[serde(default)]
+    pub rich_text: bool,
 }
 
 impl Default for FeaturesConfig {
@@ -279,6 +281,7 @@ impl Default for FeaturesConfig {
             color_picker: true,
             image_editor: true,
             link_prefetch: true,
+            rich_text: false,
         }
     }
 }

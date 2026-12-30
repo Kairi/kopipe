@@ -2,15 +2,16 @@ use super::*;
 
 use kopipe_core::{
     ClipboardChange, ContentKind, PasswordManagerPolicy, classify_text, has_sensitive_mime_hint,
+    html_from_clipboard,
 };
 use std::io::Cursor;
 
 #[cfg(target_os = "macos")]
 use objc2_app_kit::{
-    NSPasteboard, NSPasteboardTypePNG, NSPasteboardTypeString, NSPasteboardTypeTIFF,
+    NSPasteboard, NSPasteboardTypeHTML, NSPasteboardTypePNG, NSPasteboardTypeString, NSPasteboardTypeTIFF,
 };
 #[cfg(target_os = "macos")]
-use objc2_foundation::NSString;
+use objc2_foundation::{NSData, NSString};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum PasteboardTarget {
@@ -18,11 +19,14 @@ enum PasteboardTarget {
     Tiff,
     Jpeg,
     Text,
+    /// Read next to text, never on its own.
+    Html,
 }
 
 enum PasteboardData {
     Image(Vec<u8>),
     Text(String),
+    Html(Vec<u8>),
 }
 
 fn select_pasteboard_target(types: &[String]) -> Option<PasteboardTarget> {
@@ -67,7 +71,7 @@ fn normalize_image_to_png(
                 .ok()?;
             Some((png, Some(width), Some(height)))
         }
-        PasteboardTarget::Text => None,
+        PasteboardTarget::Text | PasteboardTarget::Html => None,
     }
 }
 
@@ -118,7 +122,27 @@ fn read_native_data(board: &NSPasteboard, target: PasteboardTarget) -> Option<Pa
             let text = board.stringForType(unsafe { NSPasteboardTypeString })?;
             Some(PasteboardData::Text(text.to_string()))
         }
+        PasteboardTarget::Html => {
+            // SAFETY: immutable AppKit string constant, valid for the life of the process.
+            let data = board.dataForType(unsafe { NSPasteboardTypeHTML })?;
+            (data.len() <= kopipe_core::MAX_HTML_CONTENT_BYTES).then(|| PasteboardData::Html(data.to_vec()))
+        }
     }
+}
+
+/// Offers both formats at once, which `pbcopy` can't.
+#[cfg(target_os = "macos")]
+pub(super) fn write_rich_text(text: &str, html: &[u8]) -> Result<()> {
+    objc2::rc::autoreleasepool(|_| {
+        let board = NSPasteboard::generalPasteboard();
+        board.clearContents();
+        // SAFETY: immutable AppKit string constants, valid for the life of the process.
+        let (html_type, text_type) = unsafe { (NSPasteboardTypeHTML, NSPasteboardTypeString) };
+        let html_written = board.setData_forType(Some(&NSData::with_bytes(html)), html_type);
+        let text_written = board.setString_forType(&NSString::from_str(text), text_type);
+        anyhow::ensure!(html_written && text_written, "could not write HTML to the pasteboard");
+        Ok(())
+    })
 }
 
 #[cfg(target_os = "macos")]
@@ -179,7 +203,7 @@ fn read_snapshot<'a>(
     cfg: &KopipeConfig,
     change_count: impl Fn() -> isize,
     read_types: impl Fn() -> Option<Vec<String>>,
-    read_data: impl FnOnce(PasteboardTarget) -> Option<PasteboardData>,
+    read_data: impl Fn(PasteboardTarget) -> Option<PasteboardData>,
 ) -> Option<(ClipboardChange<'a, isize>, NewHistoryEntry)> {
     let change = poller.begin(|| {
         let count = change_count();
@@ -205,6 +229,13 @@ fn read_snapshot<'a>(
         change.retry();
         return None;
     };
+    let offers_html = cfg.features.rich_text
+        && target == PasteboardTarget::Text
+        && types.iter().any(|t| t == "public.html");
+    let html_content = match offers_html.then(|| read_data(PasteboardTarget::Html)).flatten() {
+        Some(PasteboardData::Html(bytes)) => html_from_clipboard(bytes),
+        _ => None,
+    };
     // Owners can add types after the initial declaration. Check both the
     // offered types and ownership generation before handing data to the daemon.
     if !change.is_current() || change_count() != count {
@@ -216,11 +247,15 @@ fn read_snapshot<'a>(
     }
 
     match data {
+        PasteboardData::Html(_) => None,
         PasteboardData::Text(text) => {
             if text.len() > cfg.history.max_blob_bytes || text.trim().is_empty() {
                 return None;
             }
             let mut mime_types = vec!["text/plain;charset=utf-8".into()];
+            if html_content.is_some() {
+                mime_types.push("text/html".into());
+            }
             if sensitive {
                 mime_types.push("application/x-password-manager-hint".into());
             }
@@ -233,6 +268,7 @@ fn read_snapshot<'a>(
                     byte_size: text.len() as u64,
                     content_hash: kopipe_core::history_text_hash(&text),
                     text_content: Some(text),
+                    html_content,
                     blob_bytes: None,
                     image_width: None,
                     image_height: None,
@@ -267,6 +303,7 @@ fn read_snapshot<'a>(
                     byte_size,
                     content_hash: hash,
                     text_content: Some(label),
+                    html_content: None,
                     blob_bytes: Some(png_bytes),
                     image_width,
                     image_height,
@@ -503,6 +540,29 @@ mod tests {
         assert_eq!((entry.image_width, entry.image_height), (Some(3), Some(2)));
         let stored_png = entry.blob_bytes.as_ref().unwrap();
         assert!(stored_png.starts_with(b"\x89PNG\r\n\x1a\n"));
+    }
+
+    #[test]
+    fn html_is_read_next_to_text_only_when_turned_on() {
+        let mut cfg = KopipeConfig::default();
+        let types = || Some(vec!["public.html".into(), "public.utf8-plain-text".into()]);
+        let html = "<meta charset=\"utf-8\"><b>日本語</b>";
+        let read = |cfg: &KopipeConfig, html: Option<&str>| {
+            let read_data = |target| match target {
+                PasteboardTarget::Text => text_data("日本語"),
+                PasteboardTarget::Html if !cfg.features.rich_text => panic!("read HTML while it is off"),
+                PasteboardTarget::Html => html.map(|html| PasteboardData::Html(html.into())),
+                _ => panic!("read an image"),
+            };
+            read_snapshot(&ClipboardPoller::default(), cfg, || 1, types, read_data).unwrap().1
+        };
+        assert_eq!(read(&cfg, None).html_content, None);
+        cfg.features.rich_text = true;
+        let entry = read(&cfg, Some(html));
+        assert_eq!(entry.html_content.as_deref(), Some(html));
+        assert_eq!(entry.content_hash, kopipe_core::history_text_hash("日本語"));
+        // The text stays when its HTML can't be read.
+        assert_eq!(read(&cfg, None).text_content.as_deref(), Some("日本語"));
     }
 
     #[test]

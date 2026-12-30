@@ -332,7 +332,7 @@ pub(super) fn dispatch_request(state: &Arc<DaemonState>, req: IpcRequest) -> Ipc
 pub(crate) fn record_entry(
     store: &Store,
     cfg: &KopipeConfig,
-    entry: NewHistoryEntry,
+    mut entry: NewHistoryEntry,
 ) -> Result<Option<HistoryItem>> {
     let text = entry.text_content.as_deref();
     if text.is_some_and(kopipe_core::contains_private_command) {
@@ -364,7 +364,10 @@ pub(crate) fn record_entry(
             return Ok(None);
         }
     }
-    store.record_history(entry).map(Some)
+    if !cfg.features.rich_text {
+        entry.html_content = None;
+    }
+    store.record_history_with_patterns(entry, &cfg.privacy.secret_patterns).map(Some)
 }
 
 pub(super) fn protected_source(cfg: &KopipeConfig, entry: &NewHistoryEntry) -> bool {
@@ -501,6 +504,7 @@ pub(super) fn handle_paste_image_file(
             kind: ContentKind::Image,
             mime_types: vec!["image/png".to_string()],
             text_content: Some(label),
+            html_content: None,
             byte_size: bytes.len() as u64,
             blob_bytes: Some(bytes.clone()),
             image_width: width,

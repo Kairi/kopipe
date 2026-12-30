@@ -1,6 +1,7 @@
 use super::*;
 use kopipe_core::{PasteStep, expand_template, extract_custom_placeholders};
 use std::collections::BTreeMap;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 /// What a list row shows. Secrets have none, so nothing can select them.
@@ -14,7 +15,7 @@ pub enum Row<'a> {
 /// A selected row. It is a copy, so it outlives the search that found it.
 #[derive(Clone)]
 pub enum Picked {
-    Clip(HistoryItem),
+    Clip(Arc<HistoryItem>),
     Snippet(Snippet),
     File(RecentFile),
     Command(ShellHistoryEntry),
@@ -23,7 +24,7 @@ pub enum Picked {
 impl From<Row<'_>> for Picked {
     fn from(row: Row) -> Self {
         match row {
-            Row::Clip(item) => Self::Clip(item.clone()),
+            Row::Clip(item) => Self::Clip(Arc::new(item.clone())),
             Row::Snippet(snippet) => Self::Snippet(snippet.clone()),
             Row::File(file) => Self::File(file.clone()),
             Row::Command(entry) => Self::Command(entry.clone()),
@@ -92,7 +93,7 @@ impl Picked {
 
     pub fn clip_mut(&mut self) -> Option<&mut HistoryItem> {
         match self {
-            Self::Clip(item) => Some(item),
+            Self::Clip(item) => Some(Arc::make_mut(item)),
             _ => None,
         }
     }

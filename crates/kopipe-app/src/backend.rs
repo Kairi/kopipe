@@ -750,6 +750,7 @@ pub fn paste_steps(
             .into_iter()
             .map(|step| match step {
                 PasteStep::Text { text } => Ok(ClipboardPayload::text(text)),
+                PasteStep::RichText { plain, html } => Ok(ClipboardPayload::rich_text(plain, html)),
                 PasteStep::Files { uris } => Ok(ClipboardPayload::files(uris)),
                 PasteStep::Item { id, from_trash } => Ok(store.clip_for_paste(id, from_trash)?.1),
                 PasteStep::ImageBlob { blob_hash } => {

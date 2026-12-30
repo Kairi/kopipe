@@ -25,6 +25,7 @@ use ipc::dispatch_request;
 use workers::{SyncWorkerSpec, WorkerGate, spawn_sync_worker, spawn_tailscale_mcp_worker, tailscale_mcp_spec};
 enum ClipboardEcho {
     Paste(String),
+    Rich { plain: String, html: String },
     Vault(String),
 }
 
@@ -36,6 +37,7 @@ impl ClipboardEcho {
     fn matches(&self, hash: &str) -> bool {
         match self {
             Self::Paste(expected) | Self::Vault(expected) => expected == hash,
+            Self::Rich { plain, html } => plain == hash || html == hash,
         }
     }
 }
@@ -103,6 +105,14 @@ impl DaemonState {
                 payload: ClipboardPayload::text(text),
                 clip: None,
             },
+            PasteStep::RichText { plain, html } => {
+                anyhow::ensure!(html.len() <= kopipe_core::MAX_HTML_CONTENT_BYTES, "HTML exceeds size limit");
+                Paste {
+                    echo: kopipe_core::history_text_hash(&plain),
+                    payload: ClipboardPayload::rich_text(plain, html),
+                    clip: None,
+                }
+            }
             PasteStep::Files { uris } => Paste {
                 echo: blake3::hash(uris.as_bytes()).to_hex().to_string(),
                 payload: ClipboardPayload::files(uris),
@@ -131,7 +141,15 @@ impl DaemonState {
     }
 
     fn copy(&self, paste: Paste) -> Result<()> {
-        self.write_clipboard(&paste.payload, ClipboardEcho::Paste(paste.echo))?;
+        // wl-copy can also advertise the HTML bytes as plain text.
+        let echo = match paste.payload.entries.get("text/html") {
+            Some(bytes) if cfg!(target_os = "linux") => ClipboardEcho::Rich {
+                plain: paste.echo,
+                html: blake3::hash(bytes).to_hex().to_string(),
+            },
+            _ => ClipboardEcho::Paste(paste.echo),
+        };
+        self.write_clipboard(&paste.payload, echo)?;
         // A usage update must neither precede the write nor turn a successful write into a retry.
         if let Some(id) = paste.clip
             && let Ok(store) = self.store()

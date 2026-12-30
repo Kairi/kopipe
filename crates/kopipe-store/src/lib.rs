@@ -45,7 +45,7 @@ const HISTORY_COLUMNS: &str = "id, host_id, hostname, source_app, source_title, 
     text_content, blob_hash, byte_size, image_width, image_height,
     content_hash, pinned, use_count, created_at_ms, last_used_at_ms,
     updated_at_ms, deleted_at_ms, paste_later,
-    link_title, link_description, link_image";
+    link_title, link_description, link_image, html_content";
 
 pub struct Store {
     vault_key: std::sync::Mutex<Option<std::sync::Arc<vault::VaultKey>>>,
@@ -221,6 +221,7 @@ impl Store {
                 kind TEXT NOT NULL,
                 mime_types TEXT NOT NULL,
                 text_content TEXT,
+                html_content TEXT,
                 blob_hash TEXT,
                 byte_size INTEGER NOT NULL,
                 image_width INTEGER,
@@ -318,6 +319,7 @@ impl Store {
             "#,
         )?;
         self.migrate_paste_later()?;
+        self.migrate_html_content()?;
         self.migrate_enrichment()?;
         self.migrate_bundles()?;
         self.migrate_snippet_images()?;
@@ -328,7 +330,34 @@ impl Store {
         Ok(())
     }
 
+    fn migrate_html_content(&self) -> Result<()> {
+        let missing = || self.conn.query_row(
+            "SELECT NOT EXISTS (SELECT 1 FROM pragma_table_info('history_items') WHERE name = 'html_content')",
+            [], |row| row.get::<_, bool>(0),
+        );
+        if missing()? {
+            self.with_immediate_tx(|| {
+                // Another process may have upgraded the database while we waited.
+                if missing()? {
+                    self.conn.execute_batch("ALTER TABLE history_items ADD COLUMN html_content TEXT")?;
+                }
+                Ok(())
+            })?;
+        }
+        Ok(())
+    }
+
     pub fn record_history(&self, entry: NewHistoryEntry) -> Result<HistoryItem> {
+        self.record_history_with_patterns(entry, &[])
+    }
+
+    pub fn record_history_with_patterns(&self, mut entry: NewHistoryEntry, patterns: &[String]) -> Result<HistoryItem> {
+        // Keep a safe plain copy even if its hidden attributes contain credentials.
+        entry.html_content = entry.html_content.filter(|html| {
+            html.len() <= kopipe_core::MAX_HTML_CONTENT_BYTES
+                && !html.trim().is_empty()
+                && !kopipe_core::contains_sensitive_html(html, patterns)
+        });
         self.record_entry(entry, false).map(|(item, _)| item)
     }
 
@@ -351,6 +380,11 @@ impl Store {
             if let Some(mut existing) = self.find_active_by_content_hash(&entry.content_hash, paste_later)? {
                 existing.last_used_at_ms = now;
                 existing.updated_at_ms = now;
+                // Formatting can change without changing the plain-text hash.
+                if entry.html_content.is_some() {
+                    existing.html_content = entry.html_content;
+                    existing.mime_types = entry.mime_types;
+                }
                 // The watcher reports the same text again after a restart. The user did not copy it.
                 if let Some(src) = entry.source.filter(|_| !existing.written_by_program()) {
                     existing.source_app = Some(src.app_class);
@@ -359,7 +393,8 @@ impl Store {
                 self.conn.prepare_cached(
                     r#"
                     UPDATE history_items
-                    SET source_app = ?1, source_title = ?2, last_used_at_ms = ?3, updated_at_ms = ?4
+                    SET source_app = ?1, source_title = ?2, last_used_at_ms = ?3, updated_at_ms = ?4,
+                        html_content = ?6, mime_types = ?7
                     WHERE id = ?5
                     "#,
                 )?.execute(
@@ -369,6 +404,8 @@ impl Store {
                         existing.last_used_at_ms,
                         existing.updated_at_ms,
                         existing.id.to_string(),
+                        existing.html_content,
+                        serde_json::to_string(&existing.mime_types)?,
                     ],
                 )?;
                 self.append_local_sync_event(kopipe_core::SyncPayload::HistoryUpsert {
@@ -387,6 +424,7 @@ impl Store {
                 kind: entry.kind,
                 mime_types: entry.mime_types,
                 text_content: entry.text_content,
+                html_content: entry.html_content,
                 blob_hash: blob_hash_pre,
                 byte_size: entry.byte_size,
                 image_width: entry.image_width,
@@ -408,12 +446,12 @@ impl Store {
                     id, host_id, hostname, source_app, source_title, kind, mime_types,
                     text_content, blob_hash, byte_size, image_width, image_height,
                     content_hash, pinned, use_count, created_at_ms, last_used_at_ms,
-                    updated_at_ms, deleted_at_ms, paste_later
+                    updated_at_ms, deleted_at_ms, paste_later, html_content
                 ) VALUES (
                     ?1, ?2, ?3, ?4, ?5, ?6, ?7,
                     ?8, ?9, ?10, ?11, ?12,
                     ?13, ?14, ?15, ?16, ?17,
-                    ?18, NULL, ?19
+                    ?18, NULL, ?19, ?20
                 )
                 "#,
             )?.execute(
@@ -437,6 +475,7 @@ impl Store {
                     item.last_used_at_ms,
                     item.updated_at_ms,
                     item.paste_later,
+                    item.html_content,
                 ],
             )?;
             self.append_local_sync_event(kopipe_core::SyncPayload::HistoryUpsert {
@@ -745,6 +784,7 @@ impl Store {
             item.kind = classify_text(&new_text);
             item.byte_size = new_text.len() as u64;
             item.text_content = Some(new_text);
+            item.html_content = None;
             item.content_hash = new_hash;
             item.updated_at_ms = now;
             item.last_used_at_ms = now;
@@ -755,7 +795,7 @@ impl Store {
                 UPDATE history_items
                 SET kind = ?1, text_content = ?2, byte_size = ?3, content_hash = ?4,
                     updated_at_ms = ?5, last_used_at_ms = ?6,
-                    link_title = NULL, link_description = NULL, link_image = NULL
+                    link_title = NULL, link_description = NULL, link_image = NULL, html_content = NULL
                 WHERE id = ?7
                 "#,
                 params![
@@ -955,6 +995,7 @@ fn read_history_item(
         kind: fields.kind,
         mime_types: parse_mime_types(mime_json),
         text_content: fields.text_content.map(str::to_owned),
+        html_content: row.get(23)?,
         blob_hash: row.get(8)?,
         byte_size: row.get::<_, i64>(9)? as u64,
         image_width: row.get::<_, Option<i64>>(10)?.map(|v| v as u32),

@@ -328,6 +328,7 @@ mod win32 {
     use super::*;
     use kopipe_core::{
         ContentKind, PasswordManagerPolicy, WorkAreaRect, classify_text, compute_popup_placement,
+        extract_cf_html_fragment, html_from_clipboard, wrap_cf_html,
     };
     use std::ffi::OsStr;
     use std::os::windows::ffi::OsStrExt;
@@ -363,6 +364,8 @@ mod win32 {
         GUITHREADINFO, GetCursorPos, GetForegroundWindow, GetGUIThreadInfo, GetWindowTextW,
         GetWindowThreadProcessId, SetForegroundWindow, USER_DEFAULT_SCREEN_DPI,
     };
+
+    const HTML_FORMAT: &str = "HTML Format";
 
     fn to_wide_nul(s: &str) -> Vec<u16> {
         OsStr::new(s).encode_wide().chain(Some(0)).collect()
@@ -421,6 +424,11 @@ mod win32 {
     }
 
     fn read_clipboard_bytes(format: u32) -> Option<Vec<u8>> {
+        with_clipboard_bytes(format, |bytes| Some(bytes.to_vec()))
+    }
+
+    // CF_HTML can contain a full document around a small selection. Copy just the fragment.
+    fn with_clipboard_bytes<T>(format: u32, read: impl FnOnce(&[u8]) -> Option<T>) -> Option<T> {
         unsafe {
             let handle = GetClipboardData(format);
             if handle.is_null() {
@@ -435,9 +443,9 @@ mod win32 {
                 return None;
             }
             let slice = std::slice::from_raw_parts(ptr, size);
-            let out = slice.to_vec();
+            let out = read(slice);
             GlobalUnlock(handle);
-            Some(out)
+            out
         }
     }
 
@@ -577,7 +585,12 @@ mod win32 {
             .into_iter()
             .flat_map(|u| u.to_le_bytes())
             .collect();
-        set_clipboard_bytes(CF_UNICODETEXT as u32, &utf16)
+        let html = payload.entries.get("text/html").map_or(Ok(()), |html| {
+            let html = wrap_cf_html(&String::from_utf8_lossy(html));
+            set_clipboard_bytes(register_format(HTML_FORMAT), &html)
+        });
+        // Write the text even after the HTML failed. The clipboard is already empty.
+        set_clipboard_bytes(CF_UNICODETEXT as u32, &utf16).and(html)
     }
 
     pub fn active_window() -> Result<Option<WindowContext>> {
@@ -759,6 +772,7 @@ mod win32 {
         tx: Sender<NewHistoryEntry>,
     ) -> Result<()> {
         let fmt_png = register_format("PNG");
+        let fmt_html = register_format(HTML_FORMAT);
         let fmt_exclude = register_format("ExcludeClipboardContentFromMonitorProcessing");
         let fmt_history = register_format("CanIncludeInClipboardHistory");
         anyhow::ensure!(
@@ -809,7 +823,8 @@ mod win32 {
                 continue;
             }
             let max_bytes = current_cfg.history.max_blob_bytes;
-            let entry = read_current_entry(fmt_png, sensitive_hint, max_bytes, source);
+            let fmt_html = current_cfg.features.rich_text.then_some(fmt_html);
+            let entry = read_current_entry(fmt_png, fmt_html, sensitive_hint, max_bytes, source);
             if clipboard_sequence() != Some(seq) {
                 continue;
             }
@@ -827,6 +842,7 @@ mod win32 {
 
     fn read_current_entry(
         fmt_png: u32,
+        fmt_html: Option<u32>,
         sensitive_hint: bool,
         max_bytes: usize,
         source: Option<WindowContext>,
@@ -851,6 +867,7 @@ mod win32 {
                     mime_types: mimes,
                     byte_size: uri_list.len() as u64,
                     text_content: Some(uri_list),
+                    html_content: None,
                     blob_bytes: None,
                     image_width: None,
                     image_height: None,
@@ -881,6 +898,7 @@ mod win32 {
                 kind: ContentKind::Image,
                 mime_types: mimes,
                 text_content: Some(label),
+                html_content: None,
                 byte_size: bytes.len() as u64,
                 blob_bytes: Some(bytes),
                 image_width: width,
@@ -902,6 +920,7 @@ mod win32 {
                 kind: ContentKind::Image,
                 mime_types: mimes,
                 text_content: Some(format!("Image {w}x{h} (image/png)")),
+                html_content: None,
                 byte_size: png_bytes.len() as u64,
                 blob_bytes: Some(png_bytes),
                 image_width: Some(w),
@@ -918,7 +937,14 @@ mod win32 {
         {
             let kind = classify_text(&text);
             let hash = kopipe_core::history_text_hash(&text);
+            let html_content = fmt_html
+                .filter(|&format| format != 0 && unsafe { IsClipboardFormatAvailable(format) } != 0)
+                .and_then(|format| with_clipboard_bytes(format, extract_cf_html_fragment))
+                .and_then(|html| html_from_clipboard(html.into_bytes()));
             let mut mimes = vec!["text/plain;charset=utf-8".to_string()];
+            if html_content.is_some() {
+                mimes.push("text/html".into());
+            }
             mimes.extend(extra_mimes);
             return Some(NewHistoryEntry {
                 source,
@@ -926,6 +952,7 @@ mod win32 {
                 mime_types: mimes,
                 byte_size: text.len() as u64,
                 text_content: Some(text),
+                html_content,
                 blob_bytes: None,
                 image_width: None,
                 image_height: None,

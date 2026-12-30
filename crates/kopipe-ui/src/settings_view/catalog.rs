@@ -217,6 +217,13 @@ impl KopipeWindow {
                 keywords: "link url prefetch preview ogp card リンク 链接 링크",
             },
             SettingsSearchEntry {
+                section: SettingsSection::Features,
+                item_idx: 7,
+                title: t.rich_text_title(),
+                description: t.rich_text_desc(),
+                keywords: "rich text html markdown formatting paste 書式 富文本 서식",
+            },
+            SettingsSearchEntry {
                 section: SettingsSection::PrivacyAndSecrets,
                 item_idx: 0,
                 title: t.pick("Auto-Quarantine Secrets (API Keys & Tokens)", "API キー・トークンの自動隔離", "自动隔离密钥（API 密钥与令牌）", "시크릿 자동 격리 (API 키 및 토큰)"),

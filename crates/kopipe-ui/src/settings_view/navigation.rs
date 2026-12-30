@@ -66,7 +66,7 @@ impl KopipeWindow {
                 let (enabled, disabled) = self.settings_tab_lists();
                 FIRST_TAB + enabled.len() + disabled.len()
             }
-            SettingsSection::Features => 7,
+            SettingsSection::Features => 8,
             SettingsSection::PrivacyAndSecrets => 4,
             SettingsSection::AgentAndMcp => 8,
             SettingsSection::HistoryAndPaste => 4,
@@ -337,6 +337,9 @@ impl KopipeWindow {
             (SettingsSection::Features, 6) => {
                 self.settings_draft.features.link_prefetch =
                     !self.settings_draft.features.link_prefetch;
+            }
+            (SettingsSection::Features, 7) => {
+                self.settings_draft.features.rich_text = !self.settings_draft.features.rich_text;
             }
             (SettingsSection::PrivacyAndSecrets, 0) => {
                 self.settings_draft.privacy.secret_detection =

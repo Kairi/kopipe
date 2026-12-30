@@ -896,6 +896,27 @@ impl L10n {
         self.pick("Paste Selected Item", "選択項目を貼り付け", "粘贴所选项目", "선택 항목 붙여넣기")
     }
 
+    pub fn rich_text_title(self) -> &'static str {
+        self.pick("Keep Rich Text", "書式を保存", "保留富文本", "서식 있는 텍스트 보관")
+    }
+
+    pub fn rich_text_desc(self) -> &'static str {
+        self.pick(
+            "Save HTML alongside copied text for rich text or Markdown paste. Enter still pastes plain text.",
+            "コピーしたテキストと一緒に HTML を保存し、書式付きや Markdown で貼り付けられます。Enter ではプレーンテキストを貼り付けます。",
+            "复制文本时同时保存 HTML，可粘贴为富文本或 Markdown。按 Enter 仍粘贴纯文本。",
+            "복사한 텍스트와 함께 HTML을 저장해 서식을 유지하거나 Markdown으로 붙여넣습니다. Enter로는 일반 텍스트를 붙여넣습니다.",
+        )
+    }
+
+    pub fn paste_rich_btn(self) -> &'static str {
+        self.pick("Paste Rich", "書式付きで貼り付け", "粘贴富文本", "서식 유지 붙여넣기")
+    }
+
+    pub fn paste_markdown_btn(self) -> &'static str {
+        self.pick("Paste Markdown", "Markdown で貼り付け", "粘贴为 Markdown", "Markdown으로 붙여넣기")
+    }
+
     pub fn cmd_select_row(self) -> &'static str {
         self.pick(
             "Select or deselect this row",
