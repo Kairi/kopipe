@@ -1,6 +1,9 @@
 //! Reads what a web page says about itself. Blocking: run it off the UI thread.
 use encoding_rs::{Encoding, UTF_8};
-use kopipe_core::{Url, is_public_address, is_public_site, link_prefetch_allowed, page_thumbnail};
+use kopipe_core::{
+    Url, decode_html_entities, html_attributes, is_public_address, is_public_site, link_prefetch_allowed,
+    page_thumbnail,
+};
 use std::collections::HashMap;
 use std::io::Read;
 use std::net::ToSocketAddrs;
@@ -177,11 +180,11 @@ impl PageText {
         let mut at = 0;
         while let Some(start) = lower[at..].find("<meta") {
             // Going on after the tag reads every byte once, also when no tag is ever closed.
-            let (attrs, rest) = attributes(&html[at + start + "<meta".len()..]);
+            let (attrs, rest) = html_attributes(&html[at + start + "<meta".len()..]);
             at = html.len() - rest.len();
             let value = |name: &str| attrs.iter().find(|(n, _)| n == name).map(|(_, v)| v);
             if let (Some(key), Some(content)) = (value("property").or_else(|| value("name")), value("content")) {
-                meta.entry(key.to_ascii_lowercase()).or_insert_with(|| decode_entities(content));
+                meta.entry(key.to_ascii_lowercase()).or_insert_with(|| decode_html_entities(content));
             }
         }
         let mut first = |keys: &[&str], max| keys.iter().find_map(|k| clean(&meta.remove(*k)?, max));
@@ -189,7 +192,7 @@ impl PageText {
             let start = lower.find("<title")?;
             let start = start + lower[start..].find('>')? + 1;
             let end = start + lower[start..].find("</title")?;
-            clean(&decode_entities(&html[start..end]), 160)
+            clean(&decode_html_entities(&html[start..end]), 160)
         };
         Self {
             title: first(&["og:title", "twitter:title"], 160).or_else(element),
@@ -197,73 +200,6 @@ impl PageText {
             picture: first(&["og:image", "og:image:url", "twitter:image"], 2048),
         }
     }
-}
-
-/// Attributes of the tag whose name ends just before `rest`, and the text after them.
-fn attributes(rest: &str) -> (Vec<(String, &str)>, &str) {
-    let mut out = Vec::new();
-    let mut rest = rest;
-    loop {
-        rest = rest.trim_start_matches(|c: char| c.is_ascii_whitespace() || matches!(c, '/' | '='));
-        let end = rest
-            .find(|c: char| c.is_ascii_whitespace() || matches!(c, '=' | '>' | '/'))
-            .unwrap_or(rest.len());
-        if end == 0 {
-            return (out, rest);
-        }
-        let name = rest[..end].to_ascii_lowercase();
-        rest = rest[end..].trim_start();
-        let mut value = "";
-        if let Some(after) = rest.strip_prefix('=') {
-            let after = after.trim_start();
-            let quote = after.chars().next().filter(|c| matches!(c, '"' | '\''));
-            let body = &after[quote.map_or(0, char::len_utf8)..];
-            let end = match quote {
-                Some(quote) => body.find(quote),
-                None => body.find(|c: char| c.is_ascii_whitespace() || c == '>'),
-            }
-            .unwrap_or(body.len());
-            value = &body[..end];
-            rest = &body[end..];
-            if let Some(quote) = quote {
-                rest = rest.strip_prefix(quote).unwrap_or(rest);
-            }
-        }
-        out.push((name, value));
-    }
-}
-
-fn decode_entities(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    let mut rest = text;
-    while let Some(start) = rest.find('&') {
-        out.push_str(&rest[..start]);
-        rest = &rest[start..];
-        let decoded = rest.bytes().take(11).position(|b| b == b';').and_then(|end| {
-            let ch = match &rest[1..end] {
-                "amp" => '&',
-                "lt" => '<',
-                "gt" => '>',
-                "quot" => '"',
-                "apos" => '\'',
-                "nbsp" => ' ',
-                name => {
-                    let digits = name.strip_prefix('#')?;
-                    let code = match digits.strip_prefix(['x', 'X']) {
-                        Some(hex) => u32::from_str_radix(hex, 16),
-                        None => digits.parse(),
-                    };
-                    char::from_u32(code.ok()?)?
-                }
-            };
-            Some((ch, end + 1))
-        });
-        let (ch, len) = decoded.unwrap_or(('&', 1));
-        out.push(ch);
-        rest = &rest[len..];
-    }
-    out.push_str(rest);
-    out
 }
 
 /// One line, or nothing when the page isn't readable as UTF-8.

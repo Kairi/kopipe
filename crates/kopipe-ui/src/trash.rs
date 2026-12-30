@@ -84,7 +84,7 @@ impl KopipeWindow {
                     && this.pending_approval.is_none()
                     && let Some(item) = this.app.visible_history().into_iter().find(|item| item.id == id)
                 {
-                    let row = Picked::Clip(item.clone());
+                    let row = Picked::from(kopipe_app::Row::Clip(item));
                     this.move_to_trash(vec![row], cx);
                 }
             }))
@@ -134,7 +134,7 @@ impl KopipeWindow {
         let Some(item) = self.app.trashed_items.iter().find(|row| row.id == id) else {
             return;
         };
-        let row = Picked::Clip(item.clone());
+        let row = Picked::from(kopipe_app::Row::Clip(item));
         self.ask_purge(PurgeTarget::Rows(vec![row]), window, cx);
     }
 

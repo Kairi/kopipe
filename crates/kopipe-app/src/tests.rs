@@ -435,7 +435,7 @@ fn undo_brings_back_a_deleted_copy_and_keeps_the_cursor() {
     assert_eq!(app.visible_len(), 3);
     app.move_cursor(2);
     let cursor = app.history_cursor();
-    let first = Picked::Clip(app.visible_history()[0].clone());
+    let first = Picked::from(Row::Clip(app.visible_history()[0]));
     let ids = app.move_to_trash(&[first]);
     assert_eq!((ids.len(), app.visible_len(), app.selected_idx, app.history_cursor()), (1, 2, 1, cursor));
     assert_eq!(app.restore_trashed(ids.clone()), (1, 1));

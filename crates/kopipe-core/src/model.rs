@@ -65,6 +65,8 @@ pub struct NewHistoryEntry {
     pub kind: ContentKind,
     pub mime_types: Vec<String>,
     pub text_content: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub html_content: Option<String>,
     pub blob_bytes: Option<Vec<u8>>,
     pub image_width: Option<u32>,
     pub image_height: Option<u32>,
@@ -97,6 +99,7 @@ impl NewHistoryEntry {
             content_hash: history_text_hash(&text),
             byte_size: text.len() as u64,
             text_content: Some(text),
+            html_content: None,
             blob_bytes: None,
             image_width: None,
             image_height: None,
@@ -143,6 +146,8 @@ pub struct HistoryItem {
     pub kind: ContentKind,
     pub mime_types: Vec<String>,
     pub text_content: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub html_content: Option<String>,
     pub blob_hash: Option<String>,
     pub byte_size: u64,
     pub image_width: Option<u32>,
@@ -256,6 +261,12 @@ impl ClipboardPayload {
         Self { entries }
     }
 
+    pub fn rich_text(plain: impl Into<String>, html: impl Into<String>) -> Self {
+        let mut payload = Self::text(plain);
+        payload.entries.insert("text/html".into(), html.into().into_bytes());
+        payload
+    }
+
     /// File URIs, one per line.
     pub fn files(uris: impl Into<String>) -> Self {
         Self { entries: BTreeMap::from([("text/uri-list".to_string(), uris.into().into_bytes())]) }
@@ -287,6 +298,7 @@ pub enum PasteStrategy {
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum PasteStep {
     Text { text: String },
+    RichText { plain: String, html: String },
     /// File URIs, one per line.
     Files { uris: String },
     Item { id: Ulid, from_trash: bool },

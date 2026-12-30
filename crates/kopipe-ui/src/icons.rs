@@ -225,7 +225,7 @@ pub fn image_tool_icon(tool: ImageEditTool) -> &'static str {
 pub fn palette_command_icon(id: PaletteCommandId) -> &'static str {
     match id {
         PaletteCommandId::OpenReaderView => READER,
-        PaletteCommandId::PasteSelected => PASTE,
+        PaletteCommandId::PasteSelected | PaletteCommandId::PasteRichHtml | PaletteCommandId::PasteAsMarkdown => PASTE,
         PaletteCommandId::CopyOnlySelected => COPY,
         PaletteCommandId::TransformSelected(_) => SPARKLE,
         PaletteCommandId::SelectRow => MULTI_SELECT,

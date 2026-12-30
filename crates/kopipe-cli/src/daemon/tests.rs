@@ -221,6 +221,7 @@ fn legacy_manual_text_from_trash_does_not_echo_into_history() {
             kind: ContentKind::Text,
             mime_types: vec!["text/plain;charset=utf-8".into()],
             text_content: Some(text.into()),
+            html_content: None,
             blob_bytes: None,
             image_width: None,
             image_height: None,
@@ -237,6 +238,49 @@ fn legacy_manual_text_from_trash_does_not_echo_into_history() {
 }
 
 #[test]
+fn rich_paste_is_explicit_and_the_watcher_consumes_its_echo_once() -> Result<()> {
+    let store = Store::open_in_memory()?;
+    let (plain, html) = ("本文", "<b>本文</b>");
+    let mut entry = observed_text(plain);
+    entry.html_content = Some(html.into());
+    let item = store.record_history(entry)?;
+    let state = test_state(store);
+    let normal = state.prepare(PasteStep::Item { id: item.id, from_trash: false })?;
+    assert_eq!(normal.payload, ClipboardPayload::text(plain));
+    let rich = || PasteStep::RichText { plain: plain.into(), html: html.into() };
+    let paste = state.prepare(rich())?;
+    assert_eq!(paste.payload.entries["text/html"], html.as_bytes());
+    assert_eq!(paste.payload.entries["text/plain;charset=utf-8"], plain.as_bytes());
+    assert_eq!(paste.echo, kopipe_core::history_text_hash(plain));
+    state.copy(paste)?;
+    assert!(echo(&state, plain));
+    assert!(!echo(&state, plain));
+    #[cfg(target_os = "linux")]
+    {
+        assert_eq!(copy_only(&state, rich()), IpcResponse::Ok);
+        assert!(echo(&state, html));
+        assert!(!echo(&state, plain));
+    }
+    Ok(())
+}
+
+#[test]
+fn markup_follows_the_capture_setting_and_custom_secret_policy() -> Result<()> {
+    let mut cfg = KopipeConfig::default();
+    let store = Store::open_in_memory()?;
+    let mut entry = observed_text("public");
+    entry.html_content = Some("<a href='https://example.org/custom-secret'>public</a>".into());
+    assert!(record_entry(&store, &cfg, entry.clone())?.unwrap().html_content.is_none());
+    cfg.features.rich_text = true;
+    cfg.privacy.secret_patterns.push("custom-secret".into());
+    assert!(record_entry(&store, &cfg, entry.clone())?.unwrap().html_content.is_none());
+    assert!(store.list_secrets("")?.is_empty());
+    cfg.privacy.secret_patterns.clear();
+    assert_eq!(record_entry(&store, &cfg, entry.clone())?.unwrap().html_content, entry.html_content);
+    Ok(())
+}
+
+#[test]
 fn failed_clipboard_write_does_not_count_as_a_use() {
     let store = Store::open_in_memory().unwrap();
     let item = store.record_history(NewHistoryEntry {
@@ -244,6 +288,7 @@ fn failed_clipboard_write_does_not_count_as_a_use() {
         kind: ContentKind::Image,
         mime_types: vec!["image/png".into()],
         text_content: None,
+        html_content: None,
         blob_bytes: None,
         image_width: None,
         image_height: None,
@@ -283,6 +328,7 @@ pub(super) fn observed_text(text: &str) -> NewHistoryEntry {
         kind: kopipe_core::classify_text(text),
         mime_types: vec!["text/plain;charset=utf-8".into()],
         text_content: Some(text.into()),
+        html_content: None,
         blob_bytes: None,
         image_width: None,
         image_height: None,
@@ -351,6 +397,7 @@ fn quarantines_password_manager_mime_hint_under_quarantine_policy() {
             "x-kde-passwordManagerHint".to_string(),
         ],
         text_content: Some("my-random-passphrase-123".to_string()),
+        html_content: None,
         blob_bytes: None,
         image_width: None,
         image_height: None,
@@ -389,6 +436,7 @@ fn quarantines_detected_api_keys_regardless_of_source() {
         kind: ContentKind::Text,
         mime_types: vec!["text/plain;charset=utf-8".to_string()],
         text_content: Some("sk-proj-1234567890abcdefghijklmnopqrstuvwxyz".to_string()),
+        html_content: None,
         blob_bytes: None,
         image_width: None,
         image_height: None,

@@ -493,6 +493,7 @@ fn excludes_prompts_from_text_and_timeline_and_supports_dir_and_search_help(
             kind: ContentKind::Text,
             mime_types: vec!["text/plain;charset=utf-8".to_string()],
             text_content: Some(text.to_string()),
+            html_content: None,
             blob_hash: None,
             byte_size: text.len() as u64,
             image_width: None,

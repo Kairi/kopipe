@@ -40,6 +40,8 @@ fn detects_excluded_password_managers() {
 fn config_roundtrip_save_load_and_key_get_set() {
     let tmp = std::env::temp_dir().join(format!("kopipe-cfg-{}.toml", ulid::Ulid::new()));
     let mut cfg = KopipeConfig::default();
+    assert_eq!(cfg.get_key("features.rich_text").unwrap(), "false");
+    cfg.set_key("features.rich_text", "true").unwrap();
     cfg.set_key("features.auto_paste", "false").unwrap();
     cfg.set_key("history.max_history_items", "2500").unwrap();
     cfg.set_key("ui.tabs", "all,snippets,secrets").unwrap();
@@ -56,6 +58,7 @@ fn config_roundtrip_save_load_and_key_get_set() {
 
     let loaded = KopipeConfig::load_from(&tmp).unwrap();
     assert!(!loaded.features.auto_paste);
+    assert!(loaded.features.rich_text);
     assert_eq!(loaded.history.max_history_items, 2500);
     assert_eq!(loaded.ui.tabs, vec!["all", "snippets", "secrets"]);
     assert_eq!(loaded.ui.clamped_width(), 1260.0);

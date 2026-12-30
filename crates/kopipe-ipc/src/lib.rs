@@ -643,6 +643,18 @@ mod tests {
     }
 
     #[test]
+    fn rich_text_is_an_explicit_paste_step() {
+        let req = IpcRequest::PasteSteps {
+            steps: vec![PasteStep::RichText { plain: "貼る".into(), html: "<b>貼る</b>".into() }],
+            strategy: PasteStrategy::Auto,
+            target: None,
+        };
+        let value = serde_json::to_value(&req).unwrap();
+        assert_eq!(value["steps"][0]["type"], "rich_text");
+        assert_eq!(serde_json::from_value::<IpcRequest>(value).unwrap(), req);
+    }
+
+    #[test]
     fn older_paste_requests_only_access_active_history() {
         let req = serde_json::json!({
             "type": "paste_item",

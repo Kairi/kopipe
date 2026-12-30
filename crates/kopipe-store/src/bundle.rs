@@ -746,6 +746,7 @@ mod tests {
                 kind: ContentKind::Image,
                 mime_types: vec!["image/gif".into()],
                 text_content: Some("private label".into()),
+                html_content: None,
                 blob_bytes: Some(gif.to_vec()),
                 image_width: Some(1),
                 image_height: Some(1),

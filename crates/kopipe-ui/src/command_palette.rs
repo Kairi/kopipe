@@ -12,6 +12,8 @@ use kopipe_core::{ContentKind, KopipeConfig, PasteStrategy, TextTransform};
 pub(crate) enum PaletteCommandId {
     OpenReaderView,
     PasteSelected,
+    PasteRichHtml,
+    PasteAsMarkdown,
     CopyOnlySelected,
     TransformSelected(TextTransform),
     SelectRow,
@@ -248,6 +250,8 @@ impl KopipeWindow {
             PaletteCommandId::PasteSelected => {
                 self.activate_selected(PasteStrategy::Auto, window, cx);
             }
+            PaletteCommandId::PasteRichHtml => self.paste_rich_html(window, cx),
+            PaletteCommandId::PasteAsMarkdown => self.paste_as_markdown(window, cx),
             PaletteCommandId::CopyOnlySelected => {
                 self.activate_selected(PasteStrategy::CopyOnly, window, cx);
             }

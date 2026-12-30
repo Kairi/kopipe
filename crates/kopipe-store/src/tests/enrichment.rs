@@ -81,6 +81,7 @@ fn an_older_database_gains_the_columns_once() -> Result<()> {
         "ALTER TABLE history_items DROP COLUMN link_title;
          ALTER TABLE history_items DROP COLUMN link_description;
          ALTER TABLE history_items DROP COLUMN link_image;
+         ALTER TABLE history_items DROP COLUMN html_content;
          ALTER TABLE history_items DROP COLUMN ocr_langs;",
     )?;
     store.migrate()?;

@@ -243,6 +243,7 @@ fn mcp_initialize_search_romaji_write_image_and_readonly_guard() {
             kind: ContentKind::Image,
             mime_types: vec!["image/png".to_string()],
             text_content: Some("Image 10x10".to_string()),
+            html_content: None,
             byte_size: png_bytes.len() as u64,
             blob_bytes: Some(png_bytes.clone()),
             image_width: Some(10),

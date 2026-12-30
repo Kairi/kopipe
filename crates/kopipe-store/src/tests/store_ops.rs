@@ -12,12 +12,58 @@ fn make_text_entry(text: &str, app: &str) -> NewHistoryEntry {
         kind: classify_text(text),
         mime_types: vec!["text/plain;charset=utf-8".to_string()],
         text_content: Some(text.to_string()),
+        html_content: None,
         blob_bytes: None,
         image_width: None,
         image_height: None,
         content_hash: payload.content_hash(),
         byte_size: text.len() as u64,
     }
+}
+
+#[test]
+fn formatting_follows_the_clip_until_its_text_is_edited() -> Result<()> {
+    let store = Store::open_in_memory()?;
+    let mut entry = NewHistoryEntry::text("browser", "title", "hello".into());
+    let legacy = serde_json::to_value(&entry)?;
+    assert!(legacy.get("html_content").is_none());
+    let id = store.record_history(serde_json::from_value(legacy)?)?.id;
+    for html in ["<b>hello</b>", "<i>hello</i>"] {
+        entry.html_content = Some(html.into());
+        let item = store.record_history(entry.clone())?;
+        assert_eq!(item.id, id);
+        let (saved, payload) = store.clip_for_paste(id, false)?;
+        assert_eq!(saved.html_content.as_deref(), Some(html));
+        assert_eq!(payload, ClipboardPayload::text("hello"));
+        assert_eq!(store.popup_history(10)?, std::slice::from_ref(&item));
+        let hits = store.search_history(&HistoryQuery { query: "hello".into(), ..Default::default() })?;
+        assert_eq!(hits, [item]);
+    }
+    let plain = NewHistoryEntry::text("browser", "title", "hello".into());
+    assert_eq!(store.record_history(plain)?.html_content, entry.html_content);
+    assert!(store.update_history_text(id, "edited".into())?.unwrap().html_content.is_none());
+    assert!(store.get_history_item(id)?.unwrap().html_content.is_none());
+    Ok(())
+}
+
+#[test]
+fn sensitive_or_oversized_html_stays_out_of_history_and_sync() -> Result<()> {
+    let store = Store::open_in_memory()?;
+    for html in [
+        "<b data-token='ghp_1234567890abcdefghijklmnopqrstuvwxyz'>hello</b>".into(),
+        "<a href='/ghp&#95;1234567890abcdefghijklmnopqrstuvwxyz'>hello</a>".into(),
+        "x".repeat(kopipe_core::MAX_HTML_CONTENT_BYTES + 1),
+    ] {
+        let mut entry = NewHistoryEntry::text("browser", "title", "hello".into());
+        entry.html_content = Some(html);
+        assert!(store.record_history(entry)?.html_content.is_none());
+    }
+    let saved: bool = store.conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sync_events WHERE payload LIKE '%html_content%')",
+        [], |row| row.get(0),
+    )?;
+    assert!(!saved);
+    Ok(())
 }
 
 #[test]

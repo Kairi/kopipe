@@ -10,6 +10,8 @@ fn local_words(id: &PaletteCommandId, t: L10n) -> &'static str {
     let (zh, ko) = match id {
         OpenReaderView => ("查看 检视", "보기 긴글 리더"),
         PasteSelected => ("贴上", "붙이기"),
+        PasteRichHtml => ("带格式", "서식"),
+        PasteAsMarkdown => ("标记语言", "마크다운"),
         CopyOnlySelected => ("拷贝", "카피"),
         TransformSelected(_) => ("转换 粘贴", "변환 붙여넣기"),
         EditSelected => ("修改", "수정"),
@@ -129,6 +131,22 @@ impl KopipeWindow {
                 title: t.cmd_reader_view().to_string(),
                 keywords: "reader view read long text scroll vim 長文 閲覧 読む ビュー",
                 shortcut: k(kopipe_core::UiKeyAction::OpenReader),
+            });
+        }
+        if browsing && no_approval && self.selected_rich_text().is_some() {
+            cmds.push(PaletteCommand {
+                id: PaletteCommandId::PasteRichHtml,
+                category: action,
+                title: t.paste_rich_btn().into(),
+                keywords: "paste rich html formatting 書式 リッチテキスト",
+                shortcut: "".into(),
+            });
+            cmds.push(PaletteCommand {
+                id: PaletteCommandId::PasteAsMarkdown,
+                category: action,
+                title: t.paste_markdown_btn().into(),
+                keywords: "paste markdown md マークダウン",
+                shortcut: "".into(),
             });
         }
         if browsing && no_approval && let Some(text) = self.transform_source() {

@@ -26,7 +26,10 @@ fn clicking_a_settings_card_does_the_same_as_enter(cx: &mut TestAppContext) {
         (SettingsSection::TabsAndLayout, &["layout-position", "layout-compact", "layout-pins-first"]),
         (
             SettingsSection::Features,
-            &["feat-romaji", "feat-autopaste", "feat-shell", "feat-files", "feat-color", "feat-imgedit", "feat-links"],
+            &[
+                "feat-romaji", "feat-autopaste", "feat-shell", "feat-files",
+                "feat-color", "feat-imgedit", "feat-links", "feat-rich-text",
+            ],
         ),
         (
             SettingsSection::PrivacyAndSecrets,
@@ -119,14 +122,79 @@ fn the_arrow_keys_scroll_the_settings_to_the_selected_card(cx: &mut TestAppConte
         .unwrap()
     };
     assert!(shown(cx, "feat-romaji"));
-    assert!(!shown(cx, "feat-links"));
+    assert!(!shown(cx, "feat-rich-text"));
 
     interact(cx, win, |w, cx| w.press("up", cx));
-    assert_eq!(view.read_with(cx, |view, _| view.settings_focus_idx), 6);
-    assert!(shown(cx, "feat-links"));
+    assert_eq!(view.read_with(cx, |view, _| view.settings_focus_idx), 7);
+    assert!(shown(cx, "feat-rich-text"));
 
     interact(cx, win, |w, cx| w.press("down", cx));
     assert!(shown(cx, "feat-romaji"));
+}
+
+#[gpui_kit::test]
+fn rich_text_paste_actions_are_only_available_for_html_clips(cx: &mut TestAppContext) {
+    use crate::command_palette::PaletteCommandId::{PasteAsMarkdown, PasteRichHtml};
+    use kopipe_core::{PasteStep, PasteStrategy};
+
+    let _env = TempKopipeEnv::new("rich-text");
+    let store = Store::open_default().unwrap();
+    let mut entry = NewHistoryEntry::text("browser", "Notes", "本文".into());
+    entry.html_content = Some("<b>本文</b>".into());
+    let id = store.record_history(entry).unwrap().id;
+
+    for action in ["paste-rich-html", "paste-markdown", "enter", "palette-rich", "palette-md", "empty-md"] {
+        if action == "empty-md" {
+            let mut image = NewHistoryEntry::text("browser", "Notes", "本文".into());
+            image.html_content = Some("<img src='icon.png'>".into());
+            store.record_history(image).unwrap();
+        }
+        let (win, view) = open_test_kopipe_window(cx, CategoryTab::All);
+        interact(cx, win, |w, cx| {
+            let commands = view.read(cx).build_palette_commands();
+            for id in [PasteRichHtml, PasteAsMarkdown] {
+                assert!(commands.iter().any(|cmd| cmd.id == id));
+            }
+            w.render_frame(cx);
+            for element in ["history-html", "paste-rich-html", "paste-markdown"] {
+                assert!(w.try_find(element).is_some(), "{element}");
+            }
+        });
+        let daemon = serve_once();
+        interact(cx, win, |w, cx| match action {
+            "enter" => w.press("enter", cx),
+            "palette-rich" | "palette-md" => view.update(cx, |state, cx| {
+                let cmd = if action == "palette-rich" { PasteRichHtml } else { PasteAsMarkdown };
+                state.execute_palette_command(cmd, w, cx);
+            }),
+            "empty-md" => w.click("paste-markdown", cx),
+            button => w.click(button, cx),
+        });
+        let request = daemon.join().unwrap();
+        let strategy = PasteStrategy::Auto;
+        let expected = match action {
+            "enter" => IpcRequest::PasteItem { id, from_trash: false, strategy, target: None },
+            "paste-rich-html" | "palette-rich" => IpcRequest::PasteSteps {
+                steps: vec![PasteStep::RichText { plain: "本文".into(), html: "<b>本文</b>".into() }],
+                strategy,
+                target: None,
+            },
+            "empty-md" => IpcRequest::PasteText { text: "本文".into(), strategy, target: None },
+            _ => IpcRequest::PasteText { text: "**本文**".into(), strategy, target: None },
+        };
+        assert_eq!(request, expected, "{action}");
+    }
+
+    store.update_history_text(id, "edited".into()).unwrap();
+    let (win, view) = open_test_kopipe_window(cx, CategoryTab::All);
+    interact(cx, win, |w, cx| {
+        w.render_frame(cx);
+        for element in ["history-html", "paste-rich-html", "paste-markdown"] {
+            assert!(w.try_find(element).is_none(), "{element}");
+        }
+        assert!(!view.read(cx).build_palette_commands().iter()
+            .any(|cmd| matches!(cmd.id, PasteRichHtml | PasteAsMarkdown)));
+    });
 }
 
 #[gpui_kit::test]
