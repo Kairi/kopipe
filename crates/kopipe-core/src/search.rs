@@ -583,6 +583,7 @@ impl<'a> From<&'a HistoryItem> for HistoryFields<'a> {
 /// has typed so far, with or without an input method (romaji, kana, pinyin, Zhuyin, romaja, Hangul),
 /// and structured filters (`len:>100`, `uses:>2`, `app:firefox`, `host:omarchy`, `after:24h`, `before:2026-12-20`, `kind:url`, `dir:kopipe`).
 pub struct KopipeMatcher<'a> {
+    pub(crate) query: &'a str,
     terms: Vec<TermQuery<'a>>,
     length_filters: Vec<NumericFilter>,
     uses_filters: Vec<NumericFilter>,
@@ -646,6 +647,7 @@ impl<'a> KopipeMatcher<'a> {
             }
         }
         Self {
+            query,
             terms,
             length_filters,
             uses_filters,

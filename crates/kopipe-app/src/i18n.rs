@@ -808,6 +808,22 @@ impl L10n {
         self.pick("Save File", "ファイル保存", "保存文件", "파일 저장")
     }
 
+    pub fn transform_title(self, transform: kopipe_core::TextTransform) -> &'static str {
+        use kopipe_core::TextTransform::*;
+        match transform {
+            StripUrlTracking => self.pick("Clean URL", "URL の追跡情報を削除", "清理网址跟踪参数", "URL 추적 정보 제거"),
+            UrlEncode => self.pick("URL encode", "URL エンコード", "URL 编码", "URL 인코딩"),
+            UrlDecode => self.pick("URL decode", "URL デコード", "URL 解码", "URL 디코딩"),
+            JsonPretty => self.pick("Pretty JSON", "JSON を整形", "格式化 JSON", "JSON 보기 좋게 정렬"),
+            JsonMinify => self.pick("Minify JSON", "JSON を圧縮", "压缩 JSON", "JSON 압축"),
+            Base64Encode => self.pick("Base64 encode", "Base64 エンコード", "Base64 编码", "Base64 인코딩"),
+            Base64Decode => self.pick("Base64 decode", "Base64 デコード", "Base64 解码", "Base64 디코딩"),
+            SingleLine => self.pick("Single line", "1行にまとめる", "合并为单行", "한 줄로 합치기"),
+            TrimDedent => self.pick("Trim and dedent", "行末の空白と共通の字下げを削除", "清除行尾空格和公共缩进", "끝 공백 및 공통 들여쓰기 제거"),
+            QuoteLines => self.pick("Quote lines", "各行を引用", "逐行引用", "줄마다 인용"),
+        }
+    }
+
     pub fn copy_single_line(self) -> &'static str {
         self.pick("Join to 1 Line", "1行に結合", "合并为单行", "한 줄로 합치기")
     }
@@ -939,6 +955,10 @@ impl L10n {
 
     pub fn cmd_open_url(self) -> &'static str {
         self.pick("Open Selected URL in Browser", "選択 URL をブラウザで開く", "在浏览器中打开链接", "선택 URL 브라우저로 열기")
+    }
+
+    pub fn edit_snippet(self) -> &'static str {
+        self.pick("Edit snippet", "スニペットを編集", "编辑片段", "스니펫 편집")
     }
 
     pub fn cmd_new_snippet(self) -> &'static str {

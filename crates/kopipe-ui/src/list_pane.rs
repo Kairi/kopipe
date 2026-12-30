@@ -142,6 +142,7 @@ impl KopipeWindow {
                                         .flex_shrink_0()
                                         .items_center()
                                         .gap_1()
+                                        .children(this.keyword_tag(snip))
                                         .children(this.folder_tag(snip))
                                         .children(quick_num_badge(idx)),
                                 ),

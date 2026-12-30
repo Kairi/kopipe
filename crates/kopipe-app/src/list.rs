@@ -117,14 +117,12 @@ pub fn filter_snippets<'a>(
         .iter()
         .map(|f| (f.id, f.name.as_str()))
         .collect();
-    bundle
-        .snippets
-        .iter()
-        .filter(|s| {
-            let folder = s.folder_id.and_then(|id| folder_map.get(&id).copied());
-            matches_snippet(&matcher, s, folder)
-        })
-        .collect()
+    let mut matches: Vec<_> = bundle.snippets.iter().filter_map(|s| {
+        let folder = s.folder_id.and_then(|id| folder_map.get(&id).copied());
+        snippet_match_rank(&matcher, s, folder).map(|rank| (rank, s))
+    }).collect();
+    matches.sort_by_key(|&(rank, _)| rank);
+    matches.into_iter().map(|(_, s)| s).collect()
 }
 
 pub fn filter_recent_files<'a>(
@@ -465,6 +463,9 @@ impl AppState {
         self.picked.retain(|row| {
             !matches!(row, Picked::Clip(HistoryItem { id, .. }) | Picked::Snippet(Snippet { id, .. }) if ids.contains(id))
         });
+        if self.picked.is_empty() {
+            self.join_mode = MultiJoinMode::default();
+        }
     }
 
     pub fn clamp_after_removal(&mut self) {

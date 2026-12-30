@@ -129,6 +129,7 @@ impl KopipeWindow {
                     },
                 ));
                 keys.extend([
+                    (self.key_label(kopipe_core::UiKeyAction::EditSelected).into(), t.edit_snippet()),
                     (self.key_label(kopipe_core::UiKeyAction::OpenReader).into(), t.pick("Read template", "テンプレートを読む", "阅读模板", "템플릿 읽기")),
                     (
                         "Ctrl+Shift+S".into(),

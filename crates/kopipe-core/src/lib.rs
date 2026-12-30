@@ -16,6 +16,7 @@ pub mod snippet;
 pub mod sync;
 pub mod sync_setup;
 pub mod theme;
+pub mod transform;
 
 pub use bundle::*;
 pub use clipboard_poll::*;
@@ -33,3 +34,4 @@ pub use snippet::*;
 pub use sync::*;
 pub use sync_setup::*;
 pub use theme::*;
+pub use transform::*;

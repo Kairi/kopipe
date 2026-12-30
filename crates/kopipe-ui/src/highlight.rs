@@ -307,39 +307,7 @@ fn overlay_highlights(
 
 /// Heuristic: decide if a plain text snippet looks like structured code / JSON / SQL / shell.
 pub fn looks_like_code(text: &str) -> bool {
-    let trimmed = text.trim();
-    if (trimmed.starts_with('{') && trimmed.ends_with('}'))
-        || (trimmed.starts_with('[') && trimmed.ends_with(']'))
-    {
-        return trimmed.contains(':') || trimmed.contains('"');
-    }
-    trimmed.lines().take(8).any(|l| {
-        let t = l.trim_start();
-        t.starts_with("fn ")
-            || t.starts_with("pub fn ")
-            || t.starts_with("pub struct ")
-            || t.starts_with("pub enum ")
-            || t.starts_with("struct ")
-            || t.starts_with("enum ")
-            || t.starts_with("impl ")
-            || t.starts_with("use ")
-            || t.starts_with("let ")
-            || t.starts_with("import ")
-            || t.starts_with("export ")
-            || t.starts_with("from ")
-            || t.starts_with("const ")
-            || t.starts_with("function ")
-            || t.starts_with("func ")
-            || t.starts_with("package ")
-            || t.starts_with("def ")
-            || t.starts_with("class ")
-            || t.starts_with("SELECT ")
-            || t.starts_with("INSERT ")
-            || t.starts_with("UPDATE ")
-            || t.starts_with("DELETE ")
-            || t.starts_with("CREATE ")
-            || t.starts_with("#!/")
-    })
+    kopipe_core::looks_like_code(text)
 }
 
 fn is_literal_keyword(word: &str) -> bool {

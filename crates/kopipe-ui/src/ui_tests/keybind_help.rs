@@ -184,7 +184,7 @@ fn ctrl_help_follows_every_tab_and_never_exposes_unavailable_actions(cx: &mut Te
                     assert_eq!(label(&help, "Ctrl+S"), "ピン留めを外す");
                 }
                 Snippets => {
-                    check_keys(&help, &["Ctrl+D", "Ctrl+Shift+S"], &["Ctrl+B", "Ctrl+E", "Ctrl+S", "Ctrl+F"]);
+                    check_keys(&help, &["Ctrl+D", "Ctrl+E", "Ctrl+Shift+S"], &["Ctrl+B", "Ctrl+S", "Ctrl+F"]);
                     assert!(label(&help, "Enter").contains("変数"));
                 }
                 Timeline => check_keys(&help, &["Ctrl+B", "Ctrl+S", "Ctrl+D", "Ctrl+Shift+S"], &["Ctrl+E", "Ctrl+O"]),

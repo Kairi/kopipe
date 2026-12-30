@@ -1,5 +1,6 @@
 use super::*;
-use kopipe_core::{PasteStep, expand_template, extract_custom_placeholders};
+use kopipe_core::{PasteStep, expand_template, extract_custom_placeholders, join_texts};
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
@@ -213,13 +214,31 @@ impl AppState {
         self.selection().iter().position(|picked| picked.is(&row)).map(|n| n + 1)
     }
 
+    pub fn clear_picks(&mut self) {
+        self.picked.clear();
+        self.join_mode = MultiJoinMode::default();
+    }
+
+    pub fn remove_pick(&mut self, index: usize) {
+        self.picked.remove(index);
+        if self.picked.is_empty() {
+            self.join_mode = MultiJoinMode::default();
+        }
+    }
+
+    pub fn can_join_text(&self) -> bool {
+        let rows = self.selection();
+        rows.len() >= 2 && rows.iter().all(|row| !row.is_image() && !row.is_file())
+            && self.selection_problem(false).is_none()
+    }
+
     pub fn toggle_row(&mut self, idx: usize) -> bool {
         let rows = self.visible_rows();
         let Some(row) = self.row(&rows, idx).map(Picked::from) else {
             return false;
         };
         match self.selection_number(&rows, idx) {
-            Some(number) => drop(self.picked.remove(number - 1)),
+            Some(number) => self.remove_pick(number - 1),
             None => self.add_to_selection([row]),
         }
         self.pending_paste = None;
@@ -231,7 +250,7 @@ impl AppState {
     fn add_to_selection(&mut self, rows: impl IntoIterator<Item = Picked>) {
         // A hidden selection belongs to another tab. Choosing here starts a new one.
         if self.selection().is_empty() {
-            self.picked.clear();
+            self.clear_picks();
         }
         self.picked.extend(rows);
     }
@@ -282,7 +301,11 @@ impl AppState {
         if back {
             // Going back over the last step takes it out. One row left is no
             // longer a range, and Enter should follow the cursor again.
-            self.picked.truncate(if last == 2 { 0 } else { last - 1 });
+            if last == 2 {
+                self.clear_picks();
+            } else {
+                self.picked.pop();
+            }
             self.move_cursor(next);
             self.extending = true;
         } else {
@@ -332,20 +355,9 @@ impl AppState {
     /// The selection in its order. Neighbouring texts share one paste, and so do files.
     pub fn selection_steps(&self) -> Vec<PasteStep> {
         let mut steps: Vec<PasteStep> = Vec::new();
+        let join = self.can_join_text();
+        let mut texts = Vec::new();
         let mut has_text = false;
-        let mut add_text = |steps: &mut Vec<PasteStep>, line: &str| {
-            if !matches!(steps.last(), Some(PasteStep::Text { .. })) {
-                steps.push(PasteStep::Text { text: String::new() });
-            }
-            if let Some(PasteStep::Text { text }) = steps.last_mut() {
-                // An image between two texts adds no line break of its own.
-                if has_text {
-                    text.push('\n');
-                }
-                text.push_str(line);
-            }
-            has_text = true;
-        };
         let add_files = |steps: &mut Vec<PasteStep>, more: &str| match steps.last_mut() {
             Some(PasteStep::Files { uris }) => {
                 uris.push_str("\r\n");
@@ -355,27 +367,53 @@ impl AppState {
         };
         let mut context = None;
         for row in self.selection() {
-            match row {
+            let text = match row {
                 Picked::Clip(item) if item.kind == ContentKind::Image => {
                     steps.push(PasteStep::Item { id: item.id, from_trash: item.deleted_at_ms.is_some() });
+                    continue;
                 }
                 Picked::Clip(item) if item.kind == ContentKind::File => {
                     add_files(&mut steps, item.text_content.as_deref().unwrap_or_default());
+                    continue;
                 }
-                Picked::Clip(item) => add_text(&mut steps, &display_text(item)),
-                Picked::File(file) => add_files(&mut steps, &file.file_uri),
-                Picked::Command(entry) => add_text(&mut steps, &entry.command),
-                Picked::Snippet(snippet) if snippet.image_blob_hash.is_some() => {
+                Picked::Clip(item) => display_text(item),
+                Picked::File(file) => {
+                    add_files(&mut steps, &file.file_uri);
+                    continue;
+                }
+                Picked::Command(entry) => Cow::Borrowed(entry.command.as_str()),
+                Picked::Snippet(snippet) => {
                     if let Some(hash) = &snippet.image_blob_hash {
                         steps.push(PasteStep::ImageBlob { blob_hash: hash.clone() });
+                        continue;
+                    }
+                    if snippet.body.contains("{{") {
+                        let context = context.get_or_insert_with(|| self.builtin_context());
+                        Cow::Owned(expand_template(&snippet.body, &BTreeMap::new(), context))
+                    } else {
+                        Cow::Borrowed(snippet.body.as_str())
                     }
                 }
-                Picked::Snippet(snippet) if snippet.body.contains("{{") => {
-                    let context = context.get_or_insert_with(|| self.builtin_context());
-                    add_text(&mut steps, &expand_template(&snippet.body, &BTreeMap::new(), context));
-                }
-                Picked::Snippet(snippet) => add_text(&mut steps, &snippet.body),
+            };
+            if join {
+                texts.push(text);
+                continue;
             }
+            // An image between two texts adds no line break of its own.
+            if !matches!(steps.last(), Some(PasteStep::Text { .. })) {
+                steps.push(PasteStep::Text { text: String::new() });
+            }
+            if let Some(PasteStep::Text { text: buffer }) = steps.last_mut() {
+                if has_text {
+                    buffer.push('\n');
+                }
+                buffer.push_str(&text);
+            }
+            has_text = true;
+        }
+        if join {
+            let items: Vec<_> = texts.iter().map(Cow::as_ref).collect();
+            steps.push(PasteStep::Text { text: join_texts(&items, self.join_mode) });
         }
         steps
     }

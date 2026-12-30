@@ -238,7 +238,7 @@ impl KopipeWindow {
         let count = snippets.len();
         let place = folder.clone().unwrap_or_else(|| unfiled_label(self.l10n()).into());
         if count > 0 && self.edit_folders(FolderEdit::Move { snippets, folder }, cx) {
-            self.app.picked.clear();
+            self.app.clear_picks();
             let moved = self.l10n().pick("Moved to", "移動しました:", "已移动到", "이동했습니다:");
             self.show_toast(format!("{moved} {place} ({count})"), cx);
         }
@@ -277,6 +277,12 @@ impl KopipeWindow {
             PaletteCommandId::Folder(FolderStep::MoveTo(Some(id))) => self.app.folder(id).map(folder_color),
             _ => None,
         }
+    }
+
+    pub(super) fn keyword_tag(&self, snippet: &Snippet) -> Option<Div> {
+        let keyword = kopipe_core::snippet_keyword(snippet.shortcut_keyword.as_deref()?)?;
+        Some(div().max_w(rems(7.)).truncate().text_xs().px_1().rounded_sm()
+            .bg(self.inner_alpha()).text_color(rgb(self.palette.accent)).child(format!(";{keyword}")))
     }
 
     /// Marks a row with its folder.

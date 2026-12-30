@@ -292,6 +292,49 @@ fn snippets_can_be_composed_with_tab_and_saved_from_the_body(cx: &mut TestAppCon
 }
 
 #[gpui_kit::test]
+fn snippet_keyword_cycles_after_body_filters_and_survives_edit(cx: &mut TestAppContext) {
+    let _env = TempKopipeEnv::new("keyword");
+    let store = Store::open_default().unwrap();
+    store.upsert_snippet(None, None, "Other".into(), ";sig".into(), None).unwrap();
+    let (win, view) = open_test_kopipe_window(cx, CategoryTab::Snippets);
+    interact(cx, win, |w, cx| {
+        w.press("ctrl-shift-a", cx);
+        w.input("Signature", cx);
+        w.press("tab", cx);
+        w.input("Regards {{date:+1d}} {{uuid}}", cx);
+        w.press("tab", cx);
+        let RightPaneMode::NewSnippetForm { keyword_input, .. } = &view.read(cx).right_mode else { panic!() };
+        assert!(keyword_input.focus_handle(cx).is_focused(w));
+        w.input(" ;Sig ", cx);
+        w.press("ctrl-s", cx);
+        w.input(";si", cx);
+    });
+    interact(cx, win, |w, cx| {
+        let rows = view.read(cx).app.visible_snippets();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].shortcut_keyword.as_deref(), Some("Sig"));
+        let id = rows[0].id;
+        w.press("ctrl-e", cx);
+        let RightPaneMode::NewSnippetForm { keyword_input, body_input, .. } = &view.read(cx).right_mode else { panic!() };
+        assert_eq!(keyword_input.read(cx).value().as_ref(), "Sig");
+        let body = body_input.clone();
+        body.update(cx, |input, cx| input.set_value("Updated", w, cx));
+        w.press("ctrl-enter", cx);
+        let saved = store.list_snippets(";SIG").unwrap().snippets;
+        assert_eq!(saved.len(), 1);
+        assert_eq!(saved[0].id, id);
+        assert_eq!(saved[0].body, "Updated");
+        assert_eq!(store.list_snippets("").unwrap().snippets.len(), 2);
+        w.click("snip-edit-btn", cx);
+        w.press("shift-tab", cx);
+        w.press("shift-tab", cx);
+        w.input("x", cx);
+        w.press("escape", cx);
+        assert!(view.read(cx).pending_discard.is_some());
+    });
+}
+
+#[gpui_kit::test]
 fn enter_after_saving_opens_the_new_snippet_even_under_a_filter(cx: &mut TestAppContext) {
     let _env = TempKopipeEnv::new("snip-save");
     let store = Store::open_default().unwrap();

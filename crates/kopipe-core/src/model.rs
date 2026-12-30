@@ -326,7 +326,67 @@ pub fn classify_text(text: &str) -> ContentKind {
     if crate::color::parse_color(trimmed).is_some() {
         return ContentKind::Color;
     }
+    if looks_like_code(trimmed) {
+        return ContentKind::Code;
+    }
     ContentKind::Text
+}
+
+/// Require syntax around ambiguous words such as "from", "use" and "let".
+pub fn looks_like_code(text: &str) -> bool {
+    let text = text.trim();
+    if (text.starts_with('{') && text.ends_with('}'))
+        || (text.starts_with('[') && text.ends_with(']'))
+    {
+        return serde_json::from_str::<serde::de::IgnoredAny>(text).is_ok();
+    }
+    text.lines().take(8).any(|line| {
+        let line = line.trim();
+        if line.starts_with("#!/")
+            || line == "Traceback (most recent call last):"
+            || line.starts_with("panicked at ")
+            || (line.starts_with("thread '") && line.contains(" panicked"))
+            || line.starts_with("diff --git ")
+            || line.starts_with("@@ -")
+        {
+            return true;
+        }
+        if line.starts_with("export {") || line.starts_with("export default ") {
+            return true;
+        }
+        let line = line.strip_prefix("pub ").or_else(|| line.strip_prefix("export ")).unwrap_or(line);
+        let line = line.strip_prefix("async ").unwrap_or(line);
+        let Some((keyword, rest)) = line.split_once(' ') else { return false };
+        let rest = rest.trim_start();
+        let single_word = !rest.contains(char::is_whitespace);
+        let module_name = |name: &str| {
+            !name.is_empty()
+                && !matches!(name, "the" | "our" | "my" | "your")
+                && name.chars().all(|c| c.is_alphanumeric() || matches!(c, '_' | '.'))
+        };
+        match keyword {
+            "fn" | "function" | "func" | "def" => rest.contains('('),
+            "struct" | "enum" | "impl" | "interface" => rest.contains('{') || single_word,
+            "class" => rest.contains('{') || (rest.ends_with(':') && (single_word || rest.contains('('))),
+            "use" => rest.contains("::") || (single_word && rest.ends_with(';')),
+            "let" | "const" | "var" => rest.contains('=') || (single_word && rest.ends_with(';')),
+            "from" => rest.split_once(" import ").is_some_and(|(module, _)| module_name(module)),
+            "import" => rest.starts_with(['"', '\'', '('])
+                || rest.split_once(" from ").is_some_and(|(_, path)| path.starts_with(['"', '\'']))
+                || rest.split(',').all(|part| {
+                    let module = part.split_once(" as ").map_or(part, |(name, _)| name);
+                    module_name(module.trim())
+                }),
+            "package" => rest == "main" || (single_word && rest.ends_with(';')) || text.contains("\nfunc "),
+            "SELECT" => rest.starts_with(['*', '\'', '"']) || rest.starts_with(|c: char| c.is_ascii_digit())
+                || rest.contains(" FROM ") || rest.contains('(') || rest.ends_with(';'),
+            "INSERT" => rest.starts_with("INTO "),
+            "UPDATE" => rest.contains(" SET "),
+            "DELETE" => rest.starts_with("FROM "),
+            "CREATE" => ["TABLE ", "INDEX ", "VIEW ", "DATABASE "].iter().any(|k| rest.starts_with(k)),
+            _ => false,
+        }
+    })
 }
 
 #[cfg(test)]
@@ -373,6 +433,32 @@ mod tests {
             classify_text("https://example.com with notes"),
             ContentKind::Text
         );
+    }
+
+    #[test]
+    fn code_requires_more_than_a_keyword_in_prose() {
+        for text in [
+            r#"{"message":"hello"}"#, "[1, 2]", "pub fn greet() {}", "use std::io;",
+            "export const x = 1", "function greet() {}", "interface A { x: string }",
+            "export default function hello() {}", "export { greet };", "pub async fn run() {}",
+            "thread 'main' (42) panicked at src/main.rs:1", "class User:",
+            "package main", "func main() {}", "import os", "import sys, os", "import x from 'y'", "from a import b", "def f():",
+            "SELECT x FROM t", "INSERT INTO t VALUES (1)", "#!/bin/sh\necho hi",
+            "Traceback (most recent call last):\n  File x", "thread 'main' panicked at x.rs:3",
+            "panicked at src/main.rs:5", "diff --git a/a b/a", "@@ -1,2 +1,2 @@",
+        ] {
+            assert_eq!(classify_text(text), ContentKind::Code, "{text}");
+        }
+        for text in [
+            "from the team", "let us know;", "use the new address;", "import the files",
+            "class starts here:", "export the report", "from the import desk", "import contacts from email",
+            "class starts at noon", "package delivered", "UPDATE the schedule", "SELECT a date",
+            "I panicked at first", "from alice@example.org", "fn@example.org", "[note: call me]",
+            "https://example.org/?q=code", "#002244", "rgb(10, 20, 30)",
+        ] {
+            assert!(!looks_like_code(text), "{text}");
+            assert_ne!(classify_text(text), ContentKind::Code, "{text}");
+        }
     }
 
     #[test]

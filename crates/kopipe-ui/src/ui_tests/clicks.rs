@@ -391,3 +391,100 @@ fn settings_keep_the_list_and_the_unsaved_changes_safe(cx: &mut TestAppContext) 
         });
     });
 }
+
+#[gpui_kit::test]
+fn transform_actions_follow_the_clip_and_paste_the_entire_text(cx: &mut TestAppContext) {
+    use crate::command_palette::PaletteCommandId::TransformSelected;
+    use kopipe_core::TextTransform::*;
+
+    let _env = TempKopipeEnv::new("transform-actions");
+    let (win, view) = open_test_kopipe_window(cx, CategoryTab::All);
+    let value = "a".repeat(4500);
+    interact(cx, win, |w, cx| {
+        view.update(cx, |state, cx| {
+            state.app.items = vec![
+                sample_history_item("hello", ContentKind::Text),
+                sample_history_item("#ffffff", ContentKind::Color),
+                sample_history_item("https://example.com/?utm_medium=x", ContentKind::Url),
+                sample_history_item(&format!(r#"{{"x":"{value}"}}"#), ContentKind::Code),
+            ];
+            cx.notify();
+        });
+        w.render_frame(cx);
+        let has = |cx: &App, mode| view.read(cx).build_palette_commands().iter().any(|c| c.id == TransformSelected(mode));
+        assert!(has(cx, QuoteLines));
+        assert!(!has(cx, JsonPretty));
+        assert!(!has(cx, Base64Decode));
+        assert!(w.try_find("quick-clean-url").is_none());
+        assert!(w.try_find("quick-pretty-json").is_none());
+        w.press("down", cx);
+        assert!(!has(cx, QuoteLines));
+        w.press("down", cx);
+        assert!(has(cx, StripUrlTracking));
+        assert!(w.try_find("quick-clean-url").is_some());
+        w.press("down", cx);
+        assert!(w.try_find("quick-clean-url").is_none());
+        assert!(w.try_find("quick-pretty-json").is_some());
+        assert!(has(cx, JsonMinify));
+    });
+    let daemon = serve_once();
+    interact(cx, win, |w, cx| w.click("quick-pretty-json", cx));
+    let IpcRequest::PasteText { text, strategy, .. } = daemon.join().unwrap() else { panic!() };
+    assert_eq!(text, format!("{{\n  \"x\": \"{value}\"\n}}"));
+    assert_eq!(strategy, kopipe_core::PasteStrategy::Auto);
+}
+
+#[gpui_kit::test]
+fn transform_palette_pastes_the_clean_url_without_editing_history(cx: &mut TestAppContext) {
+    let _env = TempKopipeEnv::new("palette-transform");
+    let url = "https://example.com/p?a=1&utm_source=mail#more";
+    let store = Store::open_default().unwrap();
+    let item = record_test_clip(&store, url);
+    let (win, view) = open_test_kopipe_window(cx, CategoryTab::All);
+    interact(cx, win, |w, cx| {
+        w.press("ctrl-shift-p", cx);
+        w.input("utm", cx);
+    });
+    let daemon = serve_once();
+    interact(cx, win, |w, cx| {
+        assert_eq!(view.read(cx).filtered_palette_commands()[0].id,
+            crate::command_palette::PaletteCommandId::TransformSelected(kopipe_core::TextTransform::StripUrlTracking));
+        w.press("enter", cx);
+    });
+    let IpcRequest::PasteText { text, strategy, .. } = daemon.join().unwrap() else { panic!() };
+    assert_eq!(text, "https://example.com/p?a=1#more");
+    assert_eq!(strategy, kopipe_core::PasteStrategy::Auto);
+    assert_eq!(store.get_history_item(item.id).unwrap().unwrap().text_content.as_deref(), Some(url));
+}
+
+#[gpui_kit::test]
+fn selection_join_chip_cycles_and_applies_to_paste_and_copy(cx: &mut TestAppContext) {
+    use kopipe_core::PasteStrategy;
+    let _env = TempKopipeEnv::new("selection-join");
+    for (key, strategy) in [("enter", PasteStrategy::Auto), ("shift-enter", PasteStrategy::CopyOnly)] {
+        let (win, view) = open_test_kopipe_window(cx, CategoryTab::All);
+        interact(cx, win, |w, cx| {
+            view.update(cx, |state, cx| {
+                state.app.items = ["b", "a"].map(|s| sample_history_item(s, ContentKind::Text)).to_vec();
+                cx.notify();
+            });
+            w.render_frame(cx);
+            assert!(w.try_find("selection-join").is_none());
+            w.press("shift-down", cx);
+            for expected in ["b, a", "b a", "- b\n- a", "```\nb\na\n```", "b\na", "b, a"] {
+                w.click("selection-join", cx);
+                assert_eq!(view.read(cx).app.selected_text().as_deref(), Some(expected));
+            }
+            w.press("escape", cx);
+            assert!(w.try_find("selection-join").is_none());
+            w.press("shift-up", cx);
+            assert_eq!(view.read(cx).app.selected_text().as_deref(), Some("a\nb"));
+            w.click("selection-join", cx);
+        });
+        let daemon = serve_once();
+        interact(cx, win, |w, cx| w.press(key, cx));
+        let IpcRequest::PasteText { text, strategy: used, .. } = daemon.join().unwrap() else { panic!() };
+        assert_eq!(text, "a, b");
+        assert_eq!(used, strategy);
+    }
+}

@@ -95,7 +95,18 @@ impl KopipeWindow {
     }
 
     pub(crate) fn open_inline_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if matches!(self.app.category, CategoryTab::Snippets | CategoryTab::Shell) {
+        if self.app.category == CategoryTab::Snippets {
+            if let Some(&snippet) = self.app.visible_snippets().get(self.app.selected_idx) {
+                let snippet = snippet.clone();
+                let folder = self.app.folder_of(&snippet).map(|f| f.name.clone()).unwrap_or_default();
+                self.open_snippet_form(
+                    self.app.category, (&folder, &snippet.title, &snippet.body),
+                    snippet.image_blob_hash.clone(), Some(&snippet), window, cx,
+                );
+            }
+            return;
+        }
+        if self.app.category == CategoryTab::Shell {
             return;
         }
         if self.app.category == CategoryTab::Files {
@@ -177,15 +188,15 @@ impl KopipeWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.open_new_snippet_with_image(source_tab, folder, (title, body), None, window, cx);
+        self.open_snippet_form(source_tab, (folder, title, body), None, None, window, cx);
     }
 
-    pub(crate) fn open_new_snippet_with_image(
+    pub(crate) fn open_snippet_form(
         &mut self,
         source_tab: CategoryTab,
-        folder: &str,
-        (title, body): (&str, &str),
+        (folder, title, body): (&str, &str, &str),
         image_blob_hash: Option<String>,
+        editing: Option<&Snippet>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -230,15 +241,22 @@ impl KopipeWindow {
                 s.default_value(body_val)
             }
         });
+        let keyword = editing.and_then(|s| s.shortcut_keyword.as_deref()).unwrap_or_default();
+        let keyword_input = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder(t.pick("Optional, e.g. ;sig", "任意・例 ;sig", "可选，例如 ;sig", "선택 사항, 예: ;sig"))
+                .default_value(keyword.to_owned())
+        });
         window.focus(&title_input.focus_handle(cx), cx);
         self.compact_mode = false;
         let form = RightPaneMode::NewSnippetForm {
             folder_input,
             title_input,
             body_input,
+            keyword_input,
             image_blob_hash,
         };
-        self.open_form(source_tab, DraftKind::Snippet, form, cx);
+        self.open_form(source_tab, DraftKind::Snippet { id: editing.map(|s| s.id) }, form, cx);
     }
 
     pub(crate) fn save_new_snippet_form(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -246,6 +264,7 @@ impl KopipeWindow {
             folder_input,
             title_input,
             body_input,
+            keyword_input,
             image_blob_hash,
         } = &self.right_mode
         else {
@@ -258,7 +277,8 @@ impl KopipeWindow {
             body_input.read(cx).value(),
             image_blob_hash.clone(),
         );
-        match self.app.save_snippet_with_image(&folder, &title, &body, image_blob_hash) {
+        let keyword = Some(value(keyword_input).to_string());
+        match self.app.save_snippet_with_image(&folder, &title, &body, keyword, image_blob_hash) {
             Err(missing) => {
                 let input = if missing == Missing::Title {
                     title_input.focus_handle(cx)

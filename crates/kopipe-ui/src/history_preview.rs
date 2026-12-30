@@ -1,4 +1,5 @@
 use super::*;
+use kopipe_core::TextTransform;
 
 pub(super) struct TextPreview {
     key: (Ulid, i64, usize),
@@ -6,6 +7,7 @@ pub(super) struct TextPreview {
     pub(super) ranges: Vec<std::ops::Range<usize>>,
     pub(super) scroll_id: SharedString,
     pub(super) syntax: bool,
+    pub(super) quick_transform: Option<TextTransform>,
     query: String,
     romaji: bool,
     pub(super) line_count: usize,
@@ -101,6 +103,13 @@ impl KopipeWindow {
             return;
         }
         let text = display_text(item);
+        let quick_transform = match item.kind {
+            ContentKind::Text | ContentKind::Code | ContentKind::Url => {
+                [TextTransform::StripUrlTracking, TextTransform::JsonPretty].into_iter()
+                    .find(|transform| transform.is_applicable(&text))
+            }
+            _ => None,
+        };
         let char_count = text.chars().count();
         let line_count = text.lines().count().max(1);
         let clipped = char_count > 4000 || offset > 80;
@@ -112,6 +121,7 @@ impl KopipeWindow {
         self.text_preview = Some(TextPreview {
             key,
             ranges: highlight::query_ranges(&text, &self.app.query, romaji),
+            quick_transform,
             syntax: item.kind == ContentKind::Code || highlight::looks_like_code(&text),
             scroll_id: format!("text-preview-{}-{offset}", item.id).into(),
             query: self.app.query.clone(),

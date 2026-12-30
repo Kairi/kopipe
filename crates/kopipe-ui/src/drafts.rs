@@ -19,11 +19,13 @@ impl RightPaneMode {
                 folder_input,
                 title_input,
                 body_input,
+                keyword_input,
                 ..
             } => vec![
                 folder_input.focus_handle(cx),
                 title_input.focus_handle(cx),
                 body_input.focus_handle(cx),
+                keyword_input.focus_handle(cx),
             ],
             Self::SnippetVariableForm { fields, .. } => fields
                 .iter()
@@ -51,8 +53,8 @@ impl RightPaneMode {
             Self::NewHistoryForm { body_input } => vec![area(body_input)],
             Self::InlineTextEdit { editor } => vec![area(editor)],
             Self::NewSecretForm { label_input, value_input } => vec![input(label_input), input(value_input)],
-            Self::NewSnippetForm { folder_input, title_input, body_input, .. } => {
-                vec![input(folder_input), input(title_input), area(body_input)]
+            Self::NewSnippetForm { folder_input, title_input, body_input, keyword_input, .. } => {
+                vec![input(folder_input), input(title_input), area(body_input), input(keyword_input)]
             }
             Self::SnippetVariableForm { fields, .. } => fields
                 .iter()

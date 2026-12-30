@@ -44,7 +44,7 @@ pub fn extract_custom_placeholders(template: &str) -> Vec<CustomPlaceholder> {
 }
 
 /// Expands both built-in variables (`{{date}}`, `{{date:%Y/%m/%d}}`, `{{time}}`, `{{datetime}}`,
-/// `{{clipboard}}`, `{{hostname}}`) and user-supplied custom placeholder values.
+/// `{{clipboard}}`, `{{hostname}}`, `{{uuid}}`) and user-supplied custom placeholder values.
 pub fn expand_template(
     template: &str,
     values: &BTreeMap<String, String>,
@@ -87,7 +87,7 @@ fn iter_tokens(template: &str) -> Vec<&str> {
 }
 
 fn is_builtin_token(token: &str) -> bool {
-    matches!(token, "date" | "time" | "datetime" | "clipboard" | "hostname")
+    matches!(token, "date" | "time" | "datetime" | "clipboard" | "hostname" | "uuid")
         || token.starts_with("date:")
 }
 
@@ -121,7 +121,32 @@ fn parse_custom_token(token: &str) -> CustomPlaceholder {
     }
 }
 
+fn uuid_v4() -> String {
+    // Mix the ULID's random bits across the timestamp bytes before setting version and variant.
+    let mut bytes = *blake3::hash(&ulid::Ulid::new().to_bytes()).as_bytes();
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    let hex = blake3::Hash::from_bytes(bytes).to_hex();
+    format!("{}-{}-{}-{}-{}", &hex[..8], &hex[8..12], &hex[12..16], &hex[16..20], &hex[20..32])
+}
+
+fn relative_date(spec: &str) -> Option<(i64, &str)> {
+    let (offset, format) = spec.split_once(':').unwrap_or((spec, "%Y-%m-%d"));
+    if !offset.starts_with(['+', '-']) {
+        return None;
+    }
+    let days = if let Some(days) = offset.strip_suffix('d') {
+        i64::from(days.parse::<i32>().ok()?)
+    } else {
+        i64::from(offset.strip_suffix('w')?.parse::<i32>().ok()?) * 7
+    };
+    Some((days, format))
+}
+
 fn resolve_token(token: &str, values: &BTreeMap<String, String>, ctx: &BuiltinContext) -> String {
+    if token == "uuid" {
+        return uuid_v4();
+    }
     if token == "clipboard" {
         return ctx.clipboard.clone();
     }
@@ -141,8 +166,16 @@ fn resolve_token(token: &str, values: &BTreeMap<String, String>, ctx: &BuiltinCo
         if token == "date" {
             return format!("{y:04}-{m:02}-{d:02}");
         }
-        if let Some(fmt) = token.strip_prefix("date:") {
+        if let Some(spec) = token.strip_prefix("date:") {
+            let (offset, fmt) = relative_date(spec).unwrap_or((0, spec));
+            // Shift the local calendar day, keeping the wall clock unchanged across DST.
+            let days = days_from_civil(y, m.into(), d.into()) + offset;
+            let (y, m, d, ..) = civil_from_unix_utc(days * 86_400);
+            let weekday = ["Thursday", "Friday", "Saturday", "Sunday", "Monday", "Tuesday", "Wednesday"]
+                [days.rem_euclid(7) as usize];
             return fmt
+                .replace("%a", &weekday[..3])
+                .replace("%A", weekday)
                 .replace("%Y", &format!("{y:04}"))
                 .replace("%m", &format!("{m:02}"))
                 .replace("%d", &format!("{d:02}"))
@@ -421,17 +454,47 @@ fn civil_from_unix_utc(secs: i64) -> (i64, u32, u32, u32, u32, u32) {
     (y, m, d, hh, mm, ss)
 }
 
-pub fn matches_snippet(matcher: &KopipeMatcher<'_>, snippet: &Snippet, folder_name: Option<&str>) -> bool {
+pub fn snippet_keyword(raw: &str) -> Option<&str> {
+    let keyword = raw.trim().trim_start_matches(';').trim_start();
+    (!keyword.is_empty()).then_some(keyword)
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
+pub enum SnippetMatch {
+    ExactKeyword,
+    KeywordPrefix,
+    Other,
+}
+
+pub fn snippet_match_rank(matcher: &KopipeMatcher<'_>, snippet: &Snippet, folder_name: Option<&str>) -> Option<SnippetMatch> {
     if matcher.is_empty() {
-        return true;
+        return Some(SnippetMatch::Other);
     }
-    matcher.matches_text(&snippet.title)
+    let query = matcher.query.trim();
+    let prefix = query.strip_prefix(';');
+    let keyword = snippet.shortcut_keyword.as_deref().and_then(snippet_keyword);
+    if let Some(keyword) = keyword {
+        let key = keyword.to_lowercase();
+        let needle = prefix.unwrap_or(query).to_lowercase();
+        if key == needle {
+            return Some(SnippetMatch::ExactKeyword);
+        }
+        if key.starts_with(&needle) {
+            return Some(SnippetMatch::KeywordPrefix);
+        }
+    }
+    if prefix.is_some() {
+        return None;
+    }
+    (matcher.matches_text(&snippet.title)
         || matcher.matches_text(&snippet.body)
-        || snippet
-            .shortcut_keyword
-            .as_deref()
-            .is_some_and(|k| matcher.matches_text(k))
-        || folder_name.is_some_and(|f| matcher.matches_text(f))
+        || keyword.is_some_and(|k| matcher.matches_text(k))
+        || folder_name.is_some_and(|f| matcher.matches_text(f)))
+        .then_some(SnippetMatch::Other)
+}
+
+pub fn matches_snippet(matcher: &KopipeMatcher<'_>, snippet: &Snippet, folder_name: Option<&str>) -> bool {
+    snippet_match_rank(matcher, snippet, folder_name).is_some()
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -634,6 +697,26 @@ mod tests {
             expanded,
             "Hi Kairi, deploy to prod on 2026-12-18 (clip=v1.2.3)"
         );
+    }
+
+    #[test]
+    fn builtin_dates_shift_calendar_days_and_uuids_have_v4_layout() {
+        let template = "{{date:+1d}} {{date:-7d}} {{date:+2w}} {{date:+1d:%Y/%m/%d}} {{date:%Y-%m-%d (%a)}} {{date:%A}}";
+        assert!(extract_custom_placeholders(template).is_empty());
+        let ctx = BuiltinContext {
+            now_epoch_secs: Some(days_from_civil(2024, 2, 28) * 86_400 + 23 * 3600),
+            ..Default::default()
+        };
+        let expand = |s| expand_template(s, &BTreeMap::new(), &ctx);
+        assert_eq!(expand(template), "2024-02-29 2024-02-21 2024-03-13 2024/02/29 2024-02-28 (Wed) Wednesday");
+        assert_eq!(expand("{{date:+11d:%a %H:%M}} {{date:-9w}}"), "Sun 23:00 2023-12-27");
+        assert!(extract_custom_placeholders("{{uuid}} {{date:invalid}}").is_empty());
+        let id = expand("{{uuid}}");
+        assert_ne!(id, expand("{{uuid}}"));
+        assert_eq!(id.split('-').map(str::len).collect::<Vec<_>>(), [8, 4, 4, 4, 12]);
+        assert!(id.replace('-', "").bytes().all(|b| b.is_ascii_hexdigit()));
+        assert_eq!(id.as_bytes()[14], b'4');
+        assert!(matches!(id.as_bytes()[19], b'8' | b'9' | b'a' | b'b'));
     }
 
     #[test]

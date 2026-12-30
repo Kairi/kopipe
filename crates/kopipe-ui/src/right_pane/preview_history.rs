@@ -8,7 +8,7 @@ use gpui_kit::component::*;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use kopipe_app::{CategoryTab, Picked};
-use kopipe_core::{ColorFormat, ContentKind, HistoryItem, PasteStrategy, UiLanguage, parse_color};
+use kopipe_core::{ColorFormat, ContentKind, HistoryItem, PasteStrategy, TextTransform, UiLanguage, parse_color};
 
 impl KopipeWindow {
     pub(super) fn render_history_preview(
@@ -603,11 +603,11 @@ impl KopipeWindow {
                                                     _ => fallback_word.to_string(),
                                                 }
                                             };
-                                            this.open_new_snippet_with_image(
+                                            this.open_snippet_form(
                                                 this.app.category,
-                                                "",
-                                                (&snip_title, ocr),
+                                                ("", &snip_title, ocr),
                                                 Some(hash),
+                                                None,
                                                 window,
                                                 cx,
                                             );
@@ -698,6 +698,20 @@ impl KopipeWindow {
                                                 this.save_to_file(&this.app.shown_row(), cx);
                                             })),
                                         )
+                                        .when_some(preview.quick_transform, |el, transform| {
+                                            let (icon, id) = if transform == TextTransform::StripUrlTracking {
+                                                (icons::LINK, "quick-clean-url")
+                                            } else {
+                                                (icons::CODE_TAGS, "quick-pretty-json")
+                                            };
+                                            el.child(
+                                                quick_action(icon, t.transform_title(transform), None, id)
+                                                    .test_support()
+                                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                                        this.paste_transform(transform, Some(item_id), window, cx);
+                                                    })),
+                                            )
+                                        })
                                         .when(line_count > 1, |el| {
                                             el.child(
                                                 quick_action(icons::SINGLE_LINE, self.l10n().copy_single_line(), None, "quick-single-line")
@@ -706,7 +720,7 @@ impl KopipeWindow {
                                                 })
                                                 .on_click(cx.listener(move |this, _, _, cx| {
                                                     let Some(text) = this.app.history_action_text(item_id) else { return };
-                                                    let single_line = text.split_whitespace().collect::<Vec<_>>().join(" ");
+                                                    let Ok(single_line) = TextTransform::SingleLine.apply(&text) else { return };
                                                     let write = backend::paste_text(
                                                         single_line,
                                                         PasteStrategy::CopyOnly,

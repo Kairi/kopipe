@@ -204,6 +204,27 @@ fn a_selection_keeps_its_order_and_hides_on_a_tab_that_cannot_show_it() {
 }
 
 #[test]
+fn joins_only_text_and_resets_after_deselecting_or_deleting_the_last_pick() {
+    let mut app = app(vec![clip("first", 3), clip("second", 2), HistoryItem { kind: ContentKind::Image, ..clip("img", 1) }]);
+    app.select_through(1);
+    assert!(app.can_join_text());
+    app.join_mode = MultiJoinMode::Comma;
+    assert_eq!(app.selected_text().as_deref(), Some("first, second"));
+    app.toggle_row(2);
+    assert!(!app.can_join_text());
+    assert!(app.selected_text().is_none());
+    assert!(matches!(app.selection_steps().first(), Some(kopipe_core::PasteStep::Text { text }) if text == "first\nsecond"));
+    app.toggle_row(2);
+    app.toggle_row(1);
+    app.toggle_row(0);
+    assert_eq!(app.join_mode, MultiJoinMode::Newline);
+    app.select_through(1);
+    app.join_mode = MultiJoinMode::Space;
+    app.drop_picks(&[app.items[0].id, app.items[1].id]);
+    assert_eq!(app.join_mode, MultiJoinMode::Newline);
+}
+
+#[test]
 fn enter_waits_for_the_best_match_and_then_takes_it() {
     let mut app = app(vec![clip("pie recipe", 1)]);
     type_query(&mut app, "pie");
@@ -364,17 +385,43 @@ fn an_edit_never_overwrites_a_newer_one() {
 fn a_snippet_needs_a_title_and_a_text_and_shows_after_the_save() {
     let _env = testing::TempKopipeEnv::new("app-save-snippet");
     let mut app = app(Vec::new());
-    assert_eq!(app.save_snippet("", " ", "text"), Err(Missing::Title));
-    assert_eq!(app.save_snippet("", "Greeting", "\n"), Err(Missing::Body));
-    assert_eq!(app.save_snippet("Work", "Greeting", "Hello"), Ok(Some(Some(0))));
+    assert_eq!(app.save_snippet("", " ", "text", None), Err(Missing::Title));
+    assert_eq!(app.save_snippet("", "Greeting", "\n", None), Err(Missing::Body));
+    assert_eq!(app.save_snippet("Work", "Greeting", "Hello", None), Ok(Some(Some(0))));
     let work = app.snippets.folders[0].id;
     app.show_folder(FolderFilter::Folder(work));
-    assert_eq!(app.save_snippet("", "Unfiled", "Bye"), Ok(Some(Some(0))));
+    assert_eq!(app.save_snippet("", "Unfiled", "Bye", None), Ok(Some(Some(0))));
     assert_eq!((app.folder_filter, app.visible_len()), (FolderFilter::All, 2), "a hidden folder would hide it");
     app.step_folder(1);
     assert_eq!(app.folder_filter(), FolderFilter::Folder(work));
     assert!(app.edit_folders(FolderEdit::Delete { id: work }));
     assert_eq!((app.folder_filter(), app.visible_len()), (FolderFilter::All, 2), "the snippets stay");
+}
+
+#[test]
+fn snippet_shortcuts_rank_before_body_and_semicolon_limits_to_prefixes() {
+    let _env = testing::TempKopipeEnv::new("snippet-keywords");
+    let mut app = app(Vec::new());
+    for (title, keyword) in [("Exact", " ;Sig "), ("Prefix", "Signature"), ("Other", "asig"), ("Body", " ; ")] {
+        app.save_snippet("Work", title, ";sig", Some(keyword.into())).unwrap();
+    }
+    assert!(app.visible_snippets()[0].shortcut_keyword.is_none());
+    let titles = |app: &AppState| app.visible_snippets().iter().map(|s| s.title.clone()).collect::<Vec<_>>();
+    app.set_query("sIG".into());
+    let rows = titles(&app);
+    assert_eq!(&rows[..2], ["Exact", "Prefix"]);
+    assert_eq!(rows.len(), 4);
+    app.set_query(";SIG".into());
+    assert_eq!(titles(&app), ["Exact", "Prefix"]);
+    let id = app.visible_snippets()[0].id;
+    assert_eq!(app.visible_snippets()[0].shortcut_keyword.as_deref(), Some("Sig"));
+    app.open_draft(CategoryTab::Snippets, Draft::new(DraftKind::Snippet { id: Some(id) }, vec![]));
+    assert_eq!(app.save_snippet("Work", "Edit", "x", Some("  ".into())), Ok(Some(None)));
+    assert_eq!(titles(&app), ["Prefix"]);
+    app.set_query(String::new());
+    assert_eq!(app.visible_snippets().len(), 4);
+    assert_eq!(app.visible_snippets()[0].id, id);
+    assert!(app.visible_snippets()[0].shortcut_keyword.is_none());
 }
 
 #[test]
