@@ -362,13 +362,20 @@ impl BundleView {
         let t = self.t;
         let library = matches!(self.screen, Screen::Library);
         let n = self.result_count();
-        let empty = if self.searching() {
-            t.searching()
+        let empty: SharedString = if self.searching() {
+            t.searching().into()
         } else if !library && self.catalog_failed {
-            t.pick("Couldn't read history. Go back and try again.", "履歴を読み込めません。戻ってやり直してください。", "无法读取历史，请返回重试。", "기록을 읽지 못했습니다. 뒤로 가서 다시 시도하세요.")
+            t.pick("Couldn't read history. Go back and try again.", "履歴を読み込めません。戻ってやり直してください。", "无法读取历史，请返回重试。", "기록을 읽지 못했습니다. 뒤로 가서 다시 시도하세요.").into()
         } else if library && self.library_query.is_empty() {
-            t.pick("Select items with Ctrl+X or Shift+↑↓, then Ctrl+B to create a bundle.", "履歴で Ctrl+X や Shift+↑↓ で選び、Ctrl+B でバンドルを作れます。", "在历史中按 Ctrl+X 或 Shift+↑↓ 选择，按 Ctrl+B 创建上下文包。", "기록에서 Ctrl+X나 Shift+↑↓로 선택하고 Ctrl+B로 번들을 만드세요.")
-        } else { t.empty_no_match() };
+            let select_key = self.config.keybindings.get(kopipe_core::UiKeyAction::SelectRow);
+            match t.0 {
+                kopipe_core::UiLanguage::En => format!("Select items with {select_key} or Shift+↑↓, then Ctrl+B to create a bundle."),
+                kopipe_core::UiLanguage::Ja => format!("履歴で {select_key} や Shift+↑↓ で選び、Ctrl+B でバンドルを作れます。"),
+                kopipe_core::UiLanguage::Zh => format!("在历史中按 {select_key} 或 Shift+↑↓ 选择，按 Ctrl+B 创建上下文包。"),
+                kopipe_core::UiLanguage::Ko => format!("기록에서 {select_key}나 Shift+↑↓로 선택하고 Ctrl+B로 번들을 만드세요."),
+            }
+            .into()
+        } else { t.empty_no_match().into() };
         div().v_flex().flex_1().min_h_0().gap_3()
             .child(div().key_context("BundleQuery").id("bundle-query").child(Input::new(&self.search).cleanable(true)
                 .aria_label(t.pick("Search", "検索", "搜索", "검색")).disabled(self.busy)))

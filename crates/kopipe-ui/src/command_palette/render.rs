@@ -125,7 +125,7 @@ impl KopipeWindow {
                                 )
                             })
                             .when(!cmd.shortcut.is_empty(), |el| {
-                                el.child(crate::chrome::kbd_chip(cmd.shortcut, false, palette))
+                                el.child(crate::chrome::kbd_chip(&cmd.shortcut, false, palette))
                             }),
                     )
                     .into_any_element()

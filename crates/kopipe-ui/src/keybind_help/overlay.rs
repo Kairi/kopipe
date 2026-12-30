@@ -111,7 +111,7 @@ fn context_panel(rows: Vec<Row>, note: Option<&'static str>, p: &ThemePalette, w
         .border_color(rgb(p.accent))
         .when_some(note, |el, note| el.child(div().text_sm().text_color(rgb(p.accent)).child(note)))
         .children(rows.chunks(if wide { 2 } else { 1 }).map(|row| {
-            div().h_flex().items_start().gap_3().children(row.iter().map(|&entry| help_row(entry, p, true)))
+            div().h_flex().items_start().gap_3().children(row.iter().map(|entry| help_row(entry.clone(), p, true)))
         }))
 }
 
@@ -195,7 +195,7 @@ fn help_row((key, description): Row, p: &ThemePalette, primary: bool) -> Div {
         .min_w_0()
         .gap_2()
         .text_xs()
-        .child(chrome::kbd_chip(key, false, p).font_weight(FontWeight::SEMIBOLD))
+        .child(chrome::kbd_chip(&key, false, p).font_weight(FontWeight::SEMIBOLD))
         .child(
             div()
                 .flex_1()

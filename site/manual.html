@@ -55,7 +55,7 @@
 <nav aria-label="On this page">
 <p class="start">Start here</p>
 <ul>
-<li><a href="#install">Get your first paste working</a><ul><li><a href="#hotkey">Choose how to open kopipe</a></li><li><a href="#keep-keys">Keep your Hyprland shortcuts</a></li><li><a href="#startup">Start kopipe when you log in</a></li></ul></li>
+<li><a href="#install">Get your first paste working</a><ul><li><a href="#tutorial">Take the tutorial</a></li><li><a href="#hotkey">Choose how to open kopipe</a></li><li><a href="#change-keys">Change the keys that open kopipe</a></li><li><a href="#keep-keys">Keep your own shortcuts</a></li><li><a href="#startup">Start kopipe when you log in</a></li></ul></li>
 <li><a href="#trouble">Fix a problem</a></li>
 <li><a href="#build-source">Build from source</a></li>
 </ul>
@@ -101,8 +101,17 @@
             Older bundles become private drafts.
             In the default layout, <kbd>Ctrl+5</kbd> to <kbd>Ctrl+7</kbd> now open Later, Events and Bin.
           </aside>
+<h3 id="tutorial">Take the tutorial</h3>
+<p>On a new computer, <code>kopipe setup</code> opens a short tutorial. It uses practice items, so your history and clipboard stay as they are.</p>
+<ol class="steps">
+<li><strong>Set up.</strong> Choose your language, theme and launch key, and whether <kbd>Enter</kbd> pastes or only copies. If recording is paused, one click resumes it.</li>
+<li><strong>Search.</strong> Type <code>fri</code> to find the meeting time. In Japanese, Chinese or Korean, Latin letters work too.</li>
+<li><strong>Paste two items.</strong> Pick them with <kbd data-key="SelectRow">Ctrl+X</kbd> or <kbd data-key="ExtendSelectNext">Shift+↓</kbd> and press <kbd>Enter</kbd>. They appear in a practice draft in the order you picked them.</li>
+<li><strong>Get ready.</strong> Switch between the simple and the detailed window, and hold <kbd>Ctrl</kbd> to see the Keyboard Guide.</li>
+</ol>
+<p>Press <kbd>Esc</kbd> or choose Skip to leave. To take it again, run <code>kopipe ui --welcome</code> or choose <strong>Start interactive tutorial</strong> in the Command Palette (<kbd data-key="OpenCommandPalette">Ctrl+Shift+P</kbd>). Settings and the empty history offer it too. Upgrades don’t open it. <code>kopipe setup --no-ui</code> sets up kopipe without opening it.</p>
 <h3 id="hotkey">Choose how to open kopipe</h3>
-<p>On Hyprland, setup can bind <kbd>Super+Ctrl+V</kbd>. Other desktops need a shortcut for <code>kopipe toggle</code>. Use the full executable path if your shortcut launcher cannot find it.</p>
+<p>On Hyprland and Sway, setup binds <kbd>Super+Ctrl+V</kbd> for the simple window and <kbd>Super+Ctrl+Shift+V</kbd> for the detailed one. <a href="#change-keys">You can change both</a>. Other desktops need a shortcut for <code>kopipe toggle</code>. <strong>Settings → Keybindings</strong> shows the steps for your desktop and a button to copy the command. Use the full executable path if your shortcut launcher cannot find it.</p>
 <div class="table-wrap"><table>
             <thead><tr><th>System</th><th>Command for the shortcut</th></tr></thead>
             <tbody>
@@ -121,6 +130,13 @@
 <p><code>kopipe setup</code> checks the active Hyprland bindings after it adds its own. If your configuration is symlinked, generated, or uses a custom loader, check the file you actually load. Use <code>kopipe setup --no-bindings</code> to manage shortcuts yourself.</p>
 </div>
 </details><details class="fold">
+<summary>Sway</summary>
+<div>
+<p><code>kopipe setup</code> adds the keys to <code>~/.config/sway/config</code> in a block that it manages. It leaves keys that you already use alone and restores the file if Sway cannot reload it. If that file is a symlink, kopipe does not edit it. Add these lines to your configuration yourself.</p>
+<div class="code-box"><pre>bindsym Mod4+Ctrl+v exec ~/.local/bin/kopipe toggle
+bindsym Mod4+Ctrl+Shift+v exec ~/.local/bin/kopipe toggle --details</pre></div>
+</div>
+</details><details class="fold">
 <summary>macOS</summary>
 <div>
 <p>Create a shortcut in Shortcuts. Add Run Shell Script with the command above for macOS. In Details, <a href="https://support.apple.com/guide/shortcuts-mac/run-a-shortcut-from-another-app-apd163eb9f95/mac">add a keyboard shortcut</a>. Avoid combinations used by your editor.</p>
@@ -137,12 +153,23 @@
 <p>Use a Wayland compositor with clipboard data control and install <code>wl-clipboard</code>. Automatic paste also depends on the compositor or OS permissions.</p>
 </div>
 </details>
-<h3 id="keep-keys">Keep your Hyprland shortcuts</h3>
-<p>Setup leaves shortcuts that you already use unchanged. On Omarchy, it replaces the default clipboard shortcut on <kbd>Super+Ctrl+V</kbd>. To skip editing the bindings file, use this installer command in place of the default one.</p>
+<h3 id="change-keys">Change the keys that open kopipe</h3>
+<p>On Hyprland and Sway, you can change them in kopipe.</p>
+<ol class="steps">
+<li><strong>Open the setting.</strong> Press <kbd data-key="OpenSettings">Ctrl+,</kbd> in kopipe, then <kbd>Ctrl+8</kbd> for <strong>Keybindings</strong>.</li>
+<li><strong>Press the new keys.</strong> Select <strong>Key to open the simple window</strong> or <strong>Key to open the detailed window</strong> and press <kbd>Enter</kbd>. Then press the keys. <kbd>Backspace</kbd> turns the shortcut off and <kbd>Esc</kbd> keeps the current one.</li>
+<li><strong>Save.</strong> Press <kbd>Ctrl+S</kbd>. The new keys work at once.</li>
+</ol>
+<p>You can also set them in a terminal. Use <code>""</code> for no shortcut.</p>
+<div class="code-box"><pre>kopipe config set shortcuts.toggle "Super+Shift+Space"
+kopipe config set shortcuts.toggle_details "Super+Shift+D"</pre></div>
+<p>Use Super, Ctrl or Alt with a letter, number or named key, or a function key alone. If something else already uses the keys, kopipe names it and changes nothing. After you edit <code>config.toml</code> by hand, run <code>kopipe setup</code>. To change a key inside kopipe, see <a href="#ui-keys">keys inside kopipe</a>.</p>
+<h3 id="keep-keys">Keep your own shortcuts</h3>
+<p>Setup leaves shortcuts that you already use unchanged. On Omarchy, it replaces the default clipboard shortcut on <kbd>Super+Ctrl+V</kbd>. To leave your Hyprland or Sway configuration as it is, use this installer command in place of the default one.</p>
 <div class="code-box"><pre>curl -fsSL https://raw.githubusercontent.com/Kairi/kopipe/main/install.sh | bash -s -- --no-bindings</pre></div>
 <p>Then choose a shortcut above or <a href="index.html#omarchy">add the Omarchy plugin</a> and left-click the widget.</p>
 <h3 id="startup">Start kopipe when you log in</h3>
-<p><code>kopipe setup</code> installs a user service or login entry, shell completions and, on supported Linux systems, bindings. <code>--no-service</code> and <code>--no-bindings</code> skip those steps.</p>
+<p><code>kopipe setup</code> installs a user service or login entry, shell completions and, on supported Linux systems, bindings. <code>--no-service</code> and <code>--no-bindings</code> skip those steps. <code>--no-ui</code> keeps the <a href="#tutorial">tutorial</a> from opening.</p>
 </div>
 </section>
 
@@ -276,7 +303,7 @@ cargo build --release --locked --bin kopipe</pre>
 <tbody>
 <tr>
                 <td><kbd>Super+Ctrl+V</kbd></td>
-                <td>Toggle the popup after setting up the <a href="#hotkey">Hyprland binding</a>.</td>
+                <td>Open or close the popup on Hyprland and Sway. <a href="#change-keys">You can change this key</a>.</td>
               </tr>
 <tr id="hold">
                 <td>Hold <kbd>Super+Ctrl</kbd>, press <kbd>V</kbd> repeatedly</td>
@@ -284,7 +311,7 @@ cargo build --release --locked --bin kopipe</pre>
               </tr>
 <tr>
                 <td><kbd>Super+Ctrl+Shift+V</kbd></td>
-                <td>Skip the simple window and open the <a href="#simple-window">detailed window</a>, after setting up the <a href="#hotkey">Hyprland binding</a>. If the simple window is open, this switches it.</td>
+                <td>Skip the simple window and open the <a href="#simple-window">detailed window</a>, on Hyprland and Sway. If the simple window is open, this switches it. <a href="#change-keys">You can change this key</a>.</td>
               </tr>
 <tr>
                 <td><kbd data-key="NextCategory">Tab</kbd> / <kbd data-key="ToggleDetail">Space</kbd></td>
@@ -336,7 +363,7 @@ cargo build --release --locked --bin kopipe</pre>
               </tr>
 <tr>
                 <td><kbd data-key="OpenSettings">Ctrl+,</kbd></td>
-                <td>Open Settings. Press <kbd>/</kbd> to search across all 7 sections, <kbd>Tab</kbd> or <kbd>Ctrl+1</kbd> through <kbd>Ctrl+7</kbd> to switch sections (including <strong>AI &amp; MCP</strong> and <strong>Sync</strong>), <kbd>↑</kbd>/<kbd>↓</kbd> to select an item, <kbd>←</kbd>/<kbd>→</kbd> to step options or reorder tabs, <kbd>Space</kbd>/<kbd>Enter</kbd> to toggle, and <kbd>Ctrl+S</kbd> to save and live-reload daemon workers.</td>
+                <td>Open Settings. Press <kbd>/</kbd> to search across all 8 sections, <kbd>Tab</kbd> or <kbd>Ctrl+1</kbd> through <kbd>Ctrl+8</kbd> to switch sections (including <strong>AI &amp; MCP</strong>, <strong>Sync</strong> and <strong>Keybindings</strong>), <kbd>↑</kbd>/<kbd>↓</kbd> to select an item, <kbd>←</kbd>/<kbd>→</kbd> to step options or reorder tabs, <kbd>Space</kbd>/<kbd>Enter</kbd> to toggle, and <kbd>Ctrl+S</kbd> to save and live-reload daemon workers.</td>
               </tr>
 <tr>
                 <td><kbd data-key="Quit">Esc</kbd></td>
@@ -808,8 +835,12 @@ kopipe sync status</pre></div>
 <thead><tr><th>Command</th><th>What it does</th></tr></thead>
 <tbody>
 <tr>
-                <td><code>kopipe setup [--mcp]</code> / <code>kopipe doctor</code></td>
-                <td>Configure services/bindings/completions and diagnose installation. <code>doctor</code> also checks OCR languages, Tailscale CLI/connection status, Sync config and event log counts, and Tailscale HTTP MCP settings.</td>
+                <td><code>kopipe setup [--mcp] [--no-ui]</code> / <code>kopipe doctor</code></td>
+                <td>Configure services/bindings/completions and diagnose installation. <code>--no-ui</code> keeps the first-run tutorial from opening. <code>doctor</code> also checks OCR languages, Tailscale CLI/connection status, Sync config and event log counts, and Tailscale HTTP MCP settings.</td>
+              </tr>
+<tr>
+                <td><code>kopipe ui --welcome</code></td>
+                <td>Open the <a href="#tutorial">tutorial</a></td>
               </tr>
 <tr>
                 <td><code>kopipe daemon</code></td>
@@ -968,8 +999,8 @@ kopipe sync status</pre></div>
 <div class="table-wrap"><table class="keys">
 <thead><tr><th>In Settings</th><th>What it does</th></tr></thead>
 <tbody>
-<tr><td><kbd>/</kbd></td><td>Search across all 7 sections</td></tr>
-<tr><td><kbd>Tab</kbd> or <kbd>Ctrl+1</kbd>–<kbd>Ctrl+7</kbd></td><td>Switch sections, including <strong>AI &amp; MCP</strong> and <strong>Sync</strong></td></tr>
+<tr><td><kbd>/</kbd></td><td>Search across all 8 sections</td></tr>
+<tr><td><kbd>Tab</kbd> or <kbd>Ctrl+1</kbd>–<kbd>Ctrl+8</kbd></td><td>Switch sections, including <strong>AI &amp; MCP</strong>, <strong>Sync</strong> and <strong>Keybindings</strong></td></tr>
 <tr><td><kbd>↑</kbd> / <kbd>↓</kbd></td><td>Select an item</td></tr>
 <tr><td><kbd>←</kbd> / <kbd>→</kbd></td><td>Step values or reorder tabs</td></tr>
 <tr><td><kbd>Space</kbd> / <kbd>Enter</kbd></td><td>Toggle. You can also click any option directly.</td></tr>
@@ -977,6 +1008,27 @@ kopipe sync status</pre></div>
 </tbody>
 </table></div>
 <p>Run <code>kopipe config path</code> to locate the file or <code>kopipe config show</code> to see the effective settings.</p>
+<h3 id="ui-keys">Keys inside kopipe</h3>
+<p>You can change 12 keys. Open <strong>Keybindings</strong> (<kbd data-key="OpenSettings">Ctrl+,</kbd>, then <kbd>Ctrl+8</kbd>), select an action, press <kbd>Enter</kbd> and then the new keys. <kbd>Backspace</kbd> restores the default. Save with <kbd>Ctrl+S</kbd>. In a terminal, use the name from this table.</p>
+<div class="code-box"><pre>kopipe config set keybindings.edit_selected "Ctrl+G"</pre></div>
+<div class="table-wrap"><table class="keys">
+<thead><tr><th>Action</th><th>Default</th><th>Name</th></tr></thead>
+<tbody>
+<tr><td>Switch between the simple and the detailed window</td><td><kbd>Space</kbd></td><td><code>toggle_detail</code></td></tr>
+<tr><td>Select several rows</td><td><kbd>Ctrl+X</kbd></td><td><code>select_row</code></td></tr>
+<tr><td>Pin or unpin</td><td><kbd>Ctrl+S</kbd></td><td><code>toggle_pin</code></td></tr>
+<tr><td>Delete</td><td><kbd>Ctrl+D</kbd></td><td><code>delete_selected</code></td></tr>
+<tr><td>Edit a text or an image</td><td><kbd>Ctrl+E</kbd></td><td><code>edit_selected</code></td></tr>
+<tr><td>Open Reader View</td><td><kbd>Ctrl+R</kbd></td><td><code>open_reader</code></td></tr>
+<tr><td>Open Settings</td><td><kbd>Ctrl+,</kbd></td><td><code>open_settings</code></td></tr>
+<tr><td>Open the Command Palette</td><td><kbd>Ctrl+Shift+P</kbd></td><td><code>open_command_palette</code></td></tr>
+<tr><td>Search all apps or only the current one</td><td><kbd>Ctrl+F</kbd></td><td><code>cycle_scope</code></td></tr>
+<tr><td>Create a note, snippet or secret</td><td><kbd>Ctrl+Shift+A</kbd></td><td><code>new_item</code></td></tr>
+<tr><td>Hide or show the preview</td><td><kbd>Ctrl+/</kbd></td><td><code>toggle_compact</code></td></tr>
+<tr><td>Expand the preview</td><td><kbd>Ctrl+L</kbd></td><td><code>toggle_expand_preview</code></td></tr>
+</tbody>
+</table></div>
+<p>Use Ctrl, Alt or Super with another key. F1 to F24 also work alone, and plain Space is reserved for <code>toggle_detail</code>. kopipe rejects keys that two of these actions would share, as well as keys reserved for typing, navigation, pasting, tab switching, or fixed popup actions. The hints at the bottom, the Keyboard Guide and the Command Palette show your keys. This manual shows the defaults.</p>
 <h3 id="pins-first">Order of the list</h3>
 <p>Browsing history shows the last used clip first. Pins stay in <strong>Favorites</strong>. To group them at the top, enable <strong>Show pinned clips first</strong> under <strong>Tabs &amp; Layout</strong> or run <code>kopipe config set ui.pins_first true</code>. Search ranking stays the same.</p>
           <h3 id="window-size">Window, start tab and tab order</h3>
@@ -1000,6 +1052,24 @@ font_size = 16.0      <span class="c-dim"># 12 ..= 22 px (live rem &amp; icon sc
 default_scope = <span class="c-amber">"global"</span>
 compact_mode = <span class="c-green">false</span>
 pins_first = <span class="c-green">false</span>    <span class="c-dim"># applies when the search is empty</span>
+
+<span class="c-accent">[shortcuts]</span>         <span class="c-dim"># Hyprland and Sway. Run kopipe setup after an edit by hand</span>
+toggle = <span class="c-amber">"Super+Ctrl+V"</span>                <span class="c-dim"># simple window, "" for none</span>
+toggle_details = <span class="c-amber">"Super+Ctrl+Shift+V"</span>  <span class="c-dim"># detailed window</span>
+
+<span class="c-accent">[keybindings]</span>       <span class="c-dim"># keys inside kopipe</span>
+toggle_detail = <span class="c-amber">"Space"</span>
+select_row = <span class="c-amber">"Ctrl+X"</span>
+toggle_pin = <span class="c-amber">"Ctrl+S"</span>
+delete_selected = <span class="c-amber">"Ctrl+D"</span>
+edit_selected = <span class="c-amber">"Ctrl+E"</span>
+open_reader = <span class="c-amber">"Ctrl+R"</span>
+open_settings = <span class="c-amber">"Ctrl+,"</span>
+open_command_palette = <span class="c-amber">"Ctrl+Shift+P"</span>
+cycle_scope = <span class="c-amber">"Ctrl+F"</span>
+new_item = <span class="c-amber">"Ctrl+Shift+A"</span>
+toggle_compact = <span class="c-amber">"Ctrl+/"</span>
+toggle_expand_preview = <span class="c-amber">"Ctrl+L"</span>
 
 <span class="c-accent">[theme]</span>
 preset = <span class="c-amber">"auto"</span>      <span class="c-dim"># auto | tokyo-night | catppuccin-mocha | gruvbox-dark | nord | light</span>

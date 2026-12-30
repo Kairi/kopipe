@@ -109,50 +109,63 @@ impl KopipeWindow {
             panel = panel
                 .child(div().text_xl().text_color(rgb(p.muted)).mb_2().child(icons::BOOKMARK))
                 .child(div().text_sm().text_center().child(t.tab_description("later")))
-                .child(div().mt_3().text_xs().child(
+                .child(div().mt_3().text_xs().child({
+                    let new_key = self.key_label(kopipe_core::UiKeyAction::NewItem);
                     chrome::button(
                         "new-later",
                         icons::PLUS,
                         t.new_text_label(self.app.category),
-                        Some("Ctrl+Shift+A"),
+                        Some(&new_key),
                         chrome::ButtonTone::Primary,
                         p,
                     )
                     .on_click(cx.listener(|this, _, w, cx| this.open_new_history_form(w, cx)))
-                    .test_support(),
-                ));
+                    .test_support()
+                }));
         } else if self.app.category == CategoryTab::All && self.app.scope == SearchScope::Global && !has_query {
             panel = panel.child(self.first_paste_guide(cx));
         } else {
             let nothing_yet = !has_query && self.app.scope == SearchScope::Global;
-            let message = if !nothing_yet {
-                t.empty_no_match()
+            let message: SharedString = if !nothing_yet {
+                t.empty_no_match().into()
             } else {
                 match self.app.category {
-                    CategoryTab::Pinned => t.pick(
-                        "Press Ctrl+S on a copy in History to keep it here. Favorites are never deleted automatically.",
-                        "「履歴」でコピーを選んで Ctrl+S を押すと、ここに残せます。自動では削除されません。",
-                        "在历史记录中选中内容并按 Ctrl+S，即可保留在这里。收藏不会自动删除。",
-                        "기록에서 항목을 선택하고 Ctrl+S를 누르면 여기에 보관됩니다. 자동으로 삭제되지 않습니다.",
-                    ),
+                    CategoryTab::Pinned => {
+                        let pin_key = self.key_label(kopipe_core::UiKeyAction::TogglePin);
+                        match t.0 {
+                            kopipe_core::UiLanguage::En => format!(
+                                "Press {pin_key} on a copy in History to keep it here. Favorites are never deleted automatically."
+                            ),
+                            kopipe_core::UiLanguage::Ja => format!(
+                                "「履歴」でコピーを選んで {pin_key} を押すと、ここに残せます。自動では削除されません。"
+                            ),
+                            kopipe_core::UiLanguage::Zh => format!(
+                                "在历史记录中选中内容并按 {pin_key}，即可保留在这里。收藏不会自动删除。"
+                            ),
+                            kopipe_core::UiLanguage::Ko => format!(
+                                "기록에서 항목을 선택하고 {pin_key}를 누르면 여기에 보관됩니다. 자동으로 삭제되지 않습니다."
+                            ),
+                        }
+                        .into()
+                    }
                     CategoryTab::Prompts => t.pick(
                         "Prompts and responses from Claude Code appear here after you run kopipe hook install.",
                         "kopipe hook install を実行すると、Claude Code とのやりとりがここに入ります。",
                         "运行 kopipe hook install 后，Claude Code 的提示词和回复会显示在这里。",
                         "kopipe hook install을 실행하면 Claude Code의 프롬프트와 응답이 여기에 표시됩니다.",
-                    ),
-                    CategoryTab::Snippets => t.empty_snippets(),
-                    CategoryTab::Files => t.empty_files(),
-                    CategoryTab::Shell => t.empty_shell(),
-                    CategoryTab::Secrets => t.empty_secrets(),
-                    CategoryTab::Timeline => t.empty_timeline(),
-                    CategoryTab::Trash => t.bin_empty(),
+                    ).into(),
+                    CategoryTab::Snippets => t.empty_snippets(&self.key_label(kopipe_core::UiKeyAction::NewItem)).into(),
+                    CategoryTab::Files => t.empty_files().into(),
+                    CategoryTab::Shell => t.empty_shell().into(),
+                    CategoryTab::Secrets => t.empty_secrets().into(),
+                    CategoryTab::Timeline => t.empty_timeline().into(),
+                    CategoryTab::Trash => t.bin_empty().into(),
                     _ => t.pick(
                         "Nothing here yet. New ones appear here automatically.",
                         "まだありません。見つかると自動でここに並びます。",
                         "暂无内容。有新内容时会自动显示在这里。",
                         "아직 없습니다. 새 항목은 자동으로 여기에 표시됩니다.",
-                    ),
+                    ).into(),
                 }
             };
             let create_cta = nothing_yet
@@ -183,12 +196,13 @@ impl KopipeWindow {
                                     CategoryTab::Secrets => t.pick("New Secret", "新規シークレット", "新建密钥", "새 시크릿"),
                                     _ => t.new_text_label(self.app.category),
                                 };
+                                let new_key = self.key_label(kopipe_core::UiKeyAction::NewItem);
                                 el.child(
                                     chrome::button(
                                         "empty-create-item",
                                         icons::PLUS,
                                         label,
-                                        Some("Ctrl+Shift+A"),
+                                        Some(&new_key),
                                         chrome::ButtonTone::Primary,
                                         p,
                                     )
@@ -455,10 +469,38 @@ impl KopipeWindow {
                     )
                     .child(
                         chrome::button(
+                            "first-tutorial",
+                            icons::SPARKLE,
+                            t.start_tutorial_label(),
+                            None,
+                            chrome::ButtonTone::Secondary,
+                            p,
+                        )
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.open_onboarding(window, cx);
+                        }))
+                        .test_support(),
+                    )
+                    .child(
+                        chrome::button(
+                            "first-keybindings",
+                            icons::KEYBOARD,
+                            t.configure_keybindings_label(),
+                            None,
+                            chrome::ButtonTone::Secondary,
+                            p,
+                        )
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.open_keybindings_settings(window, cx);
+                        }))
+                        .test_support(),
+                    )
+                    .child(
+                        chrome::button(
                             "first-add",
                             icons::PLUS,
                             t.new_text_label(self.app.category),
-                            Some("Ctrl+Shift+A"),
+                            Some(&self.key_label(kopipe_core::UiKeyAction::NewItem)),
                             chrome::ButtonTone::Secondary,
                             p,
                         )

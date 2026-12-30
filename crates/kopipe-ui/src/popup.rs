@@ -66,6 +66,7 @@ impl KopipeWindow {
                     || cx.has_active_drag()
                     || this.pending_approval.is_some()
                     || this.settings_open
+                    || this.onboarding.is_some()
                     || this.bundle_view.is_some()
                     || !matches!(this.right_mode, RightPaneMode::Preview);
                 if !window.is_window_active() && !busy {
@@ -77,6 +78,10 @@ impl KopipeWindow {
     }
 
     pub(super) fn paste_cycled(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.onboarding.is_some() {
+            self.app.one_hand_paste_armed = false;
+            return;
+        }
         if std::mem::take(&mut self.app.one_hand_paste_armed) {
             self.activate_selected(PasteStrategy::Auto, window, cx);
         }
@@ -123,6 +128,13 @@ impl KopipeWindow {
                 .detach();
             return;
         }
+        if self.onboarding.is_some() {
+            // Defer onboarding without clearing its pending marker so urgent approvals never stack with it.
+            self.onboarding = None;
+            self.onboarding_recording = None;
+            self.onboarding_status = None;
+            self.shortcut_recorder = None;
+        }
         self.pending_approval = Some(prompt);
         cx.notify();
         cx.spawn_in(window, async move |this, cx| {
@@ -164,7 +176,8 @@ pub(super) fn dispatch(
     }
     let mut approval = None;
     let mut previous_target = None;
-    let open_details = matches!(cmd, UiCommand::Toggle { details: true });
+    let open_details = matches!(cmd, UiCommand::Toggle { details: true } | UiCommand::OpenWelcome);
+    let open_welcome = matches!(cmd, UiCommand::OpenWelcome);
     let tab = match cmd {
         UiCommand::Ping => return None,
         UiCommand::DaemonStarted | UiCommand::RecorderStopped => {
@@ -184,13 +197,15 @@ pub(super) fn dispatch(
             return None;
         }
         UiCommand::ReloadConfig => {
-            if let Some(popup) = active
-                && let Ok(config) = KopipeConfig::load()
-            {
-                popup.update(cx, |view, window, cx| {
-                    view.apply_config(config, window, cx);
-                    cx.notify();
-                });
+            if let Ok(config) = KopipeConfig::load() {
+                if let Some(popup) = active {
+                    popup.update(cx, |view, window, cx| {
+                        view.apply_config(config, window, cx);
+                        cx.notify();
+                    });
+                } else {
+                    crate::keybindings::sync_ui_keybindings(&config.keybindings, cx);
+                }
             }
             return None;
         }
@@ -220,9 +235,26 @@ pub(super) fn dispatch(
             approval = Some((prompt, received));
             CategoryTab::Secrets
         }
-        UiCommand::Quit | UiCommand::Close | UiCommand::Open { .. } | UiCommand::Toggle { .. } => {
+        UiCommand::Quit
+        | UiCommand::Close
+        | UiCommand::Open { .. }
+        | UiCommand::OpenWelcome
+        | UiCommand::Toggle { .. } => {
             if let Some(popup) = active {
                 let closed = popup.update(cx, |view, window, cx| {
+                    if matches!(cmd, UiCommand::Toggle { .. })
+                        && (view.record_own_shortcut(open_details, cx)
+                            || view.record_own_onboarding_shortcut(open_details, window, cx))
+                    {
+                        return false;
+                    }
+                    if open_welcome {
+                        if view.can_open_onboarding() {
+                            view.open_onboarding(window, cx);
+                        }
+                        window.activate_window();
+                        return false;
+                    }
                     if matches!(cmd, UiCommand::Toggle { .. }) && view.cycle_held(open_details, received, window, cx) {
                         return false;
                     }
@@ -245,7 +277,7 @@ pub(super) fn dispatch(
                     return None;
                 }
                 *active = None;
-                if !matches!(cmd, UiCommand::Open { .. } | UiCommand::Quit) {
+                if !matches!(cmd, UiCommand::Open { .. } | UiCommand::OpenWelcome | UiCommand::Quit) {
                     return None;
                 }
             }
@@ -255,6 +287,7 @@ pub(super) fn dispatch(
                     return None;
                 }
                 UiCommand::Open { tab } => CategoryTab::from_str_name(&tab),
+                UiCommand::OpenWelcome => CategoryTab::All,
                 UiCommand::Toggle { .. } => {
                     CategoryTab::from_str_name(&KopipeConfig::load_or_default().ui.default_tab)
                 }
@@ -269,5 +302,14 @@ pub(super) fn dispatch(
             .flatten()
     });
     let palette = kopipe_platform::load_platform_theme();
-    Some(open_kopipe_window(palette, target, tab, open_details, true, approval, cx))
+    Some(server::open_kopipe_window_mode(
+        palette,
+        target,
+        tab,
+        open_details,
+        open_welcome,
+        true,
+        approval,
+        cx,
+    ))
 }

@@ -64,22 +64,25 @@ pub(crate) fn linux_popup_kind(placement: Option<kopipe_core::PopupPlacement>, f
     })
 }
 
-pub(crate) fn open_kopipe_window(
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn open_kopipe_window_mode(
     palette: ThemePalette,
     target_window: Option<WindowContext>,
     initial_tab: CategoryTab,
     details: bool,
+    welcome: bool,
     resident: bool,
     approval: Option<(SecretApprovalPrompt, std::time::Instant)>,
     cx: &mut App,
 ) -> Task<Option<popup::ResidentPopup>> {
     let cfg = KopipeConfig::load_or_default();
+    let open_welcome = (welcome || kopipe_core::is_onboarding_pending()) && approval.is_none();
     // Wayland may expose outputs without designating a primary display.
     let display_size = cx.primary_display().map(|d| d.visible_bounds().size).or_else(|| {
         cx.displays().iter().map(|d| d.visible_bounds().size).reduce(|a, b| a.min(&b))
     });
     let full = (cfg.ui.clamped_width(), cfg.ui.clamped_height());
-    let first = if initial_tab == CategoryTab::All && !details {
+    let first = if initial_tab == CategoryTab::All && !details && !open_welcome {
         simple_view::window_size(cfg.ui.clamped_font_size(), full)
     } else {
         full
@@ -149,10 +152,13 @@ pub(crate) fn open_kopipe_window(
                 window,
                 cx,
             );
-            popup.simple &= !details;
+            popup.simple &= !(details || open_welcome);
             popup.placement = placement;
             popup.fitted_size = first;
             popup.opening_until = Some(std::time::Instant::now() + std::time::Duration::from_millis(150));
+            if open_welcome {
+                popup.open_onboarding(window, cx);
+            }
             popup
         })
     });
@@ -186,7 +192,10 @@ pub(crate) fn open_kopipe_window(
                                 window,
                                 cx,
                             );
-                            popup.simple &= !details;
+                            popup.simple &= !(details || open_welcome);
+                            if open_welcome {
+                                popup.open_onboarding(window, cx);
+                            }
                             popup
                         })
                     })
@@ -214,7 +223,12 @@ pub(crate) fn open_kopipe_window(
 }
 
 pub fn run_ui(target_window: Option<WindowContext>, initial_tab: CategoryTab) -> anyhow::Result<()> {
-    run_popup(Some(initial_tab), false, target_window, false)
+    run_popup(Some(initial_tab), false, false, target_window, false)
+}
+
+/// Launch the interactive first-run onboarding & tutorial window.
+pub fn run_ui_welcome(target_window: Option<WindowContext>, one_shot: bool) -> anyhow::Result<()> {
+    run_popup(Some(CategoryTab::All), true, true, target_window, !one_shot)
 }
 
 struct SocketCleanupGuard(PathBuf);
@@ -233,12 +247,13 @@ pub fn run_ui_server(
     details: bool,
     initial_target: Option<WindowContext>,
 ) -> anyhow::Result<()> {
-    run_popup(initial_open, details, initial_target, true)
+    run_popup(initial_open, details, false, initial_target, true)
 }
 
 fn run_popup(
     initial_open: Option<CategoryTab>,
     details: bool,
+    welcome: bool,
     initial_target: Option<WindowContext>,
     resident: bool,
 ) -> anyhow::Result<()> {
@@ -291,7 +306,7 @@ fn run_popup(
             }).detach();
             let initial = initial_open.map(|tab| {
                 let palette = kopipe_platform::load_platform_theme();
-                open_kopipe_window(palette, initial_target, tab, details, resident, None, cx)
+                open_kopipe_window_mode(palette, initial_target, tab, details, welcome, resident, None, cx)
             });
             cx.spawn(async move |cx| {
                 let mut active = match initial {

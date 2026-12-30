@@ -47,11 +47,11 @@ pub(super) fn bind_keys(cx: &mut App) {
         CategoryTab::ALL
             .map(|tab| KeyBinding::new(tab.mnemonic().0, JumpTab::Named(tab), Some("KopipeSearchInput > Input"))),
     );
-    cx.bind_keys([KeyBinding::new(
-        "ctrl-shift-l",
-        JumpTab::Named(CategoryTab::Later),
-        popup,
-    )]);
+    cx.bind_keys([
+        KeyBinding::new("ctrl-shift-l", JumpTab::Named(CategoryTab::Later), popup),
+        KeyBinding::new("ctrl-8", JumpTab::Position(7), Some("KopipeSettings")),
+        KeyBinding::new("ctrl-8", JumpTab::Position(7), Some("KopipeSettingsSearch > Input")),
+    ]);
 }
 
 impl KopipeWindow {

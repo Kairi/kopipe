@@ -1,4 +1,5 @@
 mod common;
+mod onboarding;
 
 use kopipe_core::UiLanguage;
 
@@ -165,30 +166,39 @@ impl L10n {
         self.pick("All dirs", "全ディレクトリ", "全部目录", "모든 디렉토리")
     }
 
-    pub fn tip_scope(self) -> &'static str {
-        self.pick(
-            "Toggle Scope: Global / Active App (Ctrl+F)",
-            "検索範囲を切り替え: すべて / 現在のアプリ (Ctrl+F)",
-            "切换搜索范围：全局 / 当前应用 (Ctrl+F)",
-            "검색 범위 전환: 전체 / 현재 앱 (Ctrl+F)",
+    pub fn tip_scope(self, key: &str) -> String {
+        format!(
+            "{} ({key})",
+            self.pick(
+                "Toggle Scope: Global / Active App",
+                "検索範囲を切り替え: すべて / 現在のアプリ",
+                "切换搜索范围：全局 / 当前应用",
+                "검색 범위 전환: 전체 / 현재 앱",
+            )
         )
     }
 
-    pub fn tip_expand(self) -> &'static str {
-        self.pick(
-            "Toggle Expanded Preview (Ctrl+L)",
-            "拡大プレビューを切り替え (Ctrl+L)",
-            "切换全屏预览 (Ctrl+L)",
-            "확대 미리보기 전환 (Ctrl+L)",
+    pub fn tip_expand(self, key: &str) -> String {
+        format!(
+            "{} ({key})",
+            self.pick(
+                "Toggle Expanded Preview",
+                "拡大プレビューを切り替え",
+                "切换全屏预览",
+                "확대 미리보기 전환",
+            )
         )
     }
 
-    pub fn tip_compact(self) -> &'static str {
-        self.pick(
-            "Toggle Compact / 2-Pane Mode (Ctrl+/)",
-            "1ペイン / 2ペイン表示を切り替え (Ctrl+/)",
-            "切换紧凑 / 双栏模式 (Ctrl+/)",
-            "컴팩트 / 2분할 모드 전환 (Ctrl+/)",
+    pub fn tip_compact(self, key: &str) -> String {
+        format!(
+            "{} ({key})",
+            self.pick(
+                "Toggle Compact / 2-Pane Mode",
+                "コンパクト表示 / 2ペインを切り替え",
+                "切换紧凑 / 双栏模式",
+                "컴팩트 / 2단 보기 전환",
+            )
         )
     }
 
@@ -201,26 +211,27 @@ impl L10n {
         )
     }
 
-    pub fn tip_palette(self) -> &'static str {
-        self.pick(
-            "Command Palette (Ctrl+Shift+P / Ctrl+Space)",
-            "コマンドパレット (Ctrl+Shift+P / Ctrl+Space)",
-            "命令面板 (Ctrl+Shift+P / Ctrl+Space)",
-            "명령 팔레트 (Ctrl+Shift+P / Ctrl+Space)",
+    pub fn tip_palette(self, key: &str) -> String {
+        format!(
+            "{} ({key} / Ctrl+Space)",
+            self.pick("Command Palette", "コマンドパレット", "命令面板", "명령 팔레트")
         )
     }
 
     pub fn tip_help(self) -> &'static str {
         self.pick(
-            "Keyboard Guide (Hold Ctrl 850ms)",
-            "キーボードガイド (Ctrl 長押し 850ms)",
-            "快捷键指南 (长按 Ctrl 850ms)",
-            "단축키 가이드 (Ctrl 길게 누르기 850ms)",
+            "Keyboard Guide (Hold Ctrl)",
+            "キーボードガイド (Ctrl 長押し)",
+            "快捷键指南 (长按 Ctrl)",
+            "단축키 가이드 (Ctrl 길게 누르기)",
         )
     }
 
-    pub fn tip_settings(self) -> &'static str {
-        self.pick("Settings (Ctrl+,)", "設定を開く (Ctrl+,)", "打开设置 (Ctrl+,)", "설정 열기 (Ctrl+,)")
+    pub fn tip_settings(self, key: &str) -> String {
+        format!(
+            "{} ({key})",
+            self.pick("Settings", "設定を開く", "打开设置", "설정 열기")
+        )
     }
 
     pub fn tip_daemon_status(self) -> &'static str {
@@ -277,13 +288,13 @@ impl L10n {
         )
     }
 
-    pub fn empty_snippets(self) -> &'static str {
-        self.pick(
-            "No snippets yet. Press Ctrl+Shift+A to create one.",
-            "スニペットがありません。Ctrl+Shift+A で新規作成できます。",
-            "暂无片段。按 Ctrl+Shift+A 新建一个。",
-            "스니펫이 없습니다. Ctrl+Shift+A로 새로 만드세요.",
-        )
+    pub fn empty_snippets(self, new_key: &str) -> String {
+        match self.0 {
+            UiLanguage::En => format!("No snippets yet. Press {new_key} to create one."),
+            UiLanguage::Ja => format!("スニペットがありません。{new_key} で新規作成できます。"),
+            UiLanguage::Zh => format!("暂无片段。按 {new_key} 新建一个。"),
+            UiLanguage::Ko => format!("스니펫이 없습니다. {new_key}로 새로 만드세요."),
+        }
     }
 
     pub fn refresh_recording(self) -> &'static str {
@@ -459,10 +470,58 @@ impl L10n {
 
     pub fn settings_kbd_hint(self) -> &'static str {
         self.pick(
-            "Tab / Ctrl+1–7 Sections · ↑↓ Item · ←→ Step · Space/Enter Toggle · / Search · Ctrl+S Save",
-            "Tab / Ctrl+1–7 カテゴリ · ↑↓ 項目 · ←→ 変更 · Space/Enter 切替 · / 検索 · Ctrl+S 保存",
-            "Tab / Ctrl+1–7 分区 · ↑↓ 选项 · ←→ 调整 · Space/Enter 切换 · / 搜索 · Ctrl+S 保存",
-            "Tab / Ctrl+1–7 섹션 · ↑↓ 항목 · ←→ 변경 · Space/Enter 전환 · / 검색 · Ctrl+S 저장",
+            "Tab / Ctrl+1–8 Sections · ↑↓ Item · ←→ Step · Space/Enter Toggle · / Search · Ctrl+S Save",
+            "Tab / Ctrl+1–8 カテゴリ · ↑↓ 項目 · ←→ 変更 · Space/Enter 切替 · / 検索 · Ctrl+S 保存",
+            "Tab / Ctrl+1–8 分区 · ↑↓ 选项 · ←→ 调整 · Space/Enter 切换 · / 搜索 · Ctrl+S 保存",
+            "Tab / Ctrl+1–8 섹션 · ↑↓ 항목 · ←→ 변경 · Space/Enter 전환 · / 검색 · Ctrl+S 저장",
+        )
+    }
+
+    pub fn toggle_key_title(self) -> &'static str {
+        self.pick("Key to open the simple window", "シンプルな画面を開くキー", "打开简洁窗口的快捷键", "간단한 창을 여는 키")
+    }
+
+    pub fn toggle_details_key_title(self) -> &'static str {
+        self.pick("Key to open the detailed window", "詳細画面を開くキー", "打开详细窗口的快捷键", "자세한 창을 여는 키")
+    }
+
+    pub fn shortcut_card_hint(self) -> &'static str {
+        self.pick(
+            "Works in every app. Press Enter, then the new keys. Save with Ctrl+S.",
+            "どのアプリからでも使えます。Enter の後に新しいキーを押し、Ctrl+S で保存します。",
+            "在任何应用中都可使用。按 Enter，再按新的快捷键，然后用 Ctrl+S 保存。",
+            "모든 앱에서 사용할 수 있습니다. Enter를 누르고 새 키를 누른 뒤 Ctrl+S로 저장합니다.",
+        )
+    }
+
+    pub fn shortcut_recording_hint(self) -> &'static str {
+        self.pick(
+            "Backspace turns the shortcut off. Esc keeps the current one.",
+            "Backspace で割り当てなし、Esc で今のキーのまま戻ります。",
+            "Backspace 取消分配，Esc 保留当前快捷键。",
+            "Backspace는 할당 해제, Esc는 현재 키를 유지합니다.",
+        )
+    }
+
+    pub fn shortcut_elsewhere(self) -> &'static str {
+        self.pick(
+            "Assign a key to this command in your desktop's settings.",
+            "OS やデスクトップの設定で、このコマンドにキーを割り当ててください。",
+            "请在系统或桌面设置中为此命令分配快捷键。",
+            "운영체제나 데스크톱 설정에서 이 명령에 키를 할당하세요.",
+        )
+    }
+
+    pub fn press_keys(self) -> &'static str {
+        self.pick("Press the keys…", "キーを押してください…", "请按下快捷键…", "키를 누르세요…")
+    }
+
+    pub fn shortcut_rejected(self) -> &'static str {
+        self.pick(
+            "Hold Super, Ctrl or Alt with a letter, number or named key",
+            "Super・Ctrl・Alt と、文字・数字などのキーを組み合わせてください",
+            "请将 Super、Ctrl 或 Alt 与字母、数字等按键组合使用",
+            "Super, Ctrl 또는 Alt를 문자, 숫자 등의 키와 함께 누르세요",
         )
     }
 
@@ -475,10 +534,10 @@ impl L10n {
                 "언어, 글꼴 크기, 창 크기, 투명도 및 색상 테마를 실시간 미리보기로 설정합니다.",
             ),
             1 => self.pick(
-                "Choose which tabs appear, their order, and window layout.",
-                "表示するタブのオン/オフ、並び順、ポップアップ配置を設定します。",
-                "选择显示的标签页、排序以及弹窗位置与布局。",
-                "표시할 탭, 순서 및 창 배치 레이아웃을 설정합니다.",
+                "Choose which tabs appear, their order, and the window layout.",
+                "表示するタブと並び順、ポップアップの配置を設定します。",
+                "选择显示的标签页、排序和弹窗布局。",
+                "표시할 탭과 순서, 창 배치를 설정합니다.",
             ),
             2 => self.pick(
                 "Turn individual kopipe capabilities on or off.",
@@ -504,12 +563,13 @@ impl L10n {
                 "调整历史记录保留上限、保存天数与 Enter 默认行为。",
                 "기록 보관 한도, 보관 기간 및 기본 Enter 동작을 조정합니다.",
             ),
-            _ => self.pick(
+            6 => self.pick(
                 "Configure offline-first multi-machine sync over Tailscale. Secrets are never synced.",
                 "Tailscale 経由のオフライン対応マルチマシン同期を設定します。シークレットは同期されません。",
                 "配置基于 Tailscale 的离线优先多机同步。密钥永不同步。",
                 "Tailscale 기반 오프라인 우선 멀티머신 동기화를 설정합니다. 시크릿은 동기화되지 않습니다.",
             ),
+            _ => self.keybindings_section_subtitle(),
         }
     }
 
@@ -687,7 +747,8 @@ impl L10n {
             3 => self.pick("Privacy & Secrets", "プライバシー・機密", "隐私与密钥", "개인정보 및 시크릿"),
             4 => self.pick("Agent & MCP", "Agent・MCP", "Agent 与 MCP", "Agent 및 MCP"),
             5 => self.pick("History & Paste", "履歴・貼り付け", "历史与粘贴", "기록 및 붙여넣기"),
-            _ => self.pick("Sync", "同期", "同步", "동기화"),
+            6 => self.pick("Sync", "同期", "同步", "동기화"),
+            _ => self.keybindings_section_label(),
         }
     }
 

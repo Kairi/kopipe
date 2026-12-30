@@ -107,11 +107,11 @@
 <li><strong>Paste the time.</strong> Put your cursor in an email and <a href="manual.html#hotkey">open kopipe</a>. Type <code>fri</code>, check the date and press <kbd>Enter</kbd>.</li>
 <li><strong>Paste the link.</strong> Open kopipe again, type <code>design</code> and press <kbd>Enter</kbd>. Keep writing.</li>
 </ol>
-<p>To paste by hand, press <kbd>Shift+Enter</kbd>. It only puts the selected text on your clipboard. You can also try the <a href="index.html#try">interactive invitation</a> in your browser before you <a href="index.html#install">install kopipe</a>.</p>
+<p>To paste by hand, press <kbd>Shift+Enter</kbd>. It only puts the selected text on your clipboard. You can also try the <a href="index.html#try">interactive invitation</a> in your browser before you <a href="index.html#install">install kopipe</a>. After installing, the <a href="manual.html#tutorial">tutorial</a> lets you practise the same steps with sample items.</p>
 <details class="fold">
 <summary>New copies don’t appear</summary>
 <div>
-<p>Check the popup and run <code>kopipe doctor</code>. A recording failure needs a <a href="manual.html#install">working clipboard watcher</a>. In an active Hyprland session, <code>kopipe setup</code> also checks the shortcut.</p>
+<p>Check the popup and run <code>kopipe doctor</code>. A recording failure needs a <a href="manual.html#install">working clipboard watcher</a>. In an active Hyprland or Sway session, <code>kopipe setup</code> also checks the shortcut.</p>
 </div>
 </details>
 <details class="fold">
@@ -171,7 +171,7 @@
               alt="The detailed window. Two rows of tabs are at the top, the history is on the left and a card with the title, description and picture of the selected link is on the right." />
           </figure>
 <p>While you type a search, <kbd>Tab</kbd> still opens the detailed window. <kbd>Space</kbd> adds a space to your search, so press <kbd>↓</kbd> first to switch with it. A <a href="#tabs">tab shortcut</a> such as <kbd data-key="tab.snippets">Alt+S</kbd> also opens the detailed window. To start there every time, choose another <a href="manual.html#config">start tab</a>.</p>
-<aside class="tip"><strong>On Hyprland</strong> Hold <kbd>Super+Ctrl</kbd> and press <kbd>V</kbd> again to select the next copy. Release the keys to paste it. <kbd>Super+Ctrl+Shift+V</kbd> opens the detailed window at once. On other systems, <a href="manual.html#hotkey">bind a key</a> to <code>kopipe toggle --details</code>.</aside>
+<aside class="tip"><strong>On Hyprland</strong> Hold <kbd>Super+Ctrl</kbd> and press <kbd>V</kbd> again to select the next copy. Release the keys to paste it. On Hyprland and Sway, <kbd>Super+Ctrl+Shift+V</kbd> opens the detailed window at once. <a href="manual.html#change-keys">You can change both keys</a>. On other systems, <a href="manual.html#hotkey">bind a key</a> to <code>kopipe toggle --details</code>.</aside>
 </div>
 </section>
 <section id="romaji-search" class="daily">
@@ -245,7 +245,7 @@
 <details class="fold">
 <summary>Omarchy and Sway</summary>
 <div>
-<p>On Omarchy, kopipe opens without a title bar. With the default shortcut, <kbd>Super+Ctrl+V</kbd> opens the popup and closes it again. On Sway, kopipe can recognize a focused Firefox window and paste into a terminal such as foot.</p>
+<p>On Omarchy, kopipe opens without a title bar. With the default shortcut, <kbd>Super+Ctrl+V</kbd> opens the popup and closes it again. On Sway, kopipe can recognize a focused Firefox window and paste into a terminal such as foot. <code>kopipe setup</code> binds <kbd>Super+Ctrl+V</kbd> there too if the key is free.</p>
 </div>
 </details>
 </div>
@@ -342,9 +342,9 @@
 <p>Hold <kbd>Ctrl</kbd> for 850 ms to see the keys for the selected row. On a command you see one set. Release it, press <kbd data-key="tab.links">Alt+U</kbd>, select a URL and hold <kbd>Ctrl</kbd> again to see <kbd data-key="OpenSelectedUrl">Ctrl+O</kbd> for <a href="#links">opening the link in your browser</a>.</p>
 <p><kbd data-key="OpenCommandPalette">Ctrl+Shift+P</kbd> or <kbd data-key="OpenCommandPalette.2">Ctrl+Space</kbd> finds any command, tab or <strong>Sync now</strong> by name.</p>
 <details class="fold">
-<summary>Search in Settings</summary>
+<summary>Search in Settings and change keys</summary>
 <div>
-<p>Press <kbd>/</kbd> in Settings to search all sections (<kbd>Ctrl+1</kbd>–<kbd>Ctrl+7</kbd>). <strong>Sync</strong> connects your computers and shows how each one syncs. Tailscale HTTP MCP is under <strong>AI &amp; MCP</strong>. Reorder tabs with <kbd>←</kbd> and <kbd>→</kbd>.</p>
+<p>Press <kbd>/</kbd> in Settings to search all sections (<kbd>Ctrl+1</kbd>–<kbd>Ctrl+8</kbd>). <strong>Sync</strong> connects your computers and shows how each one syncs. Tailscale HTTP MCP is under <strong>AI &amp; MCP</strong>. Reorder tabs with <kbd>←</kbd> and <kbd>→</kbd>. Under <strong>Keybindings</strong> (<kbd>Ctrl+8</kbd>), change <a href="manual.html#change-keys">the keys that open kopipe</a> and <a href="manual.html#ui-keys">12 keys inside it</a>.</p>
 </div>
 </details>
 <details class="fold">

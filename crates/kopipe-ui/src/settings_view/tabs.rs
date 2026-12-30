@@ -4,6 +4,8 @@ use gpui_kit::component::*;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
+pub(super) const FIRST_TAB: usize = 3;
+
 impl KopipeWindow {
     pub(super) fn render_settings_tabs_section(&self, cx: &mut Context<Self>) -> AnyElement {
         let palette = &self.palette;
@@ -45,24 +47,36 @@ impl KopipeWindow {
                 },
                 cx,
             ))
-            .child(self.setting_card(
-                1,
-                "layout-compact",
-                t.pick(
-                    "Compact Mode (Single-Pane List)",
-                    "コンパクト表示（1ペイン一覧）",
-                    "紧凑模式（单栏列表）",
-                    "컴팩트 모드 (단일 목록)",
-                ),
-                t.pick(
-                    "Hide the right preview pane by default for a tighter list view (toggle anytime with Ctrl+/).",
-                    "既定で右側のプレビュー欄を隠し、一覧をすっきり表示します（Ctrl+/ でいつでも切り替えられます）。",
-                    "默认隐藏右侧预览栏以获得更紧凑的列表（随时可按 Ctrl+/ 切换）。",
-                    "기본으로 오른쪽 미리보기를 숨겨 목록을 간결하게 표시합니다(Ctrl+/ 로 언제든 전환 가능).",
-                ),
-                SettingValue::Toggle(draft.ui.compact_mode),
-                cx,
-            ))
+            .child({
+                let compact_key = self.key_label(kopipe_core::UiKeyAction::ToggleCompact);
+                let compact_desc = match t.0 {
+                    kopipe_core::UiLanguage::En => format!(
+                        "Hide the right preview pane by default for a tighter list view (toggle anytime with {compact_key})."
+                    ),
+                    kopipe_core::UiLanguage::Ja => format!(
+                        "既定で右側のプレビュー欄を隠し、一覧をすっきり表示します（{compact_key} でいつでも切り替えられます）。"
+                    ),
+                    kopipe_core::UiLanguage::Zh => format!(
+                        "默认隐藏右侧预览栏以获得更紧凑的列表（随时可按 {compact_key} 切换）。"
+                    ),
+                    kopipe_core::UiLanguage::Ko => format!(
+                        "기본으로 오른쪽 미리보기를 숨겨 목록을 간결하게 표시합니다({compact_key} 로 언제든 전환 가능)."
+                    ),
+                };
+                self.setting_card(
+                    1,
+                    "layout-compact",
+                    t.pick(
+                        "Compact Mode (Single-Pane List)",
+                        "コンパクト表示（1ペイン一覧）",
+                        "紧凑模式（单栏列表）",
+                        "컴팩트 모드 (단일 목록)",
+                    ),
+                    compact_desc,
+                    SettingValue::Toggle(draft.ui.compact_mode),
+                    cx,
+                )
+            })
             .child(self.setting_card(
                 2,
                 "layout-pins-first",
@@ -82,7 +96,7 @@ impl KopipeWindow {
                 cx,
             ))
             .children(enabled_tabs.iter().enumerate().map(|(idx, tab_id)| {
-                let focus_idx = 3 + idx;
+                let focus_idx = FIRST_TAB + idx;
                 let focused = self.settings_focus_idx == focus_idx;
                 let tab_for_toggle = tab_id.clone();
                 let tab_for_up = tab_id.clone();
@@ -287,7 +301,7 @@ impl KopipeWindow {
                 }
             }))
             .children(disabled_tabs.iter().enumerate().map(|(idx, tab_id)| {
-                let focus_idx = 3 + enabled_count + idx;
+                let focus_idx = FIRST_TAB + enabled_count + idx;
                 let focused = self.settings_focus_idx == focus_idx;
                 let tab_for_enable = tab_id.clone();
                 let row = div()

@@ -11,10 +11,11 @@ impl KopipeWindow {
         idx: usize,
         id: &'static str,
         title: &'static str,
-        description: &'static str,
+        description: impl Into<SharedString>,
         value: SettingValue,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let description: SharedString = description.into();
         let palette = &self.palette;
         let focused = idx == self.settings_focus_idx && self.focused_sync_act().is_none();
         let hover_bg = hex_alpha(palette.selection_bg, 0.45);
@@ -74,6 +75,19 @@ impl KopipeWindow {
                 .font_weight(FontWeight::MEDIUM)
                 .child(label)
                 .child(icons::icon_glyph(icons::SYNC, rgb(palette.accent)))
+                .into_any_element(),
+            SettingValue::Keys(label, recording) => div()
+                .flex_shrink_0()
+                .px_2p5()
+                .py_1()
+                .rounded_md()
+                .border_1()
+                .bg(if recording { rgb(palette.accent) } else { inner_bg })
+                .border_color(rgb(if recording { palette.accent } else { palette.border }))
+                .text_color(rgb(if recording { palette.background } else { palette.accent }))
+                .text_xs()
+                .font_weight(FontWeight::MEDIUM)
+                .child(label)
                 .into_any_element(),
             SettingValue::Segmented { options, on_pick } => {
                 let accent = palette.accent;

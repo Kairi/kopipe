@@ -2,7 +2,7 @@
 
 Run `kopipe config path` to locate the active file and `kopipe config show` to see the effective settings. An explicit `XDG_CONFIG_HOME` takes priority. Linux and macOS normally use `~/.config/kopipe/config.toml`. Windows also checks that path before using `%APPDATA%\kopipe\config.toml`.
 
-Use <!--key:OpenSettings-->`Ctrl+,` in the popup (`Ctrl+1` through `Ctrl+7` switch sections, including **AI & MCP** and **Sync**, which connects your computers and shows how each one syncs), `kopipe config set` or a text editor. The daemon watches `config.toml` and applies changes live, including starting, restarting or stopping the Tailscale Sync Hub and Tailscale HTTP MCP workers without restarting `kopipe daemon`. Changes to installed shortcuts, services and stdio agent connections require separate setup.
+Use <!--key:OpenSettings-->`Ctrl+,` in the popup (`Ctrl+1` through `Ctrl+8` switch sections, including **AI & MCP**, **Sync**, which connects your computers and shows how each one syncs, and **Keybindings**), `kopipe config set` or a text editor. The daemon watches `config.toml` and applies changes live, including starting, restarting or stopping the Tailscale Sync Hub and Tailscale HTTP MCP workers without restarting `kopipe daemon`. On Hyprland and Sway, Settings and `kopipe config set` also apply new launch keys at once. After you change `[shortcuts]` in a text editor, run `kopipe setup`. Changes to services and stdio agent connections require separate setup.
 
 History starts with the most recently used clips. The **Favorites** tab shows pins separately. Turn on **Tabs & Layout → Show pinned clips first** to group pins above the other clips when the search is empty. This does not affect search ranking or retention.
 
@@ -26,6 +26,13 @@ kopipe config set ui.tabs "all,pinned,snippets,later,shell,secrets"
 
 # Group pins first in the popup. Set false to return to last-used order.
 kopipe config set ui.pins_first true
+
+# Change the keys that open the simple and the detailed window (Hyprland and Sway, "" for none)
+kopipe config set shortcuts.toggle "Super+Shift+Space"
+kopipe config set shortcuts.toggle_details "Super+Shift+D"
+
+# Change a key inside kopipe
+kopipe config set keybindings.edit_selected "Ctrl+G"
 
 # Disable smart auto-paste (copy-only on Enter)
 kopipe config set features.auto_paste false
@@ -58,6 +65,52 @@ kopipe config reset
 ```
 
 ---
+
+## First run
+
+On a new computer, where neither `config.toml` nor `kopipe.db` exists yet, `kopipe setup` prepares an interactive tutorial and opens it if a desktop session is available. If not, it appears the next time you open kopipe. An upgrade never starts it. The tutorial uses practice items, so your history and clipboard stay as they are.
+
+```bash
+# Set up without opening the tutorial now
+kopipe setup --no-ui
+
+# Open the tutorial at any time
+kopipe ui --welcome
+```
+
+## Keys
+
+Open **Settings → Keybindings** (<!--key:OpenSettings-->`Ctrl+,`, then `Ctrl+8`) to change keys by pressing them.
+
+### Keys that open kopipe
+
+`[shortcuts]` holds the keys that work in every app. `toggle` opens the simple window and `toggle_details` the detailed one. Use `""` for no key.
+
+| Desktop | What kopipe does |
+| --- | --- |
+| Hyprland, Sway | Adds the keys to your Hyprland config or `~/.config/sway/config`, in a block that it manages. It refuses a key that something else uses and restores the file if the reload fails. It does not edit a config file that is a symlink. |
+| GNOME, KDE, other Linux desktops, macOS, Windows | Shows the steps for your desktop and the exact commands to copy. |
+
+### Keys inside kopipe
+
+`[keybindings]` holds 12 keys that you can change.
+
+| Name | Default | Action |
+| --- | --- | --- |
+| `toggle_detail` | `Space` | Switch between the simple and the detailed window |
+| `select_row` | `Ctrl+X` | Select several rows |
+| `toggle_pin` | `Ctrl+S` | Pin or unpin |
+| `delete_selected` | `Ctrl+D` | Delete |
+| `edit_selected` | `Ctrl+E` | Edit a text or an image |
+| `open_reader` | `Ctrl+R` | Open Reader View |
+| `open_settings` | `Ctrl+,` | Open Settings |
+| `open_command_palette` | `Ctrl+Shift+P` | Open the Command Palette |
+| `cycle_scope` | `Ctrl+F` | Search all apps or only the current one |
+| `new_item` | `Ctrl+Shift+A` | Create a note, snippet or secret |
+| `toggle_compact` | `Ctrl+/` | Hide or show the preview |
+| `toggle_expand_preview` | `Ctrl+L` | Expand the preview |
+
+Use Ctrl, Alt or Super with another key. `F1` to `F24` also work alone, and plain `Space` is reserved for `toggle_detail`. kopipe rejects keys that two of these actions would share, as well as keys reserved for typing, navigation, pasting, tab switching, or fixed popup actions. The hints at the bottom, the Keyboard Guide and the Command Palette show your keys.
 
 ## Tab order and shortcuts
 
@@ -93,6 +146,26 @@ height = 680.0
 default_scope = "global"
 compact_mode = false
 pins_first = false
+
+[shortcuts]
+# Keys that open kopipe from any app (Hyprland and Sway). "" = none
+toggle = "Super+Ctrl+V"
+toggle_details = "Super+Ctrl+Shift+V"
+
+[keybindings]
+# Keys inside kopipe
+toggle_detail = "Space"
+select_row = "Ctrl+X"
+toggle_pin = "Ctrl+S"
+delete_selected = "Ctrl+D"
+edit_selected = "Ctrl+E"
+open_reader = "Ctrl+R"
+open_settings = "Ctrl+,"
+open_command_palette = "Ctrl+Shift+P"
+cycle_scope = "Ctrl+F"
+new_item = "Ctrl+Shift+A"
+toggle_compact = "Ctrl+/"
+toggle_expand_preview = "Ctrl+L"
 
 [theme]
 # "auto" (Omarchy/OS) | "tokyo-night" | "catppuccin-mocha" | "gruvbox-dark" | "nord" | "light"

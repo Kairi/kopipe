@@ -7,7 +7,7 @@ pub(crate) use tabs::pin_label;
 
 pub(crate) const CTRL_HOLD_HELP_DELAY: std::time::Duration = std::time::Duration::from_millis(850);
 
-type Row = (&'static str, &'static str);
+type Row = (std::borrow::Cow<'static, str>, &'static str);
 
 struct TabKey {
     tab: CategoryTab,
@@ -30,12 +30,23 @@ pub(crate) struct Help {
 }
 
 impl Help {
-    pub(crate) fn new(icon: &'static str, title: &'static str, rows: Vec<Row>) -> Self {
+    pub(crate) fn new<K: Into<std::borrow::Cow<'static, str>>>(
+        icon: &'static str,
+        title: &'static str,
+        rows: Vec<(K, &'static str)>,
+    ) -> Self {
+        let rows = rows.into_iter().map(|(k, l)| (k.into(), l)).collect();
         Self { context: Section { icon, title, rows }, note: None, sections: Vec::new(), tabs: Vec::new() }
     }
 
-    pub(crate) fn section(mut self, icon: &'static str, title: &'static str, rows: Vec<Row>) -> Self {
+    pub(crate) fn section<K: Into<std::borrow::Cow<'static, str>>>(
+        mut self,
+        icon: &'static str,
+        title: &'static str,
+        rows: Vec<(K, &'static str)>,
+    ) -> Self {
         if !rows.is_empty() {
+            let rows = rows.into_iter().map(|(k, l)| (k.into(), l)).collect();
             self.sections.push(Section { icon, title, rows });
         }
         self
@@ -52,8 +63,12 @@ impl Help {
     }
 
     #[cfg(test)]
-    pub(super) fn rows(&self) -> impl Iterator<Item = Row> + '_ {
-        self.context.rows.iter().chain(self.sections.iter().flat_map(|s| &s.rows)).copied()
+    pub(super) fn rows(&self) -> impl Iterator<Item = (&str, &'static str)> + '_ {
+        self.context
+            .rows
+            .iter()
+            .chain(self.sections.iter().flat_map(|s| &s.rows))
+            .map(|(k, l)| (k.as_ref(), *l))
             .chain(self.tabs.iter().flat_map(|t| [(t.number, t.label), (t.initial, t.label)]))
     }
 }
@@ -75,8 +90,11 @@ impl KopipeWindow {
             cx.spawn(async move |this, cx| {
                 cx.background_executor().timer(CTRL_HOLD_HELP_DELAY).await;
                 let _ = this.update(cx, |this, cx| {
-                    if this.ctrl_pressed && !this.ctrl_used_combo && !this.app.one_hand_paste_armed && this.ctrl_hold_gen == generation {
+                    if this.ctrl_pressed && this.shortcut_recorder.is_none() && !this.ctrl_used_combo && !this.app.one_hand_paste_armed && this.ctrl_hold_gen == generation {
                         this.keybind_overlay_open = true;
+                        if let Some(st) = &mut this.onboarding {
+                            st.mark_key_guide_opened();
+                        }
                         this.help_scroll.set_offset(point(px(0.), px(0.)));
                         cx.notify();
                     }
@@ -112,6 +130,9 @@ impl KopipeWindow {
         } else {
             self.keybind_overlay_open = true;
             self.keybind_overlay_pinned = true;
+            if let Some(st) = &mut self.onboarding {
+                st.mark_key_guide_opened();
+            }
             self.help_scroll.set_offset(point(px(0.), px(0.)));
             cx.notify();
         }

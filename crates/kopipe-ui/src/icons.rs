@@ -208,6 +208,7 @@ pub fn settings_section_icon(section: SettingsSection) -> &'static str {
         SettingsSection::AgentAndMcp => ROBOT,
         SettingsSection::HistoryAndPaste => HISTORY,
         SettingsSection::Sync => SYNC,
+        SettingsSection::Keybindings => KEYBOARD,
     }
 }
 
@@ -249,6 +250,8 @@ pub fn palette_command_icon(id: PaletteCommandId) -> &'static str {
         PaletteCommandId::ToggleIncognito => INCOGNITO,
         PaletteCommandId::SyncNow => SYNC,
         PaletteCommandId::OpenSettings => SETTINGS,
+        PaletteCommandId::OpenKeybindings => KEYBOARD,
+        PaletteCommandId::OpenOnboarding => SPARKLE,
         PaletteCommandId::OpenKeyboardGuide => KEYBOARD,
         PaletteCommandId::SwitchTab(tab) => category_icon(tab),
         PaletteCommandId::SetLanguage(_) => TRANSLATE,

@@ -610,3 +610,66 @@ fn excludes_prompts_from_text_and_timeline_and_supports_dir_and_search_help(
 
     cx.run_until_parked();
 }
+
+#[cfg(target_os = "linux")]
+#[gpui_kit::test]
+fn settings_record_the_keys_that_open_kopipe_and_write_them_to_hyprland(cx: &mut TestAppContext) {
+    use crate::popup::{ResidentPopup, dispatch};
+    let env = TempKopipeEnv::new("settings-shortcuts");
+    let hypr = env.root.join("config/hypr");
+    std::fs::create_dir_all(&hypr).unwrap();
+    let file = hypr.join("hyprland.lua");
+    let user = "hl.bind(\"SUPER + K\", hl.dsp.exec_cmd(\"mine\"))\n";
+    std::fs::write(&file, user).unwrap();
+    let (win, view) = open_window_at_size(cx, CategoryTab::All, 1200., 1400.);
+    interact(cx, win, |w, cx| {
+        view.update(cx, |view, _| view.manages_shortcuts = true);
+        for key in ["ctrl-,", "ctrl-8"] {
+            w.press(key, cx);
+        }
+        let keys = |cx: &App| {
+            let keys = &view.read(cx).settings_draft.shortcuts;
+            (keys.toggle.to_string(), keys.toggle_details.to_string())
+        };
+        // Keys that are not usable, or that Settings itself knows, never leave the card.
+        for key in ["enter", "j", "shift-j", "ctrl-v"] {
+            w.press(key, cx);
+        }
+        assert!(view.read(cx).settings_status.is_some());
+        w.press("ctrl-super-1", cx);
+        assert_eq!(keys(cx).0, "Super+Ctrl+1");
+        w.press("enter", cx);
+        w.press("escape", cx);
+        assert!(view.read(cx).settings_open);
+        assert_eq!(keys(cx).0, "Super+Ctrl+1");
+
+        w.press("down", cx);
+        w.press("enter", cx);
+        w.press("backspace", cx);
+        assert_eq!(keys(cx).1, "");
+        w.press("ctrl-s", cx);
+        assert_eq!(view.read(cx).app.config.shortcuts, view.read(cx).settings_draft.shortcuts);
+    });
+    let saved = std::fs::read_to_string(&file).unwrap();
+    assert!(saved.starts_with(user) && saved.contains("\"SUPER + CTRL + 1\""), "{saved}");
+    assert!(!saved.contains("--details") && !saved.contains("CTRL + V"), "{saved}");
+
+    // The key that opens kopipe now reaches it as a command.
+    let mut active = Some(ResidentPopup::new(win.into(), &view));
+    interact(cx, win, |w, cx| w.press("enter", cx));
+    let cmd = kopipe_ipc::UiCommand::Toggle { details: false };
+    cx.update(|cx| assert!(dispatch(&mut active, cmd, std::time::Instant::now(), cx).is_none()));
+    interact(cx, win, |w, cx| {
+        assert_eq!(view.read(cx).settings_draft.shortcuts.toggle_details.to_string(), "Super+Ctrl+1");
+        // Both cannot use one key, and neither can use one of the user's.
+        w.press("ctrl-s", cx);
+        assert!(view.read(cx).settings_status.as_ref().unwrap().contains("both"));
+        w.press("enter", cx);
+        w.press("super-k", cx);
+        w.press("ctrl-s", cx);
+        assert!(view.read(cx).settings_status.as_ref().unwrap().contains("Super+K is already used"));
+        assert!(view.read(cx).app.config.shortcuts.toggle_details.is_off());
+    });
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), saved);
+    assert!(kopipe_core::KopipeConfig::load().unwrap().shortcuts.toggle_details.is_off());
+}

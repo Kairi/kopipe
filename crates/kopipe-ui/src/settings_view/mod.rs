@@ -5,6 +5,7 @@ mod controls;
 mod features_privacy;
 mod history_sync;
 mod navigation;
+mod shortcuts;
 mod sync_setup;
 mod sync_status;
 mod tabs;
@@ -28,10 +29,11 @@ pub enum SettingsSection {
     AgentAndMcp,
     HistoryAndPaste,
     Sync,
+    Keybindings,
 }
 
 impl SettingsSection {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::Appearance,
         Self::TabsAndLayout,
         Self::Features,
@@ -39,6 +41,7 @@ impl SettingsSection {
         Self::AgentAndMcp,
         Self::HistoryAndPaste,
         Self::Sync,
+        Self::Keybindings,
     ];
 }
 
@@ -46,6 +49,8 @@ impl SettingsSection {
 pub(super) enum SettingValue {
     Toggle(bool),
     Choice(String),
+    /// A key combination, highlighted while kopipe waits for a new one.
+    Keys(String, bool),
     Segmented {
         options: Vec<(&'static str, bool)>,
         on_pick: fn(&mut KopipeWindow, usize),
@@ -80,6 +85,7 @@ impl KopipeWindow {
                 SettingsSection::AgentAndMcp => self.render_settings_agent_section(cx),
                 SettingsSection::HistoryAndPaste => self.render_settings_history_section(cx),
                 SettingsSection::Sync => self.render_settings_sync_section(cx),
+                SettingsSection::Keybindings => self.render_settings_keybindings_section(cx),
             }
         };
 
@@ -369,6 +375,21 @@ impl KopipeWindow {
                                 .on_click(cx.listener(|_, _, _, _| {
                                     backend::open_config_file();
                                 })),
+                            )
+                            .child(
+                                chrome::button(
+                                    "settings-open-tutorial",
+                                    icons::SPARKLE,
+                                    t.pick("Tutorial", "チュートリアル", "教程", "튜토리얼"),
+                                    None,
+                                    chrome::ButtonTone::Ghost,
+                                    palette,
+                                )
+                                .text_xs()
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.open_onboarding(window, cx);
+                                }))
+                                .test_support(),
                             )
                             .child(
                                 chrome::button(

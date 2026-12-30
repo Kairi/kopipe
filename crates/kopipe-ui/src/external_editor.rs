@@ -185,6 +185,9 @@ impl KopipeWindow {
     }
 
     pub(super) fn open_in_external_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.settings_open || self.onboarding.is_some() {
+            return;
+        }
         let (mut edit, text, tab) = match &self.right_mode {
             RightPaneMode::InlineTextEdit { editor } => (
                 match &self.app.draft {

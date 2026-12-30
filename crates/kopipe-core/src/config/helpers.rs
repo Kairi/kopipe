@@ -260,3 +260,75 @@ pub fn export_text_to_dir(dir: &Path, text: &str) -> Result<PathBuf> {
     export_bytes_to_dir(dir, ext, text.as_bytes())
 }
 
+/// Marker file path inside `data_dir`, created only by `kopipe setup` on a brand-new installation.
+pub fn onboarding_pending_path_in(data_dir: &Path) -> PathBuf {
+    data_dir.join("onboarding.pending")
+}
+
+/// Marker file created only by `kopipe setup` on a brand-new installation.
+pub fn onboarding_pending_path() -> PathBuf {
+    onboarding_pending_path_in(&default_data_dir())
+}
+
+/// Whether the first-run onboarding walkthrough is waiting to be shown inside `data_dir`.
+pub fn is_onboarding_pending_in(data_dir: &Path) -> bool {
+    onboarding_pending_path_in(data_dir).is_file()
+}
+
+/// Whether the first-run onboarding walkthrough is waiting to be shown.
+pub fn is_onboarding_pending() -> bool {
+    is_onboarding_pending_in(&default_data_dir())
+}
+
+/// Records that first-run onboarding should open on the user's next launch inside `data_dir`.
+pub fn mark_onboarding_pending_in(data_dir: &Path) -> Result<()> {
+    let path = onboarding_pending_path_in(data_dir);
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)
+            .with_context(|| format!("create data directory {}", parent.display()))?;
+    }
+    match fs::symlink_metadata(&path) {
+        Ok(meta) => {
+            anyhow::ensure!(
+                !meta.file_type().is_symlink() && meta.is_file(),
+                "refusing to use non-regular onboarding marker {}",
+                path.display()
+            );
+            return Ok(());
+        }
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+        Err(err) => {
+            return Err(err).with_context(|| format!("inspect onboarding marker {}", path.display()));
+        }
+    }
+    use std::io::Write;
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&path)
+        .with_context(|| format!("create onboarding marker {}", path.display()))?;
+    file.write_all(b"pending\n")
+        .with_context(|| format!("write onboarding marker {}", path.display()))?;
+    Ok(())
+}
+
+/// Records that first-run onboarding should open on the user's next launch.
+pub fn mark_onboarding_pending() -> Result<()> {
+    mark_onboarding_pending_in(&default_data_dir())
+}
+
+/// Marks first-run onboarding as finished or skipped inside `data_dir` (idempotent).
+pub fn clear_onboarding_pending_in(data_dir: &Path) -> Result<()> {
+    let path = onboarding_pending_path_in(data_dir);
+    match fs::remove_file(&path) {
+        Ok(()) => Ok(()),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(err) => Err(err).with_context(|| format!("remove onboarding marker {}", path.display())),
+    }
+}
+
+/// Marks first-run onboarding as finished or skipped (idempotent).
+pub fn clear_onboarding_pending() -> Result<()> {
+    clear_onboarding_pending_in(&default_data_dir())
+}
+

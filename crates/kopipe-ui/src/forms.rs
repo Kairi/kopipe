@@ -548,6 +548,9 @@ impl KopipeWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.onboarding.is_some() {
+            return;
+        }
         match &self.right_mode {
             RightPaneMode::InlineTextEdit { .. } | RightPaneMode::InlineImageEdit(_) => {
                 if !self.ask_discard(Destination::PasteOnce, window, cx) {

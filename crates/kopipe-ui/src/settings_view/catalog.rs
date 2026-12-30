@@ -1,4 +1,6 @@
 use super::navigation::step_index;
+use super::shortcuts::{DETAILS_CARD, FIRST_UI_KEYBIND, TOGGLE_CARD};
+use super::tabs::FIRST_TAB;
 use super::{
     APPEAR_FONT_SIZE, APPEAR_LANGUAGE, APPEAR_OPACITY, APPEAR_THEME, APPEAR_WINDOW_SIZE,
     SettingsSection,
@@ -8,7 +10,7 @@ use gpui_kit::base::TestSupportExt as _;
 use gpui_kit::component::*;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use kopipe_core::KopipeMatcher;
+use kopipe_core::{KopipeMatcher, UiKeyAction};
 
 pub(crate) struct SettingsSearchEntry {
     pub(crate) section: SettingsSection,
@@ -105,8 +107,22 @@ impl KopipeWindow {
                 keywords: "pin pinned sort order top ピン 置顶 고정",
             },
             SettingsSearchEntry {
+                section: SettingsSection::Keybindings,
+                item_idx: TOGGLE_CARD,
+                title: t.toggle_key_title(),
+                description: t.shortcut_card_hint(),
+                keywords: "shortcut key keybinding hotkey hyprland sway toggle open mini simple ショートカット キー 割り当て 快捷键 단축키",
+            },
+            SettingsSearchEntry {
+                section: SettingsSection::Keybindings,
+                item_idx: DETAILS_CARD,
+                title: t.toggle_details_key_title(),
+                description: t.shortcut_card_hint(),
+                keywords: "shortcut key keybinding hotkey hyprland sway toggle open full details ショートカット キー 割り当て 快捷键 단축키",
+            },
+            SettingsSearchEntry {
                 section: SettingsSection::TabsAndLayout,
-                item_idx: 3,
+                item_idx: FIRST_TAB,
                 title: t.pick("Visible tabs & order", "表示するタブと並び順", "可见标签页与顺序", "표시할 탭 및 순서"),
                 description: t.pick(
                     "Show, hide, and reorder category tabs",
@@ -616,6 +632,90 @@ impl KopipeWindow {
                 ),
                 keywords: "sync relay image storage disk size limit cap リレー 画像 容量 上限 中继 용량",
             },
+            SettingsSearchEntry {
+                section: SettingsSection::Keybindings,
+                item_idx: FIRST_UI_KEYBIND,
+                title: t.keybinding_action_label(UiKeyAction::ToggleDetail),
+                description: t.keybinding_action_desc(UiKeyAction::ToggleDetail),
+                keywords: "keybinding shortcut space detail simple view キーバインド 詳細 シンプル 快捷键 단축키",
+            },
+            SettingsSearchEntry {
+                section: SettingsSection::Keybindings,
+                item_idx: FIRST_UI_KEYBIND + 1,
+                title: t.keybinding_action_label(UiKeyAction::SelectRow),
+                description: t.keybinding_action_desc(UiKeyAction::SelectRow),
+                keywords: "keybinding shortcut select multi pick ctrl+x キーバインド 選択 複数 快捷键 단축키",
+            },
+            SettingsSearchEntry {
+                section: SettingsSection::Keybindings,
+                item_idx: FIRST_UI_KEYBIND + 2,
+                title: t.keybinding_action_label(UiKeyAction::TogglePin),
+                description: t.keybinding_action_desc(UiKeyAction::TogglePin),
+                keywords: "keybinding shortcut pin favorite ctrl+s キーバインド ピン お気に入り 快捷键 단축키",
+            },
+            SettingsSearchEntry {
+                section: SettingsSection::Keybindings,
+                item_idx: FIRST_UI_KEYBIND + 3,
+                title: t.keybinding_action_label(UiKeyAction::DeleteSelected),
+                description: t.keybinding_action_desc(UiKeyAction::DeleteSelected),
+                keywords: "keybinding shortcut delete trash bin ctrl+d キーバインド 削除 ゴミ箱 快捷键 단축키",
+            },
+            SettingsSearchEntry {
+                section: SettingsSection::Keybindings,
+                item_idx: FIRST_UI_KEYBIND + 4,
+                title: t.keybinding_action_label(UiKeyAction::EditSelected),
+                description: t.keybinding_action_desc(UiKeyAction::EditSelected),
+                keywords: "keybinding shortcut edit inline ctrl+e キーバインド 編集 快捷键 단축키",
+            },
+            SettingsSearchEntry {
+                section: SettingsSection::Keybindings,
+                item_idx: FIRST_UI_KEYBIND + 5,
+                title: t.keybinding_action_label(UiKeyAction::OpenReader),
+                description: t.keybinding_action_desc(UiKeyAction::OpenReader),
+                keywords: "keybinding shortcut reader view ctrl+r キーバインド 閲覧 快捷键 단축키",
+            },
+            SettingsSearchEntry {
+                section: SettingsSection::Keybindings,
+                item_idx: FIRST_UI_KEYBIND + 6,
+                title: t.keybinding_action_label(UiKeyAction::OpenSettings),
+                description: t.keybinding_action_desc(UiKeyAction::OpenSettings),
+                keywords: "keybinding shortcut settings ctrl+, キーバインド 設定 快捷键 단축키",
+            },
+            SettingsSearchEntry {
+                section: SettingsSection::Keybindings,
+                item_idx: FIRST_UI_KEYBIND + 7,
+                title: t.keybinding_action_label(UiKeyAction::OpenCommandPalette),
+                description: t.keybinding_action_desc(UiKeyAction::OpenCommandPalette),
+                keywords: "keybinding shortcut command palette ctrl+shift+p キーバインド コマンドパレット 快捷键 단축키",
+            },
+            SettingsSearchEntry {
+                section: SettingsSection::Keybindings,
+                item_idx: FIRST_UI_KEYBIND + 8,
+                title: t.keybinding_action_label(UiKeyAction::CycleScope),
+                description: t.keybinding_action_desc(UiKeyAction::CycleScope),
+                keywords: "keybinding shortcut scope global app ctrl+f キーバインド 範囲 快捷键 단축키",
+            },
+            SettingsSearchEntry {
+                section: SettingsSection::Keybindings,
+                item_idx: FIRST_UI_KEYBIND + 9,
+                title: t.keybinding_action_label(UiKeyAction::NewItem),
+                description: t.keybinding_action_desc(UiKeyAction::NewItem),
+                keywords: "keybinding shortcut new snippet later secret ctrl+shift+a キーバインド 新規 作成 快捷键 단축키",
+            },
+            SettingsSearchEntry {
+                section: SettingsSection::Keybindings,
+                item_idx: FIRST_UI_KEYBIND + 10,
+                title: t.keybinding_action_label(UiKeyAction::ToggleCompact),
+                description: t.keybinding_action_desc(UiKeyAction::ToggleCompact),
+                keywords: "keybinding shortcut compact mode ctrl+/ キーバインド コンパクト 快捷键 단축키",
+            },
+            SettingsSearchEntry {
+                section: SettingsSection::Keybindings,
+                item_idx: FIRST_UI_KEYBIND + 11,
+                title: t.keybinding_action_label(UiKeyAction::ToggleExpandPreview),
+                description: t.keybinding_action_desc(UiKeyAction::ToggleExpandPreview),
+                keywords: "keybinding shortcut expand preview ctrl+l キーバインド 拡大 プレビュー 快捷键 단축키",
+            },
         ]
     }
 
@@ -724,6 +824,9 @@ impl KopipeWindow {
             self.poll_sync_setup(cx);
         } else if section == SettingsSection::PrivacyAndSecrets {
             self.refresh_vault_key_status(cx);
+            cx.notify();
+        } else if section == SettingsSection::Keybindings {
+            self.refresh_shortcuts_inspection(cx);
             cx.notify();
         } else {
             cx.notify();

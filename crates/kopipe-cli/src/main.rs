@@ -60,32 +60,33 @@ fn main() -> Result<()> {
             background,
             one_shot,
             details,
+            welcome,
         } => {
             let tab = CategoryTab::from_str_name(&tab);
-            if one_shot {
-                let hypr = PlatformWindowBackend::new(KopipeConfig::load_or_default());
-                let target_window = hypr.active_window().ok().flatten();
-                kopipe_ui::run_ui(target_window, tab)?;
-            } else if background {
-                if send_ui_command(&default_ui_socket_path(), &UiCommand::Ping).is_ok() {
-                    return Ok(());
-                }
-                kopipe_ui::run_ui_server(None, false, None)?;
-            } else {
+            if !one_shot {
                 let ui_sock = default_ui_socket_path();
-                if matches!(
-                    send_ui_command(
-                        &ui_sock,
-                        &UiCommand::Open {
-                            tab: tab.as_str().to_string(),
-                        },
-                    ),
-                    Ok(UiResponse::Ok)
-                ) {
+                if background && !welcome {
+                    if send_ui_command(&ui_sock, &UiCommand::Ping).is_ok() {
+                        return Ok(());
+                    }
+                    return kopipe_ui::run_ui_server(None, false, None);
+                }
+                let command = if welcome {
+                    UiCommand::OpenWelcome
+                } else {
+                    UiCommand::Open { tab: tab.as_str().to_string() }
+                };
+                if matches!(send_ui_command(&ui_sock, &command), Ok(UiResponse::Ok)) {
                     return Ok(());
                 }
-                let hypr = PlatformWindowBackend::new(KopipeConfig::load_or_default());
-                let target_window = hypr.active_window().ok().flatten();
+            }
+            let backend = PlatformWindowBackend::new(KopipeConfig::load_or_default());
+            let target_window = backend.active_window().ok().flatten();
+            if welcome {
+                kopipe_ui::run_ui_welcome(target_window, one_shot)?;
+            } else if one_shot {
+                kopipe_ui::run_ui(target_window, tab)?;
+            } else {
                 kopipe_ui::run_ui_server(Some(tab), details, target_window)?;
             }
         }
@@ -554,7 +555,8 @@ fn main() -> Result<()> {
             mcp,
             no_service,
             no_bindings,
-        } => setup::run_setup(mcp, no_service, no_bindings)?,
+            no_ui,
+        } => setup::run_setup(mcp, no_service, no_bindings, no_ui)?,
         CommandArg::Doctor => setup::run_doctor()?,
         CommandArg::Completion { shell } => {
             generate_completion(shell, &mut std::io::stdout().lock())?
@@ -567,6 +569,20 @@ fn main() -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn welcome_can_open_in_the_resident_ui_or_once() {
+        for one_shot in [false, true] {
+            let mut args = vec!["kopipe", "ui", "--welcome"];
+            if one_shot {
+                args.push("--one-shot");
+            }
+            assert!(matches!(
+                Cli::try_parse_from(args).unwrap().command,
+                CommandArg::Ui { welcome: true, one_shot: once, .. } if once == one_shot
+            ));
+        }
+    }
 
     #[test]
     fn ui_accepts_every_configured_tab_and_rejects_typos() {

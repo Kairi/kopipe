@@ -433,15 +433,21 @@ pub(crate) fn handle_config_cli(sock: &std::path::Path, action: ConfigAction, as
             }
         }
         ConfigAction::Set { key, value } => {
-            let mut cfg = KopipeConfig::load()?;
+            let before = KopipeConfig::load()?;
+            let mut cfg = before.clone();
             cfg.set_key(&key, &value)?;
-            cfg.save()?;
+            save_with_changed_shortcuts(&before, &cfg)?;
             notify_config_reload(sock);
             println!("Updated {key} = {}", cfg.get_key(&key)?);
         }
         ConfigAction::Reset => {
             let cfg = KopipeConfig::default();
-            cfg.save()?;
+            // A file that cannot be read has no known shortcuts to move.
+            if let Ok(before) = KopipeConfig::load() {
+                save_with_changed_shortcuts(&before, &cfg)?;
+            } else {
+                cfg.save()?;
+            }
             notify_config_reload(sock);
             println!("Reset configuration to defaults at {}", path.display());
         }
@@ -454,6 +460,7 @@ pub(crate) fn handle_config_cli(sock: &std::path::Path, action: ConfigAction, as
             if !path.exists() {
                 KopipeConfig::default().save()?;
             }
+            let before = KopipeConfig::load().ok();
             let default_editor = if cfg!(target_os = "windows") {
                 "notepad"
             } else {
@@ -464,10 +471,29 @@ pub(crate) fn handle_config_cli(sock: &std::path::Path, action: ConfigAction, as
                 anyhow::bail!("editor exited with status {status}");
             }
             // Validate TOML after editing
-            let _ = KopipeConfig::load()?;
+            let cfg = KopipeConfig::load()?;
             notify_config_reload(sock);
             println!("Saved and reloaded {}", path.display());
+            if let Some(before) = before {
+                bind_changed_shortcuts(&before, &cfg)?;
+            }
         }
+    }
+    Ok(())
+}
+
+fn save_with_changed_shortcuts(before: &KopipeConfig, cfg: &KopipeConfig) -> Result<()> {
+    if !kopipe_platform::change_shortcuts_and_save(&before.shortcuts, &cfg.shortcuts, false, || {
+        cfg.save()
+    })? {
+        println!("[INFO] kopipe binds shortcuts on Hyprland and Sway. Assign the keys in your desktop's settings.");
+    }
+    Ok(())
+}
+
+fn bind_changed_shortcuts(before: &KopipeConfig, cfg: &KopipeConfig) -> Result<()> {
+    if !kopipe_platform::change_shortcuts(&before.shortcuts, &cfg.shortcuts)? {
+        println!("[INFO] kopipe binds shortcuts on Hyprland and Sway. Assign the keys in your desktop's settings.");
     }
     Ok(())
 }

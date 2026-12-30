@@ -111,11 +111,15 @@ impl KopipeWindow {
                                                 .p_1()
                                                 .when(pinned, |el| el.bg(rgb(palette.accent)))
                                                 .hover(move |s| s.bg(pin_hover))
-                                                .tooltip(make_tooltip(if pinned {
-                                                    t.pick("Unpin (Ctrl+S)", "ピン解除 (Ctrl+S)", "取消固定 (Ctrl+S)", "고정 해제 (Ctrl+S)")
-                                                } else {
-                                                    t.pick("Pin (Ctrl+S)", "ピン留め (Ctrl+S)", "固定 (Ctrl+S)", "고정 (Ctrl+S)")
-                                                }))
+                                                .tooltip(make_tooltip(format!(
+                                                    "{} ({})",
+                                                    if pinned {
+                                                        t.pick("Unpin", "ピン解除", "取消固定", "고정 해제")
+                                                    } else {
+                                                        t.pick("Pin", "ピン留め", "固定", "고정")
+                                                    },
+                                                    self.key_label(kopipe_core::UiKeyAction::TogglePin),
+                                                )))
                                                 .child(icons::icon_glyph(
                                                     icons::PIN,
                                                     rgb(if pinned { palette.background } else { palette.muted }),
@@ -133,8 +137,10 @@ impl KopipeWindow {
                                                 .rounded_sm()
                                                 .p_1()
                                                 .hover(move |s| s.bg(edit_hover))
-                                                .tooltip(make_tooltip(t.pick(
-                                                    "Edit (Ctrl+E)", "編集 (Ctrl+E)", "编辑 (Ctrl+E)", "편집 (Ctrl+E)",
+                                                .tooltip(make_tooltip(format!(
+                                                    "{} ({})",
+                                                    t.pick("Edit", "編集", "编辑", "편집"),
+                                                    self.key_label(kopipe_core::UiKeyAction::EditSelected),
                                                 )))
                                                 .child(icons::icon_glyph(icons::PENCIL, rgb(palette.muted)))
                                                 .on_click(cx.listener(|this, _, window, cx| {
@@ -607,19 +613,20 @@ impl KopipeWindow {
                                             );
                                         })),
                                     )
-                                    .child(
+                                    .child({
+                                        let edit_key = self.key_label(kopipe_core::UiKeyAction::EditSelected);
                                         chrome::button(
                                             "open-img-edit",
                                             icons::PENCIL,
                                             t.pick("Edit Image", "画像を編集", "编辑图片", "이미지 편집"),
-                                            Some("Ctrl+E"),
+                                            Some(&edit_key),
                                             chrome::ButtonTone::Primary,
                                             palette,
                                         )
                                         .on_click(cx.listener(|this, _, window, cx| {
                                             this.open_inline_edit(window, cx);
-                                        })),
-                                    ),
+                                        }))
+                                    }),
                             )
                     }))
                     .when(item.kind != ContentKind::Image && parsed_color.is_none(), |el| {
@@ -627,11 +634,12 @@ impl KopipeWindow {
                         let preview = self.text_preview.as_ref().expect("selected text preview");
                         let line_count = preview.line_count;
                         let char_count = preview.char_count;
-                        let quick_action = |icon, label: &'static str, key: Option<&'static str>, id| {
+                        let quick_action = |icon, label: &'static str, key: Option<&str>, id| {
                             let (caption, shown_key) = if compact_preview { ("", None) } else { (label, key) };
                             chrome::button(id, icon, caption, shown_key, chrome::ButtonTone::Secondary, palette)
                                 .when(compact_preview, |el| el.px_1p5().tooltip(make_tooltip(label)))
                         };
+                        let reader_key = self.key_label(kopipe_core::UiKeyAction::OpenReader);
                         el.when(item.kind == ContentKind::Url, |el| {
                             el.child(self.link_card(item, compact_preview, cx))
                         })
@@ -669,7 +677,7 @@ impl KopipeWindow {
                                         .text_color(rgb(palette.muted))
                                         .child({
                                             let count = self.l10n().text_size(line_count, char_count);
-                                            if preview.clipped { format!("{count} · Ctrl+R") } else { count }
+                                            if preview.clipped { format!("{count} · {reader_key}") } else { count }
                                         }),
                                 )
                                 .child(
@@ -678,7 +686,7 @@ impl KopipeWindow {
                                         .flex_wrap()
                                         .gap_1p5()
                                         .child(
-                                            quick_action(icons::READER, t.pick("Read", "閲覧", "阅读", "읽기"), Some("Ctrl+R"), "quick-reader-view")
+                                            quick_action(icons::READER, t.pick("Read", "閲覧", "阅读", "읽기"), Some(&reader_key), "quick-reader-view")
                                             .on_click(cx.listener(|this, _, window, cx| {
                                                 this.open_reader_view(window, cx);
                                             })),

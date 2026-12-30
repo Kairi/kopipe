@@ -54,13 +54,13 @@
 <nav aria-label="このページの内容">
 <p class="start">はじめに</p>
 <ul>
-<li><a href="#install">最初の貼り付け</a><ul><li><a href="#chat">AI の入力欄にログとコードを貼る</a></li><li><a href="#hotkey">開くキーを決める</a></li><li><a href="#keep-keys">Hyprland のキー設定を残す</a></li></ul></li>
+<li><a href="#install">最初の貼り付け</a><ul><li><a href="#tutorial">チュートリアルで試す</a></li><li><a href="#chat">AI の入力欄にログとコードを貼る</a></li><li><a href="#hotkey">開くキーを決める</a></li><li><a href="#change-keys">開くキーを変える</a></li><li><a href="#keep-keys">今のキー設定を残す</a></li></ul></li>
 <li><a href="#trouble">困ったとき</a></li>
 <li><a href="#build-source">ソースからビルドする 上級者向け</a></li>
 </ul>
 <p class="daily">ふだんの使い方</p>
 <ul>
-<li><a href="#shortcuts">よく使うキー</a><ul><li><a href="#window">シンプルな画面と詳細画面を切り替える</a></li><li><a href="#tabs">番号か英字でタブを開く</a></li><li><a href="#settings">設定を変える</a></li><li><a href="#search-filters">検索を絞り込む</a></li><li><a href="#all-keys">一覧の操作</a></li></ul></li>
+<li><a href="#shortcuts">よく使うキー</a><ul><li><a href="#window">シンプルな画面と詳細画面を切り替える</a></li><li><a href="#tabs">番号か英字でタブを開く</a></li><li><a href="#settings">設定を変える</a></li><li><a href="#ui-keys">画面内のキーを変える</a></li><li><a href="#search-filters">検索を絞り込む</a></li><li><a href="#all-keys">一覧の操作</a></li></ul></li>
 <li><a href="#select-many">まとめて貼る・操作する</a><ul><li><a href="#paste-in-order">日時とリンクをまとめて貼る</a></li><li><a href="#batch">選んだものをまとめて操作する</a></li></ul></li>
 <li><a href="#links-images">リンクと画像</a><ul><li><a href="#links">リンクをページ名で探す</a></li><li><a href="#images">画像の文字を検索し、別のアプリに渡す</a></li></ul></li>
 <li><a href="#paste-later">後で貼る</a><ul><li><a href="#insert-link">履歴からリンクを差し込む</a></li><li><a href="#save-or-paste">保存してから閉じる</a></li><li><a href="#dictation">Superwhisper で音声入力する</a></li><li><a href="#external-editor">いつものエディターで編集する</a></li></ul></li>
@@ -86,7 +86,7 @@
 <p>少し前にコピーした文を呼び戻します。AI のアカウントも接続の設定も要りません。</p>
 </div>
 <div class="sec-body">
-<p>まだ入れていない場合は、先に<a href="ja.html#install">お使いのパソコンに合わせてインストール</a>してください。<code>kopipe setup</code> が記録状態を確認し、Linux のアプリ一覧、macOS のホーム内の Applications、Windows のスタートメニューに Kopipe を追加します。macOS、Windows、Hyprland 以外の Linux では、続けて<a href="#hotkey">開くキーを決めます</a>。</p>
+<p>まだ入れていない場合は、先に<a href="ja.html#install">お使いのパソコンに合わせてインストール</a>してください。<code>kopipe setup</code> が記録状態を確認し、Linux のアプリ一覧、macOS のホーム内の Applications、Windows のスタートメニューに Kopipe を追加します。macOS、Windows と、Hyprland・Sway 以外の Linux では、続けて<a href="#hotkey">開くキーを決めます</a>。</p>
 <ol class="steps">
             <li>
               次の 2 行を、1 行ずつコピーします。
@@ -95,7 +95,7 @@
             </li>
             <li>メモ帳や新規メールなど、貼りたい場所をクリックします。</li>
             <li>
-              kopipe を開きます。Hyprland と Omarchy では <kbd>Super+Ctrl+V</kbd> を試します。開かなければ、下の手順で<a href="#hotkey">キーを設定します</a>。
+              kopipe を開きます。Hyprland、Omarchy、Sway では <kbd>Super+Ctrl+V</kbd> を試します。開かなければ、下の手順で<a href="#hotkey">キーを設定します</a>。
             </li>
             <li>
               <code>kaigi</code> と入力します。ローマ字のままで「会議」が見つかります。ひらがなの <code>かいぎ</code> でも見つかります。漢字への変換は不要で、1 文字打つたびに一覧が絞り込まれます。
@@ -115,6 +115,15 @@
             <strong>v1.1.0 から更新する場合</strong>
             先に古い kopipe を終了します。画面を閉じただけでは、裏で動き続けることがあります。新しい版が初めてデータを開くと、「シークレット」の値は暗号化され、古い版では読めなくなります。暗号鍵は既定で OS キーリングへ安全に移行されます。<code>kopipe secret export-key</code>（または <code>config.toml</code> と同じ場所の <code>vault.key</code>）でデータベースとは別に控えを取ってください。以前のバンドルは、自分だけの下書きになります。初期設定では、<kbd data-key="position.later">Ctrl+5</kbd>〜<kbd data-key="position.trash">Ctrl+7</kbd> で「後で貼る」「タイムライン」「ゴミ箱」が開きます。
           </aside>
+<h3 id="tutorial">チュートリアルで試す</h3>
+<p>初めて入れたパソコンでは、<code>kopipe setup</code> が短いチュートリアルを開きます。練習用の項目を使うので、履歴やクリップボードは変わりません。</p>
+<ol class="steps">
+<li><strong>設定</strong>　言語、テーマ、kopipe を開くキーを選び、<kbd>Enter</kbd> で貼り付けるかコピーだけにするかを決めます。記録が止まっていれば、クリック 1 回で再開できます。</li>
+<li><strong>検索</strong>　<code>kaigi</code> と入力して、会議の日時を探します。</li>
+<li><strong>まとめて貼る</strong>　<kbd data-key="SelectRow">Ctrl+X</kbd> か <kbd data-key="ExtendSelectNext">Shift+↓</kbd> で 2 件選び、<kbd>Enter</kbd> を押します。練習用の下書きに、選んだ順で入ります。</li>
+<li><strong>準備完了</strong>　シンプルな画面と詳細画面を切り替え、<kbd>Ctrl</kbd> を押し続けてキーボードガイドを確認します。</li>
+</ol>
+<p><kbd>Esc</kbd> か「スキップ」でいつでも閉じられます。もう一度試すときは、<code>kopipe ui --welcome</code> を実行するか、コマンドパレット（<kbd data-key="OpenCommandPalette">Ctrl+Shift+P</kbd>）で「チュートリアルを開始」を選びます。設定画面と、空の履歴の案内からも開けます。更新したときに自動で開くことはありません。開かずにセットアップするには、<code>kopipe setup --no-ui</code> を使います。</p>
 <h3 id="chat">AI の入力欄にログとコードを貼る</h3>
           <p><a href="ja.html#handoff">送料のデモ</a>と同じように、二つの文をまとめて貼れます。</p>
           <ol class="steps">
@@ -126,7 +135,7 @@
           <p>別のエージェントにメモも一緒に渡す方法は、<a href="#bundles">バンドルの使い方</a>をご覧ください。</p>
 
           <h3 id="hotkey">開くキーを決める</h3>
-          <p>macOS、Windows、Hyprland 以外の Linux では、開くキーは自動で設定されません。キー操作でコマンドを実行できるアプリや OS の設定で、次のコマンドにキーを割り当てます。</p>
+          <p>Hyprland と Sway では、<code>kopipe setup</code> が空いているキーを登録します。ほかの Linux、macOS、Windows では、OS の設定やキー操作でコマンドを実行できるアプリで、次のコマンドにキーを割り当てます。「設定 → キーバインド」に、お使いの環境での手順とコマンドのコピーボタンがあります。</p>
           <div class="table-wrap"><table>
             <thead><tr><th>環境</th><th>割り当てるコマンド</th></tr></thead>
             <tbody>
@@ -146,6 +155,13 @@
           
 </div>
 </details><details class="fold">
+<summary>Sway</summary>
+<div>
+<p><code>kopipe setup</code> が <code>~/.config/sway/config</code> に kopipe 用の範囲を作り、キーを登録します。すでに使っているキーは変えません。Sway が読み込めなければ、元の設定に戻します。このファイルがシンボリックリンクのときは書き換えないので、次の行を自分で追加します。</p>
+<div class="code-box"><pre>bindsym Mod4+Ctrl+v exec ~/.local/bin/kopipe toggle
+bindsym Mod4+Ctrl+Shift+v exec ~/.local/bin/kopipe toggle --details</pre></div>
+</div>
+</details><details class="fold">
 <summary>macOS</summary>
 <div>
 <p>「ショートカット」で新規作成し、「シェルスクリプトを実行」に表の macOS 用コマンドを入れます。「詳細」から<a href="https://support.apple.com/guide/shortcuts-mac/run-a-shortcut-from-another-app-apd163eb9f95/mac">キーボードショートカットを追加</a>します。</p>
@@ -159,8 +175,19 @@
           
 </div>
 </details>
-<h3 id="keep-keys">Hyprland のキー設定を残す</h3>
-          <p>セットアップは、すでに使っているキーの割り当てを変更しません。Omarchy では、<kbd>Super+Ctrl+V</kbd> に初期設定で割り当てられたクリップボードのキーを置き換えます。キー設定のファイルを変更せずにインストールするには、通常のコマンドの代わりに次の 1 行を実行します。</p>
+<h3 id="change-keys">開くキーを変える</h3>
+<p>Hyprland と Sway では、kopipe の画面から変えられます。</p>
+<ol class="steps">
+<li><strong>設定を開きます。</strong>kopipe で <kbd data-key="OpenSettings">Ctrl+,</kbd>、続けて <kbd>Ctrl+8</kbd> を押し、「キーバインド」に移ります。</li>
+<li><strong>新しいキーを押します。</strong>「シンプルな画面を開くキー」か「詳細画面を開くキー」を選んで <kbd>Enter</kbd> を押し、使いたいキーを押します。<kbd>Backspace</kbd> で割り当てなし、<kbd>Esc</kbd> で今のキーのまま戻ります。</li>
+<li><strong>保存します。</strong><kbd>Ctrl+S</kbd> を押すと、すぐに使えます。</li>
+</ol>
+<p>ターミナルからも変えられます。割り当てなしにするときは <code>""</code> を指定します。</p>
+<div class="code-box"><pre>kopipe config set shortcuts.toggle "Super+Shift+Space"
+kopipe config set shortcuts.toggle_details "Super+Shift+D"</pre></div>
+<p>Super、Ctrl、Alt のどれかと、文字や数字などのキーを組み合わせます。ファンクションキーは単独でも使えます。ほかの機能が使っているキーを選ぶと、何も変えずに相手の名前を知らせます。<code>config.toml</code> を直接書き換えたときは、<code>kopipe setup</code> を実行します。画面内のキーは「<a href="#ui-keys">画面内のキーを変える</a>」をご覧ください。</p>
+<h3 id="keep-keys">今のキー設定を残す</h3>
+          <p>セットアップは、すでに使っているキーの割り当てを変更しません。Omarchy では、<kbd>Super+Ctrl+V</kbd> に初期設定で割り当てられたクリップボードのキーを置き換えます。Hyprland や Sway の設定ファイルを変更せずにインストールするには、通常のコマンドの代わりに次の 1 行を実行します。</p>
           <div class="code-box"><pre>curl -fsSL https://raw.githubusercontent.com/Kairi/kopipe/main/install.sh | bash -s -- --no-bindings</pre></div>
           <p>次に、上の手順で好きなキーを割り当てます。<a href="ja.html#omarchy">Omarchy のプラグインを追加</a>すれば、バーから左クリックでも開けます。</p>
 
@@ -289,7 +316,7 @@ cargo build --release --locked --bin kopipe</pre></div>
           <p>検索語を打っている間も <kbd>Tab</kbd> で詳細画面を開けます。<kbd>Space</kbd> は空白の入力になるため、切り替えたいときは <kbd>↓</kbd> で行に移ってから押します。日本語の変換に使う <kbd>Space</kbd> で画面が切り替わることはありません。</p>
           <p>画面の下端付近に開いたときも、一覧の順番と <kbd>↑</kbd> / <kbd>↓</kbd> キーの向きは常に上から下で統一されています。先頭の最新の行でさらに <kbd>↑</kbd> を押すか、検索バーの「<strong>↑ 保存済み</strong>」をクリックすると、その上に「後で貼る」と「お気に入り」が出ます。検索語を打つかタブを替えると、元の一覧に戻ります。</p>
           <p>選択中の背景は次の行へ滑り、画面を切り替えるとリサイズ完了を待ってから中身がすっきりフェードインします。OS で動きを減らす設定にすると、どちらも動きません。</p>
-          <p>最初から詳細画面で開きたいときは、<kbd>Super+Ctrl+Shift+V</kbd> を押します。Hyprland 以外では、<code>kopipe toggle --details</code> に<a href="#hotkey">好きなキーを割り当て</a>ます。シンプルな画面が開いているときに押すと、詳細画面に切り替わります。</p>
+          <p>最初から詳細画面で開きたいときは、<kbd>Super+Ctrl+Shift+V</kbd> を押します。<a href="#change-keys">キーは変えられます</a>。Hyprland と Sway 以外では、<code>kopipe toggle --details</code> に<a href="#hotkey">好きなキーを割り当て</a>ます。シンプルな画面が開いているときに押すと、詳細画面に切り替わります。</p>
           <p>いつも別のタブから始めたいときは、最初に開くタブを変えます。たとえば <code>kopipe config set ui.default_tab pinned</code> を実行すると「お気に入り」で開きます。</p>
           <p>カーソルやマウスの近くにポップアップ全体を表示できないときは、作業領域の中央に開きます。画面が小さいときは表示できる大きさに縮めます。</p>
           <h3 id="tabs">番号か英字でタブを開く</h3>
@@ -309,8 +336,29 @@ cargo build --release --locked --bin kopipe</pre></div>
           </table></div>
           <p>「お気に入り」にはピン留めした項目が、「AI」にはプロンプトと応答が並びます。「タイムライン」はコピーとコマンドを時系列で表示します。「パレット」には色、「シークレット」には機密情報が入ります。</p>
           <h3 id="settings">設定を変える</h3>
-<p>「設定」（<kbd data-key="OpenSettings">Ctrl+,</kbd>）は 7 つのセクション（<kbd>Ctrl+1</kbd>〜<kbd>Ctrl+7</kbd>）に分かれており、<kbd>/</kbd> で全項目を横断検索できます。「AI・MCP」（<kbd>Ctrl+5</kbd>）で Tailscale HTTP MCP、「同期」（<kbd>Ctrl+7</kbd>）で Tailscale 同期を設定でき、<kbd>Ctrl+S</kbd> で保存すると常駐デーモンへ即時反映されます。「タブ・レイアウト」では <kbd>←</kbd> / <kbd>→</kbd> やボタンで並べ替え・非表示にでき、数字は画面上の位置に合わせて変わります。<kbd data-key="OpenCommandPalette">Ctrl+Shift+P</kbd> や <kbd data-key="OpenCommandPalette.2">Ctrl+Space</kbd> のコマンドパレットでは、日本語名・英語名・設定名でタブを探せるほか、「今すぐ同期」も実行できます。</p>
-          <h3 id="search-filters">検索を絞り込む</h3>
+<p>「設定」（<kbd data-key="OpenSettings">Ctrl+,</kbd>）は 8 つのセクション（<kbd>Ctrl+1</kbd>〜<kbd>Ctrl+8</kbd>）に分かれており、<kbd>/</kbd> で全項目を横断検索できます。「AI・MCP」（<kbd>Ctrl+5</kbd>）で Tailscale HTTP MCP、「同期」（<kbd>Ctrl+7</kbd>）で Tailscale 同期を設定でき、<kbd>Ctrl+S</kbd> で保存すると常駐デーモンへ即時反映されます。「タブ・レイアウト」では <kbd>←</kbd> / <kbd>→</kbd> やボタンで並べ替え・非表示にでき、数字は画面上の位置に合わせて変わります。<kbd data-key="OpenCommandPalette">Ctrl+Shift+P</kbd> や <kbd data-key="OpenCommandPalette.2">Ctrl+Space</kbd> のコマンドパレットでは、日本語名・英語名・設定名でタブを探せるほか、「今すぐ同期」も実行できます。</p>
+          <h3 id="ui-keys">画面内のキーを変える</h3>
+<p>よく使う 12 個のキーを変えられます。「設定 → キーバインド」（<kbd data-key="OpenSettings">Ctrl+,</kbd> のあと <kbd>Ctrl+8</kbd>）で操作を選んで <kbd>Enter</kbd> を押し、新しいキーを押します。<kbd>Backspace</kbd> で初期値に戻ります。<kbd>Ctrl+S</kbd> で保存します。ターミナルでは、表の名前を使います。</p>
+<div class="code-box"><pre>kopipe config set keybindings.edit_selected "Ctrl+G"</pre></div>
+<div class="table-wrap"><table class="keys">
+<thead><tr><th>操作</th><th>初期値</th><th>名前</th></tr></thead>
+<tbody>
+<tr><td>シンプルな画面と詳細画面を切り替える</td><td><kbd>Space</kbd></td><td><code>toggle_detail</code></td></tr>
+<tr><td>複数の行を選ぶ</td><td><kbd>Ctrl+X</kbd></td><td><code>select_row</code></td></tr>
+<tr><td>ピン留めする、外す</td><td><kbd>Ctrl+S</kbd></td><td><code>toggle_pin</code></td></tr>
+<tr><td>削除する</td><td><kbd>Ctrl+D</kbd></td><td><code>delete_selected</code></td></tr>
+<tr><td>文や画像を編集する</td><td><kbd>Ctrl+E</kbd></td><td><code>edit_selected</code></td></tr>
+<tr><td>閲覧モードを開く</td><td><kbd>Ctrl+R</kbd></td><td><code>open_reader</code></td></tr>
+<tr><td>設定を開く</td><td><kbd>Ctrl+,</kbd></td><td><code>open_settings</code></td></tr>
+<tr><td>コマンドパレットを開く</td><td><kbd>Ctrl+Shift+P</kbd></td><td><code>open_command_palette</code></td></tr>
+<tr><td>検索範囲をすべてのアプリと直前のアプリで切り替える</td><td><kbd>Ctrl+F</kbd></td><td><code>cycle_scope</code></td></tr>
+<tr><td>後で貼る文、スニペット、シークレットを作る</td><td><kbd>Ctrl+Shift+A</kbd></td><td><code>new_item</code></td></tr>
+<tr><td>プレビューを隠す、表示する</td><td><kbd>Ctrl+/</kbd></td><td><code>toggle_compact</code></td></tr>
+<tr><td>プレビューを広げる</td><td><kbd>Ctrl+L</kbd></td><td><code>toggle_expand_preview</code></td></tr>
+</tbody>
+</table></div>
+<p>Ctrl、Alt、Super のどれかとほかのキーを組み合わせます。F1〜F24 は単独でも使え、単独の Space は <code>toggle_detail</code> 専用です。この 12 個の中で重なるキーと、入力、移動、貼り付け、タブ切り替え、固定ショートカットに使うキーは登録できません。変えたキーは、画面下の案内、キーボードガイド、コマンドパレットにも表示されます。このページには初期値を載せています。</p>
+<h3 id="search-filters">検索を絞り込む</h3>
 <p>検索欄では <code>app:firefox</code> や <code>after:24h</code>（直近 24 時間）、<code>after:today</code>（今日の 0 時以降）に加え、<code>host:laptop</code> のようにコピー元のマシン名で絞り込めます。Tailscale 同期で届いた他マシン由来の項目には、一覧とプレビューに控えめな <code>@ホスト名</code> が表示されます。</p>
           <p>「一致する項目がありません」と出たら、「検索をクリア」か <kbd>Esc</kbd> で一覧に戻れます。検索語を変えるときは <kbd>Ctrl+A</kbd> で選んでから入力します。</p>
           <h3 id="all-keys">一覧の操作</h3>

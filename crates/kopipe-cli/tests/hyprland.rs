@@ -14,9 +14,13 @@ impl Home {
     }
 
     fn setup(&self) -> Command {
+        self.kopipe(&["setup", "--no-service"])
+    }
+
+    fn kopipe(&self, args: &[&str]) -> Command {
         let mut command = Command::new(env!("CARGO_BIN_EXE_kopipe"));
         command
-            .args(["setup", "--no-service"])
+            .args(args)
             .env_clear()
             .env("HOME", &self.0)
             .env("PATH", &self.0)
@@ -29,6 +33,28 @@ impl Drop for Home {
     fn drop(&mut self) {
         fs::remove_dir_all(&self.0).unwrap();
     }
+}
+
+#[test]
+fn doctor_reports_live_conflicts_for_both_shortcut_slots() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let home = Home::new();
+    fs::write(home.0.join(".config/hypr/hyprland.conf"), "# empty\n").unwrap();
+    let ctl = home.0.join("hyprctl");
+    fs::write(
+        &ctl,
+        r#"#!/bin/sh
+[ "$*" = "-j binds" ] || exit 1
+echo '[{"modmask":68,"key":"v","description":"Paste menu"},{"modmask":69,"key":"v","description":"History viewer"}]'
+"#,
+    ).unwrap();
+    fs::set_permissions(&ctl, fs::Permissions::from_mode(0o700)).unwrap();
+    let result = home.kopipe(&["doctor"]).env("HYPRLAND_INSTANCE_SIGNATURE", "test").output().unwrap();
+    let stdout = String::from_utf8_lossy(&result.stdout);
+    let status = stdout.lines().find(|line| line.contains("Global shortcuts (Hyprland)")).unwrap();
+    assert!(status.contains("Super+Ctrl+V") && status.contains("Paste menu"), "{status}");
+    assert!(status.contains("Super+Ctrl+Shift+V") && status.contains("History viewer"), "{status}");
 }
 
 #[test]
@@ -183,4 +209,27 @@ fn setup_skips_existing_clipboard_shortcuts() {
     assert!(output.status.success(), "{output:?}");
     assert_eq!(fs::read_to_string(&main).unwrap(), original);
     assert!(String::from_utf8_lossy(&output.stdout).contains("already assigned"));
+}
+
+#[test]
+fn config_set_moves_the_shortcuts_and_setup_keeps_them() {
+    let home = Home::new();
+    let main = home.0.join(".config/hypr/hyprland.conf");
+    let user = "bind = SUPER, K, exec, mine\n";
+    fs::write(&main, user).unwrap();
+    assert!(home.setup().output().unwrap().status.success());
+    let set = |key: &str, value: &str| home.kopipe(&["config", "set", key, value]).output().unwrap();
+    assert!(set("shortcuts.toggle", "super+shift+space").status.success());
+    assert!(set("shortcuts.toggle_details", "F9").status.success());
+    let config = fs::read_to_string(&main).unwrap();
+    assert!(config.starts_with(user), "{config}");
+    assert!(config.contains("bindd = SUPER SHIFT, space,") && config.contains("bindd = , F9,"), "{config}");
+    assert!(!config.contains("SUPER CTRL"), "{config}");
+
+    let output = set("shortcuts.toggle", "Super+K");
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("Super+K is already used"), "{output:?}");
+    assert!(!set("shortcuts.toggle", "K").status.success());
+    assert!(home.setup().output().unwrap().status.success());
+    assert_eq!(fs::read_to_string(&main).unwrap(), config);
 }

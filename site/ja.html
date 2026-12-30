@@ -200,7 +200,7 @@ const total = subtotal;</pre></noscript>
                 <div><kbd>Tab</kbd> / <kbd>Space</kbd> / <kbd>Super+Ctrl+Shift+V</kbd></div>
               </div>
               <h3>2 つの画面</h3>
-              <p>ふだんは「シンプルな画面」で開きます。<kbd>Tab</kbd> や <kbd>Space</kbd> で「詳細画面」に切り替えられ、Hyprland では <kbd>Super+Ctrl+Shift+V</kbd> で最初から開けます。</p>
+              <p>ふだんは「シンプルな画面」で開きます。<kbd>Tab</kbd> や <kbd>Space</kbd> で「詳細画面」に切り替えられ、Hyprland と Sway では <kbd>Super+Ctrl+Shift+V</kbd> で最初から開けます。</p>
               <a class="card-link" href="guide-ja.html#window">2 つの画面を見る <span aria-hidden="true">→</span></a>
             </li>
             <li class="feature-card">
@@ -349,7 +349,7 @@ const total = subtotal;</pre></noscript>
                   <li><span>const total = subtotal;</span><span>3</span></li>
                 </ul>
               </div>
-              <p class="note"><kbd>Tab</kbd> や <kbd>Space</kbd> で「詳細画面」へ切り替え、Hyprland では <kbd>Super+Ctrl+Shift+V</kbd> で最初から開けます。</p>
+              <p class="note"><kbd>Tab</kbd> や <kbd>Space</kbd> で「詳細画面」へ切り替え、Hyprland と Sway では <kbd>Super+Ctrl+Shift+V</kbd> で最初から開けます。<a href="guide-ja.html#change-keys">開くキー</a>と<a href="guide-ja.html#ui-keys">画面内の 12 個のキー</a>は変えられます。</p>
               <a class="text-link" href="guide-ja.html#window">2 つの画面を見る <span aria-hidden="true">→</span></a>
             </div>
             <figure>
@@ -453,7 +453,7 @@ const total = subtotal;</pre></noscript>
 
             <div class="platform" id="linux" data-name="Linux">
               <h3>Linux</h3>
-              <p>Hyprland や Sway など data control 対応の Wayland 環境と <code>wl-clipboard</code> を使います（Sway で自動貼り付けをするには <code>wtype</code> も必要です）。glibc 2.39 以降が必要です（Ubuntu 24.04 は対応しています）。古い環境では<a href="guide-ja.html#build-source">ソースからビルド</a>できます。Hyprland の今のキー設定を残すには、<a href="guide-ja.html#keep-keys">設定を残す方法</a>があります。</p>
+              <p>Hyprland や Sway など data control 対応の Wayland 環境と <code>wl-clipboard</code> を使います（Sway で自動貼り付けをするには <code>wtype</code> も必要です）。glibc 2.39 以降が必要です（Ubuntu 24.04 は対応しています）。古い環境では<a href="guide-ja.html#build-source">ソースからビルド</a>できます。Hyprland や Sway の今のキー設定を残すには、<a href="guide-ja.html#keep-keys">設定を残す方法</a>があります。</p>
               <ol class="steps">
                 <li>
                   <strong>「ターミナル」で次の 1 行を実行する</strong>
@@ -464,7 +464,7 @@ const total = subtotal;</pre></noscript>
                 </li>
                 <li>
                   <strong>kopipe を開く</strong>
-                  <code>~/.local/bin/kopipe toggle</code> にキーを割り当てるか、Hyprland で <kbd>Super</kbd> <kbd>Ctrl</kbd> <kbd>V</kbd> を試します。開かなければ<a href="guide-ja.html#hotkey">キーを登録します</a>。
+                  <code>~/.local/bin/kopipe toggle</code> にキーを割り当てるか、Hyprland や Sway で <kbd>Super</kbd> <kbd>Ctrl</kbd> <kbd>V</kbd> を試します。開かなければ<a href="guide-ja.html#hotkey">キーを登録します</a>。
                 </li>
               </ol>
             </div>
@@ -524,7 +524,7 @@ const total = subtotal;</pre></noscript>
               </ol>
             </div>
 
-            <p class="note">インストーラーはアプリ一覧にも Kopipe を追加します。履歴が空のときに開くと「例文で試す」を選べます。</p>
+            <p class="note">初めて入れたパソコンでは、<a href="guide-ja.html#tutorial">短いチュートリアル</a>が開きます。開くキーを決めて、検索と、2 件をまとめて貼る操作を練習用の項目で試せます。インストーラーはアプリ一覧にも Kopipe を追加します。</p>
             <div class="example" id="chat-paste">
               <h3>AI の入力欄に 2 件まとめて貼る</h3>
               <ol class="steps">

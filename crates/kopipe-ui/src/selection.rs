@@ -11,7 +11,7 @@ fn picked_icon(row: &Picked, palette: &ThemePalette) -> (&'static str, Rgba) {
 
 /// Something the selection can do. The bar and the keyboard guide list the same ones.
 pub(super) struct BatchAction {
-    pub(super) key: &'static str,
+    pub(super) key: std::borrow::Cow<'static, str>,
     pub(super) label: &'static str,
     id: &'static str,
     run: fn(&mut KopipeWindow, &mut Window, &mut Context<KopipeWindow>),
@@ -99,6 +99,7 @@ impl KopipeWindow {
     /// What it acts on must not change unseen, so no key moves the list.
     pub(super) fn is_covered(&self) -> bool {
         self.command_palette.is_some()
+            || self.onboarding.is_some()
             || self.reader_view.is_some()
             || self.image_lightbox.is_some()
             || self.pending_discard.is_some()
@@ -108,8 +109,20 @@ impl KopipeWindow {
     }
 
     pub(super) fn select_row(&mut self, _: &SelectRow, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(state) = &mut self.onboarding {
+            if state.step == kopipe_app::OnboardingStep::MultiPaste {
+                let lang = kopipe_core::UiLanguage::resolve(&self.app.config.ui.language);
+                state.toggle_pick_current(lang);
+                cx.notify();
+            }
+            return;
+        }
         // Ctrl+X still cuts text that is selected in the search box. macOS cuts with Cmd+X.
-        if cfg!(not(target_os = "macos")) && !self.search_input.read(cx).selected_range().is_empty() {
+        if cfg!(not(target_os = "macos"))
+            && self.app.config.keybindings.select_row
+                == kopipe_core::UiKeyAction::SelectRow.default_chord()
+            && !self.search_input.read(cx).selected_range().is_empty()
+        {
             return cx.propagate();
         }
         self.select_current(window, cx);
@@ -133,6 +146,14 @@ impl KopipeWindow {
     }
 
     fn extend_selection(&mut self, down: bool, cx: &mut Context<Self>) {
+        if let Some(state) = &mut self.onboarding {
+            if state.step == kopipe_app::OnboardingStep::MultiPaste {
+                let lang = kopipe_core::UiLanguage::resolve(&self.app.config.ui.language);
+                state.extend_pick(down, lang);
+                cx.notify();
+            }
+            return;
+        }
         if self.can_select() {
             self.app.extend_selection(down);
             self.settle(cx);
@@ -153,7 +174,7 @@ impl KopipeWindow {
         let mut actions = Vec::new();
         if self.app.selection_problem(copies).is_none() {
             actions.push(BatchAction {
-                key: "Enter",
+                key: "Enter".into(),
                 label: if copies {
                     t.pick("Copy in order", "番号順にコピー", "按编号复制", "번호순 복사")
                 } else {
@@ -165,7 +186,7 @@ impl KopipeWindow {
         }
         if !copies && self.app.selection_problem(true).is_none() {
             actions.push(BatchAction {
-                key: "Shift+Enter",
+                key: "Shift+Enter".into(),
                 label: t.copy_btn(),
                 id: "selection-copy",
                 run: |this, window, cx| this.activate_selected(PasteStrategy::CopyOnly, window, cx),
@@ -173,7 +194,7 @@ impl KopipeWindow {
         }
         if trash && ready {
             actions.push(BatchAction {
-                key: "Ctrl+Enter",
+                key: "Ctrl+Enter".into(),
                 label: t.restore_label(),
                 id: "selection-restore",
                 run: |this, window, cx| this.confirm_edit_paste(&ConfirmEditPaste, window, cx),
@@ -181,7 +202,7 @@ impl KopipeWindow {
         }
         if !trash && rows.iter().any(|row| row.clip().is_some()) {
             actions.push(BatchAction {
-                key: "Ctrl+S",
+                key: self.key_label(kopipe_core::UiKeyAction::TogglePin).into(),
                 label: keybind_help::pin_label(t, rows.iter().filter_map(Picked::clip).all(|item| item.pinned)),
                 id: "selection-pin",
                 run: |this, window, cx| this.toggle_pin(&TogglePin, window, cx),
@@ -189,7 +210,7 @@ impl KopipeWindow {
         }
         if rows.iter().any(|row| row.url().is_some()) {
             actions.push(BatchAction {
-                key: "Ctrl+O",
+                key: "Ctrl+O".into(),
                 label: t.open_in_browser(),
                 id: "selection-open",
                 run: |this, window, cx| this.open_selected_url(&OpenSelectedUrl, window, cx),
@@ -197,7 +218,7 @@ impl KopipeWindow {
         }
         if rows.iter().any(|row| !matches!(row, Picked::File(_))) {
             actions.push(BatchAction {
-                key: "Ctrl+Shift+S",
+                key: "Ctrl+Shift+S".into(),
                 label: t.save_file(),
                 id: "selection-save",
                 run: |this, _, cx| this.save_current_to_file(cx),
@@ -205,7 +226,7 @@ impl KopipeWindow {
         }
         if ready && self.app.category.can_bundle() {
             actions.push(BatchAction {
-                key: "Ctrl+B",
+                key: "Ctrl+B".into(),
                 label: t.pick("Bundle", "バンドル", "打包", "번들"),
                 id: "selection-bundle",
                 run: |this, window, cx| this.create_bundle_action(&CreateBundle, window, cx),
@@ -213,7 +234,7 @@ impl KopipeWindow {
         }
         if rows.iter().any(|row| matches!(row, Picked::Snippet(_))) {
             actions.push(BatchAction {
-                key: "Ctrl+M",
+                key: "Ctrl+M".into(),
                 label: folders::FolderPrompt::Move.title(t),
                 id: "selection-move",
                 run: |this, window, cx| this.move_to_folder(&MoveToFolder, window, cx),
@@ -221,7 +242,7 @@ impl KopipeWindow {
         }
         if ready && rows.iter().any(|row| matches!(row, Picked::Clip(_) | Picked::Snippet(_))) {
             actions.push(BatchAction {
-                key: "Ctrl+D",
+                key: self.key_label(kopipe_core::UiKeyAction::DeleteSelected).into(),
                 label: t.pick("Delete", "削除", "删除", "삭제"),
                 id: "selection-delete",
                 run: |this, window, cx| this.delete_selected(&DeleteSelected, window, cx),
@@ -243,15 +264,15 @@ impl KopipeWindow {
             .p_1()
             .when(is_picked, |el| el.bg(rgb(p.accent)))
             .hover(move |s| s.bg(hover))
-            .tooltip(make_tooltip(if is_picked {
-                self.l10n().pick(
-                    "Deselect (Ctrl+X)", "選択を解除 (Ctrl+X)", "取消选择 (Ctrl+X)", "선택 해제 (Ctrl+X)",
-                )
-            } else {
-                self.l10n().pick(
-                    "Select (Ctrl+X)", "選択 (Ctrl+X)", "选择 (Ctrl+X)", "선택 (Ctrl+X)",
-                )
-            }))
+            .tooltip(make_tooltip(format!(
+                "{} ({})",
+                if is_picked {
+                    self.l10n().pick("Deselect", "選択を解除", "取消选择", "선택 해제")
+                } else {
+                    self.l10n().pick("Select", "選択", "选择", "선택")
+                },
+                self.key_label(kopipe_core::UiKeyAction::SelectRow),
+            )))
             .child(icons::icon_glyph(icons::MULTI_SELECT, fg))
             .on_click(cx.listener(move |this, _, window, cx| {
                 if let Some(idx) = this.app.visible_history().iter().position(|row| row.id == id) {
@@ -321,7 +342,7 @@ impl KopipeWindow {
                     }),
             )
             .children(self.selection_actions().into_iter().enumerate().map(|(i, action)| {
-                key_button(action.key, action.label, i == 0, p, action.id).test_support().on_click(cx.listener(
+                key_button(&action.key, action.label, i == 0, p, action.id).test_support().on_click(cx.listener(
                     move |this, _, window, cx| {
                         if !this.selection().is_empty() {
                             (action.run)(this, window, cx);
@@ -449,7 +470,7 @@ impl KopipeWindow {
 
 /// A button that also teaches its key.
 pub(super) fn key_button(
-    key: &'static str,
+    key: &str,
     label: &'static str,
     primary: bool,
     palette: &ThemePalette,
