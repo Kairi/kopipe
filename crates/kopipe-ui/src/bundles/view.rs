@@ -574,7 +574,7 @@ impl BundleView {
         let t = self.t;
         let footer = div().h_flex().flex_shrink_0().items_center().gap_2().min_w_0();
         let revoke = || self.key_btn("bundle-revoke", icons::LOCK, self.revoke_label(), Some("Ctrl+R"), crate::chrome::ButtonTone::Danger)
-            .on_click(cx.listener(|this, _, w, cx| this.ask(Confirmation::Revoke, w, cx)));
+            .on_click(cx.listener(|this, _, w, cx| this.ask(Confirmation::Revoke, w, cx))).test_support();
         match self.screen {
             Screen::Library | Screen::Pick => {
                 let generation = Arc::downgrade(&self.results_generation);
@@ -631,6 +631,10 @@ impl BundleView {
                     .on_click(cx.listener(|this, _, w, cx| this.review(w, cx)))),
             Screen::Shared(_) => footer.child(revoke()).child(div().flex_1())
                 .child(self.label(t.pick("↑↓  Scroll", "↑↓  スクロール", "↑↓  滚动", "↑↓  스크롤")).truncate())
+                .child(self.key_btn("bundle-copy-markdown", icons::COPY, t.pick(
+                    "Copy Markdown", "Markdown をコピー",
+                    "复制 Markdown", "Markdown 복사",
+                ), Some("Ctrl+M"), crate::chrome::ButtonTone::Secondary).on_click(cx.listener(|this, _, _, cx| this.copy_markdown(cx))).test_support())
                 .child(self.key_btn("bundle-copy-mcp", icons::COPY, t.pick(
                     "Copy MCP request", "MCP の依頼文をコピー",
                     "复制 MCP 请求", "MCP 요청 복사",

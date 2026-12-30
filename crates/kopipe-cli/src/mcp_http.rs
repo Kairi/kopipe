@@ -419,6 +419,9 @@ mod tests {
         fn stats(&self) -> Result<StatsSummary> {
             anyhow::bail!("unused")
         }
+        fn hostname(&self) -> Result<String> {
+            Ok(String::new())
+        }
         fn get_shared_bundle(&self, _: Ulid) -> Result<SharedBundle> {
             anyhow::bail!("not found")
         }

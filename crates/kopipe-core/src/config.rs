@@ -404,6 +404,10 @@ pub struct McpConfig {
     /// Parts of a secret's label or type that need no approval. Never matches the requester's name.
     pub secret_allow_rules: Vec<String>,
     pub max_image_bytes: usize,
+    /// Offer text snippets as MCP prompts. Never applies to `--bundle-only`.
+    pub expose_prompts: bool,
+    /// Offer only the snippets in these folders as prompts. Empty means all of them.
+    pub prompt_folders: Vec<String>,
     /// Expose kopipe MCP over Streamable HTTP on Tailscale when daemon runs.
     /// Remote MCP never exposes secret_list or secret_get.
     pub tailscale_enabled: bool,
@@ -426,6 +430,8 @@ impl Default for McpConfig {
             secret_access_policy: SecretAccessPolicy::Ask,
             secret_allow_rules: Vec::new(),
             max_image_bytes: 4 * 1024 * 1024,
+            expose_prompts: true,
+            prompt_folders: Vec::new(),
             tailscale_enabled: false,
             tailscale_port: 7385,
             tailscale_bind: "tailscale".to_string(),

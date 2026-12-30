@@ -130,11 +130,16 @@ pub(super) fn update_codex_config(raw: Option<&str>, exe: &str, options: McpOpti
             }
         }
     }
+    Ok(toml_with_line_endings_of(raw, &doc))
+}
+
+/// toml_edit always writes LF.
+pub(crate) fn toml_with_line_endings_of(raw: &str, doc: &toml_edit::DocumentMut) -> String {
     let updated = doc.to_string();
     if raw.contains("\r\n") {
-        Ok(updated.replace('\n', "\r\n"))
+        updated.replace('\n', "\r\n")
     } else {
-        Ok(updated)
+        updated
     }
 }
 

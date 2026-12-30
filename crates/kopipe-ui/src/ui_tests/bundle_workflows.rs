@@ -79,7 +79,7 @@ fn bundle_review_cancel_reopen_and_revoke_with_only_the_keyboard(cx: &mut TestAp
     });
     store.save_bundle(&kopipe_core::BundleDraft::new("Other task".to_string())).unwrap();
 
-    let (reopened, _) = open_test_kopipe_window(cx, CategoryTab::All);
+    let (reopened, view) = open_test_kopipe_window(cx, CategoryTab::All);
     interact(cx, reopened, |w, cx| {
         w.click("kopipe-search-input", cx);
         w.press("ctrl-shift-b", cx);
@@ -120,6 +120,18 @@ fn bundle_review_cancel_reopen_and_revoke_with_only_the_keyboard(cx: &mut TestAp
         assert_ne!(cx.read_from_clipboard().unwrap().text().unwrap(), prompt);
         w.click("bundle-copy-mcp", cx);
         assert_eq!(cx.read_from_clipboard().unwrap().text().unwrap(), prompt);
+
+        w.press("ctrl-m", cx);
+        let markdown = cx.read_from_clipboard().unwrap().text().unwrap();
+        assert_eq!(markdown, shared.to_markdown(None));
+        assert!(markdown.starts_with("# Search task\n\n## Tried\n\nEnglish works\n\n## Next\n\nTest Japanese\n\n## 1. "));
+        assert!(!markdown.contains(&id.to_string()));
+        w.press("ctrl-c", cx);
+        w.click("bundle-copy-markdown", cx);
+        assert_eq!(cx.read_from_clipboard().unwrap().text().unwrap(), markdown);
+        assert!(w.try_find("bundle-message").is_some());
+        let help = view.read(cx).bundle_view.as_ref().unwrap().read(cx).keyboard_help(w, cx);
+        assert!(help.rows().any(|(key, _)| key == "Ctrl+M"));
         w.press("ctrl-r", cx);
         w.press("escape", cx);
         w.press("ctrl-g", cx);
@@ -131,6 +143,30 @@ fn bundle_review_cancel_reopen_and_revoke_with_only_the_keyboard(cx: &mut TestAp
     });
     assert!(store.get_shared_bundle(id).unwrap().is_none());
     assert!(store.open_bundle(first.id).unwrap().unwrap().share_id.is_none());
+}
+
+#[gpui_kit::test]
+fn shared_copy_buttons_fit_the_narrowest_window_in_every_language(cx: &mut TestAppContext) {
+    let env = TempKopipeEnv::new("bundle-narrow");
+    env.seed_sample_store();
+    let width = kopipe_core::UiConfig::MIN_WIDTH;
+    for language in ["en", "ja", "zh", "ko"] {
+        let (window, view) = open_window_at_size(cx, CategoryTab::All, width, 480.);
+        cx.run_until_parked();
+        view.update(cx, |state, _| state.app.config.ui.language = language.into());
+        for key in ["ctrl-b", "ctrl-enter", "ctrl-shift-enter"] {
+            interact(cx, window, |w, cx| w.press(key, cx));
+        }
+        interact(cx, window, |w, _| {
+            let mut left = w.find("bundle-revoke").bounds().right();
+            for id in ["bundle-copy-markdown", "bundle-copy-mcp"] {
+                let bounds = w.find(id).bounds();
+                assert!(bounds.left() >= left, "{language}: {id} overlaps its neighbour");
+                left = bounds.right();
+            }
+            assert!(left <= px(width), "{language}: buttons end at {left:?}");
+        });
+    }
 }
 
 #[gpui_kit::test]

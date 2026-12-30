@@ -134,6 +134,9 @@ impl McpBackend for InMemoryBackend {
     fn stats(&self) -> Result<StatsSummary> {
         self.store.lock().unwrap().stats()
     }
+    fn hostname(&self) -> Result<String> {
+        Ok("test-host".into())
+    }
     fn get_shared_bundle(&self, id: Ulid) -> Result<SharedBundle> {
         let shared = self.store.lock().unwrap().get_shared_bundle(id)?
             .context("Shared bundle not found")?;
@@ -363,6 +366,192 @@ fn bundle_only_blocks_direct_calls_to_every_other_tool() {
             assert!(reason.contains("--bundle-only"), "{name}: {reason}");
         }
     }
+}
+
+fn call(server: &McpServer<InMemoryBackend>, method: &str, params: Value) -> Value {
+    let request = json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params });
+    server.handle_line(&request.to_string()).unwrap()
+}
+
+fn add_snippet(server: &McpServer<InMemoryBackend>, folder: Option<&str>, title: &str, body: &str, keyword: Option<&str>) -> Ulid {
+    let keyword = keyword.map(String::from);
+    server.backend.save_snippet(folder.map(String::from), title.into(), body.into(), keyword).unwrap().id
+}
+
+fn prompt_names(server: &McpServer<InMemoryBackend>) -> Vec<String> {
+    let listed = call(server, "prompts/list", json!({}));
+    let mut names: Vec<_> = listed["result"]["prompts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|prompt| prompt["name"].as_str().unwrap().to_string())
+        .collect();
+    names.sort();
+    names
+}
+
+#[test]
+fn prompts_are_unsupported_in_bundle_only_mode_or_when_turned_off() {
+    let server = |bundle_only, config: Option<KopipeConfig>| {
+        let mut backend = InMemoryBackend::new();
+        backend.config = config;
+        let server = McpServer::new(backend, McpOptions { bundle_only, ..Default::default() });
+        add_snippet(&server, None, "Private", "private body", Some("private"));
+        server
+    };
+    let mut off = KopipeConfig::default();
+    off.mcp.expose_prompts = false;
+    for (bundle_only, config, supported) in [
+        (false, Some(KopipeConfig::default()), true),
+        (true, Some(KopipeConfig::default()), false),
+        (false, Some(off.clone()), false),
+        (true, Some(off), false),
+        // Unreadable settings may have turned prompts off.
+        (false, None, false),
+    ] {
+        let server = server(bundle_only, config);
+        let init = call(&server, "initialize", json!({}));
+        let capabilities = &init["result"]["capabilities"];
+        assert_eq!(capabilities.get("prompts").is_some(), supported);
+        assert_eq!(capabilities["tools"], json!({}));
+        for (method, params) in [("prompts/list", json!({})), ("prompts/get", json!({ "name": "private" }))] {
+            let reply = call(&server, method, params);
+            if supported {
+                assert!(reply.get("error").is_none(), "{reply}");
+            } else {
+                assert_eq!(reply["error"]["code"], -32601);
+                assert!(reply.get("result").is_none());
+                assert!(!reply.to_string().contains("private"));
+            }
+        }
+    }
+}
+
+#[test]
+fn prompts_list_names_snippets_and_describes_their_arguments() {
+    let server = McpServer::new(InMemoryBackend::new(), McpOptions { read_only: true, ..Default::default() });
+    add_snippet(
+        &server,
+        Some("Reviews"),
+        "Review PR",
+        "Review {{url}} for {{focus:bugs}} on {{env|dev|prod}} at {{date}} from {{hostname}}. {{url}}",
+        Some(";Review PR!"),
+    );
+    let twins = [
+        add_snippet(&server, None, "Fix: the bug", "a", Some("fix")),
+        add_snippet(&server, None, "Fix: the bug", "b", Some(";FIX")),
+    ];
+    let japanese = add_snippet(&server, None, "要約", "要約して", None);
+    server.backend.store.lock().unwrap()
+        .upsert_snippet_with_image(None, None, "Logo".into(), String::new(), None, Some("0".repeat(64)))
+        .unwrap();
+
+    let listed = call(&server, "prompts/list", json!({}));
+    let prompts = listed["result"]["prompts"].as_array().unwrap();
+    let review = prompts.iter().find(|p| p["name"] == "review-pr").expect("keyword names the prompt");
+    assert_eq!(review["description"], "Review PR (Reviews)");
+    assert_eq!(
+        review["arguments"],
+        json!([
+            { "name": "url", "required": true },
+            { "name": "focus", "required": false, "description": "Default: bugs" },
+            { "name": "env", "required": false, "description": "One of: dev, prod. Default: dev" }
+        ])
+    );
+
+    let suffix = |id: Ulid| id.to_string()[20..].to_lowercase();
+    let mut expected = vec![
+        "review-pr".to_string(),
+        format!("fix-the-bug-{}", suffix(twins[0])),
+        format!("fix-the-bug-{}", suffix(twins[1])),
+        format!("snippet-{}", suffix(japanese)),
+    ];
+    expected.sort();
+    assert_eq!(prompt_names(&server), expected);
+    assert_eq!(prompt_names(&server), expected, "names must not change between calls");
+    for name in expected {
+        assert!(name.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_'));
+        assert!(call(&server, "prompts/get", json!({ "name": name, "arguments": { "url": "x" } })).get("result").is_some());
+    }
+}
+
+#[test]
+fn prompts_follow_the_folder_filter_and_hide_secrets() {
+    let mut server = McpServer::new(InMemoryBackend::new(), McpOptions::default());
+    add_snippet(&server, Some("Prompts"), "Shown", "ok", Some("shown"));
+    add_snippet(&server, Some("Work"), "Other", "ok", Some("other"));
+    add_snippet(&server, None, "Loose", "ok", Some("loose"));
+    add_snippet(&server, Some("Prompts"), "Body", "DB_PASS=password123", Some("body"));
+    add_snippet(&server, Some("Prompts"), "DB_PASS=password123", "ok", Some("title"));
+    add_snippet(&server, Some("Prompts"), "Custom", "ok", Some("codename-orchid"));
+    server.backend.config.as_mut().unwrap().privacy.secret_patterns = vec!["orchid".into()];
+    assert_eq!(prompt_names(&server), ["loose", "other", "shown"]);
+
+    let folders = |server: &mut McpServer<InMemoryBackend>, names: &[&str]| {
+        server.backend.config.as_mut().unwrap().mcp.prompt_folders = names.iter().map(|n| n.to_string()).collect();
+    };
+    folders(&mut server, &[" prompts "]);
+    assert_eq!(prompt_names(&server), ["shown"]);
+    // The filter limits direct reads too, not only the list.
+    for hidden in ["other", "loose", "body", "title", "codename-orchid"] {
+        let reply = call(&server, "prompts/get", json!({ "name": hidden }));
+        assert_eq!(reply["error"]["code"], -32602, "{hidden}");
+        assert!(!reply.to_string().contains("password123"));
+    }
+    folders(&mut server, &["General"]);
+    assert_eq!(prompt_names(&server), ["loose"]);
+    folders(&mut server, &["Missing"]);
+    assert!(prompt_names(&server).is_empty());
+}
+
+#[test]
+fn prompts_get_expands_arguments_and_rejects_bad_ones() {
+    let server = McpServer::new(InMemoryBackend::new(), McpOptions::default());
+    add_snippet(
+        &server,
+        None,
+        "Deploy",
+        "Deploy {{app}} to {{env|dev|prod}} as {{user:ci}} from {{hostname}} [{{clipboard}}]",
+        Some("deploy"),
+    );
+    let get = |arguments: Value| call(&server, "prompts/get", json!({ "name": "deploy", "arguments": arguments }));
+    let text = |reply: Value| reply["result"]["messages"][0]["content"]["text"].as_str().unwrap().to_string();
+
+    let reply = get(json!({ "app": "{{clipboard}} web", "env": "prod", "unused": "x" }));
+    assert_eq!(
+        reply["result"],
+        json!({
+            "description": "Deploy",
+            "messages": [{ "role": "user", "content": {
+                "type": "text",
+                // Values are not templates, so they cannot pull in anything else.
+                "text": "Deploy {{clipboard}} web to prod as ci from test-host []"
+            } }]
+        })
+    );
+    // A blank optional field keeps its default.
+    assert_eq!(text(get(json!({ "app": "web", "env": "", "user": " " }))), "Deploy web to dev as ci from test-host []");
+
+    for (arguments, reason) in [
+        (json!({}), "Missing required arguments: app"),
+        (Value::Null, "Missing required arguments: app"),
+        (json!({ "app": "  " }), "Missing required arguments: app"),
+        (json!({ "app": 3 }), "must be strings"),
+        (json!(["web"]), "must be strings"),
+    ] {
+        let reply = get(arguments);
+        assert_eq!(reply["error"]["code"], -32602);
+        assert!(reply["error"]["message"].as_str().unwrap().contains(reason), "{reply}");
+    }
+    for params in [json!({}), json!({ "name": 1 }), json!({ "name": "nope" }), Value::Null] {
+        assert_eq!(call(&server, "prompts/get", params)["error"]["code"], -32602);
+    }
+
+    // Neither half is a secret, but the expanded prompt is.
+    add_snippet(&server, None, "Env", "DB_PASS={{value}}", Some("env"));
+    let reply = call(&server, "prompts/get", json!({ "name": "env", "arguments": { "value": "password123" } }));
+    assert_eq!(reply["error"]["code"], -32602);
+    assert!(!reply.to_string().contains("password123"));
 }
 
 #[test]
