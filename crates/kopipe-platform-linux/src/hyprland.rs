@@ -55,8 +55,63 @@ pub(crate) fn hyprland_ipc_request(command: &str) -> Result<String> {
     Ok(response)
 }
 
+/// Temporarily switches `input.follow_mouse` (1 -> 2) and `misc.mouse_move_focuses_monitor`
+/// (true -> false) while a `kopipe` window holds focus so moving the pointer outside the popup
+/// never unfocuses or dismisses it, while clicking outside immediately transfers focus and closes it.
+/// Hyprland's own `window.active`, `window.close`, `window.destroy`, and `config.reloaded` hooks
+/// restore the exact previous values even if `kopipe` crashes or is killed.
+const HYPRLAND_ENGAGE_CLICK_FOCUS_LUA: &str = "\
+eval local g = _G.__kopipe_click_focus; \
+if not g or g.ver ~= 1 then \
+  if g and g.subs then for _, s in ipairs(g.subs) do pcall(function() s:remove() end) end end; \
+  g = { ver = 1, fm = g and g.fm or nil, mm = g and g.mm or nil, active = g and g.active or false, subs = {} }; \
+  _G.__kopipe_click_focus = g; \
+  g.engage = function() \
+    if g.active then return end; \
+    local fm = hl.get_config('input.follow_mouse'); \
+    local mm = hl.get_config('misc.mouse_move_focuses_monitor'); \
+    local patch = {}; \
+    if fm == 1 then g.fm = fm; patch.input = { follow_mouse = 2 } end; \
+    if mm == true then g.mm = mm; patch.misc = { mouse_move_focuses_monitor = false } end; \
+    if patch.input or patch.misc then g.active = true; hl.config(patch) end; \
+  end; \
+  g.restore = function() \
+    if not g.active then return end; \
+    local patch = {}; \
+    if g.fm ~= nil then patch.input = { follow_mouse = g.fm } end; \
+    if g.mm ~= nil then patch.misc = { mouse_move_focuses_monitor = g.mm } end; \
+    g.fm = nil; g.mm = nil; g.active = false; \
+    if patch.input or patch.misc then hl.config(patch) end; \
+  end; \
+  local function has_other_kopipe(closing) \
+    for _, w in ipairs(hl.get_windows({ class = '^kopipe$' })) do \
+      if not closing or w.address ~= closing.address then return true end; \
+    end; \
+    return false; \
+  end; \
+  table.insert(g.subs, hl.on('window.active', function(w) \
+    if w ~= nil and w.class == 'kopipe' then g.engage() else g.restore() end; \
+  end)); \
+  table.insert(g.subs, hl.on('window.close', function(w) \
+    if w ~= nil and w.class == 'kopipe' and not has_other_kopipe(w) then g.restore() end; \
+  end)); \
+  table.insert(g.subs, hl.on('window.destroy', function(w) \
+    if w ~= nil and w.class == 'kopipe' and not has_other_kopipe(w) then g.restore() end; \
+  end)); \
+  table.insert(g.subs, hl.on('config.reloaded', function() \
+    g.fm = nil; g.mm = nil; g.active = false; \
+    local w = hl.get_active_window(); \
+    if w ~= nil and w.class == 'kopipe' then g.engage() end; \
+  end)); \
+end; \
+g.engage()";
+
+const HYPRLAND_RELEASE_CLICK_FOCUS_LUA: &str =
+    "eval if _G.__kopipe_click_focus then _G.__kopipe_click_focus.restore() end";
+
 /// Float the popup before it maps, so opening it never retiles the paste target.
-/// Hyprland updates the same named, session-only rule on each open.
+/// Hyprland updates the same named, session-only rule on each open and suspends
+/// hover-to-focus (`follow_mouse = 1`) until focus leaves via click or the popup closes.
 pub fn prepare_hyprland_popup(pos: PopupPlacement) -> bool {
     if Compositor::current() != Compositor::Hyprland {
         return false;
@@ -69,7 +124,19 @@ pub fn prepare_hyprland_popup(pos: PopupPlacement) -> bool {
             float = true, no_anim = true, border_size = 0, move = '{x} {y}', \
             ['hyprbars:no_bar'] = hl.plugin and hl.plugin.hyprbars and true }})"
     );
-    hyprland_ipc_request(&rule).is_ok_and(|reply| reply.trim() == "ok")
+    if !hyprland_ipc_request(&rule).is_ok_and(|reply| reply.trim() == "ok") {
+        return false;
+    }
+    let _ = hyprland_ipc_request(HYPRLAND_ENGAGE_CLICK_FOCUS_LUA);
+    true
+}
+
+/// Restores Hyprland's hover-to-focus settings if `prepare_hyprland_popup` paused them.
+pub fn release_hyprland_popup() {
+    if Compositor::current() != Compositor::Hyprland {
+        return;
+    }
+    let _ = hyprland_ipc_request(HYPRLAND_RELEASE_CLICK_FOCUS_LUA);
 }
 
 /// Hyprland keeps the frame of a window that resizes itself, so ask it to do both.
@@ -348,5 +415,19 @@ mod tests {
     fn handles_empty_hyprctl_window() {
         assert_eq!(parse_hyprctl_activewindow_json("{}").unwrap(), None);
         assert_eq!(parse_hyprctl_activewindow_json("").unwrap(), None);
+    }
+
+    #[test]
+    fn hyprland_click_focus_guard_only_overrides_follow_mouse_1_and_restores_on_exit() {
+        assert!(HYPRLAND_ENGAGE_CLICK_FOCUS_LUA.contains("if fm == 1 then"));
+        assert!(HYPRLAND_ENGAGE_CLICK_FOCUS_LUA.contains("follow_mouse = 2"));
+        assert!(HYPRLAND_ENGAGE_CLICK_FOCUS_LUA.contains("mouse_move_focuses_monitor = false"));
+        for event in ["window.active", "window.close", "window.destroy", "config.reloaded"] {
+            assert!(
+                HYPRLAND_ENGAGE_CLICK_FOCUS_LUA.contains(event),
+                "missing Hyprland restore hook for {event}"
+            );
+        }
+        assert!(HYPRLAND_RELEASE_CLICK_FOCUS_LUA.contains("_G.__kopipe_click_focus.restore()"));
     }
 }

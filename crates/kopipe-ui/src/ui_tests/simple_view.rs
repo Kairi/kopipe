@@ -482,6 +482,21 @@ fn the_popup_closes_when_another_window_takes_the_focus(cx: &mut TestAppContext)
         cx.update(|cx| cx.windows().into_iter().for_each(|w| drop(w.update(cx, |_, w, _| w.remove_window()))));
         cx.run_until_parked();
     }
+
+    // With Hyprland click-to-focus active, losing focus (via click outside) closes promptly (~50ms).
+    let (win, view) = open_popup(cx);
+    let (other, _) = open_popup(cx);
+    view.update(cx, |state, _| state.hyprland_click_focus = true);
+    interact(cx, win, |w, cx| {
+        w.activate_window();
+        w.render_frame(cx);
+    });
+    interact(cx, other, |w, _| w.activate_window());
+    cx.executor().advance_clock(std::time::Duration::from_millis(60));
+    cx.run_until_parked();
+    cx.update(|cx| assert!(!cx.windows().contains(&win.into())));
+    cx.update(|cx| cx.windows().into_iter().for_each(|w| drop(w.update(cx, |_, w, _| w.remove_window()))));
+    cx.run_until_parked();
 }
 
 #[gpui_kit::test]

@@ -93,13 +93,13 @@ pub(crate) fn open_kopipe_window_mode(
     let placement = kopipe_platform::resolve_popup_position(&cfg.ui.position, near_w, near_h);
 
     #[cfg(target_os = "linux")]
-    let (placement, kind) = {
+    let (placement, kind, hyprland_click_focus) = {
         let floats = placement.is_some_and(kopipe_platform::prepare_hyprland_popup);
         let placement = if floats { placement } else { placement.map(|p| p.resized(full.0, full.1)) };
-        (placement, linux_popup_kind(placement, floats))
+        (placement, linux_popup_kind(placement, floats), floats)
     };
     #[cfg(not(target_os = "linux"))]
-    let kind = WindowKind::PopUp;
+    let (kind, hyprland_click_focus) = (WindowKind::PopUp, false);
 
     let room = placement
         .map(|p| (p.width, p.height))
@@ -153,6 +153,7 @@ pub(crate) fn open_kopipe_window_mode(
                 cx,
             );
             popup.simple &= !(details || open_welcome);
+            popup.hyprland_click_focus = hyprland_click_focus;
             popup.placement = placement;
             popup.fitted_size = first;
             popup.opening_until = Some(std::time::Instant::now() + std::time::Duration::from_millis(150));
@@ -193,6 +194,7 @@ pub(crate) fn open_kopipe_window_mode(
                                 cx,
                             );
                             popup.simple &= !(details || open_welcome);
+                            popup.hyprland_click_focus = hyprland_click_focus;
                             if open_welcome {
                                 popup.open_onboarding(window, cx);
                             }
@@ -200,7 +202,15 @@ pub(crate) fn open_kopipe_window_mode(
                         })
                     })
                 });
-                fallback_task.await.ok()?
+                match fallback_task.await {
+                    Ok(opened) => opened,
+                    Err(_) => {
+                        if hyprland_click_focus {
+                            kopipe_platform::release_hyprland_popup();
+                        }
+                        return None;
+                    }
+                }
             }
         };
         let popup = popup::ResidentPopup::new(handle, &view);

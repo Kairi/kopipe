@@ -33,7 +33,7 @@ use std::sync::{Arc, RwLock};
 pub use kopipe_platform_linux::{
     HyprlandBackend as PlatformWindowBackend, HyprpickerBackend as PlatformColorPickerBackend,
     WaylandClipboardBackend as PlatformClipboardBackend, clipboard::MissingDataControl,
-    hyprland::prepare_hyprland_popup, shortcuts, sway_shortcuts,
+    hyprland::{prepare_hyprland_popup, release_hyprland_popup}, shortcuts, sway_shortcuts,
 };
 
 #[cfg(target_os = "macos")]
@@ -49,6 +49,9 @@ pub use kopipe_platform_windows::{
     WindowsColorPickerBackend as PlatformColorPickerBackend,
     WindowsWindowBackend as PlatformWindowBackend,
 };
+
+#[cfg(not(target_os = "linux"))]
+pub fn release_hyprland_popup() {}
 
 /// Fast session check. Inspection also checks the actual config file and bindings.
 pub fn manages_shortcuts() -> bool {

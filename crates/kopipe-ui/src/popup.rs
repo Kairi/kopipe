@@ -58,9 +58,15 @@ impl KopipeWindow {
 
     /// Closes the popup once another window has the focus, unless something would be lost.
     pub(super) fn close_when_left(&self, window: &mut Window, cx: &mut Context<Self>) {
+        // When Hyprland click-to-focus is active, focus only leaves on an intentional click
+        // or keyboard switch rather than mouse hover passing over another window.
+        let delay = if self.hyprland_click_focus {
+            Duration::from_millis(50)
+        } else {
+            Duration::from_millis(300)
+        };
         cx.spawn_in(window, async move |this, cx| {
-            // The focus may pass over another window on the pointer's way to the popup.
-            cx.background_executor().timer(Duration::from_millis(300)).await;
+            cx.background_executor().timer(delay).await;
             let _ = this.update_in(cx, |this, window, cx| {
                 let busy = this.dragged_out
                     || cx.has_active_drag()
@@ -270,6 +276,7 @@ pub(super) fn dispatch(
                     if window.is_window_active() {
                         previous_target = Some(view.app.target_window.clone());
                     }
+                    view.release_focus_guard();
                     window.remove_window();
                     true
                 });

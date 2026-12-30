@@ -265,6 +265,7 @@ impl KopipeWindow {
         if quit_after_paste {
             cx.set_quit_mode(QuitMode::Explicit);
         }
+        self.release_focus_guard();
         window.remove_window();
         cx.spawn(async move |_, cx| {
             cx.background_executor().spawn(async move { shortcut.send() }).await;
@@ -287,7 +288,15 @@ impl KopipeWindow {
         }
     }
 
+    pub(crate) fn release_focus_guard(&self) {
+        #[cfg(not(test))]
+        if self.hyprland_click_focus {
+            kopipe_platform::release_hyprland_popup();
+        }
+    }
+
     pub(crate) fn close_popup(&self, window: &mut Window, cx: &mut Context<Self>) {
+        self.release_focus_guard();
         emacs::clear_kill_buffer(cx);
         if self.resident {
             window.remove_window();
