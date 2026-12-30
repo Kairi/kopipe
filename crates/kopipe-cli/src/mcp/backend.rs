@@ -45,6 +45,7 @@ pub trait McpBackend {
         reason: Option<String>,
     ) -> Result<Result<(SecretItem, String), String>>;
     fn stats(&self) -> Result<StatsSummary>;
+    fn hostname(&self) -> Result<String>;
     fn get_shared_bundle(&self, id: Ulid) -> Result<SharedBundle>;
     fn create_bundle(
         &self,
@@ -281,6 +282,10 @@ impl McpBackend for LiveMcpBackend {
             return Ok(summary);
         }
         Store::open_default()?.stats()
+    }
+
+    fn hostname(&self) -> Result<String> {
+        Ok(Store::open_default()?.hostname().to_string())
     }
 
     fn get_shared_bundle(&self, id: Ulid) -> Result<SharedBundle> {

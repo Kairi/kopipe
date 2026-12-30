@@ -72,6 +72,28 @@ fn config_roundtrip_save_load_and_key_get_set() {
 }
 
 #[test]
+fn mcp_prompt_settings_default_for_older_files_and_round_trip_by_key() {
+    let tmp = std::env::temp_dir().join(format!("kopipe-cfg-prompts-{}.toml", ulid::Ulid::new()));
+    fs::write(&tmp, "[mcp]\ndefault_read_only = true\n").unwrap();
+    let mut cfg = KopipeConfig::load_from(&tmp).unwrap();
+    assert!(cfg.mcp.default_read_only);
+    assert_eq!(cfg.get_key("mcp.expose_prompts").unwrap(), "true");
+    assert_eq!(cfg.get_key("mcp.prompt_folders").unwrap(), "");
+
+    cfg.set_key("mcp.expose_prompts", "off").unwrap();
+    cfg.set_key("mcp.prompt_folders", "Prompts, レビュー").unwrap();
+    assert!(cfg.set_key("mcp.expose_prompts", "maybe").is_err());
+    cfg.save_to(&tmp).unwrap();
+    let mut loaded = KopipeConfig::load_from(&tmp).unwrap();
+    assert!(!loaded.mcp.expose_prompts);
+    assert_eq!(loaded.mcp.prompt_folders, ["Prompts", "レビュー"]);
+    assert_eq!(loaded.get_key("mcp.prompt_folders").unwrap(), "Prompts, レビュー");
+    loaded.set_key("mcp.prompt_folders", "").unwrap();
+    assert!(loaded.mcp.prompt_folders.is_empty());
+    let _ = fs::remove_file(&tmp);
+}
+
+#[test]
 fn previous_default_tabs_move_to_two_rows_but_custom_lists_are_preserved() {
     let mut cfg = KopipeConfig::default();
     let previous = [

@@ -1,5 +1,6 @@
 mod backend;
 mod config;
+mod prompts;
 #[cfg(test)]
 mod tests;
 
@@ -156,13 +157,15 @@ impl<B: McpBackend> McpServer<B> {
                     .get("protocolVersion")
                     .and_then(|v| v.as_str())
                     .unwrap_or(DEFAULT_PROTOCOL_VERSION);
+                let mut capabilities = json!({ "tools": {} });
+                if self.prompt_config().is_some() {
+                    capabilities["prompts"] = json!({});
+                }
                 Some(json_rpc_ok(
                     id,
                     json!({
                         "protocolVersion": proto,
-                        "capabilities": {
-                            "tools": {}
-                        },
+                        "capabilities": capabilities,
                         "serverInfo": {
                             "name": SERVER_NAME,
                             "version": SERVER_VERSION
@@ -173,6 +176,13 @@ impl<B: McpBackend> McpServer<B> {
             "ping" => Some(json_rpc_ok(id, json!({}))),
             "tools/list" => Some(json_rpc_ok(id, json!({ "tools": self.tool_definitions() }))),
             "tools/call" => Some(self.handle_tool_call(id, &params)),
+            "prompts/list" | "prompts/get" if let Some(cfg) = self.prompt_config() => {
+                Some(if method == "prompts/list" {
+                    self.handle_prompts_list(id, &cfg)
+                } else {
+                    self.handle_prompts_get(id, &params, &cfg)
+                })
+            }
             other => Some(json_rpc_error(
                 id,
                 -32601,
