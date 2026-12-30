@@ -38,6 +38,7 @@ pub struct AppState {
     /// Saved copies stand before the newest one, see `show_saved_above`.
     pub saved_above: bool,
     pub picked: Vec<Picked>,
+    pub join_mode: MultiJoinMode,
     /// Shift selected the last rows, so going back takes them out again.
     pub extending: bool,
     pub color_adjust: (f64, f64, f64),
@@ -102,6 +103,7 @@ impl AppState {
             row_chosen: false,
             saved_above: false,
             picked: Vec::new(),
+            join_mode: MultiJoinMode::default(),
             extending: false,
             color_adjust: (0.0, 0.0, 0.0),
             pending_paste: None,

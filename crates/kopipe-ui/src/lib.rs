@@ -191,6 +191,7 @@ pub(crate) enum RightPaneMode {
         folder_input: Entity<InputState>,
         title_input: Entity<InputState>,
         body_input: Entity<TextareaState>,
+        keyword_input: Entity<InputState>,
         image_blob_hash: Option<String>,
     },
     NewHistoryForm {
@@ -1008,6 +1009,8 @@ pub(crate) fn bind_kopipe_keys(cx: &mut App) {
         KeyBinding::new("ctrl-s", SaveForm, Some("KopipeEditor")),
         KeyBinding::new("ctrl-s", SaveForm, Some("KopipeFormInput")),
         KeyBinding::new("ctrl-s", SaveForm, Some("KopipeSnippetForm")),
+        KeyBinding::new("tab", NextCategory, Some("KopipeSnippetForm > KopipeEditor > Input")),
+        KeyBinding::new("shift-tab", PrevCategory, Some("KopipeSnippetForm > KopipeEditor > Input")),
         KeyBinding::new("ctrl-s", SaveForm, Some("KopipeImageEdit")),
         KeyBinding::new("ctrl-s", SaveForm, Some("KopipeSettingsSearch > Input")),
         KeyBinding::new("ctrl-,", OpenSettings, Some("KopipeSettingsSearch > Input")),

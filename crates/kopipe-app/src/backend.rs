@@ -600,29 +600,31 @@ pub fn upsert_snippet(
     title: String,
     body: String,
 ) -> Option<Snippet> {
-    upsert_snippet_with_image(folder_name, title, body, None)
+    upsert_snippet_with_image(None, folder_name, title, body, None, None)
 }
 
 pub fn upsert_snippet_with_image(
+    id: Option<Ulid>,
     folder_name: Option<String>,
     title: String,
     body: String,
+    shortcut_keyword: Option<String>,
     image_blob_hash: Option<String>,
 ) -> Option<Snippet> {
     let sock = default_socket_path();
     let req = IpcRequest::UpsertSnippet {
-        id: None,
+        id,
         folder_name: folder_name.clone(),
         title: title.clone(),
         body: body.clone(),
-        shortcut_keyword: None,
+        shortcut_keyword: shortcut_keyword.clone(),
         image_blob_hash: image_blob_hash.clone(),
     };
     match send_request_if_running(&sock, &req) {
         Ok(Some(IpcResponse::SnippetSaved { snippet })) => Some(snippet),
         Ok(None) => Store::open_default()
             .ok()?
-            .upsert_snippet_with_image(None, folder_name.as_deref(), title, body, None, image_blob_hash)
+            .upsert_snippet_with_image(id, folder_name.as_deref(), title, body, shortcut_keyword, image_blob_hash)
             .ok(),
         _ => None,
     }

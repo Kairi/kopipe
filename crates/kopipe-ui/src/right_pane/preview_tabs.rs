@@ -26,39 +26,34 @@ impl KopipeWindow {
                         );
                     };
                     let snip_img = self.snippet_image_path(snip);
+                    let edit_key = self.key_label(kopipe_core::UiKeyAction::EditSelected);
+                    let header = div()
+                        .h_flex()
+                        .items_center()
+                        .gap_2()
+                        .text_xs()
+                        .text_color(rgb(palette.muted))
+                        .child(icons::icon_glyph(
+                            if snip.is_image() { icons::IMAGE } else { icons::SNIPPET },
+                            rgb(palette.accent),
+                        ))
+                        .child(div().flex_1().min_w_0().truncate().text_sm().text_color(rgb(palette.accent)).child(snip.title.clone()))
+                        .children(self.keyword_tag(snip))
+                        .children(self.folder_tag(snip))
+                        .child(t.use_count(snip.use_count))
+                        .child(
+                            chrome::button("snip-edit-btn", icons::PENCIL, "", None, chrome::ButtonTone::Ghost, palette)
+                                .p_1()
+                                .test_support()
+                                .tooltip(crate::make_tooltip(format!("{} ({edit_key})", t.edit_snippet())))
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.edit_selected(&crate::EditSelected, window, cx);
+                                })),
+                        );
+                    let pane = div().v_flex().flex_1().min_h_0().gap_2p5().child(header);
                     if let Some(img_path) = snip_img {
                         let drag = PictureDrag::Row(Box::new(Picked::Snippet(snip.clone())));
-                        return div()
-                            .v_flex()
-                            .flex_1()
-                            .min_h_0()
-                            .gap_2p5()
-                            .child(
-                                div()
-                                    .h_flex()
-                                    .justify_between()
-                                    .items_center()
-                                    .child(
-                                        div()
-                                            .h_flex()
-                                            .items_center()
-                                            .gap_1p5()
-                                            .text_sm()
-                                            .text_color(rgb(palette.accent))
-                                            .child(icons::icon_glyph(icons::IMAGE, rgb(palette.accent)))
-                                            .child(snip.title.clone()),
-                                    )
-                                    .child(
-                                        div()
-                                            .h_flex()
-                                            .items_center()
-                                            .gap_2()
-                                            .text_xs()
-                                            .text_color(rgb(palette.muted))
-                                            .children(self.folder_tag(snip))
-                                            .child(self.l10n().use_count(snip.use_count)),
-                                    ),
-                            )
+                        return pane
                             .child(
                                 div()
                                     .id("snip-img-preview")
@@ -95,40 +90,7 @@ impl KopipeWindow {
                     let vars = extract_custom_placeholders(&snip.body);
                     let preview =
                         expand_template(&snip.body, &BTreeMap::new(), &self.app.builtin_context());
-                    div()
-                        .v_flex()
-                        .flex_1()
-                        .min_h_0()
-                        .gap_2p5()
-                        .child(
-                            div()
-                                .h_flex()
-                                .justify_between()
-                                .items_center()
-                                .child(
-                                    div()
-                                        .h_flex()
-                                        .items_center()
-                                        .gap_1p5()
-                                        .text_sm()
-                                        .text_color(rgb(palette.accent))
-                                        .child(icons::icon_glyph(
-                                            icons::SNIPPET,
-                                            rgb(palette.accent),
-                                        ))
-                                        .child(snip.title.clone()),
-                                )
-                                .child(
-                                    div()
-                                        .h_flex()
-                                        .items_center()
-                                        .gap_2()
-                                        .text_xs()
-                                        .text_color(rgb(palette.muted))
-                                        .children(self.folder_tag(snip))
-                                        .child(self.l10n().use_count(snip.use_count)),
-                                ),
-                        )
+                    pane
                         .when(!vars.is_empty(), |el| {
                             el.child(div().h_flex().gap_1p5().text_xs().children(vars.iter().map(
                                 |v| {

@@ -261,7 +261,8 @@ impl KopipeWindow {
                 if body_input.focus_handle(cx).is_focused(window) {
                     keys.push(newline);
                 }
-                (icons::CODE_TAGS, t.cmd_new_snippet(), keys)
+                let title = if self.app.editing_snippet_id().is_some() { t.edit_snippet() } else { t.cmd_new_snippet() };
+                (icons::CODE_TAGS, title, keys)
             }
             RightPaneMode::SnippetVariableForm { fields, .. } => {
                 let mut keys = Vec::new();
@@ -371,6 +372,8 @@ impl KopipeWindow {
                             "기본값이 있는 입력란",
                         ),
                     ),
+                    ("{{uuid}}", t.pick("New UUID", "新しい UUID", "新 UUID", "새 UUID")),
+                    ("{{date:+1d:%Y-%m-%d (%a)}}", t.pick("Tomorrow with weekday", "明日の日付と曜日", "明天的日期和星期", "내일 날짜와 요일")),
                     ("{{env|dev|prod}}", t.pick("Choice of values", "選択肢付きの入力欄", "可选值列表", "선택 목록")),
                 ],
             ),

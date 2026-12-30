@@ -1,4 +1,5 @@
 use super::*;
+use kopipe_core::MultiJoinMode;
 
 fn picked_icon(row: &Picked, palette: &ThemePalette) -> (&'static str, Rgba) {
     match row {
@@ -79,7 +80,7 @@ impl KopipeWindow {
 
     pub(super) fn clear_selection(&mut self, cx: &mut Context<Self>) {
         self.app.pending_paste = None;
-        self.app.picked.clear();
+        self.app.clear_picks();
         cx.notify();
     }
 
@@ -341,6 +342,26 @@ impl KopipeWindow {
                         _ => format!("{count}{}", t.pick("", " 件を選択中", " 项已选", "개 선택")),
                     }),
             )
+            .when(self.app.can_join_text(), |el| {
+                use MultiJoinMode::*;
+                let (label, next) = match self.app.join_mode {
+                    Newline => (t.pick("Newline", "改行", "换行", "줄바꿈"), Comma),
+                    Comma => (t.pick("Comma", "カンマ", "逗号", "쉼표"), Space),
+                    Space => (t.pick("Space", "空白", "空格", "공백"), MarkdownBullets),
+                    MarkdownBullets => (t.pick("Bullets", "箇条書き", "项目符号", "글머리표"), CodeBlock),
+                    CodeBlock => (t.pick("Code block", "コードブロック", "代码块", "코드 블록"), Newline),
+                };
+                el.child(
+                    chrome::button("selection-join", icons::SYNC, label, None, chrome::ButtonTone::Secondary, p)
+                        .test_support().px_1p5().py_0p5()
+                        .tooltip(make_tooltip(t.pick("Change how to join text", "テキストの結合方法を変更", "切换文本连接方式", "텍스트 결합 방식 변경")))
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.app.join_mode = next;
+                            window.focus(&this.search_input.focus_handle(cx), cx);
+                            cx.notify();
+                        })),
+                )
+            })
             .children(self.selection_actions().into_iter().enumerate().map(|(i, action)| {
                 key_button(&action.key, action.label, i == 0, p, action.id).test_support().on_click(cx.listener(
                     move |this, _, window, cx| {
@@ -408,7 +429,7 @@ impl KopipeWindow {
                     )))
                     .on_click(cx.listener(move |this, _, window, cx| {
                         if i < this.selection().len() {
-                            this.app.picked.remove(i);
+                            this.app.remove_pick(i);
                             cx.notify();
                         }
                         window.focus(&this.search_input.focus_handle(cx), cx);

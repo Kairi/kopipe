@@ -45,10 +45,10 @@ impl KopipeWindow {
                 folder_input,
                 title_input,
                 body_input,
+                keyword_input,
                 image_blob_hash,
             } => self.render_new_snippet_form(
-                folder_input,
-                title_input,
+                (folder_input, title_input, keyword_input),
                 body_input,
                 image_blob_hash.as_deref(),
                 compact_preview,

@@ -250,7 +250,7 @@ impl KopipeWindow {
             Ok(local) => local,
             Err(err) => return self.show_toast(self.l10n().clipboard_error(err), cx),
         };
-        self.app.picked.clear();
+        self.app.clear_picks();
         if self.reader_view.is_some() {
             self.close_reader_view(window, cx);
         }
@@ -331,12 +331,15 @@ impl KopipeWindow {
                 folder_input,
                 title_input,
                 body_input,
+                keyword_input,
                 ..
             } => {
                 if folder_input.focus_handle(cx).is_focused(window) {
                     Some((emacs::EditorField::Input(folder_input.clone()), false))
                 } else if title_input.focus_handle(cx).is_focused(window) {
                     Some((emacs::EditorField::Input(title_input.clone()), false))
+                } else if keyword_input.focus_handle(cx).is_focused(window) {
+                    Some((emacs::EditorField::Input(keyword_input.clone()), false))
                 } else if body_input.focus_handle(cx).is_focused(window) {
                     Some((emacs::EditorField::Textarea(body_input.clone()), false))
                 } else {

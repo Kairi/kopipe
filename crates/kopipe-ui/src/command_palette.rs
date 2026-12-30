@@ -6,13 +6,14 @@ use crate::folders::{FolderPrompt, FolderStep};
 use crate::{CategoryTab, KopipeWindow, follow_composing, search_text};
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::*;
-use kopipe_core::{KopipeConfig, PasteStrategy};
+use kopipe_core::{ContentKind, KopipeConfig, PasteStrategy, TextTransform};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum PaletteCommandId {
     OpenReaderView,
     PasteSelected,
     CopyOnlySelected,
+    TransformSelected(TextTransform),
     SelectRow,
     EditSelected,
     OpenExternalEditor,
@@ -186,6 +187,45 @@ impl KopipeWindow {
         }
     }
 
+    fn transform_source(&self) -> Option<std::borrow::Cow<'_, str>> {
+        let item = match self.selection() {
+            [row] => row.clip()?,
+            [] if !self.app.history_selection_lost && !self.app.waiting_for_best_match() => {
+                let kopipe_app::Row::Clip(item) = self.app.row(&self.app.visible_rows(), self.app.selected_idx)? else {
+                    return None;
+                };
+                item
+            }
+            _ => return None,
+        };
+        matches!(item.kind, ContentKind::Text | ContentKind::Url | ContentKind::Code)
+            .then(|| kopipe_app::display_text(item))
+    }
+
+    pub(crate) fn paste_transform(
+        &mut self,
+        transform: TextTransform,
+        preview_id: Option<ulid::Ulid>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.is_browsing() {
+            return;
+        }
+        let source = match preview_id {
+            Some(id) => self.app.history_action_text(id),
+            None => self.transform_source(),
+        };
+        let Some(source) = source else { return };
+        let Ok(text) = transform.apply(&source) else {
+            return self.show_toast(self.l10n().pick(
+                "Could not transform text", "テキストを変換できません", "无法转换文本", "텍스트를 변환할 수 없습니다",
+            ), cx);
+        };
+        let write = backend::paste_text(text, PasteStrategy::Auto, self.app.target_window.clone());
+        self.finish_paste(write, window, cx);
+    }
+
     pub(crate) fn execute_palette_command(
         &mut self,
         id: PaletteCommandId,
@@ -211,6 +251,7 @@ impl KopipeWindow {
             PaletteCommandId::CopyOnlySelected => {
                 self.activate_selected(PasteStrategy::CopyOnly, window, cx);
             }
+            PaletteCommandId::TransformSelected(transform) => self.paste_transform(transform, None, window, cx),
             PaletteCommandId::SelectRow => self.select_current(window, cx),
             PaletteCommandId::EditSelected => {
                 self.edit_selected(&crate::EditSelected, window, cx);

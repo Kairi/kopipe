@@ -19,7 +19,7 @@ pub enum DraftKind {
     Text,
     Clip { id: Ulid, saved_hash: String },
     Picture,
-    Snippet,
+    Snippet { id: Option<Ulid> },
     Secret,
     Fields { snippet: Snippet, placeholders: Vec<CustomPlaceholder>, strategy: PasteStrategy },
 }
@@ -126,8 +126,17 @@ impl AppState {
         Ok(())
     }
 
-    pub fn save_snippet(&mut self, folder: &str, title: &str, body: &str) -> Result<Option<SavedRow>, Missing> {
-        self.save_snippet_with_image(folder, title, body, None)
+    pub fn editing_snippet_id(&self) -> Option<Ulid> {
+        match &self.draft.as_ref()?.kind {
+            DraftKind::Snippet { id } => *id,
+            _ => None,
+        }
+    }
+
+    pub fn save_snippet(
+        &mut self, folder: &str, title: &str, body: &str, shortcut_keyword: Option<String>,
+    ) -> Result<Option<SavedRow>, Missing> {
+        self.save_snippet_with_image(folder, title, body, shortcut_keyword, None)
     }
 
     pub fn save_snippet_with_image(
@@ -135,6 +144,7 @@ impl AppState {
         folder: &str,
         title: &str,
         body: &str,
+        shortcut_keyword: Option<String>,
         image_blob_hash: Option<String>,
     ) -> Result<Option<SavedRow>, Missing> {
         if title.trim().is_empty() {
@@ -144,9 +154,10 @@ impl AppState {
             return Err(Missing::Body);
         }
         let folder = (!folder.trim().is_empty()).then(|| folder.trim().to_string());
-        let Some(saved) =
-            backend::upsert_snippet_with_image(folder, title.trim().to_string(), body.to_string(), image_blob_hash)
-        else {
+        let keyword = shortcut_keyword.as_deref().and_then(kopipe_core::snippet_keyword).map(str::to_owned);
+        let Some(saved) = backend::upsert_snippet_with_image(
+            self.editing_snippet_id(), folder, title.trim().to_string(), body.to_string(), keyword, image_blob_hash,
+        ) else {
             return Ok(None);
         };
         self.category = CategoryTab::Snippets;
@@ -186,7 +197,7 @@ impl AppState {
         self.pending_paste = None;
         self.one_hand_paste_armed = false;
         self.history_selection_lost = false;
-        self.picked.clear();
+        self.clear_picks();
         if let Some(row) = row {
             self.selected_idx = row;
             self.anchor_history_cursor();

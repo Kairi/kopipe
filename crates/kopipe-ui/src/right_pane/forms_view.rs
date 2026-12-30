@@ -445,8 +445,7 @@ impl KopipeWindow {
 
     pub(super) fn render_new_snippet_form(
         &self,
-        folder_input: &Entity<InputState>,
-        title_input: &Entity<InputState>,
+        (folder_input, title_input, keyword_input): (&Entity<InputState>, &Entity<InputState>, &Entity<InputState>),
         body_input: &Entity<TextareaState>,
         image_blob_hash: Option<&str>,
         compact_preview: bool,
@@ -480,7 +479,9 @@ impl KopipeWindow {
                                     if preview_img.is_some() { icons::IMAGE } else { icons::SNIPPET },
                                     rgb(palette.accent),
                                 ))
-                                .child(if preview_img.is_some() {
+                                .child(if self.app.editing_snippet_id().is_some() {
+                                    t.edit_snippet()
+                                } else if preview_img.is_some() {
                                     t.pick("New image snippet", "新しい画像スニペット", "新建图片片段", "새 이미지 스니펫")
                                 } else {
                                     t.pick("New snippet", "新しいスニペット", "新建片段", "새 스니펫")
@@ -515,6 +516,11 @@ impl KopipeWindow {
                         .flex_1()
                         .min_h_0()
                         .key_context("KopipeEditor").child(Textarea::new(body_input).h_full()),
+                )
+                .child(
+                    div().h_flex().items_center().gap_2().text_xs().text_color(rgb(palette.muted))
+                        .child(t.pick("Keyword", "キーワード", "关键词", "키워드"))
+                        .child(div().flex_1().min_w_0().child(Input::new(keyword_input))),
                 )
                 .child(
                     div()

@@ -11,6 +11,7 @@ fn local_words(id: &PaletteCommandId, t: L10n) -> &'static str {
         OpenReaderView => ("查看 检视", "보기 긴글 리더"),
         PasteSelected => ("贴上", "붙이기"),
         CopyOnlySelected => ("拷贝", "카피"),
+        TransformSelected(_) => ("转换 粘贴", "변환 붙여넣기"),
         EditSelected => ("修改", "수정"),
         OpenExternalEditor => ("外部编辑器", "에디터"),
         SaveToFile => ("储存 档案 导出 汇出", "내보내기"),
@@ -85,6 +86,7 @@ impl KopipeWindow {
         let can_edit_item = browsing
             && has_rows
             && (self.app.category.is_active_history()
+                || self.app.category == CategoryTab::Snippets
                 || (self.app.category == CategoryTab::Files
                     && self
                         .app
@@ -129,11 +131,37 @@ impl KopipeWindow {
                 shortcut: k(kopipe_core::UiKeyAction::OpenReader),
             });
         }
+        if browsing && no_approval && let Some(text) = self.transform_source() {
+            use kopipe_core::TextTransform::*;
+            let category = t.pick("Transform", "変換", "转换", "변환");
+            for (transform, keywords) in [
+                (StripUrlTracking, "clean url strip tracking utm 追跡 削除"),
+                (UrlEncode, "url encode percent escape パーセント エンコード"),
+                (UrlDecode, "url decode percent unescape パーセント デコード"),
+                (JsonPretty, "pretty json format indent 整形"),
+                (JsonMinify, "minify json compact 圧縮"),
+                (Base64Encode, "base64 encode エンコード"),
+                (Base64Decode, "base64 decode デコード"),
+                (SingleLine, "single line whitespace 改行 結合"),
+                (TrimDedent, "trim dedent indent whitespace 空白 インデント"),
+                (QuoteLines, "quote lines markdown 引用"),
+            ] {
+                if transform.is_applicable(&text) {
+                    cmds.push(PaletteCommand {
+                        id: PaletteCommandId::TransformSelected(transform),
+                        category,
+                        title: t.transform_title(transform).into(),
+                        keywords,
+                        shortcut: "".into(),
+                    });
+                }
+            }
+        }
         if can_edit_item {
             cmds.push(PaletteCommand {
                 id: PaletteCommandId::EditSelected,
                 category: edit,
-                title: t.cmd_edit_inline().to_string(),
+                title: if self.app.category == CategoryTab::Snippets { t.edit_snippet() } else { t.cmd_edit_inline() }.into(),
                 keywords: "edit inline modify 編集",
                 shortcut: k(kopipe_core::UiKeyAction::EditSelected),
             });

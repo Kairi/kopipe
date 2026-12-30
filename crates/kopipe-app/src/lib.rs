@@ -32,8 +32,8 @@ pub use text::{
 pub use trash::{Load, Undo, load_trash};
 
 use kopipe_core::{
-    BuiltinContext, ContentKind, FolderEdit, HistoryItem, KopipeConfig, KopipeMatcher, PasteStrategy,
-    SecretSummary, Snippet, SnippetBundle, SnippetFolder, WindowContext, matches_snippet,
+    BuiltinContext, ContentKind, FolderEdit, HistoryItem, KopipeConfig, KopipeMatcher, MultiJoinMode, PasteStrategy,
+    SecretSummary, Snippet, SnippetBundle, SnippetFolder, WindowContext, snippet_match_rank,
 };
 use kopipe_platform::{RecentFile, ShellHistoryEntry, shorten_display_dir};
 use kopipe_store::now_ms;
