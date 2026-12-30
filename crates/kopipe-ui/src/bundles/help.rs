@@ -208,6 +208,7 @@ impl BundleView {
             };
             rows.push((command, t.pick("Copy CLI command", "CLI コマンドをコピー", "复制 CLI 命令", "CLI 명령 복사")));
             rows.push((mcp, t.pick("Copy MCP request", "MCP の依頼文をコピー", "复制 MCP 请求", "MCP 요청 복사")));
+            rows.push(("Ctrl+M", t.pick("Copy as Markdown", "Markdown としてコピー", "复制为 Markdown", "Markdown으로 복사")));
             if self.draft.share_id.is_some() {
                 rows.push(("Ctrl+R", self.revoke_label()));
             }
