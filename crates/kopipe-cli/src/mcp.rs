@@ -6,7 +6,7 @@ mod tests;
 
 pub use backend::{LiveMcpBackend, McpBackend, request_or_local};
 pub use config::{install_mcp_config, print_mcp_config};
-pub(super) use config::base64_encode;
+pub(super) use config::{base64_encode, toml_with_line_endings_of};
 use config::{json_rpc_error, json_rpc_ok};
 use crate::bundle;
 use anyhow::{Context, Result};

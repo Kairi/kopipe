@@ -795,3 +795,77 @@ fn bundles_are_listed_and_revoked_by_either_id() {
     }
     sandbox.fails(&["bundle", "revoke", "first"]);
 }
+
+#[test]
+fn installed_codex_and_cursor_hooks_record_a_turn() {
+    let sandbox = Sandbox::new();
+    sandbox.ok(&["hook", "install", "--target", "all"]);
+    for path in [".claude/settings.json", ".gemini/config/hooks.json"] {
+        assert!(sandbox.0.join(path).exists());
+    }
+    // Keep the clipboard of whoever runs the tests.
+    sandbox.ok(&["config", "set", "agent_capture.copy_response_to_clipboard", "false"]);
+
+    // Codex starts the program directly, with the JSON as one more argument.
+    let config: toml::Table =
+        toml::from_str(&std::fs::read_to_string(sandbox.0.join(".codex/config.toml")).unwrap()).unwrap();
+    let notify: Vec<_> = config["notify"].as_array().unwrap().iter().map(|v| v.as_str().unwrap()).collect();
+    let real = |path: &str| std::fs::canonicalize(path).unwrap();
+    assert_eq!(real(notify[0]), real(env!("CARGO_BIN_EXE_kopipe")));
+    let turn = json!({
+        "type": "agent-turn-complete", "input-messages": ["codex question"], "last-assistant-message": "codex answer"
+    });
+    sandbox.ok(&[&notify[1..], &[&turn.to_string()]].concat());
+
+    let transcript = sandbox.0.join("transcript.jsonl");
+    std::fs::write(&transcript, r#"{"role":"assistant","message":{"content":[{"type":"text","text":"cursor answer"}]}}"#)
+        .unwrap();
+    let hooks: Value =
+        serde_json::from_slice(&std::fs::read(sandbox.0.join(".cursor/hooks.json")).unwrap()).unwrap();
+    for (event, payload) in [
+        ("beforeSubmitPrompt", json!({ "prompt": "cursor question" })),
+        ("stop", json!({ "status": "completed", "transcript_path": transcript })),
+    ] {
+        let command = hooks["hooks"][event][0]["command"].as_str().unwrap();
+        let args = command.split_once(" hook ").unwrap().1;
+        let mut child = sandbox
+            .kopipe()
+            .arg("hook")
+            .args(args.split(' '))
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        write!(child.stdin.take().unwrap(), "{payload}").unwrap();
+        let output = child.wait_with_output().unwrap();
+        assert!(output.status.success());
+        assert_eq!(String::from_utf8(output.stdout).unwrap().trim(), "{}");
+    }
+
+    let store = Store::open_in_dir(sandbox.0.join("kopipe")).unwrap();
+    let mut history: Vec<_> = store
+        .search_history(&Default::default())
+        .unwrap()
+        .into_iter()
+        .map(|item| (item.source_app.unwrap(), item.text_content.unwrap()))
+        .collect();
+    history.sort();
+    let expected = [
+        ("codex:prompt", "codex question"),
+        ("codex:response", "codex answer"),
+        ("cursor:prompt", "cursor question"),
+        ("cursor:response", "cursor answer"),
+    ];
+    assert_eq!(history, expected.map(|(app, text)| (app.to_string(), text.to_string())));
+
+    // A notify program of the user stays, and the other clients are still installed.
+    let custom = "notify = ['notify-send', 'Codex']\n";
+    std::fs::write(sandbox.0.join(".codex/config.toml"), custom).unwrap();
+    std::fs::remove_file(sandbox.0.join(".cursor/hooks.json")).unwrap();
+    let output = sandbox.kopipe().args(["hook", "install"]).output().unwrap();
+    assert!(output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("another notify program"));
+    assert_eq!(std::fs::read_to_string(sandbox.0.join(".codex/config.toml")).unwrap(), custom);
+    assert!(sandbox.0.join(".cursor/hooks.json").exists());
+    assert!(sandbox.fails(&["hook", "install", "--target", "vim"]).contains("codex, cursor"));
+}
