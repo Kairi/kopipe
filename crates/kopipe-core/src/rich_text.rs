@@ -1,6 +1,3 @@
-//! HTML that an app offers next to plain text: reading it from a clipboard,
-//! writing it back, and turning it into Markdown.
-
 /// More HTML than this is left out, and only the plain text is kept.
 pub const MAX_HTML_CONTENT_BYTES: usize = 512 * 1024;
 
@@ -137,26 +134,22 @@ pub fn decode_html_entities(text: &str) -> String {
     out
 }
 
-/// Each level copies its text once more, so tags below this depth keep only their text.
 const MAX_DEPTH: usize = 32;
 
 enum Kind {
     Heading(usize),
     Quote,
-    /// The next number, or none for bullets.
-    List(Option<u64>),
+    List { next_number: Option<u64> },
     Item,
     Table(Vec<Vec<String>>),
     Row(Vec<String>),
     Cell,
-    /// `nested` counts open tags with the name of the one that started the block.
-    Pre { language: String, nested: usize },
+    Pre { language: String, nested_same_tag_depth: usize },
     Code,
     Link(String),
     Mark(&'static str),
 }
 
-/// An open tag and the Markdown inside it so far.
 struct Frame<'a> {
     name: &'a str,
     kind: Kind,
@@ -169,8 +162,7 @@ struct Markdown<'a> {
     open: Vec<Frame<'a>>,
 }
 
-/// Not `char::is_whitespace`: Japanese paragraphs start with a wide space.
-fn space(c: char) -> bool {
+fn is_ascii_space(c: char) -> bool {
     c.is_ascii_whitespace()
 }
 
@@ -179,11 +171,10 @@ fn one_line(text: &str) -> String {
 }
 
 fn blank_line(text: &mut String) {
-    text.truncate(text.trim_end_matches(space).len());
+    text.truncate(text.trim_end_matches(is_ascii_space).len());
     text.push_str("\n\n");
 }
 
-/// Ends a line inside `<pre>`, where each line can be a tag of its own.
 fn end_line(text: &mut String) {
     if !text.is_empty() && !text.ends_with('\n') {
         text.push('\n');
@@ -195,7 +186,6 @@ fn indent(text: &str, first: &str) -> String {
     format!("{first}{}", text.lines().collect::<Vec<_>>().join(&rest)).replace(&format!("{rest}\n"), "\n\n")
 }
 
-/// Backticks that nothing inside `code` can end.
 fn fence(code: &str, min: usize) -> String {
     let longest = code.split(|c| c != '`').map(str::len).max().unwrap_or(0);
     "`".repeat(min.max(longest + 1))
@@ -262,13 +252,12 @@ impl<'a> Markdown<'a> {
         let text = self.text();
         let mut chars = decoded.chars().peekable();
         while let Some(c) = chars.next() {
-            if space(c) {
-                if !text.ends_with(space) {
+            if is_ascii_space(c) {
+                if !text.ends_with(is_ascii_space) {
                     text.push(' ');
                 }
                 continue;
             }
-            // Text such as `<div>` must not turn into a tag. Other punctuation stays readable.
             let tag = |next: &char| next.is_ascii_alphabetic() || matches!(next, '/' | '!' | '?');
             if c == '<' && !code && chars.peek().is_some_and(tag) {
                 text.push('\\');
@@ -300,10 +289,9 @@ impl<'a> Markdown<'a> {
         text.push_str("\n\n");
     }
 
-    /// Adds the inside of an inline tag. Its outer spaces and breaks go around the formatting.
     fn inline(&mut self, raw: &str, format: impl FnOnce(&str) -> String) {
-        let body = raw.trim_start_matches(space);
-        let (before, body) = (&raw[..raw.len() - body.len()], body.trim_end_matches(space));
+        let body = raw.trim_start_matches(is_ascii_space);
+        let (before, body) = (&raw[..raw.len() - body.len()], body.trim_end_matches(is_ascii_space));
         let after = &raw[before.len() + body.len()..];
         self.add_space(before);
         if !body.is_empty() {
@@ -327,7 +315,6 @@ impl<'a> Markdown<'a> {
         }
     }
 
-    /// Closes the innermost open tag that `wanted` accepts, unless a `limit` is inside it.
     fn close_to(&mut self, wanted: impl Fn(&Frame) -> bool, limit: impl Fn(&Kind) -> bool) {
         let at = self.open.iter().rposition(|frame| wanted(frame) || limit(&frame.kind));
         if let Some(at) = at.filter(|&at| wanted(&self.open[at])) {
@@ -338,8 +325,8 @@ impl<'a> Markdown<'a> {
     }
 
     fn open_tag(&mut self, name: &'a str, attrs: &[(String, &str)]) {
-        if let Some(Frame { name: own, kind: Kind::Pre { language, nested }, text }) = self.open.last_mut() {
-            *nested += usize::from(name == *own);
+        if let Some(Frame { name: own, kind: Kind::Pre { language, nested_same_tag_depth }, text }) = self.open.last_mut() {
+            *nested_same_tag_depth += usize::from(name == *own);
             if name == "br" {
                 text.push('\n');
             } else if is_block(name) {
@@ -370,16 +357,16 @@ impl<'a> Markdown<'a> {
             "code" if !self.in_code() => self.push(name, Kind::Code),
             "a" if !self.in_code() => self.push(name, Kind::Link(link_target(attrs))),
             "blockquote" => self.push(name, Kind::Quote),
-            "ul" => self.push(name, Kind::List(None)),
+            "ul" => self.push(name, Kind::List { next_number: None }),
             "ol" => {
                 let start = attrs.iter().find(|(key, _)| key == "start");
                 let start = start.and_then(|(_, value)| value.trim().parse::<u32>().ok());
-                self.push(name, Kind::List(Some(start.unwrap_or(1).into())));
+                self.push(name, Kind::List { next_number: Some(start.unwrap_or(1).into()) });
             }
             "li" => {
                 self.close_to(
                     |frame| matches!(frame.kind, Kind::Item),
-                    |kind| matches!(kind, Kind::List(_) | Kind::Cell),
+                    |kind| matches!(kind, Kind::List { .. } | Kind::Cell),
                 );
                 self.push(name, Kind::Item);
             }
@@ -393,17 +380,16 @@ impl<'a> Markdown<'a> {
                 self.open_row();
                 self.push(name, Kind::Cell);
             }
-            "pre" => self.push(name, Kind::Pre { language: code_language(attrs), nested: 0 }),
+            "pre" => self.push(name, Kind::Pre { language: code_language(attrs), nested_same_tag_depth: 0 }),
             // VS Code copies code as one of these, with a <div> for each line.
             "div" if has_style(attrs, "white-space", &["pre"]) => {
-                self.push(name, Kind::Pre { language: String::new(), nested: 0 });
+                self.push(name, Kind::Pre { language: String::new(), nested_same_tag_depth: 0 });
             }
             name if is_block(name) => blank_line(self.text()),
             _ => {}
         }
     }
 
-    /// Cells always sit in a row, and rows in a table, also when the tags are missing.
     fn open_row(&mut self) {
         match self.open.last().map(|frame| &frame.kind) {
             Some(Kind::Row(_)) => return,
@@ -414,10 +400,10 @@ impl<'a> Markdown<'a> {
     }
 
     fn close_tag(&mut self, name: &str) {
-        if let Some(Frame { name: own, kind: Kind::Pre { nested, .. }, text }) = self.open.last_mut()
-            && (name != *own || *nested > 0)
+        if let Some(Frame { name: own, kind: Kind::Pre { nested_same_tag_depth, .. }, text }) = self.open.last_mut()
+            && (name != *own || *nested_same_tag_depth > 0)
         {
-            *nested -= usize::from(name == *own);
+            *nested_same_tag_depth -= usize::from(name == *own);
             if is_block(name) {
                 end_line(text);
             }
@@ -433,7 +419,7 @@ impl<'a> Markdown<'a> {
 
     fn close_last(&mut self) {
         let Some(Frame { kind, text: raw, .. }) = self.open.pop() else { return };
-        let body = raw.trim_matches(space);
+        let body = raw.trim_matches(is_ascii_space);
         let parent = self.open.last_mut().map(|frame| &mut frame.kind);
         match kind {
             Kind::Mark(mark) => self.inline(&raw, |body| {
@@ -466,7 +452,7 @@ impl<'a> Markdown<'a> {
             Kind::Quote => {}
             Kind::Item => {
                 let marker = match parent {
-                    Some(Kind::List(Some(next))) => {
+                    Some(Kind::List { next_number: Some(next) }) => {
                         *next += 1;
                         format!("{}. ", *next - 1)
                     }
@@ -476,11 +462,11 @@ impl<'a> Markdown<'a> {
                     self.block(&indent(body, &marker), true);
                 }
             }
-            Kind::List(_) => match parent {
+            Kind::List { .. } => match parent {
                 Some(Kind::Item) => self.block(body, true),
                 // A list next to the item it belongs to, as Google Docs writes it.
-                Some(Kind::List(number)) => {
-                    let width = if number.is_some() { "   " } else { "  " };
+                Some(Kind::List { next_number }) => {
+                    let width = if next_number.is_some() { "   " } else { "  " };
                     let nested = indent(body, width);
                     self.block(if body.is_empty() { "" } else { &nested }, true);
                 }
@@ -547,7 +533,6 @@ pub fn html_to_markdown(html: &str) -> String {
     while let Some(tag) = html[at..].find('<').map(|i| at + i) {
         out.add_text(&html[at..tag]);
         let rest = &lower[tag + 1..];
-        // Where the first of `ends` stops. Without one, browsers ignore everything that follows.
         let after = |end: &str| lower[tag..].find(end).map_or(html.len(), |i| tag + i + end.len());
         if rest.starts_with("!--") {
             at = after("-->");
@@ -564,7 +549,7 @@ pub fn html_to_markdown(html: &str) -> String {
             at = tag + 1;
             continue;
         }
-        let name = &name[..name.find(|c: char| space(c) || matches!(c, '/' | '>')).unwrap_or(name.len())];
+        let name = &name[..name.find(|c: char| is_ascii_space(c) || matches!(c, '/' | '>')).unwrap_or(name.len())];
         if closing {
             out.close_tag(name);
             at = after(">");
@@ -589,7 +574,7 @@ pub fn html_to_markdown(html: &str) -> String {
     while !out.open.is_empty() {
         out.close_last();
     }
-    out.out.trim_matches(space).to_string()
+    out.out.trim_matches(is_ascii_space).to_string()
 }
 
 #[cfg(test)]
@@ -606,7 +591,6 @@ mod tests {
         check("<b>a</b> <strong>b</strong> <i>c</i> <em>d</em> <s>e</s> <del>f</del>", "**a** **b** *c* *d* ~~e~~ ~~f~~");
         check("<b>bold <i>both</i></b>", "**bold *both***");
         check("<b>a<b>b</b>c</b>", "**abc**");
-        // Spaces inside a tag move out, or Markdown shows the asterisks.
         check("one<b> two </b>three", "one **two** three");
         check("a<b> </b>b", "a b");
         check("run <code>a  &lt;b&gt;</code>", "run `a <b>`");
@@ -645,7 +629,6 @@ mod tests {
         );
         check("<ol><li>a<li>b<ol><li>c</ol></ol>", "1. a\n2. b\n   1. c");
         check("<ol start=9><li>a</li><li><p>b</p><p>c</p></li></ol>", "9. a\n10. b\n\n    c");
-        // A nested list beside its item, as Google Docs writes it.
         check("<ul><li>a</li><ul><li>b</li></ul><li>c</li></ul>", "- a\n  - b\n- c");
         check("<li>alone", "- alone");
     }
@@ -660,7 +643,6 @@ mod tests {
         check("<pre>```\nx</pre>", "````\n```\nx\n````");
         check("<ul><li>a<pre>x\n\ny</pre></li></ul>", "- a\n\n  ```\n  x\n\n  y\n  ```");
         check("<code><pre>a\nb</pre></code>", "```\na\nb\n```");
-        // VS Code.
         check(
             "<meta charset='utf-8'><div style=\"color: #ccc;white-space: pre;\"><div><span>if a:</span></div><div>    b()</div><br><div>c</div></div><p>x</p>",
             "```\nif a:\n    b()\n\nc\n```\n\nx",
@@ -673,9 +655,7 @@ mod tests {
             "<table><thead><tr><th>名前</th><th>A|B</th></tr></thead><tbody><tr><td>x<br>y</td><td><p><b>1</b></p></td></tr><tr><td>z</td></tr></tbody></table>after",
             "| 名前 | A\\|B |\n| --- | --- |\n| x y | **1** |\n| z |\n\nafter",
         );
-        // End tags are optional, and Excel copies rows without the table.
         check("<tr><td>a<td>b<tr><td>c<td>d", "| a | b |\n| --- | --- |\n| c | d |");
-        // A table used for layout.
         check("<table><tr><td><p>a</p><p>b</p></td><td>c</td></tr></table>", "a\n\nb\n\nc");
         check("<table><tr><td>only</td></tr></table>", "only");
         check("<table><tr><td>a</td><td><table><tr><td>b</td><td>c</td></tr></table></td></tr></table>", "| a | \\| b \\| c \\| \\| --- \\| --- \\| |\n| --- | --- |");
@@ -716,7 +696,6 @@ mod tests {
 
     #[test]
     fn hostile_input_stays_fast() {
-        // Linear work finishes in well under a second even without optimization.
         let check = |html: &str| {
             let started = std::time::Instant::now();
             assert!(html_to_markdown(html).len() < 64 * html.len());
@@ -728,7 +707,6 @@ mod tests {
         ] {
             check(&part.repeat(128 * 1024 / part.len()));
         }
-        // One wide row must not widen every other row.
         check(&format!("<tr>{}{}", "<td>".repeat(20_000), "<tr><td>a".repeat(10_000)));
     }
 
@@ -737,7 +715,6 @@ mod tests {
         for html in ["<b>日本語</b> &amp; more", "a", "<!-- x --><p>x</p>\r\n"] {
             let raw = wrap_cf_html(html);
             assert_eq!(extract_cf_html_fragment(&raw).as_deref(), Some(html));
-            // The memory block that Windows returns can be longer than the data.
             assert_eq!(extract_cf_html_fragment(&[raw.as_slice(), &[0; 9]].concat()).as_deref(), Some(html));
             let text = String::from_utf8(raw).unwrap();
             let offset = |name: &str| text.split_once(name).unwrap().1[..10].parse::<usize>().unwrap();

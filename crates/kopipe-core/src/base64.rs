@@ -42,13 +42,18 @@ pub fn decode(input: &str) -> Result<Vec<u8>> {
     let bytes = input.trim().as_bytes();
     ensure!(bytes.len().is_multiple_of(4), "Invalid base64 length");
     let mut out = Vec::with_capacity(bytes.len() / 4 * 3);
-    for chunk in bytes.as_chunks::<4>().0 {
+    let chunks = bytes.as_chunks::<4>().0;
+    for (index, chunk) in chunks.iter().enumerate() {
         let v0 = b64_val(chunk[0])?;
         let v1 = b64_val(chunk[1])?;
         let pad2 = chunk[2] == b'=';
         let pad3 = chunk[3] == b'=';
+        let is_last = index + 1 == chunks.len();
         ensure!(!(pad2 && !pad3), "Invalid base64 padding");
+        ensure!(is_last || (!pad2 && !pad3), "Invalid base64 padding");
+        ensure!(!pad2 || (v1 & 0x0f) == 0, "Invalid base64 padding");
         let v2 = if pad2 { 0 } else { b64_val(chunk[2])? };
+        ensure!(!pad3 || (v2 & 0x03) == 0, "Invalid base64 padding");
         let v3 = if pad3 { 0 } else { b64_val(chunk[3])? };
         let triple = (v0 << 18) | (v1 << 12) | (v2 << 6) | v3;
         out.push(((triple >> 16) & 0xff) as u8);
@@ -60,4 +65,18 @@ pub fn decode(input: &str) -> Result<Vec<u8>> {
         }
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rejects_internal_padding_and_nonzero_pad_bits() {
+        assert_eq!(decode("Zg==").unwrap(), b"f");
+        assert_eq!(decode("Zm8=").unwrap(), b"fo");
+        assert!(decode("Zg==Zg==").is_err());
+        assert!(decode("Zh==").is_err());
+        assert!(decode("Zm9=").is_err());
+    }
 }

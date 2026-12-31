@@ -57,8 +57,6 @@ fn pick_primary_write_entry(payload: &ClipboardPayload) -> Option<(&str, &[u8])>
         "image/jpeg",
         "image/webp",
         "text/uri-list",
-        // shortcut: wl-copy also serves this markup to apps that ask for plain text.
-        // Own the selection here when both formats matter in one paste.
         "text/html",
         "text/plain;charset=utf-8",
         "text/plain",
@@ -480,7 +478,6 @@ fn handle_selection_offer(
     };
     let max_bytes = config.history.max_blob_bytes;
     let bytes = receive(target_mime_str, max_bytes);
-    // Keep the text even when its HTML cannot be read.
     let html = (bytes.is_ok() && offers_html(config, target, &mimes))
         .then(|| receive("text/html", MAX_HTML_CONTENT_BYTES).ok())
         .flatten()

@@ -122,12 +122,28 @@ fn parse_custom_token(token: &str) -> CustomPlaceholder {
 }
 
 fn uuid_v4() -> String {
-    // Mix the ULID's random bits across the timestamp bytes before setting version and variant.
-    let mut bytes = *blake3::hash(&ulid::Ulid::new().to_bytes()).as_bytes();
+    let mut hasher = blake3::Hasher::new();
+    hasher.update(&ulid::Ulid::new().to_bytes());
+    hasher.update(&ulid::Ulid::new().to_bytes());
+    let mut bytes = *hasher.finalize().as_bytes();
     bytes[6] = (bytes[6] & 0x0f) | 0x40;
     bytes[8] = (bytes[8] & 0x3f) | 0x80;
     let hex = blake3::Hash::from_bytes(bytes).to_hex();
     format!("{}-{}-{}-{}-{}", &hex[..8], &hex[8..12], &hex[12..16], &hex[16..20], &hex[20..32])
+}
+
+fn add_calendar_days(year: i64, month: u32, day: u32, offset_days: i64) -> (i64, u32, u32, &'static str) {
+    let days = days_from_civil(year, month.into(), day.into()) + offset_days;
+    let (y, m, d, ..) = civil_from_unix_utc(days * 86_400);
+    let weekday = ["Thursday", "Friday", "Saturday", "Sunday", "Monday", "Tuesday", "Wednesday"]
+        [days.rem_euclid(7) as usize];
+    (y, m, d, weekday)
+}
+
+/// Formats a Unix timestamp in milliseconds as `YYYY-MM-DD HH:MM:SS` in local time.
+pub fn format_local_datetime(epoch_ms: i64) -> String {
+    let (y, m, d, hh, mm, ss) = local_civil_for_unix_secs(epoch_ms.div_euclid(1_000));
+    format!("{y:04}-{m:02}-{d:02} {hh:02}:{mm:02}:{ss:02}")
 }
 
 fn relative_date(spec: &str) -> Option<(i64, &str)> {
@@ -168,11 +184,7 @@ fn resolve_token(token: &str, values: &BTreeMap<String, String>, ctx: &BuiltinCo
         }
         if let Some(spec) = token.strip_prefix("date:") {
             let (offset, fmt) = relative_date(spec).unwrap_or((0, spec));
-            // Shift the local calendar day, keeping the wall clock unchanged across DST.
-            let days = days_from_civil(y, m.into(), d.into()) + offset;
-            let (y, m, d, ..) = civil_from_unix_utc(days * 86_400);
-            let weekday = ["Thursday", "Friday", "Saturday", "Sunday", "Monday", "Tuesday", "Wednesday"]
-                [days.rem_euclid(7) as usize];
+            let (y, m, d, weekday) = add_calendar_days(y, m, d, offset);
             return fmt
                 .replace("%a", &weekday[..3])
                 .replace("%A", weekday)

@@ -18,8 +18,6 @@ struct Prompt {
 }
 
 impl<B: McpBackend> McpServer<B> {
-    /// The settings to serve prompts with, or None if prompts must look unsupported.
-    /// Unreadable settings count as None because they may turn prompts off.
     pub(super) fn prompt_config(&self) -> Option<KopipeConfig> {
         if self.options.bundle_only {
             return None;
@@ -34,7 +32,7 @@ impl<B: McpBackend> McpServer<B> {
         let prompts: Vec<Value> = prompts
             .iter()
             .map(|prompt| {
-                let arguments: Vec<Value> = placeholders(&prompt.snippet).map(|p| argument(&p)).collect();
+                let arguments: Vec<Value> = named_placeholders(&prompt.snippet).map(|p| argument(&p)).collect();
                 json!({ "name": prompt.name, "description": prompt.description, "arguments": arguments })
             })
             .collect();
@@ -58,7 +56,7 @@ impl<B: McpBackend> McpServer<B> {
         };
         // Some clients send a blank for each field left empty. Those keep the snippet's default.
         values.retain(|_, value| !value.trim().is_empty());
-        let missing: Vec<String> = placeholders(&prompt.snippet)
+        let missing: Vec<String> = named_placeholders(&prompt.snippet)
             .filter(|p| is_required(p) && !values.contains_key(&p.name))
             .map(|p| p.name)
             .collect();
@@ -67,10 +65,12 @@ impl<B: McpBackend> McpServer<B> {
             return json_rpc_error(id, INVALID_PARAMS, format!("Missing required arguments: {missing}"));
         }
 
-        // An agent did not copy what is on the clipboard, so `{{clipboard}}` stays blank.
-        let ctx = BuiltinContext { hostname: self.backend.hostname().unwrap_or_default(), ..Default::default() };
+        let ctx = BuiltinContext {
+            clipboard: String::new(),
+            hostname: self.backend.hostname().unwrap_or_default(),
+            now_epoch_secs: None,
+        };
         let text = expand_template(&prompt.snippet.body, &values, &ctx);
-        // The arguments can complete a secret that the snippet alone does not contain.
         if contains_secret(&text, &cfg.privacy) {
             return json_rpc_error(id, INVALID_PARAMS, "Prompt withheld because it may contain a secret".into());
         }
@@ -142,7 +142,6 @@ fn slug(text: &str) -> String {
     out.trim_end_matches('-').to_string()
 }
 
-/// The end of the ID keeps equal titles apart, and titles without any ASCII letters usable.
 fn title_name(snippet: &Snippet) -> String {
     let title = slug(&snippet.title);
     let title = if title.is_empty() { "snippet" } else { &title };
@@ -150,8 +149,7 @@ fn title_name(snippet: &Snippet) -> String {
     format!("{title}-{}", &id[id.len() - 6..])
 }
 
-/// `{{:default}}` has no name to pass a value by. It always takes its default.
-fn placeholders(snippet: &Snippet) -> impl Iterator<Item = CustomPlaceholder> {
+fn named_placeholders(snippet: &Snippet) -> impl Iterator<Item = CustomPlaceholder> {
     extract_custom_placeholders(&snippet.body).into_iter().filter(|p| !p.name.is_empty())
 }
 

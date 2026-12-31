@@ -407,7 +407,6 @@ fn prompts_are_unsupported_in_bundle_only_mode_or_when_turned_off() {
         (true, Some(KopipeConfig::default()), false),
         (false, Some(off.clone()), false),
         (true, Some(off), false),
-        // Unreadable settings may have turned prompts off.
         (false, None, false),
     ] {
         let server = server(bundle_only, config);
@@ -493,7 +492,6 @@ fn prompts_follow_the_folder_filter_and_hide_secrets() {
     };
     folders(&mut server, &[" prompts "]);
     assert_eq!(prompt_names(&server), ["shown"]);
-    // The filter limits direct reads too, not only the list.
     for hidden in ["other", "loose", "body", "title", "codename-orchid"] {
         let reply = call(&server, "prompts/get", json!({ "name": hidden }));
         assert_eq!(reply["error"]["code"], -32602, "{hidden}");
@@ -525,12 +523,10 @@ fn prompts_get_expands_arguments_and_rejects_bad_ones() {
             "description": "Deploy",
             "messages": [{ "role": "user", "content": {
                 "type": "text",
-                // Values are not templates, so they cannot pull in anything else.
                 "text": "Deploy {{clipboard}} web to prod as ci from test-host []"
             } }]
         })
     );
-    // A blank optional field keeps its default.
     assert_eq!(text(get(json!({ "app": "web", "env": "", "user": " " }))), "Deploy web to dev as ci from test-host []");
 
     for (arguments, reason) in [
@@ -548,7 +544,6 @@ fn prompts_get_expands_arguments_and_rejects_bad_ones() {
         assert_eq!(call(&server, "prompts/get", params)["error"]["code"], -32602);
     }
 
-    // Neither half is a secret, but the expanded prompt is.
     add_snippet(&server, None, "Env", "DB_PASS={{value}}", Some("env"));
     let reply = call(&server, "prompts/get", json!({ "name": "env", "arguments": { "value": "password123" } }));
     assert_eq!(reply["error"]["code"], -32602);

@@ -726,7 +726,6 @@ fn markdown_export_links_private_image_files_and_never_overwrites() {
         }
     }
 
-    // An existing file or images folder stops the export without leaving anything behind.
     let kept = sandbox.0.join("file/handoff.md");
     std::fs::write(&kept, "edited").unwrap();
     sandbox.fails(&["bundle", "export", &id, "--out", "file/handoff.md"]);
@@ -739,7 +738,6 @@ fn markdown_export_links_private_image_files_and_never_overwrites() {
     sandbox.fails(&["bundle", "export", &id, "--out", "missing/handoff.md"]);
     assert!(!sandbox.0.join("missing").exists());
 
-    // Without images there is no folder to create, and one that exists stays.
     let text = sandbox.publish("Text", vec![code("true")]).share_id.unwrap().to_string();
     let said = sandbox.ok(&["bundle", "export", &text, "--out", "file/text.md"]);
     assert!(said.contains("text.md"));
@@ -747,7 +745,6 @@ fn markdown_export_links_private_image_files_and_never_overwrites() {
     sandbox.ok(&["bundle", "export", &text, "--out", "notes/plain"]);
     assert_eq!(std::fs::read_dir(sandbox.0.join("notes/plain")).unwrap().count(), 1);
 
-    // Only a share can be exported, not the private bundle behind it.
     sandbox.fails(&["bundle", "export", &share.id.to_string()]);
 }
 
@@ -788,7 +785,6 @@ fn bundles_are_listed_and_revoked_by_either_id() {
     assert!(said.contains(&second.share_id.unwrap().to_string()));
     sandbox.denied(&second.share_id.unwrap().to_string());
 
-    // The private copies stay, and nothing is left to revoke.
     assert_eq!(store.find_bundles("", false).unwrap().len(), 3);
     for id in [share, second.id, private.id, Ulid::new()] {
         sandbox.fails(&["bundle", "revoke", &id.to_string()]);
@@ -803,10 +799,8 @@ fn installed_codex_and_cursor_hooks_record_a_turn() {
     for path in [".claude/settings.json", ".gemini/config/hooks.json"] {
         assert!(sandbox.0.join(path).exists());
     }
-    // Keep the clipboard of whoever runs the tests.
     sandbox.ok(&["config", "set", "agent_capture.copy_response_to_clipboard", "false"]);
 
-    // Codex starts the program directly, with the JSON as one more argument.
     let config: toml::Table =
         toml::from_str(&std::fs::read_to_string(sandbox.0.join(".codex/config.toml")).unwrap()).unwrap();
     let notify: Vec<_> = config["notify"].as_array().unwrap().iter().map(|v| v.as_str().unwrap()).collect();
@@ -858,7 +852,6 @@ fn installed_codex_and_cursor_hooks_record_a_turn() {
     ];
     assert_eq!(history, expected.map(|(app, text)| (app.to_string(), text.to_string())));
 
-    // A notify program of the user stays, and the other clients are still installed.
     let custom = "notify = ['notify-send', 'Codex']\n";
     std::fs::write(sandbox.0.join(".codex/config.toml"), custom).unwrap();
     std::fs::remove_file(sandbox.0.join(".cursor/hooks.json")).unwrap();

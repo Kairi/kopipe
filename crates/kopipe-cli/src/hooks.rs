@@ -175,7 +175,6 @@ pub fn extract_text_from_hook_payload(raw: &str, kind: HookKind) -> Option<Strin
             return text.as_str().filter(|s| !s.trim().is_empty()).map(str::to_string);
         }
 
-        // Direct text fields (Claude Code / Cursor prompts / custom hooks)
         let direct_keys: &[&str] = match kind {
             HookKind::Prompt => &["prompt", "user_prompt", "message", "text"],
             HookKind::Response => &[
@@ -201,7 +200,6 @@ pub fn extract_text_from_hook_payload(raw: &str, kind: HookKind) -> Option<Strin
             return None;
         }
 
-        // Transcript JSONL fallback (Claude Code and Cursor `transcript_path` / Antigravity `transcriptPath`)
         let transcript_path = obj
             .get("transcript_path")
             .or_else(|| obj.get("transcriptPath"))
@@ -364,16 +362,19 @@ pub fn install_agent_hooks(target: &str) -> Result<()> {
             }
             "codex" => {
                 let path = home.join(".codex/config.toml");
-                if install_codex_notify(&path, &exe_raw)? {
-                    println!("Installed kopipe hooks in Codex: {}", path.display());
-                } else {
-                    eprintln!(
-                        "[WARN] Codex already runs another notify program, so {} was left unchanged.\n\
-                         To capture Codex too, make that program pass its JSON argument on to:\n  \
-                         {exe} {} <JSON>",
-                        path.display(),
-                        CODEX_NOTIFY_ARGS.join(" ")
-                    );
+                match install_codex_notify(&path, &exe_raw)? {
+                    CodexNotifyInstall::Installed => {
+                        println!("Installed kopipe hooks in Codex: {}", path.display());
+                    }
+                    CodexNotifyInstall::KeptExistingOther => {
+                        eprintln!(
+                            "[WARN] Codex already runs another notify program, so {} was left unchanged.\n\
+                             To capture Codex too, make that program pass its JSON argument on to:\n  \
+                             {exe} {} <JSON>",
+                            path.display(),
+                            CODEX_NOTIFY_ARGS.join(" ")
+                        );
+                    }
                 }
             }
             "cursor" => {
@@ -509,8 +510,13 @@ fn install_cursor_hooks(path: &Path, exe: &str) -> Result<()> {
 /// Codex starts `notify` without a shell and appends the JSON, which becomes the value of `--text`.
 const CODEX_NOTIFY_ARGS: [&str; 5] = ["hook", "response", "--agent", "codex", "--text"];
 
-/// Returns false and changes nothing if another program is set, because Codex runs only one.
-fn install_codex_notify(path: &Path, exe: &str) -> Result<bool> {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CodexNotifyInstall {
+    Installed,
+    KeptExistingOther,
+}
+
+fn install_codex_notify(path: &Path, exe: &str) -> Result<CodexNotifyInstall> {
     let raw = match fs::read_to_string(path) {
         Ok(raw) => raw,
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => String::new(),
@@ -524,19 +530,18 @@ fn install_codex_notify(path: &Path, exe: &str) -> Result<bool> {
             let command: toml_edit::Array = std::iter::once(exe).chain(CODEX_NOTIFY_ARGS).collect();
             doc.insert("notify", toml_edit::value(command));
         }
-        // Keep options the user added to an earlier kopipe entry. Only the executable can move.
         Some(item) => match item.as_array_mut() {
             Some(command) if command.iter().skip(1).take(2).filter_map(|v| v.as_str()).eq(["hook", "response"]) => {
                 command.replace(0, exe);
             }
-            _ => return Ok(false),
+            _ => return Ok(CodexNotifyInstall::KeptExistingOther),
         },
     }
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
     fs::write(path, crate::mcp::toml_with_line_endings_of(&raw, &doc))?;
-    Ok(true)
+    Ok(CodexNotifyInstall::Installed)
 }
 
 #[cfg(test)]
@@ -696,27 +701,26 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join(".codex/config.toml");
         let read = || fs::read_to_string(&path).unwrap();
-        assert!(install_codex_notify(&path, "/bin/kopipe").unwrap());
+        assert_eq!(install_codex_notify(&path, "/bin/kopipe").unwrap(), CodexNotifyInstall::Installed);
         let ours = r#"notify = ["/bin/kopipe", "hook", "response", "--agent", "codex", "--text"]"#;
         assert_eq!(read(), format!("{ours}\n"));
 
-        // notify has to stay above the first table to be a top-level key.
         let config = "# Mine\r\nmodel = 'example' # keep\r\n\r\n[features]\r\nexample = true\r\n";
         fs::write(&path, config).unwrap();
-        assert!(install_codex_notify(&path, "/bin/kopipe").unwrap());
+        assert_eq!(install_codex_notify(&path, "/bin/kopipe").unwrap(), CodexNotifyInstall::Installed);
         assert_eq!(read(), config.replace("# keep\r\n", &format!("# keep\r\n{ours}\r\n")));
         let installed = read();
-        assert!(install_codex_notify(&path, "/bin/kopipe").unwrap());
+        assert_eq!(install_codex_notify(&path, "/bin/kopipe").unwrap(), CodexNotifyInstall::Installed);
         assert_eq!(read(), installed);
 
         let custom_options = r#"notify = ['C:\old\kopipe.exe', "hook", "response", "--no-copy", "--text"] # quiet"#;
         fs::write(&path, custom_options).unwrap();
-        assert!(install_codex_notify(&path, "/bin/kopipe").unwrap());
+        assert_eq!(install_codex_notify(&path, "/bin/kopipe").unwrap(), CodexNotifyInstall::Installed);
         assert_eq!(read().trim_end(), custom_options.replace(r"'C:\old\kopipe.exe'", r#""/bin/kopipe""#));
 
         for other in ["notify = ['notify-send', 'Codex']\n", "notify = 'beep'\n", "notify = []\n"] {
             fs::write(&path, other).unwrap();
-            assert!(!install_codex_notify(&path, "/bin/kopipe").unwrap());
+            assert_eq!(install_codex_notify(&path, "/bin/kopipe").unwrap(), CodexNotifyInstall::KeptExistingOther);
             assert_eq!(read(), other);
         }
         fs::write(&path, "[broken").unwrap();

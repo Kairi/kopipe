@@ -114,7 +114,6 @@ impl SharedBundle {
     /// Formats the snapshot for an issue, a chat or a file. `image_refs` holds the link target of
     /// each image in order. An image without one is only named.
     pub fn to_markdown(&self, image_refs: Option<&[String]>) -> String {
-        // A heading ends at the first line break.
         let name = self.name.split_whitespace().collect::<Vec<_>>().join(" ");
         let mut blocks = vec![format!("# {name}")];
         for (title, note) in [("Tried", &self.tried), ("Next", &self.next)] {
@@ -142,7 +141,6 @@ impl SharedBundle {
     }
 }
 
-/// The fence must be longer than any run of backticks inside it.
 fn fenced(code: &str) -> String {
     let longest = code.split(|ch| ch != '`').map(str::len).max().unwrap_or(0);
     let fence = "`".repeat(longest.max(2) + 1);
@@ -267,7 +265,6 @@ https://example.com/?a=1&b=2
         let unlinked = bundle.to_markdown(None);
         assert!(unlinked.contains("## 2. Image\n\n_[Image 1 — attached in bundle]_"));
         assert!(unlinked.ends_with("## 5. Image\n\n_[Image 2 — attached in bundle]_"));
-        // A missing path must not shift the others or leave an empty link.
         let partial = bundle.to_markdown(Some(&refs[..1]));
         assert!(partial.contains("![Image 1](images/image-001.png)"));
         assert!(partial.ends_with("_[Image 2 — attached in bundle]_"));
@@ -291,7 +288,6 @@ https://example.com/?a=1&b=2
             let body = markdown.split_once("## 1. Code\n\n").unwrap().1;
             assert_eq!(body, format!("{fence}\n{code}\n{fence}"));
         }
-        // Only code is fenced. Other text keeps its own Markdown.
         let markdown = shared("", "", vec![text(ContentKind::Text, "```\nkeep\n```")]).to_markdown(None);
         assert!(markdown.ends_with("## 1. Text\n\n```\nkeep\n```"));
     }

@@ -400,16 +400,7 @@ impl AppState {
                 texts.push(text);
                 continue;
             }
-            // An image between two texts adds no line break of its own.
-            if !matches!(steps.last(), Some(PasteStep::Text { .. })) {
-                steps.push(PasteStep::Text { text: String::new() });
-            }
-            if let Some(PasteStep::Text { text: buffer }) = steps.last_mut() {
-                if has_text {
-                    buffer.push('\n');
-                }
-                buffer.push_str(&text);
-            }
+            push_text_step(&mut steps, &text, has_text);
             has_text = true;
         }
         if join {
@@ -583,5 +574,17 @@ impl AppState {
         {
             entry.pinned = pinned;
         }
+    }
+}
+
+fn push_text_step(steps: &mut Vec<PasteStep>, text: &str, prepend_newline: bool) {
+    if !matches!(steps.last(), Some(PasteStep::Text { .. })) {
+        steps.push(PasteStep::Text { text: String::new() });
+    }
+    if let Some(PasteStep::Text { text: buffer }) = steps.last_mut() {
+        if prepend_newline {
+            buffer.push('\n');
+        }
+        buffer.push_str(text);
     }
 }

@@ -424,7 +424,6 @@ pub fn contains_private_command(text: &str) -> bool {
         || contains_vault_input(text)
 }
 
-/// Hidden attributes and entity-encoded tokens are not visible in the plain-text preview.
 pub fn contains_sensitive_html(html: &str, patterns: &[String]) -> bool {
     let check = |text: &str| contains_private_command(text) || detect_secret(text, patterns).is_some();
     check(html) || (html.contains('&') && check(&crate::decode_html_entities(html)))

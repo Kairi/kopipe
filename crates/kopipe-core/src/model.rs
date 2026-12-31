@@ -344,7 +344,6 @@ pub fn classify_text(text: &str) -> ContentKind {
     ContentKind::Text
 }
 
-/// Require syntax around ambiguous words such as "from", "use" and "let".
 pub fn looks_like_code(text: &str) -> bool {
     let text = text.trim();
     if (text.starts_with('{') && text.ends_with('}'))

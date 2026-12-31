@@ -1,5 +1,5 @@
 use anyhow::{Context, Result};
-use kopipe_core::{BuiltinContext, BundleContent, KopipeConfig, SharedBundle};
+use kopipe_core::{BundleContent, KopipeConfig, SharedBundle};
 use kopipe_store::Store;
 use serde_json::{Value, json};
 use std::fs::{self, DirBuilder, File, OpenOptions};
@@ -131,7 +131,6 @@ pub fn print_share(id: Ulid, output: Output) -> Result<()> {
     Ok(())
 }
 
-/// Writes the Markdown file and an `images` folder beside it. Never replaces anything.
 fn write_markdown(bundle: &SharedBundle, out: &Path) -> Result<(PathBuf, Vec<PathBuf>)> {
     anyhow::ensure!(out.to_str().is_some(), "--out must be a UTF-8 path");
     let path = if out.is_dir() {
@@ -141,7 +140,6 @@ fn write_markdown(bundle: &SharedBundle, out: &Path) -> Result<(PathBuf, Vec<Pat
     };
     let mut file = create_private_file(&path)?;
     let dir = path.with_file_name("images");
-    // From here on, a failure removes only what this call created.
     if has_images(bundle)
         && let Err(err) = create_private_dir(&dir)
     {
@@ -204,13 +202,6 @@ fn print_json(value: &Value) -> Result<()> {
     Ok(())
 }
 
-fn local_datetime(epoch_ms: i64) -> String {
-    // The template formats a given time as UTC, so shift it first.
-    let local_ms = epoch_ms + kopipe_core::local_utc_offset_ms_for_timestamp(epoch_ms);
-    let ctx = BuiltinContext { now_epoch_secs: Some(local_ms.div_euclid(1000)), ..Default::default() };
-    kopipe_core::expand_template("{{datetime}}", &Default::default(), &ctx)
-}
-
 pub fn list_bundles(as_json: bool) -> Result<()> {
     let bundles = Store::open_default()?.find_bundles("", false)?;
     if as_json {
@@ -235,7 +226,7 @@ pub fn list_bundles(as_json: bool) -> Result<()> {
             b.name.split_whitespace().collect::<Vec<_>>().join(" "),
             b.entry_count,
             if b.entry_count == 1 { "" } else { "s" },
-            local_datetime(b.updated_at_ms),
+            kopipe_core::format_local_datetime(b.updated_at_ms),
             b.id,
             b.share_id.map(|id| format!(" share={id}")).unwrap_or_default()
         );

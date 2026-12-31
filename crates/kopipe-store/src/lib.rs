@@ -331,15 +331,21 @@ impl Store {
     }
 
     fn migrate_html_content(&self) -> Result<()> {
+        self.ensure_history_column(
+            "html_content",
+            "ALTER TABLE history_items ADD COLUMN html_content TEXT",
+        )
+    }
+
+    fn ensure_history_column(&self, column: &str, alter_sql: &str) -> Result<()> {
         let missing = || self.conn.query_row(
-            "SELECT NOT EXISTS (SELECT 1 FROM pragma_table_info('history_items') WHERE name = 'html_content')",
-            [], |row| row.get::<_, bool>(0),
+            "SELECT NOT EXISTS (SELECT 1 FROM pragma_table_info('history_items') WHERE name = ?1)",
+            params![column], |row| row.get::<_, bool>(0),
         );
         if missing()? {
             self.with_immediate_tx(|| {
-                // Another process may have upgraded the database while we waited.
                 if missing()? {
-                    self.conn.execute_batch("ALTER TABLE history_items ADD COLUMN html_content TEXT")?;
+                    self.conn.execute_batch(alter_sql)?;
                 }
                 Ok(())
             })?;
@@ -352,7 +358,6 @@ impl Store {
     }
 
     pub fn record_history_with_patterns(&self, mut entry: NewHistoryEntry, patterns: &[String]) -> Result<HistoryItem> {
-        // Keep a safe plain copy even if its hidden attributes contain credentials.
         entry.html_content = entry.html_content.filter(|html| {
             html.len() <= kopipe_core::MAX_HTML_CONTENT_BYTES
                 && !html.trim().is_empty()
@@ -380,7 +385,6 @@ impl Store {
             if let Some(mut existing) = self.find_active_by_content_hash(&entry.content_hash, paste_later)? {
                 existing.last_used_at_ms = now;
                 existing.updated_at_ms = now;
-                // Formatting can change without changing the plain-text hash.
                 if entry.html_content.is_some() {
                     existing.html_content = entry.html_content;
                     existing.mime_types = entry.mime_types;

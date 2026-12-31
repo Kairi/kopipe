@@ -568,13 +568,13 @@ impl BundleView {
             "已复制 MCP 请求，请粘贴到 AI 对话中。",
             "MCP 요청을 복사했습니다. AI 채팅에 붙여넣으세요.",
         );
-        self.copy_reference(format!("{call}\n{instruction}"), success, cx);
+        self.copy_bundle_reference(format!("{call}\n{instruction}"), success, cx);
     }
 
     pub(super) fn copy_command(&mut self, cx: &mut Context<Self>) {
         if let Screen::Shared(share) = &self.screen {
             let success = self.t.command_copied();
-            self.copy_reference(Self::command(share), success, cx);
+            self.copy_bundle_reference(Self::command(share), success, cx);
         }
     }
 
@@ -586,30 +586,44 @@ impl BundleView {
             "已复制 Markdown，可粘贴到 Issue、文档或聊天中。",
             "Markdown을 복사했습니다. 이슈, 문서 또는 채팅에 붙여넣으세요.",
         );
-        self.copy_reference(share.to_markdown(None), success, cx);
+        self.copy_unrecorded(share.to_markdown(None), success, cx);
     }
 
-    /// Copies without adding to history.
-    fn copy_reference(&mut self, text: String, success: &'static str, cx: &mut Context<Self>) {
+    fn copy_bundle_reference(&mut self, text: String, success: &'static str, cx: &mut Context<Self>) {
         // GPUI does not report write errors.
         #[cfg(not(test))]
+        let result = Self::write_local_clipboard(&text).map_err(|_| kopipe_ipc::ClipboardWriteError::Failed);
+        #[cfg(test)]
+        let result: Result<(), kopipe_ipc::ClipboardWriteError> = {
+            cx.write_to_clipboard(ClipboardItem::new_string(text));
+            Ok(())
+        };
+        self.finish_copy(result, success, cx);
+    }
+
+    fn copy_unrecorded(&mut self, text: String, success: &'static str, cx: &mut Context<Self>) {
+        #[cfg(not(test))]
         let result = {
-            use kopipe_core::{ClipboardBackend, ClipboardPayload};
-            let write = |text: &str| kopipe_platform::PlatformClipboardBackend.set_content(&ClipboardPayload::text(text));
-            if kopipe_core::contains_bundle_reference(&text) {
-                // The recorder skips references by itself. Keep them out of daemon IPC.
-                write(&text).map_err(|_| kopipe_ipc::ClipboardWriteError::Failed)
-            } else {
-                // It would record any other text, so let the daemon write it and ignore the change.
-                let request = kopipe_ipc::IpcRequest::WriteClipboard { text: text.clone(), record: false, source_app: None };
-                kopipe_ipc::write_clipboard_or_local(&kopipe_ipc::default_socket_path(), &request, || write(&text))
-            }
+            let request = kopipe_ipc::IpcRequest::WriteClipboard { text: text.clone(), record: false, source_app: None };
+            kopipe_ipc::write_clipboard_or_local(&kopipe_ipc::default_socket_path(), &request, || {
+                Self::write_local_clipboard(&text)
+            })
         };
         #[cfg(test)]
         let result: Result<(), kopipe_ipc::ClipboardWriteError> = {
             cx.write_to_clipboard(ClipboardItem::new_string(text));
             Ok(())
         };
+        self.finish_copy(result, success, cx);
+    }
+
+    #[cfg(not(test))]
+    fn write_local_clipboard(text: &str) -> anyhow::Result<()> {
+        use kopipe_core::{ClipboardBackend, ClipboardPayload};
+        kopipe_platform::PlatformClipboardBackend.set_content(&ClipboardPayload::text(text))
+    }
+
+    fn finish_copy(&mut self, result: Result<(), kopipe_ipc::ClipboardWriteError>, success: &'static str, cx: &mut Context<Self>) {
         self.notice = result.is_ok().then_some(success);
         self.error = result.err().map(|err| self.t.clipboard_error(err));
         cx.notify();

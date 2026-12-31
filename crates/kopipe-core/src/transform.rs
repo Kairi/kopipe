@@ -25,7 +25,6 @@ impl TextTransform {
                 let Some(query) = url.query() else {
                     return Ok(input.to_owned());
                 };
-                // Keep the spelling, order and duplicates of unrelated query fields.
                 let kept = query
                     .split('&')
                     .filter(|field| {
@@ -78,15 +77,7 @@ impl TextTransform {
                 }
             }
             Self::Base64Encode => base64::encode(input.as_bytes()),
-            Self::Base64Decode => {
-                let bytes = base64::decode(input)?;
-                // The shared decoder accepts internal padding and nonzero pad bits.
-                ensure!(
-                    base64::encode(&bytes) == input.trim(),
-                    "Invalid base64 padding"
-                );
-                String::from_utf8(bytes)?
-            }
+            Self::Base64Decode => String::from_utf8(base64::decode(input)?)?,
             Self::SingleLine => input.split_whitespace().collect::<Vec<_>>().join(" "),
             Self::TrimDedent => {
                 let mut lines = input.lines().filter(|s| !s.trim().is_empty());

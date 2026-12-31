@@ -19,14 +19,11 @@ enum PasteboardTarget {
     Tiff,
     Jpeg,
     Text,
-    /// Read next to text, never on its own.
-    Html,
 }
 
 enum PasteboardData {
     Image(Vec<u8>),
     Text(String),
-    Html(Vec<u8>),
 }
 
 fn select_pasteboard_target(types: &[String]) -> Option<PasteboardTarget> {
@@ -71,7 +68,7 @@ fn normalize_image_to_png(
                 .ok()?;
             Some((png, Some(width), Some(height)))
         }
-        PasteboardTarget::Text | PasteboardTarget::Html => None,
+        PasteboardTarget::Text => None,
     }
 }
 
@@ -122,12 +119,14 @@ fn read_native_data(board: &NSPasteboard, target: PasteboardTarget) -> Option<Pa
             let text = board.stringForType(unsafe { NSPasteboardTypeString })?;
             Some(PasteboardData::Text(text.to_string()))
         }
-        PasteboardTarget::Html => {
-            // SAFETY: immutable AppKit string constant, valid for the life of the process.
-            let data = board.dataForType(unsafe { NSPasteboardTypeHTML })?;
-            (data.len() <= kopipe_core::MAX_HTML_CONTENT_BYTES).then(|| PasteboardData::Html(data.to_vec()))
-        }
     }
+}
+
+#[cfg(target_os = "macos")]
+fn read_native_html(board: &NSPasteboard) -> Option<Vec<u8>> {
+    // SAFETY: immutable AppKit string constant, valid for the life of the process.
+    let data = board.dataForType(unsafe { NSPasteboardTypeHTML })?;
+    (data.len() <= kopipe_core::MAX_HTML_CONTENT_BYTES).then(|| data.to_vec())
 }
 
 /// Offers both formats at once, which `pbcopy` can't.
@@ -175,6 +174,7 @@ pub fn run_macos_clipboard_watcher(
                 || board.changeCount(),
                 || native_types(&board),
                 |target| read_native_data(&board, target),
+                || read_native_html(&board),
             )
         });
         let Some((change, mut entry)) = offer else {
@@ -203,7 +203,8 @@ fn read_snapshot<'a>(
     cfg: &KopipeConfig,
     change_count: impl Fn() -> isize,
     read_types: impl Fn() -> Option<Vec<String>>,
-    read_data: impl Fn(PasteboardTarget) -> Option<PasteboardData>,
+    read_data: impl FnOnce(PasteboardTarget) -> Option<PasteboardData>,
+    read_html: impl FnOnce() -> Option<Vec<u8>>,
 ) -> Option<(ClipboardChange<'a, isize>, NewHistoryEntry)> {
     let change = poller.begin(|| {
         let count = change_count();
@@ -232,10 +233,7 @@ fn read_snapshot<'a>(
     let offers_html = cfg.features.rich_text
         && target == PasteboardTarget::Text
         && types.iter().any(|t| t == "public.html");
-    let html_content = match offers_html.then(|| read_data(PasteboardTarget::Html)).flatten() {
-        Some(PasteboardData::Html(bytes)) => html_from_clipboard(bytes),
-        _ => None,
-    };
+    let html_content = offers_html.then(read_html).flatten().and_then(html_from_clipboard);
     // Owners can add types after the initial declaration. Check both the
     // offered types and ownership generation before handing data to the daemon.
     if !change.is_current() || change_count() != count {
@@ -247,7 +245,6 @@ fn read_snapshot<'a>(
     }
 
     match data {
-        PasteboardData::Html(_) => None,
         PasteboardData::Text(text) => {
             if text.len() > cfg.history.max_blob_bytes || text.trim().is_empty() {
                 return None;
@@ -351,7 +348,8 @@ mod tests {
                 &cfg,
                 || count.get(),
                 || panic!("read types copied during pause"),
-                |_| panic!("read data copied during pause")
+                |_| panic!("read data copied during pause"),
+                || panic!("read html copied during pause")
             )
             .is_none()
         );
@@ -369,7 +367,8 @@ mod tests {
                     poller.pause();
                     plain_types()
                 },
-                |_| panic!("read data after pause")
+                |_| panic!("read data after pause"),
+                || panic!("read html after pause")
             )
             .is_none()
         );
@@ -389,7 +388,8 @@ mod tests {
                     &cfg,
                     || 1,
                     types,
-                    |_| panic!("read marked text")
+                    |_| panic!("read marked text"),
+                    || None
                 )
                 .is_none()
             );
@@ -400,6 +400,7 @@ mod tests {
                 || 1,
                 types,
                 |_| text_data("test"),
+                || None,
             )
             .unwrap();
             assert!(kopipe_core::has_sensitive_mime_hint(&entry.mime_types));
@@ -416,7 +417,8 @@ mod tests {
                     &cfg,
                     || 2,
                     || types.clone(),
-                    |_| panic!("no types")
+                    |_| panic!("no types"),
+                    || None
                 )
                 .is_none()
             );
@@ -431,7 +433,8 @@ mod tests {
                 |_| {
                     count.set(3);
                     text_data("changed")
-                }
+                },
+                || None
             )
             .is_none()
         );
@@ -445,7 +448,8 @@ mod tests {
                 |_| {
                     done.set(true);
                     text_data("unverified")
-                }
+                },
+                || None
             )
             .is_none()
         );
@@ -455,7 +459,8 @@ mod tests {
                 &cfg,
                 || 5,
                 plain_types,
-                |_| None
+                |_| None,
+                || None
             )
             .is_none()
         );
@@ -476,7 +481,8 @@ mod tests {
                 &cfg,
                 || 6,
                 late_hint,
-                |_| text_data("changed")
+                |_| text_data("changed"),
+                || None
             )
             .is_none()
         );
@@ -487,7 +493,7 @@ mod tests {
         let cfg = KopipeConfig::default();
         let poller = ClipboardPoller::default();
         let read = |types: fn() -> Option<Vec<String>>, text: Option<&str>| {
-            read_snapshot(&poller, &cfg, || 7, types, |_| text.map(|s| PasteboardData::Text(s.into()))).is_some()
+            read_snapshot(&poller, &cfg, || 7, types, |_| text.map(|s| PasteboardData::Text(s.into())), || None).is_some()
         };
         assert!(!read(|| None, None));
         assert!(!read(plain_types, None));
@@ -495,7 +501,7 @@ mod tests {
         // An unsupported type is not retried.
         let poller = ClipboardPoller::default();
         let unknown = || Some(vec!["com.example.custom".into()]);
-        assert!(read_snapshot(&poller, &cfg, || 8, unknown, |_| panic!("unsupported")).is_none());
+        assert!(read_snapshot(&poller, &cfg, || 8, unknown, |_| panic!("unsupported"), || None).is_none());
         assert!(poller.begin(|| Some(8)).is_none());
     }
 
@@ -514,6 +520,7 @@ mod tests {
                 assert_eq!(target, PasteboardTarget::Png);
                 Some(PasteboardData::Image(png_bytes.clone()))
             },
+            || panic!("read html for image"),
         )
         .unwrap();
         assert_eq!(entry.kind, ContentKind::Image);
@@ -533,6 +540,7 @@ mod tests {
                 assert_eq!(target, PasteboardTarget::Tiff);
                 Some(PasteboardData::Image(tiff_bytes.clone()))
             },
+            || panic!("read html for image"),
         )
         .unwrap();
         assert_eq!(entry.kind, ContentKind::Image);
@@ -550,18 +558,19 @@ mod tests {
         let read = |cfg: &KopipeConfig, html: Option<&str>| {
             let read_data = |target| match target {
                 PasteboardTarget::Text => text_data("日本語"),
-                PasteboardTarget::Html if !cfg.features.rich_text => panic!("read HTML while it is off"),
-                PasteboardTarget::Html => html.map(|html| PasteboardData::Html(html.into())),
                 _ => panic!("read an image"),
             };
-            read_snapshot(&ClipboardPoller::default(), cfg, || 1, types, read_data).unwrap().1
+            let read_html = || {
+                assert!(cfg.features.rich_text, "read HTML while it is off");
+                html.map(|html| html.as_bytes().to_vec())
+            };
+            read_snapshot(&ClipboardPoller::default(), cfg, || 1, types, read_data, read_html).unwrap().1
         };
         assert_eq!(read(&cfg, None).html_content, None);
         cfg.features.rich_text = true;
         let entry = read(&cfg, Some(html));
         assert_eq!(entry.html_content.as_deref(), Some(html));
         assert_eq!(entry.content_hash, kopipe_core::history_text_hash("日本語"));
-        // The text stays when its HTML can't be read.
         assert_eq!(read(&cfg, None).text_content.as_deref(), Some("日本語"));
     }
 
@@ -570,7 +579,7 @@ mod tests {
         let cfg = KopipeConfig::default();
         let poller = ClipboardPoller::default();
         let (_, entry) =
-            read_snapshot(&poller, &cfg, || 7, plain_types, |_| text_data("日本語\n")).unwrap();
+            read_snapshot(&poller, &cfg, || 7, plain_types, |_| text_data("日本語\n"), || None).unwrap();
         assert_eq!(entry.text_content.as_deref(), Some("日本語\n"));
         assert_eq!(entry.mime_types, ["text/plain;charset=utf-8"]);
         assert_eq!(entry.byte_size, 10);
@@ -580,7 +589,8 @@ mod tests {
                 &cfg,
                 || 7,
                 || panic!("idle poll"),
-                |_| panic!("idle data")
+                |_| panic!("idle data"),
+                || panic!("idle html")
             )
             .is_none()
         );
